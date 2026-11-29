@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Podium, CheckpointTrackingTable, estimatePositions, TeamResultsTabs, computeTeamResults } from '../ui/index.js'
+import { Podium, CheckpointTrackingTable, estimatePositions, TeamResultsTabs, computeTeamResults, formatTeamMs } from '../ui/index.js'
 import { useCategoryResults } from '../hooks/useCategoryResults.js'
 import { formatDuration } from '../lib/formatDuration.js'
 
@@ -55,7 +55,8 @@ export default function CategorySection({ eventId, categoryId, afterPodium }) {
           {raceRun?.started_at && <div className="text-apex-text text-sm">Start {formatTime(raceRun.started_at)}</div>}
         </div>
         {afterPodium}
-        <TeamResultsTabs mode={team.mode} teams={teams} formatDuration={formatDuration} />
+        {/* A relay's laps last seconds: its times carry tenths. */}
+        <TeamResultsTabs mode={team.mode} teams={teams} formatDuration={formatTeamMs} />
       </div>
     )
   }

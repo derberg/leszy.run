@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { computeTeamResults } from '@leszyrun/ui/teamResults'
+import { computeTeamResults, formatTeamMs } from '@leszyrun/ui/teamResults'
 import { api } from '../../lib/api.js'
 import { useWsEvent } from '../../lib/ws.js'
-import { formatDuration, cn } from '../../lib/utils.js'
+import { cn } from '../../lib/utils.js'
 import { Button } from '../ui/button.jsx'
 import { Input } from '../ui/input.jsx'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card.jsx'
@@ -170,9 +170,9 @@ export default function TeamLapsPanel({ category, run }) {
                     })()}
                   </td>
                   <td className="px-2 py-1.5 text-right font-mono font-bold text-apex-yellow-bright">{t.completed}</td>
-                  <td className="px-2 py-1.5 text-right font-mono">{t.totalMs != null ? formatDuration(t.totalMs) : '—'}</td>
+                  <td className="px-2 py-1.5 text-right font-mono">{t.totalMs != null ? formatTeamMs(t.totalMs) : '—'}</td>
                   <td className="px-2 py-1.5 text-right font-mono text-apex-muted">
-                    {t.gapLaps > 0 ? `−${t.gapLaps} okr.` : t.gapMs > 0 ? `+${formatDuration(t.gapMs)}` : ''}
+                    {t.gapLaps > 0 ? `−${t.gapLaps} okr.` : t.gapMs > 0 ? `+${formatTeamMs(t.gapMs)}` : ''}
                   </td>
                   <td className="px-2 py-1.5 text-right">
                     <Button variant="outline" size="sm" className="whitespace-nowrap" onClick={() => setDialog({ teamId: t.teamId })}>
@@ -250,7 +250,7 @@ function LapRow({ lap, members, act, decide, sameLap, maybeMissed }) {
     <div className={cn('py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1', lap.deletedAt && 'opacity-60')}>
       <span className="w-12 font-bold text-apex-muted uppercase shrink-0">{counted && lap.leg != null ? `Okr. ${lap.leg}` : ''}</span>
       <span className={cn('font-mono text-apex-muted', lap.deletedAt && 'line-through')}>{clock(lap.closedAt)}</span>
-      <span className="font-mono min-w-[6rem] shrink-0 whitespace-nowrap text-right">{counted && lap.legMs != null ? formatDuration(lap.legMs) : '—'}</span>
+      <span className="font-mono min-w-[6rem] shrink-0 whitespace-nowrap text-right">{counted && lap.legMs != null ? formatTeamMs(lap.legMs) : '—'}</span>
       <div className="min-w-[9rem] flex-1 basis-40">
         <Select value={lap.participantId ?? ''} onValueChange={v => act.setRunner(lap, v)}>
           <SelectTrigger className="h-7 text-xs" title="Zmień biegacza"><SelectValue placeholder="bez biegacza" /></SelectTrigger>

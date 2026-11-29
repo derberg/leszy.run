@@ -78,10 +78,15 @@ test('rows without a team are ignored; default name comes from surnames', () => 
   assert.equal(teams[0].name, 'Nowak / Kowalska')
 })
 
-test('formatTeamMs', () => {
+test('formatTeamMs shows tenths, cut like every race time (never rounded up)', () => {
   assert.equal(formatTeamMs(null), '—')
-  assert.equal(formatTeamMs(65_000), '1:05')
-  assert.equal(formatTeamMs(3_725_000), '1:02:05')
+  assert.equal(formatTeamMs(65_000), '1:05.0')
+  assert.equal(formatTeamMs(3_725_000), '1:02:05.0')
+  // A relay lap of about 17 s: whole seconds turned 15.98 into 15 and 16.6 into 16.
+  assert.equal(formatTeamMs(15_983), '0:15.9')
+  assert.equal(formatTeamMs(16_640), '0:16.6')
+  assert.equal(formatTeamMs(59_999), '0:59.9')
+  assert.equal(formatTeamMs(0), '0:00.0')
 })
 
 const GUN = '2026-12-06T10:00:00.000Z'

@@ -253,15 +253,20 @@ function defaultTeamName(members) {
   return names.length > 2 ? `${names[0]} i in.` : names.join(' / ')
 }
 
-/** h:mm:ss or m:ss, the format the results tables use. */
+/**
+ * A relay time: h:mm:ss.d or m:ss.d. Laps of a relay in any order last seconds, not minutes,
+ * so whole seconds hid the difference between runners (15.98 s showed as 15, 16.6 s as 16).
+ * Tenths are cut, never rounded up, like every race time.
+ */
 export function formatTeamMs(ms) {
   if (ms == null) return '—'
-  const total = Math.round(ms / 1000)
+  const tenths = Math.floor(ms / 100)
+  const total = Math.floor(tenths / 10)
   const h = Math.floor(total / 3600)
   const m = Math.floor((total % 3600) / 60)
   const s = total % 60
   const pad = (n) => String(n).padStart(2, '0')
-  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
+  return `${h ? `${h}:${pad(m)}` : m}:${pad(s)}.${tenths % 10}`
 }
 
 /**
