@@ -54,3 +54,29 @@ export async function fetchRegistrationTeamIds(supabase, eventId, { timeoutMs = 
     return []
   }
 }
+
+// The captain of each live registration team of the event, { [teamId]: registrationId } (Supabase
+// `teams.captain_registration_id`). The host has no captain of its own: participants carry
+// registration_id, so the admin's team list finds the captain's participant by it. {} without
+// Supabase or on an error; a team made on the host has no captain.
+export async function fetchTeamCaptains(supabase, eventId, { timeoutMs = SUPABASE_TIMEOUT_MS } = {}) {
+  if (!supabase || !UUID_RE.test(String(eventId || ''))) return {}
+  try {
+    const { data, error } = await bounded(
+      supabase.from('teams').select('id, captain_registration_id').eq('event_id', eventId).is('released_at', null),
+      timeoutMs,
+    )
+    if (error) {
+      console.warn(`[teamNames] team captains failed: ${error.message}`)
+      return {}
+    }
+    const captains = {}
+    for (const row of data || []) {
+      if (row?.id && row.captain_registration_id) captains[row.id] = row.captain_registration_id
+    }
+    return captains
+  } catch (err) {
+    console.warn(`[teamNames] team captains failed: ${err.message}`)
+    return {}
+  }
+}

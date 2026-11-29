@@ -328,7 +328,7 @@ export default function EventDetail() {
         </TabsContent>
 
         <TabsContent value="teams">
-          <TeamsTab eventId={id} categories={categories} />
+          <TeamsTab eventId={id} eventName={event.name} categories={categories} />
         </TabsContent>
 
         {/* Ustawienia RFID */}
