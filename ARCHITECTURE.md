@@ -349,7 +349,8 @@ in a relay in any order.
 - **`relay_free`** (any order, a member may run several laps): each lap is a `team_laps` row,
   pushed and pulled like `results`. Only the team's baton tag (`team_batons`, one tag per team)
   closes a lap, only when it was silent for `lap_arrival_silence_seconds` before it and at least
-  `min_finish_seconds` after the team's previous lap. Runner tags never close a lap: they credit it to the member who came in from the
+  `min_finish_seconds` after the team's previous lap; reads below `lap_rssi_cdbm` (when set) are
+  stored but ignored by the lap logic. Runner tags never close a lap: they credit it to the member who came in from the
   course with the baton, or raise a `candidate` lap that never counts until an operator approves
   it. A team without a baton gets only candidates. `categories.team_lap_source` is kept in both
   databases for sync compatibility and is never read.
