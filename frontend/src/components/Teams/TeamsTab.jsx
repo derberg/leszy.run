@@ -22,15 +22,15 @@ export default function TeamsTab({ eventId, eventName, categories }) {
     queryKey: ['participants', eventId],
     queryFn: () => api.participants.list(eventId),
   })
-  const { data: teamNames = {} } = useQuery({
+  const { data: teamNames = {}, isLoading: namesLoading } = useQuery({
     queryKey: ['team-names', eventId],
     queryFn: () => api.participants.teamNames(eventId),
     enabled: relayCats.length > 0,
     staleTime: 60_000,
   })
-  const { data: captains = {} } = useQuery({
+  const { data: captains = {}, isLoading: captainsLoading } = useQuery({
     queryKey: ['team-captains', eventId],
-    queryFn: () => api.participants.teamCaptains(eventId).then(r => r.data ?? r),
+    queryFn: () => api.participants.teamCaptains(eventId),
     enabled: relayCats.length > 0,
     staleTime: 60_000,
   })
@@ -69,7 +69,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
         <p className="text-xs text-terrain-burgundy border border-red-200 bg-red-50 px-3 py-2">{error}</p>
       )}
       <div className="flex justify-end">
-        <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => { if (!printTeamRoster(eventName || '', roster)) setError('Przeglądarka zablokowała nowe okno.') }}>
+        <Button size="sm" variant="outline" className="whitespace-nowrap" disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamRoster(eventName || '', roster) ? null : 'Przeglądarka zablokowała nowe okno.')}>
           <Printer size={13} className="mr-1.5" />Drukuj / PDF
         </Button>
       </div>

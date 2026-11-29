@@ -4,14 +4,14 @@ import assert from 'node:assert/strict'
 import { teamRoster, bibText } from './teamRoster.js'
 import { teamLabels } from './teamGroups.js'
 
-const P = (id, teamId, categoryId, lastName, bibNumber, registrationId = null) =>
-  ({ id, teamId, categoryId, firstName: 'X', lastName, bibNumber, registrationId })
+const P = (id, teamId, categoryId, lastName, bibNumber, registrationId = null, createdAt = '2026-11-01T10:00:00Z') =>
+  ({ id, teamId, categoryId, firstName: 'X', lastName, bibNumber, registrationId, createdAt })
 
-test('numbers teams across categories by label and puts the captain first', () => {
+test('numbers teams across categories in registration order and puts the captain first', () => {
   const cats = [{ id: 'c1' }, { id: 'c2' }]
   const ps = [
     P('a', 't1', 'c1', 'Nowak', 5, 'r1'), P('b', 't1', 'c1', 'Kowal', 3, 'r2'),
-    P('c', 't2', 'c1', 'Adamek', 7, 'r3'),
+    P('c', 't2', 'c1', 'Adamek', 7, 'r3', '2026-10-01T10:00:00Z'),
     P('d', 't3', 'c2', 'Zając', 9),
   ]
   const labels = teamLabels(ps, { t1: 'Renifery', t2: 'Elfy' })
@@ -36,4 +36,18 @@ test('printout escapes names and lists captain and squad', async () => {
   assert.match(html, /Bieg &amp; Co/)
   assert.match(html, /<b>Ala Ł&lt;b&gt;<\/b><br><span class="bib">#4<\/span>/)
   assert.match(html, /Ola Nowak(<br>|<\/td>)/)
+})
+
+test('numbers do not move when names arrive late or a team is added', () => {
+  const cats = [{ id: 'c1' }]
+  const ps = [
+    P('a', 't1', 'c1', 'Zając', 1, null, '2026-11-01T10:00:00Z'),
+    P('b', 't2', 'c1', 'Adamek', 2, null, '2026-11-02T10:00:00Z'),
+  ]
+  const num = (list, names) => Object.fromEntries(teamRoster(cats, list, teamLabels(list, names)).flatMap(r => r.teams).map(t => [t.teamId, t.number]))
+  const offline = num(ps, {})
+  assert.deepEqual(offline, { t1: 1, t2: 2 })
+  assert.deepEqual(num(ps, { t1: 'Zebry', t2: 'Antylopy' }), offline)
+  const added = [...ps, P('c', 't0', 'c1', 'Aaa', 3, null, '2026-11-03T10:00:00Z')]
+  assert.deepEqual(num(added, {}), { ...offline, t0: 3 })
 })
