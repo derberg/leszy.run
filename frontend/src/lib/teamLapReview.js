@@ -61,3 +61,17 @@ export function needsDecision(l, possiblyMissed = new Set()) {
   return live(l) && (l.status === 'candidate'
     || (l.status === 'counted' && !l.reviewedAt && (!l.participantId || possiblyMissed.has(l.id))))
 }
+
+/**
+ * The laps the panel lists: removed ones („odrzucone”) only when the operator asked to see them.
+ * Every removed lap stays a row (a DELETE would not reach the other hosts), so after a
+ * correction they outnumber the live ones.
+ */
+export function shownLaps(laps, showRemoved = false) {
+  return showRemoved ? laps : laps.filter(live)
+}
+
+/** Every team's laps in one list, the newest first („Strumień”). */
+export function lapStream(laps) {
+  return [...laps].sort((a, b) => new Date(b.closedAt) - new Date(a.closedAt))
+}

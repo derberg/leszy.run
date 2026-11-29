@@ -53,3 +53,21 @@ test('a possibly missed lap waits for a decision until it is approved', () => {
   assert.equal(needsDecision(lap('n', 10 * min, { participantId: null })), true)
   assert.equal(needsDecision(lap('k', null, { status: 'candidate' })), true)
 })
+
+test('shownLaps hides removed laps unless asked for them', async () => {
+  const { shownLaps } = await import('./teamLapReview.js')
+  const laps = [{ id: 'a' }, { id: 'b', deletedAt: '2026-11-27T15:47:20Z' }]
+  assert.deepEqual(shownLaps(laps).map(l => l.id), ['a'])
+  assert.deepEqual(shownLaps(laps, true).map(l => l.id), ['a', 'b'])
+})
+
+test('lapStream lists every team together, the newest lap first', async () => {
+  const { lapStream } = await import('./teamLapReview.js')
+  const laps = [
+    { id: 'a', teamId: 'T1', closedAt: '2026-11-27T15:47:20Z' },
+    { id: 'b', teamId: 'T2', closedAt: '2026-11-27T15:47:40Z' },
+    { id: 'c', teamId: 'T1', closedAt: '2026-11-27T15:47:30Z' },
+  ]
+  assert.deepEqual(lapStream(laps).map(l => l.id), ['b', 'c', 'a'])
+  assert.deepEqual(laps.map(l => l.id), ['a', 'b', 'c'], 'the input is not reordered')
+})

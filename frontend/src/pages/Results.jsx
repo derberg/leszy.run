@@ -511,6 +511,7 @@ export default function Results() {
 
   useWsEvent('result:update', () => qc.invalidateQueries({ queryKey: ['event-results', id] }))
   useWsEvent('race:update', () => qc.invalidateQueries({ queryKey: ['event-results', id] }))
+  const individual = categories.filter(c => c.teamMode !== 'relay_free')
 
   return (
     <div className="h-full flex flex-col">
@@ -526,9 +527,13 @@ export default function Results() {
         return run ? <TeamLapsPanel key={c.id} category={c} run={run} /> : null
       })}
 
-      <div className="flex-1 min-h-0">
-        <RaceOverview eventId={id} categories={categories} />
-      </div>
+      {/* A relay-in-any-order runner never gets a start or a finish of their own, so the overview
+          would list every one as DNS; the laps panel above is that category's view. */}
+      {individual.length > 0 && (
+        <div className="flex-1 min-h-0">
+          <RaceOverview eventId={id} categories={individual} />
+        </div>
+      )}
     </div>
   )
 }

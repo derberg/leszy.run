@@ -10,7 +10,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '../ui/card.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx'
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { sameLapNeighbours, needsDecision, possiblyMissedLaps, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
+import { sameLapNeighbours, needsDecision, possiblyMissedLaps, shownLaps, lapStream, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
 
 // Relay in any order: the teams' laps live, and the operator's corrections (add a lap the
 // chip missed, move one to the teammate who ran it, fix its time, remove a false one).
@@ -49,7 +49,10 @@ export default function TeamLapsPanel({ category, run }) {
   const [open, setOpen] = useState(() => new Set())
   const [dialog, setDialog] = useState(null) // { teamId, lap? }
   const [error, setError] = useState('')
-  const [byRunner, setByRunner] = useState(false)
+  // teams: laps under each team, runners: the same grouped by runner, stream: every team's laps
+  // in one list, the newest first.
+  const [view, setView] = useState('teams')
+  const [showRemoved, setShowRemoved] = useState(false)
   const [confirm, setConfirm] = useState(null) // { title, lines, actions: [{ label, run }] }
 
   const done = () => { setError(''); qc.invalidateQueries({ queryKey: key }) }
@@ -65,7 +68,10 @@ export default function TeamLapsPanel({ category, run }) {
   const membersOf = (teamId) => results.filter(r => r.participant.teamId === teamId).map(r => r.participant)
   const legOf = new Map()
   for (const t of teams) for (const m of t.members) legOf.set(m.lapId, m)
-  const rowsOf = (teamId) => laps
+  const listed = shownLaps(laps, showRemoved)
+  const removedCount = laps.length - laps.filter(l => !l.deletedAt).length
+  const withLeg = (l) => ({ ...l, leg: legOf.get(l.id)?.leg, legMs: legOf.get(l.id)?.legMs })
+  const rowsOf = (teamId) => listed
     .filter(l => l.teamId === teamId)
     .map(l => ({ ...l, leg: legOf.get(l.id)?.leg, legMs: legOf.get(l.id)?.legMs }))
     .sort((a, b) => new Date(a.closedAt) - new Date(b.closedAt))
@@ -117,11 +123,23 @@ export default function TeamLapsPanel({ category, run }) {
   return (
     <Card className="mb-4">
       <CardHeader className="py-2.5">
-        <CardTitle className="text-sm flex items-center justify-between gap-2">
+        <CardTitle className="text-sm flex flex-wrap items-center justify-between gap-2">
           <span className="truncate">{category.name} · okrążenia drużyn</span>
-          <Button variant="outline" size="sm" className="whitespace-nowrap shrink-0" onClick={() => setByRunner(v => !v)}>
-            {byRunner ? 'Według czasu' : 'Według biegaczy'}
-          </Button>
+          <span className="flex flex-wrap items-center gap-1.5">
+            {removedCount > 0 && (
+              <Button variant="outline" size="sm" className={cn('whitespace-nowrap', showRemoved && 'border-apex-yellow text-apex-yellow')}
+                aria-pressed={showRemoved} onClick={() => setShowRemoved(v => !v)}>
+                Odrzucone ({removedCount})
+              </Button>
+            )}
+            {VIEWS.map(([id, label]) => (
+              <Button key={id} variant="outline" size="sm" aria-pressed={view === id}
+                className={cn('whitespace-nowrap', view === id && 'border-apex-yellow text-apex-yellow')}
+                onClick={() => setView(id)}>
+                {label}
+              </Button>
+            ))}
+          </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="p-0">
@@ -153,13 +171,15 @@ export default function TeamLapsPanel({ category, run }) {
           </thead>
           <tbody className="divide-y divide-apex-border">
             {teams.map(t => {
-              const isOpen = open.has(t.teamId)
+              const isOpen = view !== 'stream' && open.has(t.teamId)
               return [
                 <tr key={t.teamId} className="hover:bg-apex-surface-2">
                   <td className="px-2 py-1.5">
-                    <button type="button" onClick={() => toggle(t.teamId)} className="text-apex-muted hover:text-apex-text" aria-expanded={isOpen}>
-                      {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    </button>
+                    {view !== 'stream' && (
+                      <button type="button" onClick={() => toggle(t.teamId)} className="text-apex-muted hover:text-apex-text" aria-expanded={isOpen}>
+                        {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      </button>
+                    )}
                   </td>
                   <td className="px-2 py-1.5 font-display text-lg text-apex-yellow">{t.position ?? '—'}</td>
                   <td className="px-2 py-1.5">
@@ -184,7 +204,7 @@ export default function TeamLapsPanel({ category, run }) {
                   <tr key={`${t.teamId}-laps`} className="bg-apex-surface-2">
                     <td></td>
                     <td colSpan={6} className="px-2 py-2">
-                      <LapList rows={rowsOf(t.teamId)} members={membersOf(t.teamId)} byRunner={byRunner} act={act} sameLap={sameLap} maybeMissed={maybeMissed} />
+                      <LapList rows={rowsOf(t.teamId)} members={membersOf(t.teamId)} byRunner={view === 'runners'} act={act} sameLap={sameLap} maybeMissed={maybeMissed} />
                     </td>
                   </tr>
                 ),
@@ -192,6 +212,14 @@ export default function TeamLapsPanel({ category, run }) {
             })}
           </tbody>
         </table>
+        {view === 'stream' && (
+          <div className="border-t border-apex-border px-2 py-1 text-xs divide-y divide-apex-border">
+            {listed.length === 0 && <div className="py-2 text-xs text-apex-muted">—</div>}
+            {lapStream(listed).map(l => (
+              <LapRow key={l.id} lap={withLeg(l)} team={teamLabel(l.teamId)} members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />
+            ))}
+          </div>
+        )}
       </CardContent>
 
       {dialog && (
@@ -211,6 +239,7 @@ export default function TeamLapsPanel({ category, run }) {
   )
 }
 
+const VIEWS = [['teams', 'Drużyny'], ['runners', 'Biegacze'], ['stream', 'Strumień']]
 const SOURCE = { baton: 'pałka', chip: 'chip', manual: 'ręcznie' }
 const stateOf = (l) => l.deletedAt ? 'odrzucone' : l.status === 'candidate' ? 'kandydat' : l.reviewedAt ? 'zatwierdzone' : 'liczone'
 const STATE_CLASS = {
@@ -242,12 +271,13 @@ function LapList({ rows, members, byRunner, act, sameLap, maybeMissed }) {
   )
 }
 
-function LapRow({ lap, members, act, decide, sameLap, maybeMissed }) {
+function LapRow({ lap, team, members, act, decide, sameLap, maybeMissed }) {
   const state = stateOf(lap)
   const counted = lap.status === 'counted' && !lap.deletedAt
   const iconBtn = 'text-apex-muted hover:text-apex-text'
   return (
     <div className={cn('py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1', lap.deletedAt && 'opacity-60')}>
+      {team != null && <span className="w-36 truncate text-apex-text-bright shrink-0" title={team}>{team}</span>}
       <span className="w-12 font-bold text-apex-muted uppercase shrink-0">{counted && lap.leg != null ? `Okr. ${lap.leg}` : ''}</span>
       <span className={cn('font-mono text-apex-muted', lap.deletedAt && 'line-through')}>{clock(lap.closedAt)}</span>
       <span className="font-mono min-w-[6rem] shrink-0 whitespace-nowrap text-right">{counted && lap.legMs != null ? formatTeamMs(lap.legMs) : '—'}</span>
