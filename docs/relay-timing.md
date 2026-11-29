@@ -203,7 +203,8 @@ Before the day:
    below the time a runner spends out of range on one lap; „Próg okrążenia (cdBm)”
    (`lap_rssi_cdbm`, off by default) around -7200, so a baton leaving the gate is not heard for
    metres. Check it in the test at real pace (4): with it set, the baton comes back as a lap every
-   time.
+   time. Set every one of these before the gun: the detector reads them when the race starts, and
+   a change made during the race applies only after a restart.
 3. One tag per baton, fixed at the top end of the baton (a hand around the tag absorbs the
    signal). Assign each in the Zespoły tab; check that no team shows „brak pałki” or a tag clash.
    Every runner keeps their own bib tag, assigned and in their team: without it their laps come

@@ -2,7 +2,7 @@ import { eq, and, isNotNull, sql, inArray } from 'drizzle-orm'
 import { checkins, gateCrossings, gateEvents, results, teamLaps } from '../db/schema.js'
 import { recalcPositions } from '../lib/positions.js'
 import {
-  BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS,
+  BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, ATTRIBUTION_TIE_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS,
   CANDIDATE_WINDOW_MS, noteRead, rememberBurst, attributeLap, isCandidate, batonTeamMap,
 } from './batonRelay.js'
 
@@ -157,6 +157,7 @@ export class CrossingDetector {
       burstGapMs: BURST_GAP_MS,
       attributionBeforeMs: ATTRIBUTION_BEFORE_MS,
       attributionAfterMs: ATTRIBUTION_AFTER_MS,
+      attributionTieMs: ATTRIBUTION_TIE_MS,
       batonGoneMinMs: BATON_GONE_MIN_MS,
       batonPassMaxMs: BATON_PASS_MAX_MS,
       candidateWindowMs: CANDIDATE_WINDOW_MS,
@@ -831,7 +832,7 @@ export class CrossingDetector {
     const prevSeen = fr.lastSeen.get(event.epc)
     fr.lastSeen.set(event.epc, at.getTime())
     if (team.done) return
-    const { attributionBeforeMs, attributionAfterMs, batonGoneMinMs, batonPassMaxMs } = this.batonWindows
+    const { attributionBeforeMs, attributionAfterMs, attributionTieMs, batonGoneMinMs, batonPassMaxMs } = this.batonWindows
     const goneWindowMs = Math.max((race.config.goneWindowSeconds ?? 3) * 1000, batonGoneMinMs)
 
     const close = () => {
@@ -861,7 +862,7 @@ export class CrossingDetector {
       team.lastBoundary = pass.peakTime
       if (team.laps >= team.target) team.done = true
       team.lapTimes.push(pass.peakTime.getTime())
-      const participantId = attributeLap(fr.burstHistory, fr.membersOf.get(teamId) ?? [], pass.firstReadMs, { beforeMs: attributionBeforeMs, afterMs: attributionAfterMs })
+      const participantId = attributeLap(fr.burstHistory, fr.membersOf.get(teamId) ?? [], pass.firstReadMs, { beforeMs: attributionBeforeMs, afterMs: attributionAfterMs, tieMs: attributionTieMs })
       return this.#recordLap({ raceRunId, teamId, lapNumber: team.laps, participantId, closedAt: pass.peakTime, lapMs, peakRssi: pass.peakRssi, source: 'baton' })
     }
 
