@@ -166,6 +166,7 @@ approves. The Zespoły tab shows „brak pałki” for it, and Sterowanie „Bra
 | The baton's read is missed and the runner who brought it **stays in the exchange zone while a teammate runs the next lap** | no candidate (their reads run into the next baton lap); the missed lap is folded into the next one, which is about twice as long | the lap is marked „możliwe pominięte okrążenie” (longer than 1.7× the team's median, from 3 counted laps); add the missing lap with „+ Okrążenie” |
 | A teammate steps into range less than 7 s before the baton is first heard | two members qualify; the one closer to the baton gets the lap, or nobody when both are within 1 s of each other | check the runner; pick one in „Do decyzji” |
 | A teammate who is not running walks out of range and back near the gate | they come back „from the course” and can arrive with the baton: on 2026-11-27 this credited 1 of 37 laps to the wrong runner and left 3 without one | only the waiting runner and the arriving runner stand at the line (checklist 6) |
+| With „Próg okrążenia” set, a baton lies a few metres from the antenna, heard only below the threshold (a team that stopped, a runner waiting for a missing teammate) | it counts as away, and an occasional stronger read opens a lap about every `min_finish_seconds` | baton well out of range (checklist 6); remove the lap „bez biegacza” in „Do decyzji” |
 | A runner leaving with the baton is read weakly for a few metres | with no lap threshold the reads break the baton's silence and its next pass closes no lap (7 of 37 laps lost on 2026-11-27) | set „Próg okrążenia” (checklist 2) |
 | The carrier's tag is first heard more than 7 s before or 5 s after the baton (a tag shielded by the body, a baton carried low) | nobody qualifies, the lap has no runner | pick the runner in „Do decyzji” |
 | A family team with very different paces | a child's lap can trip the 1.7× flag | „Zatwierdź” |
@@ -217,7 +218,16 @@ At the venue:
 5. The antenna on the start/exchange line; the gun is fired on that line.
 6. Only the waiting runner and the arriving runner stand at the line. The next runner is at the
    line at least 10 s before the baton arrives. Nobody else from the team walks in and out of the
-   antenna's range: a teammate coming back into range together with the baton can take the lap. The arriving runner may stay in the exchange zone
+   antenna's range: a teammate coming back into range together with the baton can take the lap.
+   With „Próg okrążenia” set, a baton lying a few metres from the antenna (heard only weakly)
+   counts as away, and its occasional stronger read can open a lap about every
+   `min_finish_seconds`: a team that stopped running puts its baton well out of range (more than
+   about 6 m), and so does a runner waiting for a missing teammate. Such a lap has no runner and
+   shows in „Do decyzji”; remove it there. Every real baton pass in the 2026-11-22 and
+   2026-11-27 tests peaked at −6300 or stronger, so on an event with relay categories only,
+   `confirm_rssi_cdbm` around −6800 drops such passes too (it also drops a real pass whose
+   peak stays weaker, for example a hand over the tag; that lap's runner then raises a
+   candidate). The arriving runner may stay in the exchange zone
    to wait for a later turn, or leaves when another teammate comes to wait. Spare batons and spare
    tags stay well out of range (more than about 6 m).
 

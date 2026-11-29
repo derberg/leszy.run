@@ -1672,7 +1672,7 @@ function RfidSettings({ event, hasFreeRelay, onSave, saving }) {
               <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-1 block">Cisza przed okrążeniem (sekundy)</span>
               <Input type="number" step="1" min="1" max="600" value={form.lapArrivalSilenceSeconds} onChange={e => set('lapArrivalSilenceSeconds', parseInt(e.target.value))} disabled={!hasFreeRelay} className={`max-w-32 ${!hasFreeRelay ? 'opacity-40 pointer-events-none' : ''}`} />
               <p className="text-xs text-apex-muted mt-1">
-                Domyślnie: 15. Przejście pałki zamyka okrążenie drużyny tylko wtedy, gdy pałka nie była słyszana przez tyle sekund, czyli wróciła z trasy. Okrążenie dostaje zawodnik, który wrócił z trasy razem z pałką; zmiennik czekający przy bramce był słyszany wcześniej, więc go nie dostanie. Ustaw poniżej czasu, przez który pałka jest poza zasięgiem anten na jednym okrążeniu (pętla 400 m: około 10–15 s).
+                Domyślnie: 15. Przejście pałki zamyka okrążenie drużyny tylko wtedy, gdy pałka nie była słyszana przez tyle sekund, czyli wróciła z trasy. Okrążenie dostaje zawodnik, który wrócił z trasy razem z pałką; zmiennik czekający przy bramce był słyszany wcześniej, więc go nie dostanie. Ustaw poniżej czasu, przez który pałka jest poza zasięgiem anten na jednym okrążeniu (pętla 400 m: do około 30 s).
               </p>
             </label>
             <label className={`block ${!hasFreeRelay ? 'opacity-60' : ''}`}>
