@@ -7,6 +7,7 @@ import { cn } from '../../lib/utils.js'
 import { Button } from '../ui/button.jsx'
 import { Input } from '../ui/input.jsx'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card.jsx'
+import { Tooltip } from '../ui/tooltip.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx'
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
@@ -127,17 +128,17 @@ export default function TeamLapsPanel({ category, run }) {
           <span className="truncate">{category.name} · okrążenia drużyn</span>
           <span className="flex flex-wrap items-center gap-1.5">
             {removedCount > 0 && (
-              <Button variant="outline" size="sm" className={cn('whitespace-nowrap', showRemoved && 'border-apex-yellow text-apex-yellow')}
+              <Tip text={TIPS.removedButton}><span><Button variant="outline" size="sm" className={cn('whitespace-nowrap', showRemoved && 'border-apex-yellow text-apex-yellow')}
                 aria-pressed={showRemoved} onClick={() => setShowRemoved(v => !v)}>
                 Odrzucone ({removedCount})
-              </Button>
+              </Button></span></Tip>
             )}
-            {VIEWS.map(([id, label]) => (
-              <Button key={id} variant="outline" size="sm" aria-pressed={view === id}
+            {VIEWS.map(([id, label, tip]) => (
+              <Tip key={id} text={tip}><span><Button variant="outline" size="sm" aria-pressed={view === id}
                 className={cn('whitespace-nowrap', view === id && 'border-apex-yellow text-apex-yellow')}
                 onClick={() => setView(id)}>
                 {label}
-              </Button>
+              </Button></span></Tip>
             ))}
           </span>
         </CardTitle>
@@ -163,9 +164,9 @@ export default function TeamLapsPanel({ category, run }) {
               <th className="text-left px-2 py-2 w-8"></th>
               <th className="text-left px-2 py-2 w-10">Poz.</th>
               <th className="text-left px-2 py-2">Drużyna</th>
-              <th className="text-right px-2 py-2 w-16">Okr.</th>
-              <th className="text-right px-2 py-2 w-24">Ostatnie</th>
-              <th className="text-right px-2 py-2 w-24">Strata</th>
+              <th className="text-right px-2 py-2 w-16"><Tip text={TIPS.laps}><span className="cursor-help">Okr.</span></Tip></th>
+              <th className="text-right px-2 py-2 w-24"><Tip text={TIPS.last}><span className="cursor-help">Ostatnie</span></Tip></th>
+              <th className="text-right px-2 py-2 w-24"><Tip text={TIPS.gap}><span className="cursor-help">Strata</span></Tip></th>
               <th className="px-2 py-2 w-28"></th>
             </tr>
           </thead>
@@ -239,7 +240,35 @@ export default function TeamLapsPanel({ category, run }) {
   )
 }
 
-const VIEWS = [['teams', 'Drużyny'], ['runners', 'Biegacze'], ['stream', 'Strumień']]
+const VIEWS = [
+  ['teams', 'Drużyny', 'Okrążenia pod każdą drużyną. Rozwiń drużynę strzałką.'],
+  ['runners', 'Biegacze', 'Okrążenia drużyny pogrupowane według zawodników.'],
+  ['stream', 'Strumień', 'Wszystkie okrążenia wszystkich drużyn w jednej liście, najnowsze na górze.'],
+]
+const TIPS = {
+  laps: 'Okrążenia drużyny, które liczą się do wyniku.',
+  last: 'Czas od strzału do ostatniego zaliczonego okrążenia.',
+  gap: 'Ile drużyna traci do lidera: okrążenia, a przy tej samej liczbie okrążeń czas.',
+  removedButton: 'Pokaż okrążenia, które nie liczą się do wyniku: usunięte ręcznie albo zastąpione poprawką.',
+  peak: 'Najsilniejszy odczyt w tym przejściu. Prawdziwe przejście pod anteną to zwykle −30…−63 dBm; słabszy szczyt jest podejrzany, np. pałka leżąca kilka metrów od anteny.',
+  sameLap: 'Inne okrążenie tej drużyny jest bardzo blisko w czasie. To prawdopodobnie jedno okrążenie: zalicz jedno, odrzuć drugie.',
+  missed: 'To okrążenie trwało ponad 1,7 raza dłużej niż zwykle w tej drużynie. Mogło połknąć okrążenie, którego pałka nie wykryto: dodaj brakujące „+ Okrążenie” albo zatwierdź, jeśli było naprawdę takie długie.',
+}
+const SOURCE_TIPS = {
+  baton: 'Policzone automatycznie z przejścia pałki pod anteną.',
+  chip: 'Wykryte z numeru zawodnika, bez pałki.',
+  manual: 'Dodane ręcznie w panelu.',
+}
+const STATE_TIPS = {
+  liczone: 'Liczy się do wyniku drużyny.',
+  zatwierdzone: 'Liczy się do wyniku, a operator je sprawdził.',
+  kandydat: 'Możliwe okrążenie: zawodnik przebiegł pod anteną, ale pałki nie wykryto. Nie liczy się, dopóki nie klikniesz „Zalicz”.',
+  odrzucone: 'Nie liczy się do wyniku. Usunięte ręcznie albo zastąpione poprawionym okrążeniem. Wiersz zostaje, bo usunięcie nie dotarłoby do innych komputerów; „Przywróć” znowu wlicza je do wyniku.',
+}
+
+function Tip({ text, children }) {
+  return <Tooltip content={<div className="max-w-72 font-normal normal-case tracking-normal text-apex-text">{text}</div>}>{children}</Tooltip>
+}
 const SOURCE = { baton: 'pałka', chip: 'chip', manual: 'ręcznie' }
 const stateOf = (l) => l.deletedAt ? 'odrzucone' : l.status === 'candidate' ? 'kandydat' : l.reviewedAt ? 'zatwierdzone' : 'liczone'
 const STATE_CLASS = {
@@ -289,11 +318,11 @@ function LapRow({ lap, team, members, act, decide, sameLap, maybeMissed }) {
           </SelectContent>
         </Select>
       </div>
-      <span className="text-apex-muted whitespace-nowrap">{SOURCE[lap.source] ?? lap.source}</span>
-      <span className="font-mono text-apex-muted whitespace-nowrap">{lap.peakRssiCdbm != null ? `${(lap.peakRssiCdbm / 100).toFixed(1)} dBm` : ''}</span>
-      <span className={cn('border px-1.5 py-0.5 uppercase tracking-wider text-[10px] whitespace-nowrap', STATE_CLASS[state])}>{state}</span>
-      {sameLap && <span className="text-apex-yellow whitespace-nowrap">to samo okrążenie?</span>}
-      {maybeMissed && <span className="text-apex-yellow whitespace-nowrap">możliwe pominięte okrążenie</span>}
+      <Tip text={SOURCE_TIPS[lap.source] ?? ''}><span className="text-apex-muted whitespace-nowrap cursor-help">{SOURCE[lap.source] ?? lap.source}</span></Tip>
+      {lap.peakRssiCdbm != null && <Tip text={TIPS.peak}><span className="font-mono text-apex-muted whitespace-nowrap cursor-help">{`${(lap.peakRssiCdbm / 100).toFixed(1)} dBm`}</span></Tip>}
+      <Tip text={STATE_TIPS[state]}><span className={cn('border px-1.5 py-0.5 uppercase tracking-wider text-[10px] whitespace-nowrap cursor-help', STATE_CLASS[state])}>{state}</span></Tip>
+      {sameLap && <Tip text={TIPS.sameLap}><span className="text-apex-yellow whitespace-nowrap cursor-help">to samo okrążenie?</span></Tip>}
+      {maybeMissed && <Tip text={TIPS.missed}><span className="text-apex-yellow whitespace-nowrap cursor-help">możliwe pominięte okrążenie</span></Tip>}
       <span className="ml-auto flex items-center gap-1.5 whitespace-nowrap">
         {lap.status === 'candidate' && !lap.deletedAt && (
           <Button variant="outline" size="sm" className="whitespace-nowrap" onClick={() => act.count(lap)}>Zalicz</Button>

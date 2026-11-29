@@ -190,6 +190,8 @@ approves. The Zespoły tab shows „brak pałki” for it, and Sterowanie „Bra
   same grouped per runner) and „Strumień” (every team's laps in one list, the newest first).
 - **Removed laps are hidden** until „Odrzucone (N)” is pressed; a correction leaves every replaced
   lap as a removed row, so they would otherwise outnumber the live ones.
+- Every state, source, peak, flag, column and button of the panel has a hover tooltip
+  (`STATE_TIPS`, `SOURCE_TIPS`, `TIPS` in `TeamLapsPanel.jsx`) saying what it means.
 - **„Przegląd trasy” is not shown for a relay-in-any-order category**: its runners never get a
   start or a finish of their own, so it listed every one of them as DNS.
 
