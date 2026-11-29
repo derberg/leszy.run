@@ -440,6 +440,7 @@ export class CrossingDetector {
         if (!batonTeamId) continue
         if (event.rssiCdbm < (race.config.rssiThreshold ?? DEFAULT_RSSI_THRESHOLD)) continue
         this.#persistGateEvent(raceRunId, event)
+        if (belowLapBar(race, event)) continue
         this.#trackBatonLap({ event, now, raceRunId, teamId: batonTeamId, race, confirmRssi: confirmRssiOf(race.config) })
         continue
       }
@@ -499,6 +500,7 @@ export class CrossingDetector {
       // and raise candidates.
       const freeTeamId = race.freeRelay?.teamOf.get(participantId)
       if (freeTeamId) {
+        if (belowLapBar(race, event)) continue
         this.#trackRunnerInBatonRace({ event, raceRunId, participantId, teamId: freeTeamId, race })
         continue
       }
@@ -1043,6 +1045,17 @@ export class CrossingDetector {
 }
 
 // A missing value means the default, which is no bar.
+// Relay in any order: a read weaker than the event's lap threshold (`lap_rssi_cdbm`, NULL = off)
+// is stored in gate_events and broadcast like any read, and otherwise ignored by the lap logic: it
+// neither breaks a baton's or a runner's arrival silence nor joins a pass or a burst. A runner
+// leaving with the baton is read for a few metres at -75 to -81 dBm, and on 2026-11-27 those reads
+// broke the baton's arrival silence, so 7 of 37 laps were never counted
+// (test/crossingDetectorBatonReplay1127.test.js).
+function belowLapBar(race, event) {
+  const bar = race.config.lapRssiCdbm
+  return bar != null && event.rssiCdbm < bar
+}
+
 function confirmRssiOf(config) {
   if (!config || config.confirmRssiCdbm === undefined) return DEFAULT_CONFIRM_RSSI
   return config.confirmRssiCdbm

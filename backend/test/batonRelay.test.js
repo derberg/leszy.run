@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS, CANDIDATE_WINDOW_MS,
+  BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, ATTRIBUTION_TIE_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS, CANDIDATE_WINDOW_MS,
   BURST_HISTORY_MS, noteRead, rememberBurst, attributeLap, isCandidate, batonTeamMap,
 } from '../src/mqtt/batonRelay.js'
 
@@ -11,6 +11,7 @@ test('the window values are the ones checked against the 2026-11-22 desk test', 
   assert.equal(BURST_GAP_MS, 5000)
   assert.equal(ATTRIBUTION_BEFORE_MS, 7000)
   assert.equal(ATTRIBUTION_AFTER_MS, 5000)
+  assert.equal(ATTRIBUTION_TIE_MS, 1000)
   assert.equal(BATON_GONE_MIN_MS, 5000)
   assert.equal(BATON_PASS_MAX_MS, 30_000)
   assert.equal(CANDIDATE_WINDOW_MS, 10_000)
@@ -55,13 +56,34 @@ test('attributeLap: the incoming runner, not the teammate read continuously at t
   assert.equal(attributeLap(bursts, ['p1', 'p2', 'p3'], T), 'p1')
 })
 
-test('attributeLap: two members arriving together leave the lap without a runner', () => {
+test('attributeLap: of two members arriving, the one who came in closest to the baton', () => {
   const T = 600_000
   const bursts = new Map([
     ['p1', { start: T - 3000, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
-    ['p2', { start: T - 1000, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
+    ['p2', { start: T + 500, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
   ])
-  assert.equal(attributeLap(bursts, ['p1', 'p2'], T), null)
+  assert.equal(attributeLap(bursts, ['p1', 'p2'], T), 'p2')
+})
+
+test('attributeLap: two members arriving less than ATTRIBUTION_TIE_MS apart in closeness leave the lap without a runner', () => {
+  const T = 600_000
+  const at = (o1, o2) => new Map([
+    ['p1', { start: T + o1, lastSeen: T + 3000, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
+    ['p2', { start: T + o2, lastSeen: T + 3000, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
+  ])
+  assert.equal(attributeLap(at(-300, 500), ['p1', 'p2'], T), null)
+  assert.equal(attributeLap(at(-500, 500), ['p1', 'p2'], T), null, 'equally close')
+  assert.equal(attributeLap(at(-500, 1500), ['p1', 'p2'], T), 'p1', 'exactly ATTRIBUTION_TIE_MS further')
+  assert.equal(attributeLap(at(-500, 1000), ['p1', 'p2'], T, { tieMs: 400 }), 'p1', 'the margin can be passed in')
+})
+
+test('attributeLap 2026-11-27, Renifery lap 4: #8 walking about the gate 0.3 s before the baton, #5 carrying it 0.5 s after → the operator decides', () => {
+  const T = 71_389
+  const bursts = new Map([
+    ['r8', { start: T - 300, lastSeen: T + 400, peakRssi: -7150, peakAt: T, fromCourse: true, candidateDone: false }],
+    ['r5', { start: T + 500, lastSeen: T + 7300, peakRssi: -3400, peakAt: T + 2000, fromCourse: true, candidateDone: false }],
+  ])
+  assert.equal(attributeLap(bursts, ['r5', 'r8'], T), null)
 })
 
 test('attributeLap: nobody arrived (or only a burst that did not come from the course) → no runner', () => {
