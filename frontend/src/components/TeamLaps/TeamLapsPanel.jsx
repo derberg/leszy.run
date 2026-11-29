@@ -71,6 +71,8 @@ export default function TeamLapsPanel({ category, run }) {
   for (const t of teams) for (const m of t.members) legOf.set(m.lapId, m)
   const listed = shownLaps(laps, showRemoved)
   const removedCount = laps.length - laps.filter(l => !l.deletedAt).length
+  // With nothing removed the button is gone, so the toggle must not stay on unseen.
+  if (showRemoved && removedCount === 0) setShowRemoved(false)
   const withLeg = (l) => ({ ...l, leg: legOf.get(l.id)?.leg, legMs: legOf.get(l.id)?.legMs })
   const rowsOf = (teamId) => listed
     .filter(l => l.teamId === teamId)
@@ -249,21 +251,21 @@ const TIPS = {
   laps: 'Okrążenia drużyny, które liczą się do wyniku.',
   last: 'Czas od strzału do ostatniego zaliczonego okrążenia.',
   gap: 'Ile drużyna traci do lidera: okrążenia, a przy tej samej liczbie okrążeń czas.',
-  removedButton: 'Pokaż okrążenia, które nie liczą się do wyniku: usunięte ręcznie albo zastąpione poprawką.',
+  removedButton: 'Pokaż okrążenia odrzucone przyciskiem „Odrzuć”. Nie liczą się do wyniku.',
   peak: 'Najsilniejszy odczyt w tym przejściu. Prawdziwe przejście pod anteną to zwykle −30…−63 dBm; słabszy szczyt jest podejrzany, np. pałka leżąca kilka metrów od anteny.',
   sameLap: 'Inne okrążenie tej drużyny jest bardzo blisko w czasie. To prawdopodobnie jedno okrążenie: zalicz jedno, odrzuć drugie.',
-  missed: 'To okrążenie trwało ponad 1,7 raza dłużej niż zwykle w tej drużynie. Mogło połknąć okrążenie, którego pałka nie wykryto: dodaj brakujące „+ Okrążenie” albo zatwierdź, jeśli było naprawdę takie długie.',
+  missed: 'To okrążenie trwało ponad 1,7 raza dłużej niż zwykle w tej drużynie. Mogło połknąć okrążenie, którego pałki nie wykryto: dodaj brakujące „+ Okrążenie” albo zatwierdź, jeśli było naprawdę takie długie.',
 }
 const SOURCE_TIPS = {
   baton: 'Policzone automatycznie z przejścia pałki pod anteną.',
-  chip: 'Wykryte z numeru zawodnika, bez pałki.',
+  chip: 'Wykryte z chipa zawodnika, bez pałki.',
   manual: 'Dodane ręcznie w panelu.',
 }
 const STATE_TIPS = {
   liczone: 'Liczy się do wyniku drużyny.',
   zatwierdzone: 'Liczy się do wyniku, a operator je sprawdził.',
   kandydat: 'Możliwe okrążenie: zawodnik przebiegł pod anteną, ale pałki nie wykryto. Nie liczy się, dopóki nie klikniesz „Zalicz”.',
-  odrzucone: 'Nie liczy się do wyniku. Usunięte ręcznie albo zastąpione poprawionym okrążeniem. Wiersz zostaje, bo usunięcie nie dotarłoby do innych komputerów; „Przywróć” znowu wlicza je do wyniku.',
+  odrzucone: 'Nie liczy się do wyniku: ktoś kliknął przy nim „Odrzuć”. Wiersz zostaje, bo usunięcie nie dotarłoby do innych komputerów; „Przywróć” znowu wlicza je do wyniku.',
 }
 
 function Tip({ text, children }) {

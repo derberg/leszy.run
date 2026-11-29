@@ -512,6 +512,8 @@ export default function Results() {
   useWsEvent('result:update', () => qc.invalidateQueries({ queryKey: ['event-results', id] }))
   useWsEvent('race:update', () => qc.invalidateQueries({ queryKey: ['event-results', id] }))
   const individual = categories.filter(c => c.teamMode !== 'relay_free')
+  const relay = categories.filter(c => c.teamMode === 'relay_free')
+  const [relayStatuses, setRelayStatuses] = useState(false)
 
   return (
     <div className="h-full flex flex-col">
@@ -528,7 +530,22 @@ export default function Results() {
       })}
 
       {/* A relay-in-any-order runner never gets a start or a finish of their own, so the overview
-          would list every one as DNS; the laps panel above is that category's view. */}
+          would list every one as DNS; the laps panel above is that category's view. Its Status
+          column is still the only place to mark a relay runner DSQ or DNF, which decides the
+          team's status (computeTeamResults), so it stays one click away. */}
+      {relay.length > 0 && (
+        <div className="mb-4 shrink-0">
+          <Button variant="outline" size="sm" className="whitespace-nowrap" aria-expanded={relayStatuses}
+            onClick={() => setRelayStatuses(v => !v)}>
+            {relayStatuses ? 'Ukryj statusy zawodników sztafety' : 'Statusy zawodników sztafety (DSQ, DNF)'}
+          </Button>
+          {relayStatuses && (
+            <div className="mt-2">
+              <RaceOverview eventId={id} categories={relay} />
+            </div>
+          )}
+        </div>
+      )}
       {individual.length > 0 && (
         <div className="flex-1 min-h-0">
           <RaceOverview eventId={id} categories={individual} />
