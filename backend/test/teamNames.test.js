@@ -50,3 +50,18 @@ test('the default timeout is about 3 s', async () => {
   const { SUPABASE_TIMEOUT_MS } = await import('../src/lib/teamNames.js')
   assert.equal(SUPABASE_TIMEOUT_MS, 3000)
 })
+
+test('team captains come from live Supabase teams of the event; none offline or on an error', async () => {
+  const { fetchTeamCaptains } = await import('../src/lib/teamNames.js')
+  const calls = []
+  const sb = { from: (t) => ({ select: (c) => ({ eq: (k, v) => ({ is: async (k2, v2) => {
+    calls.push([t, c, k, v, k2, v2])
+    return { data: [{ id: 't1', captain_registration_id: 'r1' }, { id: 't2', captain_registration_id: null }], error: null }
+  } }) }) }) }
+  assert.deepEqual(await fetchTeamCaptains(sb, EVENT), { t1: 'r1' })
+  assert.deepEqual(calls, [['teams', 'id, captain_registration_id', 'event_id', EVENT, 'released_at', null]])
+  assert.deepEqual(await fetchTeamCaptains(null, EVENT), {})
+  assert.deepEqual(await fetchTeamCaptains(sb, 'nope'), {})
+  const bad = { from: () => ({ select: () => ({ eq: () => ({ is: async () => ({ data: null, error: { message: 'x' } }) }) }) }) }
+  assert.deepEqual(await fetchTeamCaptains(bad, EVENT), {})
+})

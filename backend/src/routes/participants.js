@@ -8,7 +8,7 @@ import { createClient } from '@supabase/supabase-js'
 import { withdrawalRefusal } from '../lib/withdrawal.js'
 import { isRemoved, isRegistrationEvent, REGISTRATION_DELETE_REFUSAL } from '../lib/registrationGuards.js'
 import { checkinParticipantRow } from '../lib/checkinParticipantRow.js'
-import { fetchTeamNames, fetchRegistrationTeamIds } from '../lib/teamNames.js'
+import { fetchTeamNames, fetchRegistrationTeamIds, fetchTeamCaptains } from '../lib/teamNames.js'
 import { teamEditRefusal } from '../lib/teamEdit.js'
 import { hostTeamNameRefusal, mergeTeamNames } from '../lib/hostTeams.js'
 import { localTeamNameInputs } from '../lib/hostTeamNames.js'
@@ -50,6 +50,14 @@ export async function participantsRoutes(fastify) {
       localTeamNameInputs(db, eventId),
     ])
     return { data: mergeTeamNames(remote, local.hostRows, [...remoteTeamIds, ...local.registrationMemberTeamIds]) }
+  })
+
+  // Captains of the event's registration teams, { [teamId]: registrationId }, read from Supabase
+  // per request ({} offline). A team made on the host has none.
+  fastify.get('/events/:eventId/team-captains', async (req) => {
+    const { eventId } = req.params
+    if (!UUID_RE.test(eventId)) return { data: {} }
+    return { data: await fetchTeamCaptains(getSupabase(), eventId) }
   })
 
   // Name (or rename) a team set up on the host. A registration team is refused (its name stays

@@ -4,12 +4,14 @@ import { api } from '../../lib/api.js'
 import { teamLabels, teamLabelText } from '../../lib/teamGroups.js'
 import { Button } from '../ui/button.jsx'
 import RfidAssignDialog from '../ParticipantsTable/RfidAssignDialog.jsx'
-import { Wifi } from 'lucide-react'
+import { Wifi, Printer } from 'lucide-react'
 import { batonTagClashes } from '../../lib/batons.js'
+import { teamRoster, personText, bibText } from '../../lib/teamRoster.js'
+import { printTeamRoster } from '../../lib/teamRosterPrint.js'
 
 const shortEpc = (epc) => epc.length > 8 ? `…${epc.slice(-6)}` : epc
 
-export default function TeamsTab({ eventId, categories }) {
+export default function TeamsTab({ eventId, eventName, categories }) {
   const qc = useQueryClient()
   const [target, setTarget] = useState(null) // { teamId, label }
   const [error, setError] = useState(null)
@@ -23,6 +25,12 @@ export default function TeamsTab({ eventId, categories }) {
   const { data: teamNames = {} } = useQuery({
     queryKey: ['team-names', eventId],
     queryFn: () => api.participants.teamNames(eventId),
+    enabled: relayCats.length > 0,
+    staleTime: 60_000,
+  })
+  const { data: captains = {} } = useQuery({
+    queryKey: ['team-captains', eventId],
+    queryFn: () => api.participants.teamCaptains(eventId).then(r => r.data ?? r),
     enabled: relayCats.length > 0,
     staleTime: 60_000,
   })
@@ -49,6 +57,7 @@ export default function TeamsTab({ eventId, categories }) {
   const labels = teamLabels(participants, teamNames)
   const batonOf = Object.fromEntries(batons.filter(b => b.epc).map(b => [b.teamId, b.epc]))
   const clashes = batonTagClashes(batons, participants)
+  const roster = teamRoster(relayCats, participants, labels, captains)
 
   if (relayCats.length === 0) {
     return <div className="py-12 text-center text-apex-muted text-sm">Brak kategorii sztafetowych.</div>
@@ -59,10 +68,12 @@ export default function TeamsTab({ eventId, categories }) {
       {error && (
         <p className="text-xs text-terrain-burgundy border border-red-200 bg-red-50 px-3 py-2">{error}</p>
       )}
-      {relayCats.map(cat => {
-        const teams = [...new Set(participants.filter(p => p.teamId && p.categoryId === cat.id).map(p => p.teamId))]
-          .map(teamId => ({ teamId, text: teamLabelText(labels.get(teamId)), bibs: participants.filter(p => p.teamId === teamId && p.bibNumber != null).map(p => p.bibNumber).sort((a, b) => a - b) }))
-          .sort((a, b) => (a.text || '').localeCompare(b.text || '', 'pl', { sensitivity: 'base' }))
+      <div className="flex justify-end">
+        <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => { if (!printTeamRoster(eventName || '', roster)) setError('Przeglądarka zablokowała nowe okno.') }}>
+          <Printer size={13} className="mr-1.5" />Drukuj / PDF
+        </Button>
+      </div>
+      {roster.map(({ category: cat, teams }) => {
         return (
           <section key={cat.id} className="border border-apex-border bg-apex-surface">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-apex-border px-4 py-3">
@@ -73,9 +84,13 @@ export default function TeamsTab({ eventId, categories }) {
                 const epc = batonOf[t.teamId]
                 return (
                   <li key={t.teamId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+                    <div className="w-8 shrink-0 font-mono text-lg font-bold text-apex-yellow">{t.number}</div>
                     <div className="min-w-0 flex-1 basis-40">
                       <div className="truncate text-sm text-apex-text-bright">{t.text}</div>
-                      <div className="font-mono text-xs text-apex-muted">{t.bibs.map(b => `#${b}`).join(' ') || '—'}</div>
+                      <div className="truncate text-xs text-apex-text">
+                        {t.captain ? <>kpt. {personText(t.captain)} <span className="font-mono">{bibText(t.captain)}</span></> : <span className="text-apex-muted">kapitan nieznany</span>}
+                      </div>
+                      <div className="font-mono text-xs text-apex-muted">{t.members.filter(p => p.bibNumber != null).map(p => p.bibNumber).sort((a, b) => a - b).map(b => `#${b}`).join(' ') || '—'}</div>
                       {clashes.has(t.teamId) && <div className="text-xs text-apex-red">Tag pałki jest też tagiem zawodnika</div>}
                     </div>
                     <div className="whitespace-nowrap text-xs font-mono">
