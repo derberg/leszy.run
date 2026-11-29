@@ -33,3 +33,10 @@ test('replay 2026-11-22: every baton lap is timed at the baton pass\'s strongest
   assert.deepEqual(table('renifery').map(l => [l.atMs, l.peak]), RENIFERY_PEAKS)
   assert.deepEqual(table('elfy').map(l => [l.atMs, l.peak]), ELFY_PEAKS)
 })
+
+test('replay 2026-11-22: a lap threshold of -7200 changes no lap and no runner', async (t) => {
+  const { table, laps } = await replayBatonRelay(t, fixture, { lapRssiCdbm: -7200 })
+  assert.deepEqual(table('renifery').map(l => l.bib), RENIFERY)
+  assert.deepEqual(table('elfy').map(l => l.bib), ELFY)
+  assert.deepEqual(laps.filter(l => l.status === 'candidate'), [], 'no candidates')
+})
