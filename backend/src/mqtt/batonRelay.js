@@ -25,6 +25,10 @@ export const BURST_GAP_MS = 5000
 // after the baton's first read, and the nearest waiting teammate's 9.61 s before it.
 export const ATTRIBUTION_BEFORE_MS = 7000
 export const ATTRIBUTION_AFTER_MS = 5000
+// Two members in that window: the closer one to the baton's first read is the carrier, unless the
+// other's burst started less than this much further from it (the antenna's timing of two tags can
+// differ by half a second), when the operator decides.
+export const ATTRIBUTION_TIE_MS = 1000
 // A baton pass closes once the baton has been unheard for the event's gone window, but never less
 // than this: on 2026-11-22 a baton inside one pass went up to 2.4 s unheard, and a runner's burst
 // splits at the same 5 s (BURST_GAP_MS).
@@ -83,22 +87,32 @@ export function rememberBurst(history, participantId, burst, atMs, keepMs = BURS
 }
 
 /**
- * The runner of a baton pass whose first read was at `batonFirstReadMs`: the one team member with
- * a burst that came from the course and started in [batonFirstReadMs - beforeMs, batonFirstReadMs
- * + afterMs] (inclusive). Every recent burst of a member is judged, not only the latest, so a
- * carrier heard again since still counts. None or several members → null (the lap counts for the
- * team, the operator picks the runner).
+ * The runner of a baton pass whose first read was at `batonFirstReadMs`: of the team members with a
+ * burst that came from the course and started in [batonFirstReadMs - beforeMs, batonFirstReadMs +
+ * afterMs] (inclusive), the one whose burst started closest to that first read. Every recent burst
+ * of a member is judged, not only the latest, so a carrier heard again since still counts. None,
+ * or two members whose bursts started less than `tieMs` apart in closeness → null (the lap counts
+ * for the team, the operator picks the runner).
+ *
+ * Several members qualify when a teammate who is not running walks away from the gate and back:
+ * on 2026-11-27 one came back 0.3 s before the baton while its carrier came 0.5 s after it. The
+ * carrier enters the antenna's range together with the baton, so the closer one is the carrier.
  * @param {Map<string, Burst|Burst[]>} bursts participantId -> recent bursts (or the current one)
  * @returns {string|null}
  */
-export function attributeLap(bursts, memberIds, batonFirstReadMs, { beforeMs = ATTRIBUTION_BEFORE_MS, afterMs = ATTRIBUTION_AFTER_MS } = {}) {
+export function attributeLap(bursts, memberIds, batonFirstReadMs, { beforeMs = ATTRIBUTION_BEFORE_MS, afterMs = ATTRIBUTION_AFTER_MS, tieMs = ATTRIBUTION_TIE_MS } = {}) {
   const found = []
   for (const id of memberIds) {
     const list = [].concat(bursts.get(id) ?? [])
-    const arrived = list.some(b => b.fromCourse && b.start >= batonFirstReadMs - beforeMs && b.start <= batonFirstReadMs + afterMs)
-    if (arrived) found.push(id)
+    const offsets = list
+      .filter(b => b.fromCourse && b.start >= batonFirstReadMs - beforeMs && b.start <= batonFirstReadMs + afterMs)
+      .map(b => Math.abs(b.start - batonFirstReadMs))
+    if (offsets.length) found.push({ id, offset: Math.min(...offsets) })
   }
-  return found.length === 1 ? found[0] : null
+  if (!found.length) return null
+  found.sort((a, b) => a.offset - b.offset)
+  if (found.length > 1 && found[1].offset - found[0].offset < tieMs) return null
+  return found[0].id
 }
 
 /**

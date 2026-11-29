@@ -2,7 +2,7 @@ import { eq, and, isNotNull, sql, inArray } from 'drizzle-orm'
 import { checkins, gateCrossings, gateEvents, results, teamLaps } from '../db/schema.js'
 import { recalcPositions } from '../lib/positions.js'
 import {
-  BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS,
+  BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, ATTRIBUTION_TIE_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS,
   CANDIDATE_WINDOW_MS, noteRead, rememberBurst, attributeLap, isCandidate, batonTeamMap,
 } from './batonRelay.js'
 
@@ -157,6 +157,7 @@ export class CrossingDetector {
       burstGapMs: BURST_GAP_MS,
       attributionBeforeMs: ATTRIBUTION_BEFORE_MS,
       attributionAfterMs: ATTRIBUTION_AFTER_MS,
+      attributionTieMs: ATTRIBUTION_TIE_MS,
       batonGoneMinMs: BATON_GONE_MIN_MS,
       batonPassMaxMs: BATON_PASS_MAX_MS,
       candidateWindowMs: CANDIDATE_WINDOW_MS,
@@ -440,6 +441,7 @@ export class CrossingDetector {
         if (!batonTeamId) continue
         if (event.rssiCdbm < (race.config.rssiThreshold ?? DEFAULT_RSSI_THRESHOLD)) continue
         this.#persistGateEvent(raceRunId, event)
+        if (belowLapBar(race, event)) continue
         this.#trackBatonLap({ event, now, raceRunId, teamId: batonTeamId, race, confirmRssi: confirmRssiOf(race.config) })
         continue
       }
@@ -499,6 +501,7 @@ export class CrossingDetector {
       // and raise candidates.
       const freeTeamId = race.freeRelay?.teamOf.get(participantId)
       if (freeTeamId) {
+        if (belowLapBar(race, event)) continue
         this.#trackRunnerInBatonRace({ event, raceRunId, participantId, teamId: freeTeamId, race })
         continue
       }
@@ -829,7 +832,7 @@ export class CrossingDetector {
     const prevSeen = fr.lastSeen.get(event.epc)
     fr.lastSeen.set(event.epc, at.getTime())
     if (team.done) return
-    const { attributionBeforeMs, attributionAfterMs, batonGoneMinMs, batonPassMaxMs } = this.batonWindows
+    const { attributionBeforeMs, attributionAfterMs, attributionTieMs, batonGoneMinMs, batonPassMaxMs } = this.batonWindows
     const goneWindowMs = Math.max((race.config.goneWindowSeconds ?? 3) * 1000, batonGoneMinMs)
 
     const close = () => {
@@ -859,7 +862,7 @@ export class CrossingDetector {
       team.lastBoundary = pass.peakTime
       if (team.laps >= team.target) team.done = true
       team.lapTimes.push(pass.peakTime.getTime())
-      const participantId = attributeLap(fr.burstHistory, fr.membersOf.get(teamId) ?? [], pass.firstReadMs, { beforeMs: attributionBeforeMs, afterMs: attributionAfterMs })
+      const participantId = attributeLap(fr.burstHistory, fr.membersOf.get(teamId) ?? [], pass.firstReadMs, { beforeMs: attributionBeforeMs, afterMs: attributionAfterMs, tieMs: attributionTieMs })
       return this.#recordLap({ raceRunId, teamId, lapNumber: team.laps, participantId, closedAt: pass.peakTime, lapMs, peakRssi: pass.peakRssi, source: 'baton' })
     }
 
@@ -1043,6 +1046,17 @@ export class CrossingDetector {
 }
 
 // A missing value means the default, which is no bar.
+// Relay in any order: a read weaker than the event's lap threshold (`lap_rssi_cdbm`, NULL = off)
+// is stored in gate_events and broadcast like any read, and otherwise ignored by the lap logic: it
+// neither breaks a baton's or a runner's arrival silence nor joins a pass or a burst. A runner
+// leaving with the baton is read for a few metres at -75 to -81 dBm, and on 2026-11-27 those reads
+// broke the baton's arrival silence, so 7 of 37 laps were never counted
+// (test/crossingDetectorBatonReplay1127.test.js).
+function belowLapBar(race, event) {
+  const bar = race.config.lapRssiCdbm
+  return bar != null && event.rssiCdbm < bar
+}
+
 function confirmRssiOf(config) {
   if (!config || config.confirmRssiCdbm === undefined) return DEFAULT_CONFIRM_RSSI
   return config.confirmRssiCdbm

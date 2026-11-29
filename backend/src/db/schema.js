@@ -27,6 +27,8 @@ export const events = pgTable('events', {
   minFinishSeconds: integer('min_finish_seconds').notNull().default(300),
   // Relay in any order: a read closes a team lap only after the tag was unheard this long.
   lapArrivalSilenceSeconds: integer('lap_arrival_silence_seconds').notNull().default(15),
+  // Relay in any order: reads weaker than this are stored but ignored by the lap logic. NULL = off.
+  lapRssiCdbm: integer('lap_rssi_cdbm'),
   slug: text('slug').notNull().unique(),
   publicResultsUrl: text('public_results_url'),
   eventUrl: text('event_url'),

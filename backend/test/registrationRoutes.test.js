@@ -153,3 +153,15 @@ test('PATCH event refuses a lap arrival silence Supabase would refuse', async ()
   const ok = await app.inject({ method: 'PATCH', url: '/api/events/e1', payload: { lapArrivalSilenceSeconds: 15 } })
   assert.equal(ok.statusCode, 200)
 })
+
+test('PATCH event refuses a lap threshold Supabase would refuse, and takes null to switch it off', async () => {
+  const { app } = await appFor({})
+  for (const v of [-9001, -2999, -7200.5, '-7200']) {
+    const res = await app.inject({ method: 'PATCH', url: '/api/events/e1', payload: { lapRssiCdbm: v } })
+    assert.equal(res.statusCode, 400, `value ${v}`)
+  }
+  for (const v of [-7200, null]) {
+    const ok = await app.inject({ method: 'PATCH', url: '/api/events/e1', payload: { lapRssiCdbm: v } })
+    assert.equal(ok.statusCode, 200, `value ${v}`)
+  }
+})

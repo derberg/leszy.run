@@ -1571,11 +1571,13 @@ function RfidSettings({ event, hasFreeRelay, onSave, saving }) {
     confirmRssiCdbm: event.confirmRssiCdbm ?? '',
     minFinishSeconds: event.minFinishSeconds ?? 300,
     lapArrivalSilenceSeconds: event.lapArrivalSilenceSeconds ?? 15,
+    // '' represents NULL (threshold off), like confirmRssiCdbm.
+    lapRssiCdbm: event.lapRssiCdbm ?? '',
   }
   const [form, setForm] = useState(baseline)
   const isDirty = JSON.stringify(form) !== JSON.stringify(baseline)
   // A cleared number input is NaN, sent as null, which these NOT NULL columns refuse.
-  const hasEmpty = ['minFinishSeconds', 'goneWindowSeconds', 'gunBackfillSeconds', 'rssiThreshold', 'lapArrivalSilenceSeconds']
+  const hasEmpty = ['minFinishSeconds', 'goneWindowSeconds', 'gunBackfillSeconds', 'rssiThreshold', 'lapArrivalSilenceSeconds', 'lapRssiCdbm']
     .some(k => Number.isNaN(form[k]))
 
   const { data: readerConfig } = useQuery({ queryKey: ['reader-config'], queryFn: () => api.reader.getConfig() })
@@ -1670,13 +1672,27 @@ function RfidSettings({ event, hasFreeRelay, onSave, saving }) {
               <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-1 block">Cisza przed okrążeniem (sekundy)</span>
               <Input type="number" step="1" min="1" max="600" value={form.lapArrivalSilenceSeconds} onChange={e => set('lapArrivalSilenceSeconds', parseInt(e.target.value))} disabled={!hasFreeRelay} className={`max-w-32 ${!hasFreeRelay ? 'opacity-40 pointer-events-none' : ''}`} />
               <p className="text-xs text-apex-muted mt-1">
-                Domyślnie: 15. Przejście zamyka okrążenie drużyny tylko wtedy, gdy chip zawodnika nie był słyszany przez tyle sekund, czyli zawodnik przybiegł z trasy. Zmiennik czekający w strefie zmian jest czytany cały czas, więc nie zamknie okrążenia. Ustaw poniżej czasu, przez który najszybszy zawodnik jest poza zasięgiem anten na jednym okrążeniu (pętla 400 m: około 10–15 s). Strefa zmian musi być w zasięgu anten, a kto nie biegnie, nie może wracać pod bramkę.
+                Domyślnie: 15. Przejście pałki zamyka okrążenie drużyny tylko wtedy, gdy pałka nie była słyszana przez tyle sekund, czyli wróciła z trasy. Okrążenie dostaje zawodnik, który wrócił z trasy razem z pałką; zmiennik czekający przy bramce był słyszany wcześniej, więc go nie dostanie. Ustaw poniżej czasu, przez który pałka jest poza zasięgiem anten na jednym okrążeniu (pętla 400 m: do około 30 s).
+              </p>
+            </label>
+            <label className={`block ${!hasFreeRelay ? 'opacity-60' : ''}`}>
+              <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-1 block">Próg okrążenia (cdBm)</span>
+              <Input
+                type="number" step="50" min="-9000" max="-3000"
+                value={form.lapRssiCdbm}
+                placeholder="wyłączony"
+                onChange={e => set('lapRssiCdbm', e.target.value === '' ? '' : parseInt(e.target.value))}
+                disabled={!hasFreeRelay}
+                className={`max-w-32 ${!hasFreeRelay ? 'opacity-40 pointer-events-none' : ''}`}
+              />
+              <p className="text-xs text-apex-muted mt-1">
+                Domyślnie: wyłączony. Odczyty słabsze od tej wartości są zapisywane, ale nie liczą się przy okrążeniach: nie przerywają ciszy pałki i nie robią z nikogo zawodnika, który wrócił z trasy. Zawodnik odbiegający z pałką jest słyszany jeszcze kilka metrów, około -7500…-8100; na teście 2026-11-27 te odczyty zgubiły 7 z 37 okrążeń, a -7200 policzyło wszystkie.
               </p>
             </label>
           </div>
 
           {readerOnline ? (
-            <Button onClick={() => onSave({ ...form, confirmRssiCdbm: form.confirmRssiCdbm === '' ? null : form.confirmRssiCdbm })} disabled={saving || !isDirty || hasEmpty}>
+            <Button onClick={() => onSave({ ...form, confirmRssiCdbm: form.confirmRssiCdbm === '' ? null : form.confirmRssiCdbm, lapRssiCdbm: form.lapRssiCdbm === '' ? null : form.lapRssiCdbm })} disabled={saving || !isDirty || hasEmpty}>
               {saving ? 'Zapisywanie...' : hasEmpty ? 'Uzupełnij puste pola' : isDirty ? 'Zapisz ustawienia RFID' : 'Zapisano'}
             </Button>
           ) : (
