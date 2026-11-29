@@ -186,7 +186,17 @@ approves. The Zespoły tab shows „brak pałki” for it, and Sterowanie „Bra
   the lap already counts), „Zalicz” (counts a candidate), „Odrzuć” (asks first for a counted lap;
   the row keeps `deleted_at` and can be restored, because a DELETE would not reach other hosts),
   „+ Okrążenie” (add a lap by hand).
-- **Według biegaczy**: the same laps grouped per runner.
+- **Views** (buttons in the panel header): „Drużyny” (laps under each team), „Biegacze” (the
+  same grouped per runner) and „Strumień” (every team's laps in one list, the newest first).
+- **Removed laps are hidden** until „Odrzucone (N)” is pressed: every lap rejected with „Odrzuć”
+  stays as a row (a DELETE would not reach the other hosts), and after a correction they can
+  outnumber the live ones.
+- Every state, source, peak, flag, column and button of the panel has a hover tooltip
+  (`STATE_TIPS`, `SOURCE_TIPS`, `TIPS` in `TeamLapsPanel.jsx`) saying what it means.
+- **„Przegląd trasy” is folded away for a relay-in-any-order category**: its runners never get a
+  start or a finish of their own, so it listed every one of them as DNS. „Statusy zawodników
+  sztafety (DSQ, DNF)” opens it, because its Status column is where a relay runner is marked DSQ
+  or DNF, and one DSQ member disqualifies the team.
 
 Individual results (laps per runner, fastest lap) leave out candidates and laps with no runner, so
 assigning runners in „Do decyzji” is what completes them.

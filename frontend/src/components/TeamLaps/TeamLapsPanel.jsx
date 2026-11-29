@@ -7,10 +7,11 @@ import { cn } from '../../lib/utils.js'
 import { Button } from '../ui/button.jsx'
 import { Input } from '../ui/input.jsx'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card.jsx'
+import { Tooltip } from '../ui/tooltip.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx'
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { sameLapNeighbours, needsDecision, possiblyMissedLaps, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
+import { sameLapNeighbours, needsDecision, possiblyMissedLaps, shownLaps, lapStream, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
 
 // Relay in any order: the teams' laps live, and the operator's corrections (add a lap the
 // chip missed, move one to the teammate who ran it, fix its time, remove a false one).
@@ -49,7 +50,10 @@ export default function TeamLapsPanel({ category, run }) {
   const [open, setOpen] = useState(() => new Set())
   const [dialog, setDialog] = useState(null) // { teamId, lap? }
   const [error, setError] = useState('')
-  const [byRunner, setByRunner] = useState(false)
+  // teams: laps under each team, runners: the same grouped by runner, stream: every team's laps
+  // in one list, the newest first.
+  const [view, setView] = useState('teams')
+  const [showRemoved, setShowRemoved] = useState(false)
   const [confirm, setConfirm] = useState(null) // { title, lines, actions: [{ label, run }] }
 
   const done = () => { setError(''); qc.invalidateQueries({ queryKey: key }) }
@@ -65,7 +69,12 @@ export default function TeamLapsPanel({ category, run }) {
   const membersOf = (teamId) => results.filter(r => r.participant.teamId === teamId).map(r => r.participant)
   const legOf = new Map()
   for (const t of teams) for (const m of t.members) legOf.set(m.lapId, m)
-  const rowsOf = (teamId) => laps
+  const listed = shownLaps(laps, showRemoved)
+  const removedCount = laps.length - laps.filter(l => !l.deletedAt).length
+  // With nothing removed the button is gone, so the toggle must not stay on unseen.
+  if (showRemoved && removedCount === 0) setShowRemoved(false)
+  const withLeg = (l) => ({ ...l, leg: legOf.get(l.id)?.leg, legMs: legOf.get(l.id)?.legMs })
+  const rowsOf = (teamId) => listed
     .filter(l => l.teamId === teamId)
     .map(l => ({ ...l, leg: legOf.get(l.id)?.leg, legMs: legOf.get(l.id)?.legMs }))
     .sort((a, b) => new Date(a.closedAt) - new Date(b.closedAt))
@@ -117,11 +126,23 @@ export default function TeamLapsPanel({ category, run }) {
   return (
     <Card className="mb-4">
       <CardHeader className="py-2.5">
-        <CardTitle className="text-sm flex items-center justify-between gap-2">
+        <CardTitle className="text-sm flex flex-wrap items-center justify-between gap-2">
           <span className="truncate">{category.name} · okrążenia drużyn</span>
-          <Button variant="outline" size="sm" className="whitespace-nowrap shrink-0" onClick={() => setByRunner(v => !v)}>
-            {byRunner ? 'Według czasu' : 'Według biegaczy'}
-          </Button>
+          <span className="flex flex-wrap items-center gap-1.5">
+            {removedCount > 0 && (
+              <Tip text={TIPS.removedButton}><span><Button variant="outline" size="sm" className={cn('whitespace-nowrap', showRemoved && 'border-apex-yellow text-apex-yellow')}
+                aria-pressed={showRemoved} onClick={() => setShowRemoved(v => !v)}>
+                Odrzucone ({removedCount})
+              </Button></span></Tip>
+            )}
+            {VIEWS.map(([id, label, tip]) => (
+              <Tip key={id} text={tip}><span><Button variant="outline" size="sm" aria-pressed={view === id}
+                className={cn('whitespace-nowrap', view === id && 'border-apex-yellow text-apex-yellow')}
+                onClick={() => setView(id)}>
+                {label}
+              </Button></span></Tip>
+            ))}
+          </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="p-0">
@@ -145,21 +166,23 @@ export default function TeamLapsPanel({ category, run }) {
               <th className="text-left px-2 py-2 w-8"></th>
               <th className="text-left px-2 py-2 w-10">Poz.</th>
               <th className="text-left px-2 py-2">Drużyna</th>
-              <th className="text-right px-2 py-2 w-16">Okr.</th>
-              <th className="text-right px-2 py-2 w-24">Ostatnie</th>
-              <th className="text-right px-2 py-2 w-24">Strata</th>
+              <th className="text-right px-2 py-2 w-16"><Tip text={TIPS.laps}><span className="cursor-help">Okr.</span></Tip></th>
+              <th className="text-right px-2 py-2 w-24"><Tip text={TIPS.last}><span className="cursor-help">Ostatnie</span></Tip></th>
+              <th className="text-right px-2 py-2 w-24"><Tip text={TIPS.gap}><span className="cursor-help">Strata</span></Tip></th>
               <th className="px-2 py-2 w-28"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-apex-border">
             {teams.map(t => {
-              const isOpen = open.has(t.teamId)
+              const isOpen = view !== 'stream' && open.has(t.teamId)
               return [
                 <tr key={t.teamId} className="hover:bg-apex-surface-2">
                   <td className="px-2 py-1.5">
-                    <button type="button" onClick={() => toggle(t.teamId)} className="text-apex-muted hover:text-apex-text" aria-expanded={isOpen}>
-                      {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    </button>
+                    {view !== 'stream' && (
+                      <button type="button" onClick={() => toggle(t.teamId)} className="text-apex-muted hover:text-apex-text" aria-expanded={isOpen}>
+                        {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                      </button>
+                    )}
                   </td>
                   <td className="px-2 py-1.5 font-display text-lg text-apex-yellow">{t.position ?? '—'}</td>
                   <td className="px-2 py-1.5">
@@ -184,7 +207,7 @@ export default function TeamLapsPanel({ category, run }) {
                   <tr key={`${t.teamId}-laps`} className="bg-apex-surface-2">
                     <td></td>
                     <td colSpan={6} className="px-2 py-2">
-                      <LapList rows={rowsOf(t.teamId)} members={membersOf(t.teamId)} byRunner={byRunner} act={act} sameLap={sameLap} maybeMissed={maybeMissed} />
+                      <LapList rows={rowsOf(t.teamId)} members={membersOf(t.teamId)} byRunner={view === 'runners'} act={act} sameLap={sameLap} maybeMissed={maybeMissed} />
                     </td>
                   </tr>
                 ),
@@ -192,6 +215,14 @@ export default function TeamLapsPanel({ category, run }) {
             })}
           </tbody>
         </table>
+        {view === 'stream' && (
+          <div className="border-t border-apex-border px-2 py-1 text-xs divide-y divide-apex-border">
+            {listed.length === 0 && <div className="py-2 text-xs text-apex-muted">—</div>}
+            {lapStream(listed).map(l => (
+              <LapRow key={l.id} lap={withLeg(l)} team={teamLabel(l.teamId)} members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />
+            ))}
+          </div>
+        )}
       </CardContent>
 
       {dialog && (
@@ -211,6 +242,35 @@ export default function TeamLapsPanel({ category, run }) {
   )
 }
 
+const VIEWS = [
+  ['teams', 'Drużyny', 'Okrążenia pod każdą drużyną. Rozwiń drużynę strzałką.'],
+  ['runners', 'Biegacze', 'Okrążenia drużyny pogrupowane według zawodników.'],
+  ['stream', 'Strumień', 'Wszystkie okrążenia wszystkich drużyn w jednej liście, najnowsze na górze.'],
+]
+const TIPS = {
+  laps: 'Okrążenia drużyny, które liczą się do wyniku.',
+  last: 'Czas od strzału do ostatniego zaliczonego okrążenia.',
+  gap: 'Ile drużyna traci do lidera: okrążenia, a przy tej samej liczbie okrążeń czas.',
+  removedButton: 'Pokaż okrążenia odrzucone przyciskiem „Odrzuć”. Nie liczą się do wyniku.',
+  peak: 'Najsilniejszy odczyt w tym przejściu. Prawdziwe przejście pod anteną to zwykle −30…−63 dBm; słabszy szczyt jest podejrzany, np. pałka leżąca kilka metrów od anteny.',
+  sameLap: 'Inne okrążenie tej drużyny jest bardzo blisko w czasie. To prawdopodobnie jedno okrążenie: zalicz jedno, odrzuć drugie.',
+  missed: 'To okrążenie trwało ponad 1,7 raza dłużej niż zwykle w tej drużynie. Mogło połknąć okrążenie, którego pałki nie wykryto: dodaj brakujące „+ Okrążenie” albo zatwierdź, jeśli było naprawdę takie długie.',
+}
+const SOURCE_TIPS = {
+  baton: 'Policzone automatycznie z przejścia pałki pod anteną.',
+  chip: 'Wykryte z chipa zawodnika, bez pałki.',
+  manual: 'Dodane ręcznie w panelu.',
+}
+const STATE_TIPS = {
+  liczone: 'Liczy się do wyniku drużyny.',
+  zatwierdzone: 'Liczy się do wyniku, a operator je sprawdził.',
+  kandydat: 'Możliwe okrążenie: zawodnik przebiegł pod anteną, ale pałki nie wykryto. Nie liczy się, dopóki nie klikniesz „Zalicz”.',
+  odrzucone: 'Nie liczy się do wyniku: ktoś kliknął przy nim „Odrzuć”. Wiersz zostaje, bo usunięcie nie dotarłoby do innych komputerów; „Przywróć” znowu wlicza je do wyniku.',
+}
+
+function Tip({ text, children }) {
+  return <Tooltip content={<div className="max-w-72 font-normal normal-case tracking-normal text-apex-text">{text}</div>}>{children}</Tooltip>
+}
 const SOURCE = { baton: 'pałka', chip: 'chip', manual: 'ręcznie' }
 const stateOf = (l) => l.deletedAt ? 'odrzucone' : l.status === 'candidate' ? 'kandydat' : l.reviewedAt ? 'zatwierdzone' : 'liczone'
 const STATE_CLASS = {
@@ -242,12 +302,13 @@ function LapList({ rows, members, byRunner, act, sameLap, maybeMissed }) {
   )
 }
 
-function LapRow({ lap, members, act, decide, sameLap, maybeMissed }) {
+function LapRow({ lap, team, members, act, decide, sameLap, maybeMissed }) {
   const state = stateOf(lap)
   const counted = lap.status === 'counted' && !lap.deletedAt
   const iconBtn = 'text-apex-muted hover:text-apex-text'
   return (
     <div className={cn('py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1', lap.deletedAt && 'opacity-60')}>
+      {team != null && <span className="w-36 truncate text-apex-text-bright shrink-0" title={team}>{team}</span>}
       <span className="w-12 font-bold text-apex-muted uppercase shrink-0">{counted && lap.leg != null ? `Okr. ${lap.leg}` : ''}</span>
       <span className={cn('font-mono text-apex-muted', lap.deletedAt && 'line-through')}>{clock(lap.closedAt)}</span>
       <span className="font-mono min-w-[6rem] shrink-0 whitespace-nowrap text-right">{counted && lap.legMs != null ? formatTeamMs(lap.legMs) : '—'}</span>
@@ -259,11 +320,11 @@ function LapRow({ lap, members, act, decide, sameLap, maybeMissed }) {
           </SelectContent>
         </Select>
       </div>
-      <span className="text-apex-muted whitespace-nowrap">{SOURCE[lap.source] ?? lap.source}</span>
-      <span className="font-mono text-apex-muted whitespace-nowrap">{lap.peakRssiCdbm != null ? `${(lap.peakRssiCdbm / 100).toFixed(1)} dBm` : ''}</span>
-      <span className={cn('border px-1.5 py-0.5 uppercase tracking-wider text-[10px] whitespace-nowrap', STATE_CLASS[state])}>{state}</span>
-      {sameLap && <span className="text-apex-yellow whitespace-nowrap">to samo okrążenie?</span>}
-      {maybeMissed && <span className="text-apex-yellow whitespace-nowrap">możliwe pominięte okrążenie</span>}
+      <Tip text={SOURCE_TIPS[lap.source] ?? ''}><span className="text-apex-muted whitespace-nowrap cursor-help">{SOURCE[lap.source] ?? lap.source}</span></Tip>
+      {lap.peakRssiCdbm != null && <Tip text={TIPS.peak}><span className="font-mono text-apex-muted whitespace-nowrap cursor-help">{`${(lap.peakRssiCdbm / 100).toFixed(1)} dBm`}</span></Tip>}
+      <Tip text={STATE_TIPS[state]}><span className={cn('border px-1.5 py-0.5 uppercase tracking-wider text-[10px] whitespace-nowrap cursor-help', STATE_CLASS[state])}>{state}</span></Tip>
+      {sameLap && <Tip text={TIPS.sameLap}><span className="text-apex-yellow whitespace-nowrap cursor-help">to samo okrążenie?</span></Tip>}
+      {maybeMissed && <Tip text={TIPS.missed}><span className="text-apex-yellow whitespace-nowrap cursor-help">możliwe pominięte okrążenie</span></Tip>}
       <span className="ml-auto flex items-center gap-1.5 whitespace-nowrap">
         {lap.status === 'candidate' && !lap.deletedAt && (
           <Button variant="outline" size="sm" className="whitespace-nowrap" onClick={() => act.count(lap)}>Zalicz</Button>
