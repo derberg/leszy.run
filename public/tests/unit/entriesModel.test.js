@@ -489,6 +489,13 @@ describe('e-mail delivery issues (spec §4)', () => {
     const lapsed = row({ status: 'cancelled', statusKey: 'cancelled', deliveryIssues: [issue()] })
     assert.ok(entryActions(lapsed).includes('resend_email'))
   })
+  it('„Popraw e-mail” only on a live entry (organizer_edit_email refuses not_live)', () => {
+    for (const over of [{ status: 'cancelled', statusKey: 'cancelled' }, { status: 'expired', statusKey: 'expired' },
+      { status: 'pending_payment', statusKey: 'expired' }]) {
+      assert.ok(!entryActions({ ...bounced, ...over }).includes('edit_email'), JSON.stringify(over))
+    }
+    assert.ok(entryActions({ ...bounced, status: 'pending_payment', statusKey: 'awaiting' }).includes('edit_email'))
+  })
   it('labels', () => {
     assert.equal(actionLabel('resend_email', blocked), 'Wyślij ponownie')
     assert.equal(actionLabel('edit_email', bounced), 'Popraw e-mail')

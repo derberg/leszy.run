@@ -436,6 +436,8 @@ export default function Zgloszenia({
   const [partnerId, setPartnerId] = useState(null)
   const [extraId, setExtraId] = useState(null)
   const [emailIssues, setEmailIssues] = useState(false)
+  // Entries whose direct „Wyślij ponownie” is in flight: a second click sends nothing.
+  const resending = useRef(new Set())
   const [q, setQ] = useState('')
   const [openTeams, setOpenTeams] = useState(() => new Set())
   const [notice, setNotice] = useState(null)
@@ -511,6 +513,8 @@ export default function Zgloszenia({
   }
 
   async function resendEmail(row, issue, trigger) {
+    if (resending.current.has(row.id)) return
+    resending.current.add(row.id)
     setNotice(null)
     trigger?.focus()
     try {
@@ -518,6 +522,8 @@ export default function Zgloszenia({
       setNotice({ text: `E-mail wysłany ponownie — ${row.name}.` })
     } catch (err) {
       failed(err)
+    } finally {
+      resending.current.delete(row.id)
     }
     await load()
   }
@@ -724,8 +730,8 @@ export default function Zgloszenia({
         <div className="flex flex-wrap gap-1.5">
           <button type="button" aria-pressed={issueFilter} onClick={() => setEmailIssues((on) => !on)} data-testid="email-issues-chip"
             className={`min-h-9 px-3 border font-sans font-semibold text-sm whitespace-nowrap ${issueFilter
-              ? 'border-apex-red bg-apex-surface-2 text-apex-red'
-              : 'border-apex-red text-apex-red hover:bg-apex-surface-2'}`}>
+              ? 'border-apex-red bg-apex-surface text-apex-red-text'
+              : 'border-apex-red text-apex-red-text hover:bg-apex-surface'}`}>
             {issueChip.label}
           </button>
         </div>

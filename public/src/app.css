@@ -22,6 +22,9 @@
   --color-apex-yellow-bright: #C2DB55;
   --color-apex-yellow-dim: #7D9433;
   --color-apex-red: #EF4444;
+  /* Small red text on the page background: apex-red in dark mode (5.06:1 on bg), a darker red in
+     light mode, where apex-red on bg (#F5F5F8) is only 4.44:1 (#B91C1C: 5.95:1). */
+  --color-apex-red-text: #EF4444;
   --color-apex-red-dim: #5C0A0A;
   --color-apex-cyan: #00BFEF;
   --color-apex-cyan-dim: #004458;
@@ -70,6 +73,7 @@ body {
     --color-apex-yellow-bright: #8EA800;
     --color-apex-yellow-dim: #4A5800;
     --color-apex-red: #DC2626;
+    --color-apex-red-text: #B91C1C;
     --color-apex-red-dim: #FEF2F2;
     --color-apex-cyan: #0891B2;
     --color-apex-cyan-dim: #ECFEFF;
@@ -101,6 +105,7 @@ html.light {
   --color-apex-yellow-bright: #8EA800;
   --color-apex-yellow-dim: #4A5800;
   --color-apex-red: #DC2626;
+  --color-apex-red-text: #B91C1C;
   --color-apex-red-dim: #FEF2F2;
   --color-apex-cyan: #0891B2;
   --color-apex-cyan-dim: #ECFEFF;

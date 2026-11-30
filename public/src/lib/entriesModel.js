@@ -87,7 +87,7 @@ export function entryCounts(rows, competitions) {
  *   adult's own row, a team member's only as captain, until the race day, after close too),
  *   refund, cancel, rename_team, squad, resend_email („Wyślij ponownie”: an open delivery issue
  *   that can be sent again), edit_email („Popraw e-mail”: an open issue whose address the organizer
- *   may correct); the last two never on a team row, whatever the entry's status (the server decides)
+ *   may correct, on a live entry only); neither on a team row; the re-send whatever the entry's status
  */
 export function entryActions(row, {
   closed = false, payingClosed = closed, raceDay = false, isTeamRow = false, full = false, isCaptain = false,
@@ -115,7 +115,8 @@ export function entryActions(row, {
   return [
     ['edit', live && !closed && !isTeamRow],
     ['resend_email', issues.some((i) => i.canResend)],
-    ['edit_email', issues.some((i) => i.canEdit)],
+    // organizer_edit_email refuses an entry that is no longer live (not_live).
+    ['edit_email', live && issues.some((i) => i.canEdit)],
     ['change_competition', canChange],
     ['surcharge_remind', Boolean(surcharge) && !isTeamRow && !payingClosed],
     ['surcharge_cancel', Boolean(surcharge) && !isTeamRow],

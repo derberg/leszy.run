@@ -99,12 +99,24 @@ test('the lines, the chip, and „Wyślij ponownie” keeps the line until SendG
   await page.keyboard.press('Escape')
 
   const before = (await messagesTo(piotr.email)).filter((m) => tagsFor(m, piotr.email).kind === 'free_confirmation').length
-  await page.getByRole('button', { name: 'Akcje — Piotr Zieliński' }).first().click()
-  await expect(page.getByRole('menuitem', { name: 'Popraw e-mail' })).toHaveCount(0)
-  await page.getByRole('menuitem', { name: 'Wyślij ponownie' }).click()
+  // The resend is held for a moment: a second „Wyślij ponownie” while it is in flight sends nothing.
+  let resends = 0
+  await page.route('**/edge/organizer-entry-action', async (route) => {
+    if (route.request().postDataJSON()?.action === 'resend_email') {
+      resends += 1
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+    await route.continue()
+  })
+  for (let i = 0; i < 2; i += 1) {
+    await page.getByRole('button', { name: 'Akcje — Piotr Zieliński' }).first().click()
+    await expect(page.getByRole('menuitem', { name: 'Popraw e-mail' })).toHaveCount(0)
+    await page.getByRole('menuitem', { name: 'Wyślij ponownie' }).click()
+  }
   await expect(page.getByTestId('entries-notice')).toHaveText('E-mail wysłany ponownie — Piotr Zieliński.')
   await expect.poll(async () => (await messagesTo(piotr.email)).filter((m) => tagsFor(m, piotr.email).kind === 'free_confirmation').length)
     .toBe(before + 1)
+  expect(resends).toBe(1)
   // Sent is not delivered: the line stays until SendGrid says so.
   await expect(issueOf(table, 'Piotr Zieliński')).toHaveCount(1)
   await deliveryEvent(piotr.id, piotr.email, { kind: 'free_confirmation', to_role: 'buyer', outcome: 'delivered', reason: null, occurred_at: minutesAgo(1) })
