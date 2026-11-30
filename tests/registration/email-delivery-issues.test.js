@@ -5,7 +5,7 @@
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { admin, resetThrottle, sessionFor } from './helpers/stack.js'
+import { admin, fillThrottle, resetThrottle, sessionFor } from './helpers/stack.js'
 import { acceptAgreement, callFn, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { attemptFor, confirmOk, profileFor, rpc, runnerEmail } from './helpers/orders.js'
 import { adult, orderGroupOk, registerGroup } from './helpers/groups.js'
@@ -167,7 +167,8 @@ test('a club member (not owner or admin) cannot resend', async () => {
   await insert(event, { registration_id: addedId, address_sha256: hash(addedEmail), outcome: 'blocked' })
   const member = await sessionFor('member@zatyrani-test.local')
   const r = await resend(addedId, 'consent_request', member)
-  assert.ok([403, 404].includes(r.status), String(r.status))
+  // loadOrganizerEvent(…, { write: true }): a member's write is 403.
+  assert.equal(r.status, 403, JSON.stringify(r.body))
   assert.equal(await attempts(`email-resend:${addedId}`), 0)
 })
 
@@ -288,4 +289,21 @@ test('a blocked refund notice is sent again for the refund it was about, without
   assert.equal(tagsFor(sent.at(-1), buyer).ref_id, reserved.data.refundId)
   const { data: refund } = await db().from('refunds').select('runner_notified_at').eq('id', reserved.data.refundId).single()
   assert.equal(refund.runner_notified_at, null, 'the job\'s claim is left alone')
+})
+
+test('the consent request\'s own 3 a day are spent: 429 says so, and the re-send allowance is given back', async () => {
+  const { event, addedId, addedEmail } = await groupWithAddedAdult()
+  await insert(event, { registration_id: addedId, address_sha256: hash(addedEmail), outcome: 'blocked', reason: '421 try later' })
+  await fillThrottle(`consent-remind:${addedId}`, 3)
+  const r = await resend(addedId, 'consent_request')
+  assert.equal(r.status, 429, JSON.stringify(r.body))
+  assert.equal(r.body.error, 'Prośbę o zgodę można wysłać najwyżej 3 razy na dobę.')
+  assert.equal(await attempts(`email-resend:${addedId}`), 0)
+})
+
+test('a free registration\'s buyer issue is labelled for the person who registered', async () => {
+  const { event, buyer, selfId } = await groupWithAddedAdult()
+  await insert(event, { registration_id: selfId, kind: 'free_confirmation', to_role: 'buyer', outcome: 'blocked', address_sha256: hash(buyer) })
+  const row = (await list(event)).data.find((x) => x.id === selfId)
+  assert.match(row.deliveryIssues[0].label, / \(do osoby zapisującej\)$/)
 })

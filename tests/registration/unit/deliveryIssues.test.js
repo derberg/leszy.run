@@ -26,9 +26,13 @@ test('label: kind, outcome and the Warsaw day', () => {
     'E-mail nie dotarł: informacja o zwrocie — skrzynka nie istnieje (23.11)')
 })
 
-test('label: the buyer role says so', () => {
-  assert.equal(issueView(issue({ to_role: 'buyer' }), self).label,
+test('label: the buyer role says so: the payer of an order, the person who registered a free entry', () => {
+  assert.equal(issueView(issue({ to_role: 'buyer', order_id: 'o1' }), self).label,
     'E-mail nie dotarł: potwierdzenie zapisu — skrzynka nie istnieje (23.11) (do płacącego)')
+  assert.equal(issueView(issue({ kind: 'free_confirmation', to_role: 'buyer', order_id: null }), self).label,
+    'E-mail nie dotarł: potwierdzenie zapisu — skrzynka nie istnieje (23.11) (do osoby zapisującej)')
+  assert.equal(issueView(issue({ to_role: 'runner', order_id: 'o1' }), self).label,
+    'E-mail nie dotarł: potwierdzenie zapisu — skrzynka nie istnieje (23.11)')
 })
 
 test('every kind and every open outcome has a Polish label', () => {

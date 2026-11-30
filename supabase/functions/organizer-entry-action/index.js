@@ -661,7 +661,7 @@ Deno.serve(async (req) => {
           const consentSlot = await checkAndIncrement(admin, consentKey, RESEND_LIMIT, { windowSeconds: DAY, failOpen: false })
           if (!consentSlot.allowed) {
             await giveBack()
-            return throttled(consentSlot.retryAfterSec)
+            return throttled(consentSlot.retryAfterSec, 'Prośbę o zgodę można wysłać najwyżej 3 razy na dobę.')
           }
           keys.push(consentKey)
           // A first-mail wording: whoever it was for never got the link.

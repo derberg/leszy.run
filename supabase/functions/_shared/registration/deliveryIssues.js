@@ -60,7 +60,8 @@ function editable(issue, reg, editOpen) {
 }
 
 /**
- * One row of registration_email_issues() for the panel → { kind, toRole, outcome, reason, at,
+ * One row of registration_email_issues() for the panel (a buyer's mail is labelled for the payer
+ * when it was about an order, for the person who registered when there is none: a free entry) → { kind, toRole, outcome, reason, at,
  * label, canResend, canEdit }. `reason` is the stored one, already masked by the webhook.
  */
 export function issueView(issue, reg, { editOpen = true } = {}) {
@@ -70,7 +71,7 @@ export function issueView(issue, reg, { editOpen = true } = {}) {
   const kindLabel = KIND_LABELS[issue.kind] ?? 'wiadomość'
   const outcomeLabel = OUTCOME_LABELS[issue.outcome] ?? 'nie dostarczono'
   const label = `E-mail nie dotarł: ${kindLabel} — ${outcomeLabel} (${dayMonth(issue.occurred_at)})`
-    + (issue.to_role === 'buyer' ? ' (do płacącego)' : '')
+    + (issue.to_role !== 'buyer' ? '' : issue.order_id ? ' (do płacącego)' : ' (do osoby zapisującej)')
   return {
     kind: issue.kind,
     toRole: issue.to_role,
