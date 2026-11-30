@@ -18,6 +18,7 @@ import { adult, minor, orderGroupOk, registerGroup } from './helpers/groups.js'
 import { captain, createTeam, paidTeamEvent, squadEdit, teamOk } from './helpers/teams.js'
 import { makeExtra } from './helpers/cart.js'
 import { nodeDpay } from './helpers/organizerRefund.js'
+import { dataUrl, pngBytes } from './helpers/images.js'
 import { registerTransaction } from '../../supabase/functions/_shared/dpay.js'
 
 const BIEG = (capacity = 200) => [{ name: 'Bieg 9 km', discipline: 'run', distanceLabel: '9 km', startTime: '10:00', capacity }]
@@ -94,7 +95,6 @@ function assertClubSender(m) {
   assert.equal(m.replyTo, CONTACT)
   const headers = JSON.stringify({ to: m.to, fromName: m.fromName, replyTo: m.replyTo })
   for (const personal of [OWNER, ADMIN]) assert.ok(!headers.includes(personal), `${personal} in ${headers}`)
-  assert.ok(!m.html, 'plain text only')
 }
 
 // ---------------------------------------------------------------- O-30
@@ -180,7 +180,7 @@ test('O-30 the list row contract: person fields, lines, paidAmount, statusKey, v
 
 // ---------------------------------------------------------------- O-31
 
-test('O-31 „Wszyscy zgłoszeni”: a family on one address with two children, cancelled, expired and lapsed entries → each address once, preview = sent, sent as the club, plain text', async () => {
+test('O-31 „Wszyscy zgłoszeni”: a family on one address with two children, cancelled, expired and lapsed entries → each address once, preview = sent, sent as the club, html + text', async () => {
   const event = await paidEvent()
   const cat = event.categoryIds[0]
   const parent = runnerEmail('rodzic')
@@ -221,13 +221,16 @@ test('O-31 „Wszyscy zgłoszeni”: a family on one address with two children, 
     const got = await messagesTo(address)
     assert.equal(got.length, 1, address)
     assert.equal(got[0].subject, 'Zmiana godziny startu')
-    assert.equal(got[0].text, 'Start o 10:30.\nDo zobaczenia!')
+    assert.ok(got[0].text.startsWith('Start o 10:30.\nDo zobaczenia!'), got[0].text)
+    assert.ok(got[0].html.includes('Start o 10:30.<br>Do zobaczenia!'), got[0].html)
     assertClubSender(got[0])
+    assert.ok(got[0].html.includes(clubName), 'html part carries the club name')
   }
   for (const address of [cancelled, expired, lapsed]) assert.equal((await messagesTo(address)).length, 0, address)
   const [stored] = await rows('organizer_messages', { event_id: event.eventId })
   assert.equal(stored.recipient_count, 4)
   assert.equal(stored.filter.kind, 'organizer_message')
+  assert.equal(stored.body, 'Start o 10:30.\nDo zobaczenia!')
   const [logged] = await actions(event.eventId, 'message_sent')
   assert.equal(logged.target, stored.id)
   assert.equal(logged.payload.recipientCount, 4)
@@ -269,6 +272,79 @@ test('O-31 „Wszyscy zgłoszeni”: a family on one address with two children, 
   assert.equal(sixth.status, 429)
   assert.equal(sixth.body.error, THROTTLED)
   assert.equal((await rows('organizer_messages', { event_id: event.eventId })).filter((m) => m.filter.kind === 'organizer_message').length, 5)
+})
+
+// ---------------------------------------------------------------- O-69
+
+const uploadImage = async (eventId, kind = 'message', fileName = 'mapa.png') => {
+  const r = await callFn('upload-registration-file', owner, { eventId, kind, dataUrl: dataUrl('image/png', pngBytes(kind === 'poster' ? 1300 : 300, 200)), fileName })
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  return r.body.data
+}
+
+test('O-69 an image marker becomes an <img> of the uploaded file; the text part carries its URL; the stored body keeps the marker', async () => {
+  const event = await createPublishedFreeEvent(owner, { competitions: BIEG() })
+  const who = runnerEmail('obraz')
+  await registerGroup(event, [adult(event.categoryIds[0], 'self', who)], { buyerEmail: who })
+  const up = await uploadImage(event.eventId)
+  const text = 'Mapa trasy:\n[obraz: mapa.png]\nDo zobaczenia!'
+  await clearMessages()
+  const r = await callFn('send-organizer-message', owner, {
+    eventId: event.eventId, audience: ALL, subject: 'Mapa', body: text, mode: 'send', images: [{ uploadId: up.uploadId, name: 'mapa.png' }],
+  })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const [mail] = await messagesTo(who)
+  assert.ok(mail.html.includes(`<img src="${up.url}"`), mail.html)
+  assert.ok(mail.text.includes(up.url) && !mail.text.includes('[obraz:'), mail.text)
+  const [stored] = await rows('organizer_messages', { event_id: event.eventId })
+  assert.equal(stored.body, text)
+})
+
+test('O-69 another event\'s message upload, this event\'s poster upload, and 6 images → 422, nothing sent, no organizer_messages row, the allowance unspent', async () => {
+  const event = await createPublishedFreeEvent(owner, { competitions: BIEG() })
+  const other = await createPublishedFreeEvent(owner, { competitions: BIEG() })
+  const who = runnerEmail('obcy')
+  await registerGroup(event, [adult(event.categoryIds[0], 'self', who)], { buyerEmail: who })
+  const foreign = await uploadImage(other.eventId)
+  const poster = await uploadImage(event.eventId, 'poster', 'plakat.png')
+  const good = await uploadImage(event.eventId)
+  const send = (images, mode = 'send') => callFn('send-organizer-message', owner, {
+    eventId: event.eventId, audience: ALL, subject: 'X', body: '[obraz: a.png]', mode, images,
+  })
+  await clearMessages()
+  for (const images of [[{ uploadId: foreign.uploadId, name: 'a.png' }], [{ uploadId: poster.uploadId, name: 'a.png' }],
+    [{ uploadId: crypto.randomUUID(), name: 'a.png' }], [{ uploadId: good.uploadId, name: 'a[1].png' }],
+    [{ uploadId: good.uploadId, name: 'a.png' }, { uploadId: good.uploadId, name: 'b.png' }]]) {
+    for (const mode of ['send', 'test']) {
+      const r = await send(images, mode)
+      assert.equal(r.status, 422, JSON.stringify(r.body))
+      assert.equal(r.body.code, 'invalid_image')
+      assert.equal(r.body.error, 'Nieprawidłowy obraz.')
+    }
+  }
+  const six = await send(Array.from({ length: 6 }, (_, i) => ({ uploadId: good.uploadId, name: `a${i}.png` })))
+  assert.equal(six.status, 422)
+  assert.equal(six.body.code, 'too_many_images')
+  assert.equal(six.body.error, 'Najwyżej 5 obrazów w wiadomości.')
+  assert.equal((await captureRequests()).length, 0, 'nothing sent')
+  assert.equal((await rows('organizer_messages', { event_id: event.eventId })).length, 0)
+  for (let i = 1; i <= 5; i++) {
+    assert.equal((await send([{ uploadId: good.uploadId, name: 'a.png' }])).status, 200, `valid send ${i} (allowance unspent)`)
+  }
+})
+
+test('O-69 a test message carries html too', async () => {
+  const event = await createPublishedFreeEvent(owner, { competitions: BIEG() })
+  const up = await uploadImage(event.eventId)
+  await clearMessages()
+  const r = await callFn('send-organizer-message', owner, {
+    eventId: event.eventId, audience: ALL, subject: 'Próba', body: 'Cześć <b>\n[obraz: mapa.png]', mode: 'test',
+    images: [{ uploadId: up.uploadId, name: 'mapa.png' }],
+  })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const [mail] = await messagesTo(OWNER)
+  assert.ok(mail.html.includes('Cześć &lt;b&gt;') && mail.html.includes(`<img src="${up.url}"`), mail.html)
+  assert.ok(mail.text.includes(up.url))
 })
 
 // ---------------------------------------------------------------- O-32

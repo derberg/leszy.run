@@ -8,6 +8,7 @@ import { isUuid, loadOrganizerEvent } from '../_shared/registration/organizerEve
 import { allRows } from '../_shared/registration/allRows.js'
 import { resolveAudience } from '../_shared/registration/audience.js'
 import { clubSender } from '../_shared/registration/organizerSender.js'
+import { IMAGE_NAME_MAX, MESSAGE_IMAGES_MAX, renderOrganizerMessage } from '../_shared/registration/organizerMessageHtml.js'
 import { releaseSlot, sendOnAllowance } from '../_shared/registration/organizerMail.js'
 
 function json(body, status, req, headers = {}) {
@@ -47,6 +48,44 @@ function checkMessage(input) {
   if (!text) fields.body = 'Podaj treść wiadomości.'
   else if (text.length > BODY_MAX) fields.body = `Najwyżej ${BODY_MAX} znaków.`
   return Object.keys(fields).length ? { fields } : { subject, body: text }
+}
+
+const IMAGE_NAME_BAD = /[[\]\r\n]/
+const invalidImage = (req) => json({ error: 'Nieprawidłowy obraz.', code: 'invalid_image' }, 422, req)
+
+/**
+ * `images` ([{ uploadId, name }] or absent) checked and loaded → { images: [{ name, url, width, height }] }
+ * | { response }. Only an upload of THIS event with kind 'message' may be named.
+ */
+async function loadImages(admin, input, eventId, req) {
+  if (input === undefined || input === null) return { images: [] }
+  if (!Array.isArray(input)) return { response: invalidImage(req) }
+  if (input.length > MESSAGE_IMAGES_MAX) {
+    return { response: json({ error: `Najwyżej ${MESSAGE_IMAGES_MAX} obrazów w wiadomości.`, code: 'too_many_images' }, 422, req) }
+  }
+  if (!input.length) return { images: [] }
+  const ids = new Set()
+  const names = new Set()
+  for (const i of input) {
+    const name = i?.name
+    if (!isUuid(i?.uploadId) || ids.has(i.uploadId)) return { response: invalidImage(req) }
+    if (typeof name !== 'string' || !name.length || name.length > IMAGE_NAME_MAX || IMAGE_NAME_BAD.test(name) || names.has(name)) {
+      return { response: invalidImage(req) }
+    }
+    ids.add(i.uploadId)
+    names.add(name)
+  }
+  const { data: uploads, error } = await admin.from('registration_uploads').select('id, event_id, kind, path, meta').in('id', [...ids])
+  if (error) throw error
+  const byId = new Map((uploads ?? []).map((u) => [u.id, u]))
+  const images = []
+  for (const i of input) {
+    const u = byId.get(i.uploadId)
+    if (!u || u.event_id !== eventId || u.kind !== 'message') return { response: invalidImage(req) }
+    const { data } = admin.storage.from('registration-files').getPublicUrl(u.path)
+    images.push({ name: i.name, url: data.publicUrl, width: u.meta?.width, height: u.meta?.height })
+  }
+  return { images }
 }
 
 /** The audience filter as resolveAudience takes it, or null for one it would refuse. */
@@ -102,7 +141,8 @@ const throttled = (req, retryAfterSec) =>
 //   mode send       → 200 { data: { recipientCount, failed } }; the organizer_messages row is written
 //                   first with recipient_count 0 and its count after (a crash leaves a row saying 0,
 //                   never mail with no record), as Plan 2's change notice does
-// Plain text, from „<klub> przez LESZY.RUN”, reply-to the event's contact address, never anyone's
+// An HTML part (organizerMessageHtml.js, images from `images: [{ uploadId, name }]`) plus its text
+// part, from „<klub> przez LESZY.RUN”, reply-to the event's contact address, never anyone's
 // own (P2-R19). 422 for a bad subject (a line break included: SendGrid refuses one after the
 // slot is spent), body or audience, 409 no_recipients, 429 past ruling 9's
 // limits. The owner or an admin of the event's club: a member 403, an outsider or a disabled club
@@ -143,7 +183,18 @@ Deno.serve(async (req) => {
 
     const message = checkMessage(body)
     if (message.fields) return json({ error: 'Popraw zaznaczone pola.', code: 'invalid_message', fields: message.fields }, 422, req)
+    const loaded_ = await loadImages(admin, body.images, settings.event_id, req)
+    if (loaded_.response) return loaded_.response
     const sender = await clubSender(admin, settings)
+    const [{ data: club, error: clubErr }, { data: ev, error: evErr }] = await Promise.all([
+      admin.from('clubs').select('name').eq('id', settings.club_id).single(),
+      admin.from('events').select('name').eq('id', settings.event_id).single(),
+    ])
+    if (clubErr) throw clubErr
+    if (evErr) throw evErr
+    const { html, text } = renderOrganizerMessage({
+      body: message.body, images: loaded_.images, clubName: club.name, eventName: ev.name,
+    })
     const audit = { actorId: session.userId, clubId: settings.club_id, eventId: settings.event_id }
 
     if (mode === 'test') {
@@ -151,7 +202,7 @@ Deno.serve(async (req) => {
       const out = await sendOnAllowance({
         claim: () => claim(admin, limit),
         release: releaseSlot(admin, limit.key),
-        send: () => sendEmail({ to: session.email, subject: message.subject, text: message.body, ...sender }),
+        send: () => sendEmail({ to: session.email, subject: message.subject, text, html, ...sender }),
       })
       if (out.throttled) return throttled(req, out.throttled)
       if (out.failed) return json({ error: TEST_FAILED, code: 'email_failed' }, 502, req)
@@ -170,7 +221,7 @@ Deno.serve(async (req) => {
     }).select('id').single()
     if (insErr) throw insErr
     const { sent, failed } = await sendBulkEmail(recipients.map((r) => r.email), {
-      subject: message.subject, text: message.body, ...sender,
+      subject: message.subject, text, html, ...sender,
     })
     const { error: uErr } = await admin.from('organizer_messages').update({ recipient_count: sent }).eq('id', row.id)
     if (uErr) console.error('organizer_messages count update failed:', uErr.message)
