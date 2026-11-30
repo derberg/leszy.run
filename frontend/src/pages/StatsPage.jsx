@@ -82,6 +82,8 @@ const dayLabel = (d) => DAY_LABEL.format(new Date(`${d}T00:00:00Z`))
 function EmailQuota() {
   const { data: q, isLoading, error } = useQuery({
     queryKey: ['admin-stats-email'],
+    // One retry: a hanging SendGrid waits out the backend's 8 s timeout each try.
+    retry: 1,
     queryFn: async () => {
       const res = await fetch(`${API}/api/admin/stats/email`)
       const body = await res.json()
