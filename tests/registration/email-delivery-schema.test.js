@@ -129,6 +129,32 @@ test('a buyer issue compares the order\'s buyer_email', async () => {
   assert.equal(found[0].outcome, 'dropped')
 })
 
+test('a buyer issue of a surcharge order compares that order\'s buyer, not the entry\'s original order\'s', async () => {
+  const { paidEntry } = await import('./helpers/transfers.js')
+  const { surchargeOk } = await import('./helpers/competitionChange.js')
+  const event = await createPublishedPaidEvent(owner, {
+    competitions: [
+      { name: 'Bieg 9 km', discipline: 'run', distanceLabel: '9 km', startTime: '09:00', capacity: 50 },
+      { name: 'Bieg 21 km', discipline: 'run', distanceLabel: '21 km', startTime: '09:30', capacity: 50 },
+    ],
+    prices: { 'Bieg 9 km': 6000, 'Bieg 21 km': 8000 },
+  })
+  const a = await paidEntry(event)
+  const s = await surchargeOk(a.reg.id, event.categoryIds[1], 2000)
+  // After a package transfer the surcharge bills the holder, not the original buyer.
+  const holder = runnerEmail('holder2')
+  const upd = await db().from('orders').update({ buyer_email: holder }).eq('id', s.orderId)
+  assert.ifError(upd.error)
+  const base = { registration_id: a.reg.id, event_id: event.eventId, to_role: 'buyer' }
+  await insert(row({ ...base, order_id: s.orderId, kind: 'surcharge_request', address_sha256: hash(holder) }))
+  // The original buyer's address on the surcharge order's row is not that order's buyer.
+  await insert(row({ ...base, order_id: s.orderId, kind: 'payment_reminder', address_sha256: hash(a.email) }))
+  // A row with no order_id falls back to the entry's own order.
+  await insert(row({ ...base, order_id: null, kind: 'order_confirmation', address_sha256: hash(a.email) }))
+  const found = (await issues(event.eventId)).map((x) => x.kind).sort()
+  assert.deepEqual(found, ['order_confirmation', 'surcharge_request'])
+})
+
 test('a guardian issue compares the child\'s guardian_email', async () => {
   const { registerGroup, adult, minor } = await import('./helpers/groups.js')
   const event = await createPublishedFreeEvent(owner, {

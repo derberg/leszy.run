@@ -742,6 +742,8 @@ test('O-30 M6 a list row carries exactly the D6-11 key set, so a field added lat
     'entryRefunded', 'surcharge',
     // The extras list (dodatki): the row's extras and whether the runner will not start
     'extras', 'withdrawn',
+    // E-mail delivery problems SendGrid reported (deliveryIssues.js)
+    'deliveryIssues',
   ].sort())
 })
 

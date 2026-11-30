@@ -39,8 +39,10 @@ GRANT ALL ON TABLE public.email_delivery_events TO service_role;
 
 -- The open issues of one event: per (registration, kind, role) the newest row, kept when it is not
 -- `delivered` and was about the role's current address (runner, captain, holder, sender: the
--- registration's e-mail; guardian: its guardian_email; buyer: its order's buyer_email). The event
--- is taken from the registration, never from the row's own event_id.
+-- registration's e-mail; guardian: its guardian_email; buyer: the buyer_email of the row's own
+-- order_id when it has one, because a surcharge order can bill somebody other than the entry's
+-- original order (the holder after a package transfer), else of the registration's order). The
+-- event is taken from the registration, never from the row's own event_id.
 CREATE OR REPLACE FUNCTION public.registration_email_issues(p_event uuid)
   RETURNS TABLE (registration_id uuid, kind text, to_role text, outcome text, reason text, occurred_at timestamptz)
   LANGUAGE sql
@@ -59,7 +61,7 @@ AS $$
              END AS current_address
         FROM public.email_delivery_events e
         JOIN public.registrations r ON r.id = e.registration_id
-        LEFT JOIN public.orders o ON o.id = r.order_id
+        LEFT JOIN public.orders o ON o.id = coalesce(e.order_id, r.order_id)
        WHERE r.event_id = p_event
        ORDER BY e.registration_id, e.kind, e.to_role, e.occurred_at DESC, e.created_at DESC, e.id DESC
     ) l
