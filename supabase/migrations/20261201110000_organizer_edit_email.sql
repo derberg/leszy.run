@@ -19,6 +19,8 @@
 -- (profile_id for the adult, guardian_profile_id for the parent): the entry shows in that
 -- person's „Moje zapisy” and stops being editable here.
 --
+-- participants.email is written only before closes_at: from close on the host owns that row.
+--
 -- Lock order (CLAUDE.md, „the one list”): registration_settings FOR SHARE → registrations →
 -- participants. The edge function (organizer-entry-action `edit_email`) checks the address
 -- (isValidEmail, a retired address), writes organizer_actions `entry_email_changed` with ids only,
@@ -35,12 +37,15 @@ AS $$
 DECLARE
   r         public.registrations%ROWTYPE;
   v_date    date;
+  v_closes  timestamptz;
   v_email   text := lower(btrim(coalesce(p_email, '')));
   v_child   boolean;
   v_adult   boolean;
   v_field   text;
   v_profile uuid;
 BEGIN
+  -- A backstop only: isValidEmail (_shared/registration/emailAddress.js) in the edge function is the
+  -- authority on what an address is; this refuses only what is plainly not one.
   IF v_email !~ '^[^@[:space:]]+@[^@[:space:]]+$' OR char_length(v_email) > 254 THEN
     RAISE EXCEPTION 'invalid_email';
   END IF;
@@ -49,7 +54,7 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'not_found';
   END IF;
-  SELECT rs.event_date INTO v_date FROM public.registration_settings rs WHERE rs.event_id = r.event_id FOR SHARE;
+  SELECT rs.event_date, rs.closes_at INTO v_date, v_closes FROM public.registration_settings rs WHERE rs.event_id = r.event_id FOR SHARE;
   SELECT * INTO r FROM public.registrations WHERE id = p_registration FOR UPDATE;
   IF r.participant_id IS NOT NULL THEN
     PERFORM 1 FROM public.participants WHERE id = r.participant_id FOR UPDATE;
@@ -97,7 +102,8 @@ BEGIN
       UPDATE public.registrations
          SET email = v_email, profile_id = v_profile, updated_at = now()
        WHERE id = r.id;
-      IF r.participant_id IS NOT NULL THEN
+      -- From closes_at the timing host owns the participant row (§14.3): only the entry changes.
+      IF r.participant_id IS NOT NULL AND v_closes IS NOT NULL AND clock_timestamp() < v_closes THEN
         UPDATE public.participants SET email = v_email, updated_at = now() WHERE id = r.participant_id;
       END IF;
     ELSE

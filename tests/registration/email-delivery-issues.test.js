@@ -448,3 +448,52 @@ test('edit_email on a cancelled entry → 409 not_live', async () => {
   assert.equal(r.status, 409, JSON.stringify(r.body))
   assert.equal(r.body.code, 'not_live')
 })
+
+test('edit_email is capped: 3 per entry a day, the 4th is 429 and changes nothing; each edit spends the event\'s organizer-people too', async () => {
+  const { event, addedId } = await groupWithAddedAdult()
+  const peopleBefore = await attempts(`organizer-people:${event.eventId}`)
+  for (let i = 0; i < 3; i++) {
+    const r = await editEmail(addedId, runnerEmail(`cap${i}`))
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+  }
+  assert.equal(await attempts(`email-edit:${addedId}`), 3)
+  assert.equal(await attempts(`organizer-people:${event.eventId}`), peopleBefore + 3)
+  const stored = (await regRow(addedId)).email
+  const fourth = runnerEmail('cap3')
+  const r = await editEmail(addedId, fourth)
+  assert.equal(r.status, 429, JSON.stringify(r.body))
+  assert.equal(r.body.error, 'Adres tego zgłoszenia zmieniono już 3 razy w ciągu doby.')
+  assert.equal((await regRow(addedId)).email, stored, 'the RPC never ran')
+  assert.equal((await messagesTo(fourth)).length, 0)
+  assert.equal(await attempts(`organizer-people:${event.eventId}`), peopleBefore + 3, 'nothing spent on the refusal')
+})
+
+test('edit_email: a refused edit (duplicate) gives both slots back', async () => {
+  const { event, buyer, addedId } = await groupWithAddedAdult()
+  const peopleBefore = await attempts(`organizer-people:${event.eventId}`)
+  const r = await editEmail(addedId, buyer)
+  assert.equal(r.status, 409, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'duplicate')
+  assert.equal(await attempts(`email-edit:${addedId}`), 0)
+  assert.equal(await attempts(`organizer-people:${event.eventId}`), peopleBefore)
+})
+
+test('edit_email: the event\'s organizer-people allowance spent → 429, the entry\'s slot given back', async () => {
+  const { event, addedId } = await groupWithAddedAdult()
+  await fillThrottle(`organizer-people:${event.eventId}`, 100)
+  const r = await editEmail(addedId, runnerEmail('people'))
+  assert.equal(r.status, 429, JSON.stringify(r.body))
+  assert.equal(await attempts(`email-edit:${addedId}`), 0)
+})
+
+test('edit_email after closes_at changes the entry but leaves the host-owned participant row alone', async () => {
+  const { event, addedId, addedEmail } = await groupWithAddedAdult()
+  await setSettings(event.eventId, { closes_at: minutesFromNow(-1) })
+  const fixed = runnerEmail('closed')
+  const r = await editEmail(addedId, fixed)
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const reg = await regRow(addedId)
+  assert.equal(reg.email, fixed.toLowerCase())
+  const { data: part } = await db().from('participants').select('email').eq('id', reg.participant_id).single()
+  assert.equal(part.email, addedEmail.toLowerCase())
+})

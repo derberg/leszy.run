@@ -312,6 +312,10 @@ const EDIT_EMAIL_REFUSALS = {
   invalid_email: [422, EMAIL_INVALID_MESSAGE],
 }
 
+// Each edit mails the new address (the consent request), so it is capped per entry and spends the
+// event's organizer-people allowance as an organizer transfer does (review: never a mail cannon).
+const EMAIL_EDITS_PER_DAY = 3
+
 /** The role an edited field's mail goes to (emailTags.js). */
 const EDITED_ROLE = { email: 'runner', guardian_email: 'guardian' }
 
@@ -729,16 +733,45 @@ Deno.serve(async (req) => {
         return json({ error: EMAIL_INVALID_MESSAGE, code: 'invalid_email', fields: { email: EMAIL_INVALID_MESSAGE } }, 422, req)
       }
       if (await isEmailRetired(admin, email)) return json({ error: RETIRED_EMAIL_MESSAGE, code: 'email_retired' }, 409, req)
+      // Fail closed, both before the RPC; both given back when the edit is refused or fails.
+      const editKey = `email-edit:${target.registrationId}`
+      const peopleKey = `organizer-people:${settings.event_id}`
+      const claimed = []
+      const giveBackEdit = async () => {
+        for (const k of claimed) {
+          try { await releaseSlot(admin, k)() } catch (err) { console.error('organizer-entry-action: edit slot not given back:', err?.message) }
+        }
+      }
+      const editSlot = await checkAndIncrement(admin, editKey, EMAIL_EDITS_PER_DAY, { windowSeconds: DAY, failOpen: false })
+      if (!editSlot.allowed) {
+        return json({ error: 'Adres tego zgłoszenia zmieniono już 3 razy w ciągu doby.', code: 'throttled' }, 429, req,
+          { 'Retry-After': String(editSlot.retryAfterSec ?? 60) })
+      }
+      claimed.push(editKey)
+      const peopleSlot = await checkAndIncrement(admin, peopleKey, ORGANIZER_PEOPLE_PER_DAY, { windowSeconds: DAY, failOpen: false })
+      if (!peopleSlot.allowed) {
+        await giveBackEdit()
+        return json({ error: 'Zbyt wiele zmian w zgłoszeniach tego wydarzenia w ciągu doby. Spróbuj ponownie później.', code: 'throttled' }, 429, req,
+          { 'Retry-After': String(peopleSlot.retryAfterSec ?? 60) })
+      }
+      claimed.push(peopleKey)
       // Read before the update: an issue is open only while its address is the entry's current one,
       // so after the edit the failed mails would no longer be listed.
-      const { data: issues, error: issuesErr } = await admin.rpc('registration_email_issues', { p_event: settings.event_id })
-        .eq('registration_id', target.registrationId)
-      if (issuesErr) throw issuesErr
-
-      const { data, error } = await admin.rpc('organizer_edit_email', {
-        p_registration: target.registrationId, p_email: email, p_actor: actor,
-      })
+      let issues, data, error
+      try {
+        const read = await admin.rpc('registration_email_issues', { p_event: settings.event_id })
+          .eq('registration_id', target.registrationId)
+        if (read.error) throw read.error
+        issues = read.data
+        ;({ data, error } = await admin.rpc('organizer_edit_email', {
+          p_registration: target.registrationId, p_email: email, p_actor: actor,
+        }))
+      } catch (err) {
+        await giveBackEdit()
+        throw err
+      }
       if (error) {
+        await giveBackEdit()
         const refusal = EDIT_EMAIL_REFUSALS[error.message]
         if (!refusal) throw error
         const fields = refusal[0] === 422 ? { email: refusal[1] } : undefined
