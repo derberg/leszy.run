@@ -51,3 +51,18 @@ test('numbers do not move when names arrive late or a team is added', () => {
   const added = [...ps, P('c', 't0', 'c1', 'Aaa', 3, null, '2026-11-03T10:00:00Z')]
   assert.deepEqual(num(added, {}), { ...offline, t0: 3 })
 })
+
+test('team cards: one card per team with the baton number, every bib and the captain marked', async () => {
+  const { teamCardsHtml } = await import('./teamRosterPrint.js')
+  const ps = [
+    P('a', 't1', 'c1', 'Nowak', 5, 'r1'), P('b', 't1', 'c1', 'Kowal<', 3, 'r2'),
+    P('c', 't2', 'c1', 'Adamek', null, 'r3', '2026-10-01T10:00:00Z'),
+  ]
+  const roster = teamRoster([{ id: 'c1', name: 'Sztafeta' }], ps, teamLabels(ps, { t1: 'Renifery' }), { t1: 'r1' })
+  const html = teamCardsHtml('Bieg Mikołajów', roster)
+  assert.equal(html.match(/class="card"/g).length, 2)
+  assert.match(html, /Pałka nr<\/span><b>2<\/b>/)
+  assert.match(html, /<td class="bibcol">5<\/td><td>X Nowak <span class="kpt">\(kapitan\)<\/span>/)
+  assert.match(html, /<td class="bibcol">3<\/td><td>X Kowal&lt;<\/td>/)
+  assert.match(html, /<td class="bibcol">—<\/td><td>X Adamek<\/td>/)
+})
