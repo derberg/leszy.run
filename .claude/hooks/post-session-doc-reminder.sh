@@ -38,10 +38,12 @@
 # - Reads stop_hook_active from the payload to avoid an infinite stop loop:
 #   once we've blocked once in a stop-continuation chain, we let the next stop
 #   through regardless (so the gate costs exactly one deliberate review pass).
-# - Fires once per STATE of the work, not once per stop. The state is HEAD plus
-#   the uncommitted diff, hashed into a stamp in this worktree's git dir. A stop
-#   with the same state as the last review passes silently; a new commit or edit
-#   gates again. The stop that ends a review stamps the state the review left,
+# - Fires once per STATE of the work, not once per stop. The state is the branch
+#   plus the set of watched files it changes, hashed into a stamp in this
+#   worktree's git dir. A stop with the same state as the last review passes
+#   silently, so a review fix or a merge touching the same files does not re-fire;
+#   a newly touched file gates again. The prompt is three lines because the user
+#   sees it as the hook's feedback, and "nothing needed" ends with no output. The stop that ends a review stamps the state the review left,
 #   so docs it just edited do not re-fire it. Without this a long orchestrator
 #   session ran the full review on every cron check-in and subagent hand-back:
 #   433 reviews in one session (2026-10-24 to 11-02), each on ~500k tokens of
@@ -55,11 +57,15 @@ project=$(cd "$(dirname "$0")/../.." 2>/dev/null && pwd)
 [ -z "$project" ] && exit 0
 
 stamp=$(git -C "$project" rev-parse --path-format=absolute --git-path claude-doc-gate-reviewed 2>/dev/null || true)
+# The reviewed state is the branch plus the set of watched files it changes, so later commits to
+# files already reviewed (a review fix, a merge) pass; touching a new file gates again.
 work_state() {
   {
-    git -C "$project" rev-parse HEAD 2>/dev/null
-    git -C "$project" status --porcelain 2>/dev/null
-    git -C "$project" diff HEAD 2>/dev/null
+    git -C "$project" symbolic-ref --short -q HEAD 2>/dev/null
+    {
+      git -C "$project" diff --name-only origin/main...HEAD 2>/dev/null
+      git -C "$project" status --porcelain 2>/dev/null | awk '{print $NF}'
+    } | grep -E '^(backend/src/|backend/scripts/|public/scripts/|public/src/|frontend/src/|packages/ui/|enricher/|scheduler/|\.github/|\.claude/)' | sort -u
   } | shasum | awk '{print $1}'
 }
 
@@ -105,40 +111,12 @@ state=$(work_state)
 [ -n "$stamp" ] && [ -f "$stamp" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$state" ] && exit 0
 [ -n "$stamp" ] && printf '%s\n' "$state" > "$stamp" 2>/dev/null
 
-reason=$(printf 'DOCS + SKILLS + AUTOMATION GATE — run an HONEST self-check before finishing. The bar is "genuinely needed", not "produce output". If nothing drifted and no skill gap surfaced, emit EXACTLY the line `Docs, skills, automation: unaffected.` and finish — no headings, no per-category breakdown, no recap of what you checked. Do NOT invent docs work or invent skills to look busy. This gate fires once; spend it on real judgement, not on writing about the judgement.
+join() { printf '%s\n' "$1" | grep -v '^$' | head -12 | paste -sd ',' - | sed 's/,/, /g'; }
+reason="Docs/skills/automation check. Changed: $(join "$code_changed
+$automation_changed"). Docs already touched: $(join "$docs_changed").
+Update CLAUDE.md, ARCHITECTURE.md, docs/, a .claude/skills/ skill, a hook or a workflow only if this diff or this session made it wrong or incomplete; propose (never silently create) a new skill only for a genuinely reusable lesson.
+Nothing needed: say nothing about this check and finish. Something changed or proposed: one sentence naming it."
 
-Code changed on this branch (where docs/skills commonly drift):
-%s
-
-Automation changed on this branch (.claude/ or .github/):
-%s
-
-Docs/skills already updated on this branch (may be incomplete):
-%s
-
-DOCS — challenge yourself, do not skim:
-- For each changed area, did any *documented contract* actually change? Read the real diff (`git diff origin/main...HEAD`), then open the candidate doc and compare — do not infer from memory. Update only what truly drifted.
-- Candidate doc homes (most changes touch the first two):
-  - CLAUDE.md — API routes & response shapes, pipeline steps + scraper table, sync rules, crossing-detector config, status vocabularies, env vars, SEO/static-gen rules, dev-workflow rules. Keep it rules-not-narrative.
-  - ARCHITECTURE.md — system design, flows, RSSI/position-estimation rules, diagrams.
-  - docs/scrapers.md / docs/impinj-r700-api/ / enricher/README.md — only if that subsystem changed.
-
-SKILLS — ask, and answer honestly:
-1. Did this diff make any existing skill in .claude/skills/ wrong, incomplete, or misleading (e.g. adding-a-new-scraper if the scraper-add workflow changed, dev-workflow if branching/worktree/deploy rules changed)? If so, fix it via the writing-skills skill.
-2. Did THIS SESSION reveal a repeatable workflow, gotcha, or correction you had to work out the hard way and would want codified — a genuinely reusable pattern, not a one-off? If it clears that bar, PROPOSE a new skill (name + one-line description + why it is reusable) and offer to create it via the writing-skills skill. Do not create it silently, and do not propose marginal/one-off skills.
-3. If neither applies, skills are simply unaffected — say so explicitly.
-
-AUTOMATION + LEARNING review (ALWAYS do this, even if only code changed):
-Did the diff above, OR anything you learned THIS session (a recurring failure, a guard gap, a confusing or missing step), make any of these wrong, incomplete, or worth clarifying? A session learning is reason enough to update one now:
-- .claude/hooks/ + .claude/settings.json — session guards and automation
-- .github/workflows/ — CI/CD (Supabase release pipeline, action SHA pinning)
-- CLAUDE.md — rules + pointers
-
-Report the result:
-- NOTHING needed anywhere → emit exactly `Docs, skills, automation: unaffected.` and finish. Nothing else — no listing of what you reviewed or why it was fine.
-- Something WAS updated or proposed → ONE sentence, no heading, no bullet list: name only what changed, plus a terse verdict for the silent categories (e.g. `Docs: CLAUDE.md updated; skills + automation: unaffected.`).
-The analysis must be real; only the written summary is compressed. Never pad the summary to prove the review happened. You may finish once you have emitted it.' "$code_changed" "${automation_changed:-"(none)"}" "$docs_changed")
-
-# Stop hooks use {decision:"block", reason} to keep the assistant going; the
-# reason is fed back as context. systemMessage surfaces the gate to the user.
-jq -n --arg r "$reason" '{ decision: "block", reason: $r, systemMessage: "Docs + skills + automation gate: watched paths changed — running an honest self-check before finishing." }'
+# Stop hooks use {decision:"block", reason} to keep the assistant going; the reason is fed back
+# as context and shown to the user as the hook's feedback, so it is kept to three lines.
+jq -n --arg r "$reason" '{ decision: "block", reason: $r }'
