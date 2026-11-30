@@ -48,7 +48,10 @@ export async function startCapture(port = CAPTURE_PORT) {
           if (to.some((a) => /^runner-bounce-/i.test(String(a)))) { send(500, { error: 'bounced' }); return }
           requests.push({ batch, recipients: to.length, subject: m.subject })
           const receivedAt = new Date().toISOString()
-          for (const address of to) messages.push({ ...m, to: address, batch, receivedAt })
+          // Each stored message keeps its own recipient's tags only, as a SendGrid personalization
+          // does: another recipient's address must never show up in somebody's message.
+          const ownTags = (address) => (m.tags && m.tags[address] ? { [address]: m.tags[address] } : undefined)
+          for (const address of to) messages.push({ ...m, to: address, tags: ownTags(address), batch, receivedAt })
           send(200, { ok: true })
         } catch { send(400, { error: 'bad json' }) }
       })

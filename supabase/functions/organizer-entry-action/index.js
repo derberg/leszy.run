@@ -5,7 +5,7 @@ import { logOrganizerAction } from '../_shared/organizer.js'
 import { checkAndIncrement } from '../_shared/throttle.js'
 import { sendEmail } from '../_shared/email.js'
 import { isUuid, loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
-import { loadOrderView, orderEmailArgs, settleConfirmOutcome } from '../_shared/registration/orderFlow.js'
+import { loadOrderView, orderEmailArgs, orderMailTags, settleConfirmOutcome } from '../_shared/registration/orderFlow.js'
 import { paymentReminderEmail } from '../_shared/registration/emails.js'
 import { issueConsentRequests, publicSite } from '../_shared/registration/consentRequests.js'
 import { validatePerson } from '../_shared/registration/person.js'
@@ -172,7 +172,7 @@ async function remindPayment(admin, settings, orderId) {
   return sendOnAllowance({
     claim: () => checkAndIncrement(admin, key, 1, { windowSeconds: DAY }),
     release: releaseSlot(admin, key),
-    send: () => sendEmail({ to: view.order.buyer_email, ...mail }),
+    send: () => sendEmail({ to: view.order.buyer_email, ...mail, tags: orderMailTags(view, 'payment_reminder') }),
   })
 }
 

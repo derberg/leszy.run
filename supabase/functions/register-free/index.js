@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { guardRequest } from '../_shared/cors.js'
 import { sendEmail } from '../_shared/email.js'
+import { mailTags } from '../_shared/emailTags.js'
 import { clientIp } from '../_shared/organizer.js'
 import { eventPageUrl } from '../_shared/registration/slug.js'
 import { freeConfirmationEmail } from '../_shared/registration/emails.js'
@@ -111,7 +112,9 @@ Deno.serve(async (req) => {
         payerFirstName: buyerFirstName,
         officeHours: hours,
       })
-      await sendEmail({ to: email, ...mail })
+      // To the person who submitted (no order on a free event), about every entry they made.
+      const tags = mailTags({ kind: 'free_confirmation', toRole: 'buyer', eventId: settings.event_id, registrationIds: created.map((r) => r.id) })
+      await sendEmail({ to: email, ...mail, tags })
     } catch (err) {
       console.error('register-free: confirmation email failed:', err?.message)
     }

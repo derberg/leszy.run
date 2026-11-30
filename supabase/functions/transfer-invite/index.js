@@ -29,6 +29,7 @@ import { newToken } from '../_shared/registration/tokens.js'
 import { publicSite } from '../_shared/registration/consentRequests.js'
 import { transferCancelledEmail, transferInviteEmail } from '../_shared/registration/transferEmails.js'
 import { sendTransferEmail, TRANSFER_REFUSALS, transferViews } from '../_shared/registration/transfers.js'
+import { mailTags } from '../_shared/emailTags.js'
 import { isValidEmail } from '../_shared/registration/emailAddress.js'
 
 const NOT_FOUND = { error: 'Not found' }
@@ -150,7 +151,8 @@ Deno.serve(async (req) => {
           link: `${publicSite()}/przekazanie#${token}`,
           until: settings.transfer_until,
         })
-        emailed = await sendTransferEmail(admin, data.transferId, 'invite_emailed_at', toEmail, mail)
+        const tags = mailTags({ kind: 'transfer_invite', toRole: 'runner', eventId: reg.event_id, registrationIds: [reg.id], refId: data.transferId })
+        emailed = await sendTransferEmail(admin, data.transferId, 'invite_emailed_at', toEmail, { ...mail, tags })
       } catch (err) {
         console.error('transfer-invite: invite not built:', `transfer ${data.transferId}`, err?.message)
       }
@@ -176,8 +178,10 @@ Deno.serve(async (req) => {
       try {
         const reg = await single(admin.from('registrations').select(REG_COLUMNS).eq('id', t.registration_id).single())
         const { settings } = await eventOf(admin, reg)
-        emailed = await sendTransferEmail(admin, t.id, 'cancel_emailed_at', t.to_email,
-          transferCancelledEmail({ event: eventFacts(settings), senderFirstName: reg.first_name }))
+        emailed = await sendTransferEmail(admin, t.id, 'cancel_emailed_at', t.to_email, {
+          ...transferCancelledEmail({ event: eventFacts(settings), senderFirstName: reg.first_name }),
+          tags: mailTags({ kind: 'transfer_cancelled', toRole: 'sender', eventId: reg.event_id, registrationIds: [reg.id], refId: t.id }),
+        })
       } catch (err) {
         console.error('transfer-invite: cancel e-mail not built:', ref, err?.message)
       }

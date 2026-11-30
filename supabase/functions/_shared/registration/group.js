@@ -167,6 +167,11 @@ export function consentRecipient(row) {
   return (registrationRole(row) === 'minor' ? row.guardian_email : row.email) ?? null
 }
 
+/** The SendGrid tag role (emailTags.js) of consentRecipient's address: 'guardian' for a child, else 'runner'. */
+export function consentRecipientRole(row) {
+  return registrationRole(row) === 'minor' ? 'guardian' : 'runner'
+}
+
 /**
  * 'paid' | 'awaiting' | 'free' for a live registration, null otherwise. A 0 zł entry inside a paid
  * group order (a free kids race beside a parent's paid one) is 'free': nothing was paid for that

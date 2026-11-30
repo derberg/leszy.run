@@ -19,6 +19,7 @@
 // status: releasing it would send the delivered copy a second time (follow-up NB-1).
 // No address reaches a log or an alert.
 import { sendEmailToEach } from '../email.js'
+import { mailTags } from '../emailTags.js'
 import { organizerRefundEmail } from './emails.js'
 import { clubSender } from './organizerSender.js'
 import { trySend } from './organizerMail.js'
@@ -37,11 +38,12 @@ async function single(query) {
  * 2026-11-02). Null when there is none (a child, a deleted account).
  */
 async function refundRunnerAddress(admin, registrationId, reg) {
-  if (!reg?.team_id) return reg?.email ?? null
+  const own = { email: reg?.email ?? null, registrationId, role: 'runner' }
+  if (!reg?.team_id) return own
   const team = await single(admin.from('teams').select('captain_registration_id').eq('id', reg.team_id).maybeSingle())
-  if (!team?.captain_registration_id || team.captain_registration_id === registrationId) return reg.email ?? null
+  if (!team?.captain_registration_id || team.captain_registration_id === registrationId) return { ...own, role: team?.captain_registration_id ? 'captain' : 'runner' }
   const captain = await single(admin.from('registrations').select('email').eq('id', team.captain_registration_id).maybeSingle())
-  return captain?.email ?? null
+  return { email: captain?.email ?? null, registrationId: team.captain_registration_id, role: 'captain' }
 }
 
 /**
@@ -77,7 +79,7 @@ export async function notifyRefundRunner(admin, settings, { refundId, orderId, r
   let sends
   try {
     const [order, reg, club] = await Promise.all([
-      single(admin.from('orders').select('buyer_email').eq('id', orderId).single()),
+      single(admin.from('orders').select('buyer_email, event_id').eq('id', orderId).single()),
       registrationId
         ? single(admin.from('registrations').select('first_name, last_name, email, team_id').eq('id', registrationId).maybeSingle())
         : null,
@@ -85,7 +87,8 @@ export async function notifyRefundRunner(admin, settings, { refundId, orderId, r
     ])
     // A team's refund goes to its captain only (user decision 2026-11-02), never to another member:
     // a member's own line (an extra) is the captain's to hear about, like the team's fee.
-    const runnerEmail = await refundRunnerAddress(admin, registrationId, reg)
+    const runner = await refundRunnerAddress(admin, registrationId, reg)
+    const runnerEmail = runner.email
     const to = [...new Set([order?.buyer_email, runnerEmail].filter(Boolean).map((a) => a.toLowerCase()))]
     if (!to.length) return 'no_address'
     const deleted = reg?.first_name === 'Usunięte konto'
@@ -100,17 +103,26 @@ export async function notifyRefundRunner(admin, settings, { refundId, orderId, r
     const kind = registrationId ? (await transferredRegistrationIds(admin, [registrationId])).get(registrationId) : undefined
     const buyer = order?.buyer_email?.toLowerCase() ?? null
     const holder = runnerEmail?.toLowerCase() ?? null
+    // The payer's copy names the line's entry; the runner's (or holder's, or captain's) its own.
+    const tagsFor = (address) => mailTags({
+      kind: 'refund',
+      toRole: address === buyer ? 'buyer' : (kind ? 'holder' : runner.role),
+      eventId: order.event_id,
+      registrationIds: [address === buyer ? registrationId : runner.registrationId],
+      orderId,
+      refId: refundId,
+    })
     if (kind && buyer !== holder) {
       const copies = []
       if (buyer) copies.push(['payer', buyer, organizerRefundEmail({ ...base, person: kind === 'organizer' ? null : named })])
       if (holder) copies.push(['holder', holder, organizerRefundEmail({ ...base, person: named, paidByOther: true })])
       sends = []
       for (const [copy, address, mail] of copies) {
-        sends.push({ copy, ...(await trySend(() => sendEmailToEach([address], { ...mail, ...sender }))) })
+        sends.push({ copy, ...(await trySend(() => sendEmailToEach([address], { ...mail, ...sender, tags: tagsFor }))) })
       }
     } else {
       const mail = organizerRefundEmail({ ...base, person: named })
-      sends = [{ copy: null, ...(await trySend(() => sendEmailToEach(to, { ...mail, ...sender }))) }]
+      sends = [{ copy: null, ...(await trySend(() => sendEmailToEach(to, { ...mail, ...sender, tags: tagsFor }))) }]
     }
   } catch (err) {
     console.error('refund e-mail: not built:', err?.message)

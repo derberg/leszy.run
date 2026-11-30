@@ -5,7 +5,7 @@ import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { admin, localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack.js'
-import { lastCodeFor, messagesTo, startCapture } from './helpers/emailCapture.js'
+import { lastCodeFor, messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn, createPublishedFreeEvent, makeClub } from './helpers/registrationFixtures.js'
 import { startScratchHost } from './helpers/hostPull.js'
 import { RETIRED_EMAIL_MESSAGE } from '../../supabase/functions/_shared/deletedEmails.js'
@@ -194,6 +194,9 @@ test('W-29 a new address with its captured code → 201, cookie, confirmed regis
   assert.ok(mail.text.includes('10:00'), mail.text)
   assert.ok(mail.html.includes('Bieg 9 km'))
   assert.doesNotMatch(mail.text, /numer startowy|\bnr\b/i)
+  assert.deepEqual(tagsFor(mail, email), {
+    app: 'leszyrun', kind: 'free_confirmation', to_role: 'buyer', event_id: event.eventId, registration_ids: reg.id,
+  })
 })
 
 test('W-29 my-event-registrations returns the session’s confirmed registrations; list-event-registrations for owner and admin only', async () => {

@@ -8,6 +8,7 @@ import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { retireEmail } from '../_shared/deletedEmails.js'
 import { redactDpay } from '../_shared/registration/redactDpay.js'
 import { sendTransferEmail } from '../_shared/registration/transfers.js'
+import { mailTags } from '../_shared/emailTags.js'
 import { transferCancelledEmail } from '../_shared/registration/transferEmails.js'
 import { getSession } from '../_shared/session.js'
 import { isUndeliverableTestAddress } from '../_shared/testAddress.js'
@@ -375,8 +376,11 @@ Deno.serve(async (req) => {
     // that fails is logged by sendTransferEmail and never stops the deletion.
     for (const inv of forgotten?.sentInvites ?? []) {
       try {
-        await sendTransferEmail(supabaseAdmin, inv.id, 'cancel_emailed_at', inv.toEmail,
-          transferCancelledEmail({ event: { name: inv.eventName ?? 'zawody' } }))
+        const { data: tr } = await supabaseAdmin.from('transfers').select('event_id, registration_id').eq('id', inv.id).maybeSingle()
+        await sendTransferEmail(supabaseAdmin, inv.id, 'cancel_emailed_at', inv.toEmail, {
+          ...transferCancelledEmail({ event: { name: inv.eventName ?? 'zawody' } }),
+          tags: mailTags({ kind: 'transfer_cancelled', toRole: 'sender', eventId: tr?.event_id ?? null, registrationIds: [tr?.registration_id], refId: inv.id }),
+        })
       } catch (err) {
         console.error('delete-my-account: invite-cancelled e-mail failed:', inv.id, err?.message)
       }

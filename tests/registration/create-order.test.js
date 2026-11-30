@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import postgres from 'postgres'
 import { localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack.js'
-import { messagesTo, startCapture } from './helpers/emailCapture.js'
+import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { dpayMode, dpayRefunds, dpayReset, dpayTransactions, payMock, startDpayMock } from './helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from './helpers/dpayMock.js'
@@ -426,6 +426,9 @@ test('P-24 poll fallback with dropIpn: paid at dpay → order-status confirms, o
   }
   assert.ok(m.text.includes(txn.id))
   assert.ok(m.html)
+  assert.deepEqual(tagsFor(m, email), {
+    app: 'leszyrun', kind: 'order_confirmation', to_role: 'buyer', event_id: event.eventId, registration_ids: reg.id, order_id: orderId,
+  })
 
   await pollable(orderId)
   const again = await call('order-status', { orderId }, runner)

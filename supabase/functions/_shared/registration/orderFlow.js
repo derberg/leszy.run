@@ -10,6 +10,7 @@
 // key at any depth and an address anywhere in the response text.
 import { refundTransaction, registerTransaction, transactionDetails } from '../dpay.js'
 import { sendEmail } from '../email.js'
+import { mailTags } from '../emailTags.js'
 import { redactDpay } from './redactDpay.js'
 import { orderConfirmationEmail, paymentRefundedEmail, teamConfirmationEmail } from './emails.js'
 import { issueOrderConsentRequests, publicSite } from './consentRequests.js'
@@ -299,6 +300,20 @@ async function surchargeView(admin, order, settings) {
   }
 }
 
+/**
+ * SendGrid tags for an e-mail about a registration order (loadOrderView's view): the buyer's mail
+ * names every entry of the order, so a bounce shows on each of them.
+ */
+export function orderMailTags(view, kind, toRole = 'buyer') {
+  return mailTags({
+    kind,
+    toRole,
+    eventId: view.order.event_id,
+    registrationIds: (view.lines ?? []).map((l) => l.registrationId),
+    orderId: view.order.id,
+  })
+}
+
 /** The amounts block every answer and e-mail shows. */
 export function orderAmountsOf(order) {
   return {
@@ -398,7 +413,11 @@ export async function teamEmailArgs(admin, teamId) {
  */
 export async function sendTeamConfirmation(admin, teamId, to) {
   try {
-    const res = await sendEmail({ to, ...teamConfirmationEmail({ ...(await teamEmailArgs(admin, teamId)), paid: null }), noTracking: true })
+    const { data: team, error } = await admin.from('teams')
+      .select('event_id, captain_registration_id').eq('id', teamId).single()
+    if (error) throw error
+    const tags = mailTags({ kind: 'free_confirmation', toRole: 'captain', eventId: team.event_id, registrationIds: [team.captain_registration_id] })
+    const res = await sendEmail({ to, ...teamConfirmationEmail({ ...(await teamEmailArgs(admin, teamId)), paid: null }), noTracking: true, tags })
     if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
   } catch (err) {
     console.error('team confirmation email failed:', err?.message)
@@ -407,13 +426,18 @@ export async function sendTeamConfirmation(admin, teamId, to) {
 
 // The order's confirmation: a team's when the order holds one (D5-25), so the first send and the
 // job's resend are the same e-mail. A 0 zł order paid nothing, so it says nothing of money (P3-R9).
+// Tagged for the buyer (every entry of the order), or for a team's captain, the captain's entry only.
 async function confirmationMail(admin, view) {
   const args = orderEmailArgs(view)
   const [held] = await rows(admin.from('registrations').select('team_id')
     .eq('order_id', view.order.id).not('team_id', 'is', null).limit(1))
-  if (!held) return orderConfirmationEmail(args)
+  if (!held) return { ...orderConfirmationEmail(args), tags: orderMailTags(view, 'order_confirmation') }
   const paid = view.order.total > 0 ? { order: args.order, organizer: args.organizer, orderUrl: args.orderUrl } : null
-  return teamConfirmationEmail({ ...(await teamEmailArgs(admin, held.team_id)), paid })
+  const captain = view.lines.find((l) => l.isCaptain)?.registrationId
+  const tags = captain
+    ? mailTags({ kind: 'order_confirmation', toRole: 'captain', eventId: view.order.event_id, registrationIds: [captain], orderId: view.order.id })
+    : orderMailTags(view, 'order_confirmation')
+  return { ...teamConfirmationEmail({ ...(await teamEmailArgs(admin, held.team_id)), paid }), tags }
 }
 
 /** The order's confirmation, built and sent. → false with no buyer address; throws when not sent. */
@@ -422,7 +446,8 @@ async function deliverConfirmation(admin, orderId) {
   // A surcharge's confirmation is the change notice (the first send and the job's resend alike).
   if (view?.kind === 'surcharge') return deliverSurchargeChange(admin, orderId)
   if (!view?.order.buyer_email) return false
-  const res = await sendEmail({ to: view.order.buyer_email, ...await confirmationMail(admin, view), noTracking: true })
+  const { tags, ...mail } = await confirmationMail(admin, view)
+  const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
   if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
   return true
 }
@@ -504,7 +529,7 @@ async function sendRefundNotice(admin, orderId, grosze, reason) {
     const build = (r) => paymentRefundedEmail({ event: args.event, order: args.order, amount: grosze, reason: r })
     let mail
     try { mail = build(reason) } catch { mail = build('late') } // a reason the e-mail has no sentence for
-    const res = await sendEmail({ to: view.order.buyer_email, ...mail })
+    const res = await sendEmail({ to: view.order.buyer_email, ...mail, tags: orderMailTags(view, 'auto_refund') })
     if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
   } catch (err) {
     // Nobody else tells the runner the money came back: the operator must (final review M6).

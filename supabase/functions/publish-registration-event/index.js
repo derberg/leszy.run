@@ -10,6 +10,7 @@ import { changeDiff, mergedChecklistInput, noticeAudience } from '../_shared/reg
 import { PAID_REGISTRATION_ENABLED } from '../_shared/registration/flags.js'
 import { payoutState } from '../_shared/registration/eventPayout.js'
 import { sendBulkEmail } from '../_shared/email.js'
+import { mailTags } from '../_shared/emailTags.js'
 import { clubSender } from '../_shared/registration/organizerSender.js'
 import { allRows } from '../_shared/registration/allRows.js'
 
@@ -113,7 +114,10 @@ function checkNotify(notify) {
   return { send: true, subject, body }
 }
 
-/** Confirmed registrants in the audience, one address each. */
+/**
+ * Confirmed registrants in the audience, one address each → [{ email, registrationIds, toRole }]:
+ * the entries the address stands for, and the tag role, 'guardian' when it is only ever the guardian's.
+ */
 async function noticeRecipients(admin, eventId, audience) {
   if (!audience.all && !audience.categoryIds.length) return []
   const rows = await allRows(() => {
@@ -122,7 +126,16 @@ async function noticeRecipients(admin, eventId, audience) {
     if (!audience.all) q = q.in('category_id', audience.categoryIds)
     return q
   })
-  return [...new Set(rows.map((r) => (r.email ?? r.guardian_email)?.toLowerCase()).filter(Boolean))]
+  const byAddress = new Map()
+  for (const r of rows) {
+    const email = (r.email ?? r.guardian_email)?.toLowerCase()
+    if (!email) continue
+    if (!byAddress.has(email)) byAddress.set(email, { email, registrationIds: [], toRole: 'guardian' })
+    const to = byAddress.get(email)
+    to.registrationIds.push(r.id)
+    if (r.email) to.toRole = 'runner'
+  }
+  return [...byAddress.values()]
 }
 
 const changeRefusal = (error) => {
@@ -169,8 +182,13 @@ async function sendChangeNotice(admin, req, session, settings, notify, affected)
     return { sent: false, recipientCount: 0 }
   }
   const recipients = await noticeRecipients(admin, eventId, affected)
-  const { sent, failed } = await sendBulkEmail(recipients, {
+  const byAddress = new Map(recipients.map((r) => [r.email, r]))
+  const { sent, failed } = await sendBulkEmail(recipients.map((r) => r.email), {
     subject: notify.subject, text: notify.body, ...(await clubSender(admin, settings)),
+    tags: (address) => {
+      const r = byAddress.get(String(address).toLowerCase())
+      return mailTags({ kind: 'change_notice', toRole: r?.toRole ?? 'runner', eventId, registrationIds: r?.registrationIds, refId: message.id })
+    },
   })
   const { error: uErr } = await admin.from('organizer_messages').update({ recipient_count: sent }).eq('id', message.id)
   if (uErr) console.error('organizer_messages count update failed:', uErr.message)

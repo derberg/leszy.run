@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import postgres from 'postgres'
 import { localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack.js'
-import { captureRequests, clearMessages, messagesTo, startCapture } from './helpers/emailCapture.js'
+import { captureRequests, clearMessages, messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { dpayMode, dpayReset, payMock, startDpayMock } from './helpers/dpayControl.js'
 import {
@@ -230,6 +230,14 @@ test('O-31 „Wszyscy zgłoszeni”: a family on one address with two children, 
   for (const address of [cancelled, expired, lapsed]) assert.equal((await messagesTo(address)).length, 0, address)
   const [stored] = await rows('organizer_messages', { event_id: event.eventId })
   assert.equal(stored.recipient_count, 4)
+  // The family's address stands for the parent's own entry and the two children's: runner, all three.
+  const familyRegs = await rows('registrations', { order_id: family.orderId })
+  const parentIds = familyRegs.filter((r) => r.email !== spouse).map((r) => r.id).sort()
+  const parentTags = tagsFor((await messagesTo(parent))[0], parent)
+  assert.deepEqual({ ...parentTags, registration_ids: parentTags.registration_ids.split(',').sort().join(',') }, {
+    app: 'leszyrun', kind: 'organizer_message', to_role: 'runner', event_id: event.eventId,
+    registration_ids: parentIds.join(','), ref_id: stored.id,
+  })
   assert.equal(stored.filter.kind, 'organizer_message')
   assert.equal(stored.body, 'Start o 10:30.\nDo zobaczenia!')
   const [logged] = await actions(event.eventId, 'message_sent')
@@ -250,6 +258,8 @@ test('O-31 „Wszyscy zgłoszeni”: a family on one address with two children, 
   const [kidMail] = await messagesTo(parent)
   assert.equal(kidMail.subject, 'Numer startowy')
   assertClubSender(kidMail)
+  assert.equal(tagsFor(kidMail, parent).to_role, 'guardian')
+  assert.equal(tagsFor(kidMail, parent).registration_ids, kid.id)
 
   // A test goes to the caller only.
   await clearMessages()
@@ -405,6 +415,10 @@ test('O-33 refund 2000 → 200, one „Zwrot 20,00 zł — …” e-mail from th
   assert.equal(mails[0].subject, `Zwrot 20,00 zł — ${name}`)
   assert.ok(!mails[0].text.includes('anulowane'))
   assertClubSender(mails[0], { plainText: true })
+  assert.deepEqual(tagsFor(mails[0], e.email), {
+    app: 'leszyrun', kind: 'refund', to_role: 'buyer', event_id: event.eventId, registration_ids: e.registrationId,
+    order_id: e.orderId, ref_id: r.body.data.refundId,
+  })
   const refund = await one('refunds', { id: r.body.data.refundId })
   assert.equal(refund.dpay_status, 'accepted')
   assert.ok(refund.runner_notified_at)

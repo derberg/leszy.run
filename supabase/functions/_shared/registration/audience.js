@@ -21,7 +21,9 @@ const normalize = (email) => (email ?? '').trim().toLowerCase()
  * @param {'members'|'captains'} filter.teams  'captains' drops the other members of a team and
  *   leaves individual entries in: narrow to team competitions with categoryIds
  * @param {Date} [now] a pending order past `expires_at` is skipped: entryStatusKey already calls it expired
- * @returns {{ email: string, registrationIds: string[] }[]} in order of first appearance
+ * @returns {{ email: string, registrationIds: string[], toRole: 'runner'|'guardian' }[]} in order of
+ *   first appearance. toRole is the SendGrid tag role (emailTags.js): 'guardian' when every entry
+ *   the address stands for is a child's, else 'runner' (a parent with their own entry reads as runner).
  */
 export function resolveAudience(rows, { categoryIds = [], status, teams }, now = new Date()) {
   // A filter nobody recognises must not fall through to everybody.
@@ -35,10 +37,13 @@ export function resolveAudience(rows, { categoryIds = [], status, teams }, now =
     if (row.status === 'pending_payment' && row.expires_at && new Date(row.expires_at) <= now) continue
     if (categoryIds.length > 0 && !categoryIds.includes(row.category_id)) continue
     if (teams === 'captains' && row.team_id && !row.is_captain) continue
-    const email = normalize(registrationRole(row) === 'minor' ? row.guardian_email : row.email)
+    const minor = registrationRole(row) === 'minor'
+    const email = normalize(minor ? row.guardian_email : row.email)
     if (!email) continue
-    if (!recipients.has(email)) recipients.set(email, { email, registrationIds: [] })
-    recipients.get(email).registrationIds.push(row.id)
+    if (!recipients.has(email)) recipients.set(email, { email, registrationIds: [], toRole: 'guardian' })
+    const r = recipients.get(email)
+    r.registrationIds.push(row.id)
+    if (!minor) r.toRole = 'runner'
   }
   return [...recipients.values()]
 }

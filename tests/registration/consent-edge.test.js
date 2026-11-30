@@ -13,7 +13,7 @@ import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fillThrottle, localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack.js'
 import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
-import { messagesTo, startCapture } from './helpers/emailCapture.js'
+import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, createPublishedFreeEvent } from './helpers/registrationFixtures.js'
 import { consentIds, db, one, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
 import { BIEG, adult, registerGroup } from './helpers/groups.js'
@@ -365,6 +365,10 @@ test('G-32 remind-consent: a stranger → 404; the payer → 200 and a new e-mai
   assert.equal(r1.status, 200, JSON.stringify(r1.body))
   const [mail] = await waitForMail(ctx.email, 1, (m) => REMINDER_SUBJECT.test(m.subject))
   assert.ok(mail, 'a reminder e-mail')
+  assert.deepEqual(tagsFor(mail, ctx.email), {
+    app: 'leszyrun', kind: 'consent_request', to_role: 'runner', event_id: ctx.event.eventId,
+    registration_ids: ctx.regId, ref_id: (await requestOf(ctx.regId)).id,
+  })
   const fresh = tokenOf(mail)
   assert.ok(fresh)
   assert.notEqual(fresh, ctx.token)
