@@ -131,14 +131,12 @@ BEGIN
      AND t.to_email IS NOT NULL;
   GET DIAGNOSTICS v_trans = ROW_COUNT;
 
-  -- E-mail delivery issues: what SendGrid reported about the event's mail, by the event the row
-  -- names or the event of its registration.
+  -- E-mail delivery issues: what SendGrid reported about the event's mail.
   DELETE FROM public.email_delivery_events e
-   USING public.registration_settings rs
-   WHERE rs.event_date IS NOT NULL
-     AND rs.event_date <= v_cutoff
-     AND (e.event_id = rs.event_id
-          OR e.registration_id IN (SELECT r.id FROM public.registrations r WHERE r.event_id = rs.event_id));
+   WHERE e.event_id IN (SELECT rs.event_id
+                          FROM public.registration_settings rs
+                         WHERE rs.event_date IS NOT NULL
+                           AND rs.event_date <= v_cutoff);
 
   RETURN v_regs + v_parts + v_teams + v_trans;
 END;
