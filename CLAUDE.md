@@ -34,6 +34,12 @@ not a state to leave the repo in.
   front-loads the `dev-workflow` skill. The full rules, deploy model, and
   post-merge steps live in `.claude/skills/dev-workflow/SKILL.md` — invoke that
   skill before the first edit.
+- **Code review:** every reviewer subagent prompt (superpowers' task and final
+  reviews included) gets the block from `.claude/skills/review-calibration/SKILL.md`
+  appended. A branch or text touching runners' money, RLS/grants, GDPR
+  endpoints or legal wording also gets `.claude/skills/dual-review/SKILL.md`
+  after the final review: two independent reviewers must both pass.
+  `.claude/skills/skill-comply/` measures whether agents follow a skill.
 
 ## GDPR compliance
 
