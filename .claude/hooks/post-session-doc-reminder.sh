@@ -43,7 +43,8 @@
 #   worktree's git dir. A stop with the same state as the last review passes
 #   silently, so a review fix or a merge touching the same files does not re-fire;
 #   a newly touched file gates again. The prompt is three lines because the user
-#   sees it as the hook's feedback, and "nothing needed" ends with no output. The stop that ends a review stamps the state the review left,
+#   sees it as the hook's feedback, and "nothing needed" ends with one word: an
+#   empty reply after a blocked stop makes Claude Code demand visible output. The stop that ends a review stamps the state the review left,
 #   so docs it just edited do not re-fire it. Without this a long orchestrator
 #   session ran the full review on every cron check-in and subagent hand-back:
 #   433 reviews in one session (2026-10-24 to 11-02), each on ~500k tokens of
@@ -115,7 +116,7 @@ join() { printf '%s\n' "$1" | grep -v '^$' | head -12 | paste -sd ',' - | sed 's
 reason="Docs/skills/automation check. Changed: $(join "$code_changed
 $automation_changed"). Docs already touched: $(join "$docs_changed").
 Update CLAUDE.md, ARCHITECTURE.md, docs/, a .claude/skills/ skill, a hook or a workflow only if this diff or this session made it wrong or incomplete; propose (never silently create) a new skill only for a genuinely reusable lesson.
-Nothing needed: say nothing about this check and finish. Something changed or proposed: one sentence naming it."
+Nothing needed: reply with the single line `Docs: OK.` and finish. Something changed or proposed: one sentence naming it."
 
 # Stop hooks use {decision:"block", reason} to keep the assistant going; the reason is fed back
 # as context and shown to the user as the hook's feedback, so it is kept to three lines.
