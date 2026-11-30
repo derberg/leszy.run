@@ -305,3 +305,61 @@ test('G-66 a guardian deletes the account: the child\'s phone goes when it is th
   assert.equal(k.phone, '+48511222333', 'a number typed for the child is the child\'s')
   assert.equal((await one('participants', { id: kuba.participant_id })).phone, '+48511222333')
 })
+
+// ---------------------------------------------------------------- e-mail delivery events (ED-16, ED-17)
+
+/** One stored SendGrid event: the rows of one mail are one per registration its tags named. */
+async function deliveryEvent(eventId, registrationIds, { kind, toRole, address, outcome = 'bounced', at = new Date().toISOString() }) {
+  const sgEventId = `sg-${crypto.randomUUID()}`
+  const r = await db().from('email_delivery_events').insert(registrationIds.map((registrationId) => ({
+    registration_id: registrationId, event_id: eventId, kind, to_role: toRole, outcome,
+    reason: '550 5.1.1 mailbox unavailable', address_sha256: sha256(address.toLowerCase()),
+    sg_event_id: sgEventId, occurred_at: at,
+  })))
+  assert.ifError(r.error)
+  return sgEventId
+}
+
+/** The payer's confirmation names all three entries; Piotr's consent request names his. */
+async function familyDelivery(f) {
+  const eventId = f.event.eventId
+  await deliveryEvent(eventId, [f.ids.self, f.ids.adult, f.ids.minor],
+    { kind: 'order_confirmation', toRole: 'buyer', address: f.payerEmail, outcome: 'delivered', at: '2026-11-30T10:00:00.000Z' })
+  await deliveryEvent(eventId, [f.ids.adult],
+    { kind: 'consent_request', toRole: 'runner', address: f.piotrEmail, outcome: 'bounced', at: '2026-11-30T10:01:00.000Z' })
+}
+
+test('ED-16 export-my-data: `email_delivery` lists what SendGrid said about the mail sent to the person, one entry per event, never the reason or the address hash; the payer never gets Piotr\'s, Piotr never the payer\'s', async () => {
+  const f = await paidFamily()
+  await familyDelivery(f)
+
+  const mine = await callFn('export-my-data', f.payer, {})
+  assert.equal(mine.status, 200, JSON.stringify(mine.body))
+  assert.deepEqual(mine.body.email_delivery, [{ kind: 'order_confirmation', outcome: 'delivered', at: '2026-11-30T10:00:00+00:00' }])
+
+  const piotr = await sessionFor(f.piotrEmail)
+  const his = await callFn('export-my-data', piotr, {})
+  assert.equal(his.status, 200, JSON.stringify(his.body))
+  assert.deepEqual(his.body.email_delivery, [{ kind: 'consent_request', outcome: 'bounced', at: '2026-11-30T10:01:00+00:00' }])
+
+  for (const body of [mine.body, his.body]) {
+    const text = JSON.stringify(body)
+    assert.ok(!text.includes('mailbox unavailable'), 'no reason text')
+    assert.ok(!text.includes(sha256(f.payerEmail)) && !text.includes(sha256(f.piotrEmail)), 'no address hash')
+    assert.ok(!text.includes('sg-'), 'no SendGrid id')
+  }
+})
+
+test('ED-17 delete-my-account deletes the delivery events of the entries it anonymises and of the mail sent to the person\'s address; another person\'s stay until they go too', async () => {
+  const f = await paidFamily()
+  await familyDelivery(f)
+
+  await deleteAccount(f.payerEmail, f.payer)
+  const left = await rows('email_delivery_events', { event_id: f.event.eventId })
+  assert.deepEqual(left.map((e) => [e.registration_id, e.kind]), [[f.ids.adult, 'consent_request']],
+    'the payer\'s entry and every mail to the payer\'s address are gone; Piotr\'s consent request stays')
+
+  const piotr = await sessionFor(f.piotrEmail)
+  await deleteAccount(f.piotrEmail, piotr)
+  assert.deepEqual(await rows('email_delivery_events', { event_id: f.event.eventId }), [])
+})

@@ -9,6 +9,7 @@ import { retireEmail } from '../_shared/deletedEmails.js'
 import { redactDpay } from '../_shared/registration/redactDpay.js'
 import { sendTransferEmail } from '../_shared/registration/transfers.js'
 import { mailTags } from '../_shared/emailTags.js'
+import { addressSha256 } from '../_shared/sendgridEvents.js'
 import { transferCancelledEmail } from '../_shared/registration/transferEmails.js'
 import { getSession } from '../_shared/session.js'
 import { isUndeliverableTestAddress } from '../_shared/testAddress.js'
@@ -329,6 +330,18 @@ Deno.serve(async (req) => {
         const k = phoneKey(r.phone)
         if (k) ownPhones.add(k)
       }
+    }
+    // What SendGrid reported about mail to the person (email_delivery_events), deleted before the
+    // entries are anonymised: every row of those entries, and every row of a mail sent to their
+    // address about somebody else's entry (as payer or guardian), found by the address's hash.
+    if (regIds.size > 0) {
+      const { error: edErr } = await supabaseAdmin.from('email_delivery_events').delete().in('registration_id', [...regIds])
+      if (edErr) console.error('delete-my-account: email_delivery_events cleanup failed:', edErr.message)
+    }
+    if (originalEmail) {
+      const { error: edErr } = await supabaseAdmin.from('email_delivery_events').delete()
+        .eq('address_sha256', await addressSha256(originalEmail))
+      if (edErr) console.error('delete-my-account: email_delivery_events cleanup by address failed:', edErr.message)
     }
     if (regIds.size > 0) {
       const ids = [...regIds]

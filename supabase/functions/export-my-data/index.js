@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { getSession } from '../_shared/session.js'
 import { registeredByNames } from '../_shared/registration/registeredBy.js'
+import { addressSha256 } from '../_shared/sendgridEvents.js'
 
 const POLICY_VERSION = '2026-06-04'
 
@@ -433,6 +434,26 @@ Deno.serve(async (req) => {
     created_at: c.created_at,
   }))
 
+  // What SendGrid reported about the mail sent to the person (email_delivery_events): the mail to
+  // their own entries (the buyer's copy excepted: on an added adult's entry it went to whoever paid)
+  // and every mail to their current address, whatever entry it was about. One entry per SendGrid
+  // event (a mail naming several entries is stored once per entry), as { kind, outcome, at }: never
+  // the reason (SendGrid's text can quote the address) nor the hash, an entry id or a SendGrid id.
+  const myAddressHash = myEmail ? await addressSha256(myEmail) : null
+  const deliveryLists = await Promise.all([
+    ownRegIds.length > 0
+      ? fetchAll(() => supabaseAdmin.from('email_delivery_events').select('id, sg_event_id, kind, outcome, occurred_at')
+        .in('registration_id', ownRegIds).neq('to_role', 'buyer').order('occurred_at').order('id'), 'email_delivery_events of own entries')
+      : Promise.resolve([]),
+    myAddressHash
+      ? fetchAll(() => supabaseAdmin.from('email_delivery_events').select('id, sg_event_id, kind, outcome, occurred_at')
+        .eq('address_sha256', myAddressHash).order('occurred_at').order('id'), 'email_delivery_events to own address')
+      : Promise.resolve([]),
+  ])
+  const emailDelivery = [...new Map(deliveryLists.flat().map((e) => [e.sg_event_id, e])).values()]
+    .sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)) || String(a.id).localeCompare(String(b.id)))
+    .map((e) => ({ kind: e.kind, outcome: e.outcome, at: e.occurred_at }))
+
   const memberships = (clubMemberships.data ?? []).map((m) => ({
     club_name: m.clubs?.name ?? null,
     role: m.role,
@@ -496,6 +517,7 @@ Deno.serve(async (req) => {
     orders,
     organizer_messages_received: organizerMessages.map(organizerMessageView),
     registration_changes: registrationChanges,
+    email_delivery: emailDelivery,
     race_entries: (raceEntries.data ?? []).map((p) => ({
       event_name: p.events?.name ?? null,
       event_date: p.events?.date ?? null,

@@ -72,6 +72,9 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+/** email_delivery_events.address_sha256 of an address: SHA-256 (hex) of the lower-cased UTF-8 text. */
+export const addressSha256 = (address) => sha256Hex(String(address).toLowerCase())
+
 function outcomeOf(e) {
   if (e.event === 'bounce') return e.type === 'blocked' ? 'blocked' : 'bounced'
   return STORED[e.event] ?? null
@@ -110,7 +113,7 @@ export async function eventRows(events) {
       to_role: e.to_role,
       outcome,
       reason,
-      address_sha256: await sha256Hex(e.email.toLowerCase()),
+      address_sha256: await addressSha256(e.email),
       sg_event_id: e.sg_event_id,
       sg_message_id: optionalText(e.sg_message_id),
       occurred_at: new Date(seconds * 1000).toISOString(),
