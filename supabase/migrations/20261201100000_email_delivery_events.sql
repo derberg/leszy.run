@@ -1,0 +1,147 @@
+-- E-mail delivery issues in Zgłoszenia (spec docs/superpowers/specs/2026-11-30-email-delivery-issues-design.md §3, §7).
+--
+-- email_delivery_events holds what SendGrid's event webhook reported about a registration mail:
+-- one row per SendGrid event and registration named in the mail's tags. No plaintext address: only
+-- the SHA-256 of the lower-cased recipient (UTF-8, hex), which registration_email_issues() compares
+-- with the role's current address, so correcting the address closes the old issue at once.
+-- Service role only; deleted with the registration (FK cascade) and 30 days after the race
+-- (purge_registration_contact_data, recreated below).
+
+CREATE TABLE public.email_delivery_events (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  registration_id uuid NOT NULL REFERENCES public.registrations(id) ON DELETE CASCADE,
+  event_id        uuid NOT NULL,
+  order_id        uuid,
+  kind            text NOT NULL CHECK (kind IN (
+                    'order_confirmation', 'free_confirmation', 'payment_reminder', 'order_expired',
+                    'surcharge_request', 'surcharge_expired', 'surcharge_refunded', 'surcharge_confirmation',
+                    'competition_changed', 'refund', 'auto_refund', 'consent_request', 'transfer_invite',
+                    'transfer_cancelled', 'transfer_accepted', 'transfer_confirmation', 'transfer_holder',
+                    'team_swap', 'organizer_message', 'change_notice')),
+  ref_id          text,
+  to_role         text NOT NULL CHECK (to_role IN ('runner', 'guardian', 'buyer', 'captain', 'holder', 'sender')),
+  outcome         text NOT NULL CHECK (outcome IN ('delivered', 'bounced', 'blocked', 'dropped')),
+  reason          text CHECK (char_length(reason) <= 300),
+  address_sha256  text NOT NULL CHECK (address_sha256 ~ '^[0-9a-f]{64}$'),
+  sg_event_id     text NOT NULL,
+  sg_message_id   text,
+  occurred_at     timestamptz NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT email_delivery_events_sg_event_registration_key UNIQUE (sg_event_id, registration_id)
+);
+CREATE INDEX email_delivery_events_latest_idx
+  ON public.email_delivery_events (registration_id, kind, to_role, occurred_at DESC);
+CREATE INDEX email_delivery_events_event_idx ON public.email_delivery_events (event_id);
+
+ALTER TABLE public.email_delivery_events ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.email_delivery_events FROM anon, authenticated;
+GRANT ALL ON TABLE public.email_delivery_events TO service_role;
+
+-- The open issues of one event: per (registration, kind, role) the newest row, kept when it is not
+-- `delivered` and was about the role's current address (runner, captain, holder, sender: the
+-- registration's e-mail; guardian: its guardian_email; buyer: its order's buyer_email). The event
+-- is taken from the registration, never from the row's own event_id.
+CREATE OR REPLACE FUNCTION public.registration_email_issues(p_event uuid)
+  RETURNS TABLE (registration_id uuid, kind text, to_role text, outcome text, reason text, occurred_at timestamptz)
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path = ''
+AS $$
+  SELECT l.registration_id, l.kind, l.to_role, l.outcome, l.reason, l.occurred_at
+    FROM (
+      SELECT DISTINCT ON (e.registration_id, e.kind, e.to_role)
+             e.registration_id, e.kind, e.to_role, e.outcome, e.reason, e.occurred_at, e.address_sha256,
+             CASE e.to_role
+               WHEN 'guardian' THEN r.guardian_email
+               WHEN 'buyer'    THEN o.buyer_email
+               ELSE r.email
+             END AS current_address
+        FROM public.email_delivery_events e
+        JOIN public.registrations r ON r.id = e.registration_id
+        LEFT JOIN public.orders o ON o.id = r.order_id
+       WHERE r.event_id = p_event
+       ORDER BY e.registration_id, e.kind, e.to_role, e.occurred_at DESC, e.created_at DESC, e.id DESC
+    ) l
+   WHERE l.outcome <> 'delivered'
+     AND l.current_address IS NOT NULL
+     AND l.address_sha256 = encode(pg_catalog.sha256(convert_to(lower(l.current_address), 'UTF8')), 'hex')
+$$;
+REVOKE ALL ON FUNCTION public.registration_email_issues(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.registration_email_issues(uuid) TO service_role;
+
+-- The body is 20261103190000's, plus one DELETE: an event's delivery rows go 30 days after the race,
+-- with the rest of its contact data. They are not counted in the return value, so a second run still
+-- returns 0 as before.
+CREATE OR REPLACE FUNCTION public.purge_registration_contact_data() RETURNS integer
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = ''
+AS $$
+DECLARE
+  v_cutoff date := (now() AT TIME ZONE 'Europe/Warsaw')::date - 30;
+  v_regs   integer;
+  v_parts  integer;
+  v_teams  integer;
+  v_trans  integer;
+BEGIN
+  UPDATE public.registrations r
+     SET phone = NULL, ice_name = NULL, ice_phone = NULL, guardian_name = NULL, guardian_email = NULL
+    FROM public.registration_settings rs
+   WHERE rs.event_id = r.event_id
+     AND rs.event_date IS NOT NULL
+     AND rs.event_date <= v_cutoff
+     AND (r.phone IS NOT NULL OR r.ice_name IS NOT NULL OR r.ice_phone IS NOT NULL
+          OR r.guardian_name IS NOT NULL OR r.guardian_email IS NOT NULL);
+  GET DIAGNOSTICS v_regs = ROW_COUNT;
+
+  UPDATE public.participants p
+     SET phone = NULL
+    FROM public.registrations r
+    JOIN public.registration_settings rs ON rs.event_id = r.event_id
+   WHERE p.registration_id = r.id
+     AND rs.event_date IS NOT NULL
+     AND rs.event_date <= v_cutoff
+     AND p.phone IS NOT NULL;
+  GET DIAGNOSTICS v_parts = ROW_COUNT;
+
+  SELECT coalesce(sum(public.neutralise_team_name(t.id)), 0)::integer INTO v_teams
+    FROM public.teams t
+    JOIN public.registration_settings rs ON rs.event_id = t.event_id
+   WHERE rs.event_date IS NOT NULL
+     AND rs.event_date <= v_cutoff;
+
+  -- Plan 7 (final review I-3): the address an invite was sent to. An open invite of a past race
+  -- cannot be accepted any more; it is expired first, because a pending invite must keep an address
+  -- (transfers_pending_has_address). Then every transfer of the event loses to_email; the rows stay
+  -- as the record of where a package went.
+  UPDATE public.transfers t
+     SET status = 'expired'
+    FROM public.registration_settings rs
+   WHERE rs.event_id = t.event_id
+     AND rs.event_date IS NOT NULL
+     AND rs.event_date <= v_cutoff
+     AND t.status = 'pending';
+  UPDATE public.transfers t
+     SET to_email = NULL
+    FROM public.registration_settings rs
+   WHERE rs.event_id = t.event_id
+     AND rs.event_date IS NOT NULL
+     AND rs.event_date <= v_cutoff
+     AND t.to_email IS NOT NULL;
+  GET DIAGNOSTICS v_trans = ROW_COUNT;
+
+  -- E-mail delivery issues: what SendGrid reported about the event's mail, by the event the row
+  -- names or the event of its registration.
+  DELETE FROM public.email_delivery_events e
+   USING public.registration_settings rs
+   WHERE rs.event_date IS NOT NULL
+     AND rs.event_date <= v_cutoff
+     AND (e.event_id = rs.event_id
+          OR e.registration_id IN (SELECT r.id FROM public.registrations r WHERE r.event_id = rs.event_id));
+
+  RETURN v_regs + v_parts + v_teams + v_trans;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.purge_registration_contact_data() FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.purge_registration_contact_data() TO service_role;
