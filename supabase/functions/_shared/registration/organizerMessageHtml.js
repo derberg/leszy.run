@@ -56,7 +56,8 @@ const P_STYLE = 'margin:0 0 16px 0;font-size:16px;line-height:1.5;color:#1a1a1a'
 
 function imageBlock(img) {
   const width = img.width > 0 ? Math.min(Math.round(img.width), IMAGE_MAX_WIDTH) : null
-  const attrs = `src="${escapeHtml(img.url)}" alt="${escapeHtml(img.name)}"${width ? ` width="${width}"` : ''}`
+  const height = width && img.height > 0 && img.width > 0 ? Math.max(1, Math.round(img.height * width / img.width)) : null
+  const attrs = `src="${escapeHtml(img.url)}" alt="${escapeHtml(img.name)}"${width ? ` width="${width}"` : ''}${height ? ` height="${height}"` : ''}`
   return `<img ${attrs} style="display:block;max-width:100%;height:auto;border:0;margin:0 0 16px 0">`
 }
 
@@ -87,12 +88,15 @@ export function renderOrganizerMessage({ body, images = [], clubName, eventName 
   const club = escapeHtml(clubName)
   const html = `<!DOCTYPE html><html lang="pl"><body style="margin:0;padding:0;background:#f3f3ee">`
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f3ee"><tr><td align="center" style="padding:24px 12px">`
+    + `<!--[if mso]><table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0"><tr><td><![endif]-->`
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;table-layout:fixed;background:#ffffff;border-radius:6px;font-family:Arial,Helvetica,sans-serif">`
     + `<tr><td style="padding:20px 24px;border-bottom:1px solid #e5e5dc;font-size:18px;font-weight:bold;color:#1a1a1a">${club}</td></tr>`
     + `<tr><td style="padding:24px 24px 8px 24px">${bodyHtml(source, byName)}</td></tr>`
     + `<tr><td style="padding:16px 24px 24px 24px;border-top:1px solid #e5e5dc;font-size:12px;line-height:1.4;color:#6b6b60">`
     + `Wiadomość od ${club} dla uczestników: ${escapeHtml(eventName)}. Wysłano przez LESZY.RUN.</td></tr>`
-    + `</table></td></tr></table></body></html>`
+    + `</table>`
+    + `<!--[if mso]></td></tr></table><![endif]-->`
+    + `</td></tr></table></body></html>`
   const text = source.split('\n').map((line) => byName.get(markerName(line))?.url ?? line).join('\n')
     + `\n\n—\n${clubName} · ${eventName}\nLESZY.RUN`
   return { html, text }

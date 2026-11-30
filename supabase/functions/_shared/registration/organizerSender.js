@@ -4,8 +4,12 @@
 // messages and the refund e-mail.
 
 /** → { fromName: '<klub> przez LESZY.RUN', replyTo: registration_settings.contact_email | undefined } */
-export async function clubSender(admin, settings) {
+export async function clubSenderWithName(admin, settings) {
   const { data: club, error } = await admin.from('clubs').select('name').eq('id', settings.club_id).single()
   if (error) throw error
-  return { fromName: `${club.name} przez LESZY.RUN`, replyTo: settings.contact_email ?? undefined }
+  return { name: club.name, sender: { fromName: `${club.name} przez LESZY.RUN`, replyTo: settings.contact_email ?? undefined } }
+}
+
+export async function clubSender(admin, settings) {
+  return (await clubSenderWithName(admin, settings)).sender
 }

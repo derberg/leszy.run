@@ -298,6 +298,7 @@ test('O-69 an image marker becomes an <img> of the uploaded file; the text part 
   assert.ok(mail.text.includes(up.url) && !mail.text.includes('[obraz:'), mail.text)
   const [stored] = await rows('organizer_messages', { event_id: event.eventId })
   assert.equal(stored.body, text)
+  assert.deepEqual(stored.image_upload_ids, [up.uploadId])
 })
 
 test('O-69 another event\'s message upload, this event\'s poster upload, and 6 images → 422, nothing sent, no organizer_messages row, the allowance unspent', async () => {
@@ -308,13 +309,15 @@ test('O-69 another event\'s message upload, this event\'s poster upload, and 6 i
   const foreign = await uploadImage(other.eventId)
   const poster = await uploadImage(event.eventId, 'poster', 'plakat.png')
   const good = await uploadImage(event.eventId)
+  const good2 = await uploadImage(event.eventId)
   const send = (images, mode = 'send') => callFn('send-organizer-message', owner, {
     eventId: event.eventId, audience: ALL, subject: 'X', body: '[obraz: a.png]', mode, images,
   })
   await clearMessages()
   for (const images of [[{ uploadId: foreign.uploadId, name: 'a.png' }], [{ uploadId: poster.uploadId, name: 'a.png' }],
     [{ uploadId: crypto.randomUUID(), name: 'a.png' }], [{ uploadId: good.uploadId, name: 'a[1].png' }],
-    [{ uploadId: good.uploadId, name: 'a.png' }, { uploadId: good.uploadId, name: 'b.png' }]]) {
+    [{ uploadId: good.uploadId, name: 'a.png' }, { uploadId: good.uploadId, name: 'b.png' }],
+    [{ uploadId: good.uploadId, name: 'a.png' }, { uploadId: good2.uploadId, name: 'a.png' }]]) {
     for (const mode of ['send', 'test']) {
       const r = await send(images, mode)
       assert.equal(r.status, 422, JSON.stringify(r.body))

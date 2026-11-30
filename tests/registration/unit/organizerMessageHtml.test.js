@@ -88,3 +88,11 @@ test('linkify parity with the page', () => {
     assert.deepEqual(hrefs(render(s).html), expected, s)
   }
 })
+
+test('Outlook conditional wraps the card; img carries a scaled height', () => {
+  const { html } = render('[obraz: a.png]', { images: [{ name: 'a.png', url: 'https://s/a.png', width: 1200, height: 600 }] })
+  assert.ok(html.includes('<!--[if mso]><table role="presentation" width="600" align="center"'))
+  assert.ok(html.includes('<!--[if mso]></td></tr></table><![endif]-->'))
+  assert.match(html, /width="560" height="280"/)
+  assert.match(html, /height:auto/)
+})

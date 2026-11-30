@@ -7,8 +7,8 @@ import { sendBulkEmail, sendEmail } from '../_shared/email.js'
 import { isUuid, loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { allRows } from '../_shared/registration/allRows.js'
 import { resolveAudience } from '../_shared/registration/audience.js'
-import { clubSender } from '../_shared/registration/organizerSender.js'
-import { IMAGE_NAME_MAX, MESSAGE_IMAGES_MAX, renderOrganizerMessage } from '../_shared/registration/organizerMessageHtml.js'
+import { clubSenderWithName } from '../_shared/registration/organizerSender.js'
+import { IMAGE_NAME_MAX, MESSAGE_IMAGES_MAX, markerNames, renderOrganizerMessage } from '../_shared/registration/organizerMessageHtml.js'
 import { releaseSlot, sendOnAllowance } from '../_shared/registration/organizerMail.js'
 
 function json(body, status, req, headers = {}) {
@@ -83,7 +83,7 @@ async function loadImages(admin, input, eventId, req) {
     const u = byId.get(i.uploadId)
     if (!u || u.event_id !== eventId || u.kind !== 'message') return { response: invalidImage(req) }
     const { data } = admin.storage.from('registration-files').getPublicUrl(u.path)
-    images.push({ name: i.name, url: data.publicUrl, width: u.meta?.width, height: u.meta?.height })
+    images.push({ uploadId: i.uploadId, name: i.name, url: data.publicUrl, width: u.meta?.width, height: u.meta?.height })
   }
   return { images }
 }
@@ -183,18 +183,16 @@ Deno.serve(async (req) => {
 
     const message = checkMessage(body)
     if (message.fields) return json({ error: 'Popraw zaznaczone pola.', code: 'invalid_message', fields: message.fields }, 422, req)
-    const loaded_ = await loadImages(admin, body.images, settings.event_id, req)
-    if (loaded_.response) return loaded_.response
-    const sender = await clubSender(admin, settings)
-    const [{ data: club, error: clubErr }, { data: ev, error: evErr }] = await Promise.all([
-      admin.from('clubs').select('name').eq('id', settings.club_id).single(),
-      admin.from('events').select('name').eq('id', settings.event_id).single(),
-    ])
-    if (clubErr) throw clubErr
+    const loadedImages = await loadImages(admin, body.images, settings.event_id, req)
+    if (loadedImages.response) return loadedImages.response
+    const { name: clubName, sender } = await clubSenderWithName(admin, settings)
+    const { data: ev, error: evErr } = await admin.from('events').select('name').eq('id', settings.event_id).single()
     if (evErr) throw evErr
     const { html, text } = renderOrganizerMessage({
-      body: message.body, images: loaded_.images, clubName: club.name, eventName: ev.name,
+      body: message.body, images: loadedImages.images, clubName, eventName: ev.name,
     })
+    const used = new Set(markerNames(message.body))
+    const imageUploadIds = loadedImages.images.filter((im) => used.has(im.name)).map((im) => im.uploadId)
     const audit = { actorId: session.userId, clubId: settings.club_id, eventId: settings.event_id }
 
     if (mode === 'test') {
@@ -217,7 +215,7 @@ Deno.serve(async (req) => {
     const filter = single ? { kind: 'single', registrationId } : { kind: 'organizer_message', ...audience }
     const { data: row, error: insErr } = await admin.from('organizer_messages').insert({
       event_id: settings.event_id, sent_by: session.userId, subject: message.subject, body: message.body,
-      filter, recipient_count: 0,
+      filter, recipient_count: 0, image_upload_ids: imageUploadIds,
     }).select('id').single()
     if (insErr) throw insErr
     const { sent, failed } = await sendBulkEmail(recipients.map((r) => r.email), {
