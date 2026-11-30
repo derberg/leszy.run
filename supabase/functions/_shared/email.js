@@ -69,9 +69,20 @@ export function trackingSettings(noTracking) {
   return noTracking ? { click_tracking: { enable: false, enable_text: false } } : undefined
 }
 
-export function buildSendGridBody({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', noTracking = false }, fromEmail) {
+// tags: an object for every recipient, or (address) => object. SendGrid wants string values.
+export function tagsForAddress(tags, address) {
+  const t = typeof tags === 'function' ? tags(address) : tags
+  if (!t || typeof t !== 'object') return undefined
+  const out = Object.fromEntries(Object.entries(t).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]))
+  return Object.keys(out).length ? out : undefined
+}
+
+export function buildSendGridBody({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', noTracking = false, tags }, fromEmail) {
   const body = {
-    personalizations: (Array.isArray(to) ? to : [to]).map((email) => ({ to: [{ email }] })),
+    personalizations: (Array.isArray(to) ? to : [to]).map((email) => {
+      const custom_args = tagsForAddress(tags, email)
+      return custom_args ? { to: [{ email }], custom_args } : { to: [{ email }] }
+    }),
     from: { email: fromEmail, name: fromName },
     subject,
     // Organizer messages carry html rendered by registration/organizerMessageHtml.js; most mail has none.
@@ -86,14 +97,25 @@ export function buildSendGridBody({ to, subject, text, html, replyTo, fromName =
   return body
 }
 
-async function send({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', noTracking = false }) {
+// The capture payload carries the tags as { [address]: object }.
+function captureTags(to, tags) {
+  if (!tags) return undefined
+  const out = {}
+  for (const a of Array.isArray(to) ? to : [to]) {
+    const t = tagsForAddress(tags, a)
+    if (t) out[a] = t
+  }
+  return out
+}
+
+async function send({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', noTracking = false, tags }) {
   const captureUrl = Deno.env.get('EMAIL_CAPTURE_URL')
   if (captureUrl) {
     try {
       const res = await postToCapture(captureUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to, subject, text, html, replyTo, fromName, noTracking }),
+        body: JSON.stringify({ to, subject, text, html, replyTo, fromName, noTracking, tags: captureTags(to, tags) }),
       })
       if (!res.ok) console.error('Email capture error:', res.status)
       return { ok: res.ok, status: res.status }
@@ -113,7 +135,7 @@ async function send({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', 
   if (real.length === 0) return { ok: true, status: 202 }
   to = Array.isArray(to) ? real : real[0]
 
-  const body = buildSendGridBody({ to, subject, text, html, replyTo, fromName, noTracking }, Deno.env.get('SENDGRID_FROM_EMAIL'))
+  const body = buildSendGridBody({ to, subject, text, html, replyTo, fromName, noTracking, tags }, Deno.env.get('SENDGRID_FROM_EMAIL'))
 
   const sgRes = await postToSendGrid(body, apiKey)
   if (!sgRes.ok) console.error('SendGrid error:', await sgRes.text())
