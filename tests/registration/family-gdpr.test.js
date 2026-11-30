@@ -331,6 +331,10 @@ async function familyDelivery(f) {
   const invitee = runnerEmail('family-invitee')
   await deliveryEvent(eventId, [f.ids.self], { kind: 'transfer_invite', toRole: 'runner', address: invitee })
   await deliveryEvent(eventId, [f.ids.self], { kind: 'transfer_cancelled', toRole: 'sender', address: invitee })
+  // An accepted transfer's „Jesteś na liście” names the old holder's entry and the new one and goes to the
+  // new holder (sendAcceptedTransfer's tags). Here the payer plays the old holder and Piotr the new one.
+  await deliveryEvent(eventId, [f.ids.self, f.ids.adult],
+    { kind: 'transfer_confirmation', toRole: 'runner', address: f.piotrEmail, outcome: 'delivered', at: '2026-11-30T10:02:00.000Z' })
 }
 
 test('ED-16 export-my-data: `email_delivery` lists what SendGrid said about the mail sent to the person, one entry per event, never the reason or the address hash; the payer never gets Piotr\'s, Piotr never the payer\'s', async () => {
@@ -344,7 +348,10 @@ test('ED-16 export-my-data: `email_delivery` lists what SendGrid said about the 
   const piotr = await sessionFor(f.piotrEmail)
   const his = await callFn('export-my-data', piotr, {})
   assert.equal(his.status, 200, JSON.stringify(his.body))
-  assert.deepEqual(his.body.email_delivery, [{ kind: 'consent_request', outcome: 'bounced', at: '2026-11-30T10:01:00+00:00' }])
+  assert.deepEqual(his.body.email_delivery, [
+    { kind: 'consent_request', outcome: 'bounced', at: '2026-11-30T10:01:00+00:00' },
+    { kind: 'transfer_confirmation', outcome: 'delivered', at: '2026-11-30T10:02:00+00:00' },
+  ], 'the new holder gets the transfer confirmation; the old holder (the payer above) does not')
 
   for (const body of [mine.body, his.body]) {
     const text = JSON.stringify(body)
@@ -360,8 +367,9 @@ test('ED-17 delete-my-account deletes the delivery events of the entries it anon
 
   await deleteAccount(f.payerEmail, f.payer)
   const left = await rows('email_delivery_events', { event_id: f.event.eventId })
-  assert.deepEqual(left.map((e) => [e.registration_id, e.kind]), [[f.ids.adult, 'consent_request']],
-    'the payer\'s entry and every mail to the payer\'s address are gone; Piotr\'s consent request stays')
+  assert.deepEqual(left.map((e) => [e.registration_id, e.kind]).sort(),
+    [[f.ids.adult, 'consent_request'], [f.ids.adult, 'transfer_confirmation']],
+    'the payer\'s entry and every mail to the payer\'s address are gone; Piotr\'s rows on his own entry stay')
 
   const piotr = await sessionFor(f.piotrEmail)
   await deleteAccount(f.piotrEmail, piotr)

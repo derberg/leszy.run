@@ -434,18 +434,34 @@ Deno.serve(async (req) => {
     created_at: c.created_at,
   }))
 
-  // What SendGrid reported about the mail sent to the person (email_delivery_events): the mail to
-  // their own entries (the buyer's copy excepted: on an added adult's entry it went to whoever paid; a
-  // transfer's invite and its cancellation too: tagged with the sender's entry, sent to the invitee)
-  // and every mail to their current address, whatever entry it was about. One entry per SendGrid
-  // event (a mail naming several entries is stored once per entry), as { kind, outcome, at }: never
-  // the reason (SendGrid's text can quote the address) nor the hash, an entry id or a SendGrid id.
+  // What SendGrid reported about the mail sent to the person (email_delivery_events). The rule is the
+  // address, never the kind or the role: a row is theirs when its address_sha256 is the hash of the
+  // address the entry it names holds for that role (runner, captain, holder, sender: the entry's
+  // e-mail; guardian: its guardian_email; a buyer copy never, it went to whoever paid), or the hash of
+  // their current address, whatever entry it names. A mail tagged with their entry but sent to somebody
+  // else (an added adult's buyer copy, a transfer's invite, „Jesteś na liście” to the new holder) is
+  // that person's. One entry per SendGrid event (a mail naming several entries is stored once per
+  // entry), as { kind, outcome, at }: never the reason (SendGrid's text can quote the address), the
+  // hash, an entry id or a SendGrid id.
   const myAddressHash = myEmail ? await addressSha256(myEmail) : null
+  const entryAddressHash = new Map()
+  for (const r of ownRegs) {
+    entryAddressHash.set(r.id, {
+      own: r.email ? await addressSha256(r.email) : null,
+      guardian: r.guardian_email ? await addressSha256(r.guardian_email) : null,
+    })
+  }
+  const holdsAddress = (e) => {
+    const h = entryAddressHash.get(e.registration_id)
+    if (!h || e.to_role === 'buyer') return false
+    return e.address_sha256 === (e.to_role === 'guardian' ? h.guardian : h.own)
+  }
   const deliveryLists = await Promise.all([
     ownRegIds.length > 0
-      ? fetchAll(() => supabaseAdmin.from('email_delivery_events').select('id, sg_event_id, kind, outcome, occurred_at')
-        .in('registration_id', ownRegIds).neq('to_role', 'buyer')
-        .neq('kind', 'transfer_invite').neq('kind', 'transfer_cancelled').order('occurred_at').order('id'), 'email_delivery_events of own entries')
+      ? fetchAll(() => supabaseAdmin.from('email_delivery_events')
+        .select('id, sg_event_id, registration_id, to_role, address_sha256, kind, outcome, occurred_at')
+        .in('registration_id', ownRegIds).order('occurred_at').order('id'), 'email_delivery_events of own entries')
+        .then((rows) => rows.filter(holdsAddress))
       : Promise.resolve([]),
     myAddressHash
       ? fetchAll(() => supabaseAdmin.from('email_delivery_events').select('id, sg_event_id, kind, outcome, occurred_at')
