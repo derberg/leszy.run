@@ -49,6 +49,12 @@ at each `snap` and collects console errors and failed API calls, written to
 `seed-demo.js` creates an event with a timed race and a chip tie to explore.
 The `exploring-admin-ui` skill says when to offer this and how to run it.
 
-An AI test runner (e2e.com) was tried for this on 2026-11-30 and dropped: its
-`explore` cannot run on a Claude Code login, only on a paid API model, and on
-the local Ollama model it was too slow to finish a step.
+An AI test runner (e2e.com) was tried on 2026-11-25 to 11-30 and dropped. The
+same tests passed on its Claude Code adapter, but Playwright runs them with no
+AI. Its `explore` command ignores that adapter and needs a model it can call
+directly (an API key, or a ChatGPT, Copilot or SuperGrok login; none tested),
+and on local Ollama it timed out. Not tried: `e2e run` with an open-ended goal,
+and `e2e mcp`.
+
+The Mosquitto here is a container because only fake reads reach it. The real
+broker stays native (the R700 needs LAN access).
