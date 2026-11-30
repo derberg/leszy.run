@@ -90,11 +90,12 @@ async function waitForMail(email, n) {
 }
 
 /** No header of an organizer e-mail may carry the owner's or an admin's own address (P2-R19). */
-function assertClubSender(m) {
+function assertClubSender(m, { plainText = false } = {}) {
   assert.equal(m.fromName, `${clubName} przez LESZY.RUN`)
   assert.equal(m.replyTo, CONTACT)
   const headers = JSON.stringify({ to: m.to, fromName: m.fromName, replyTo: m.replyTo })
   for (const personal of [OWNER, ADMIN]) assert.ok(!headers.includes(personal), `${personal} in ${headers}`)
+  if (plainText) assert.ok(!m.html, 'a refund e-mail is plain text only')
 }
 
 // ---------------------------------------------------------------- O-30
@@ -403,7 +404,7 @@ test('O-33 refund 2000 → 200, one „Zwrot 20,00 zł — …” e-mail from th
   assert.equal(mails.length, 1)
   assert.equal(mails[0].subject, `Zwrot 20,00 zł — ${name}`)
   assert.ok(!mails[0].text.includes('anulowane'))
-  assertClubSender(mails[0])
+  assertClubSender(mails[0], { plainText: true })
   const refund = await one('refunds', { id: r.body.data.refundId })
   assert.equal(refund.dpay_status, 'accepted')
   assert.ok(refund.runner_notified_at)
@@ -974,7 +975,7 @@ test('O-33 S2 the refund e-mail goes to the payer and to the entry\'s own adult 
   const [s1] = await waitForMail(spouse, 1)
   assert.match(p1.subject, /^Zwrot 10,00 zł — /)
   assert.equal(s1.subject, p1.subject)
-  assertClubSender(s1)
+  assertClubSender(s1, { plainText: true })
   assert.deepEqual((await captureRequests()).map((q) => q.recipients), [2], 'one request, one personalization each')
 
   // The payer's own entry: one address, one e-mail. A child's: the payer only.
@@ -1015,7 +1016,7 @@ test('O-33b a team\'s refund e-mail goes to the captain only: a member\'s extra 
   assert.equal(r1.status, 200, JSON.stringify(r1.body))
   const [c1] = await waitForMail(capEmail, 1)
   assert.match(c1.subject, /^Zwrot 45,00 zł — /)
-  assertClubSender(c1)
+  assertClubSender(c1, { plainText: true })
 
   // The whole team line: the team is cancelled, and still only the captain is told.
   const r2 = await callFn('organizer-refund', owner, { lineId: entry.id, grosze: 24000, requestKey: key() })

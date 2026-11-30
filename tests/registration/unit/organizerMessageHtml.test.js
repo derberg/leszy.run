@@ -96,3 +96,25 @@ test('Outlook conditional wraps the card; img carries a scaled height', () => {
   assert.match(html, /width="560" height="280"/)
   assert.match(html, /height:auto/)
 })
+
+test('a long run of spaces in a marker line is matched in linear time', () => {
+  const line = '[obraz:' + ' '.repeat(5000) + 'x'
+  const t = Date.now()
+  assert.deepEqual(markerNames(line), [])
+  assert.deepEqual(markerNames('[obraz:' + ' '.repeat(5000) + 'x]'), ['x'])
+  assert.ok(Date.now() - t < 200, `${Date.now() - t} ms`)
+  assert.deepEqual(markerNames('[obraz:   ]'), [])
+})
+
+test('cleanImageName keeps every name within the limit and drops line separators', () => {
+  const long = 'x.' + 'a'.repeat(200)
+  assert.ok(cleanImageName(long, [cleanImageName(long, [])]).length <= 80)
+  assert.equal(cleanImageName('ma\u2028pa\u2029.jpg', []), 'mapa.jpg')
+  assert.deepEqual(markerNames(imageMarker(cleanImageName('ma\u2028pa.jpg', []))), ['mapa.jpg'])
+})
+
+test('no empty paragraph before an image', () => {
+  const { html } = render('\n  \n[obraz: a.png]', { images: [{ name: 'a.png', url: 'https://s/a.png' }] })
+  assert.ok(!html.includes('<p style="margin:0 0 16px 0;font-size:16px;line-height:1.5;color:#1a1a1a"></p>'), html)
+  assert.ok(!/<p[^>]*>(<br>)*<\/p>/.test(html), html)
+})

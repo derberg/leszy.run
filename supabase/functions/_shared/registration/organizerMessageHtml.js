@@ -11,11 +11,13 @@ const IMAGE_MAX_WIDTH = 560
 // Same rule as public/src/lib/linkify.js: bare http(s) addresses, trailing punctuation dropped.
 const URL_RE = /https?:\/\/[^\s<>"']+/gi
 const TRAILING = /[.,;:!?)\]}]+$/
-const MARKER_RE = /^\[obraz:\s*(.+?)\s*\]$/
+// Greedy capture, trimmed after: a lazy `\s*(.+?)\s*` backtracks cubically on a long run of spaces.
+const MARKER_RE = /^\[obraz:(.*)\]$/
+const IMAGE_EXT_MAX = 10
 
 export const imageMarker = (name) => `[obraz: ${name}]`
 
-const markerName = (line) => MARKER_RE.exec(line.trim())?.[1] ?? null
+const markerName = (line) => MARKER_RE.exec(line.trim())?.[1].trim() || null
 const normalise = (s) => String(s ?? '').replace(/\r\n?/g, '\n')
 
 /** Names of every marker line of the body, in order (a marker inside a sentence is not one). */
@@ -26,9 +28,10 @@ export function markerNames(body) {
 /** A file name safe to use inside a marker: no brackets or control characters, unique among `taken`. */
 export function cleanImageName(fileName, taken) {
   // eslint-disable-next-line no-control-regex
-  const cleaned = String(fileName ?? '').replace(/[[\]\u0000-\u001f\u007f]/g, '').trim().slice(0, IMAGE_NAME_MAX).trim() || 'obraz'
+  const cleaned = String(fileName ?? '').replace(/[[\]\u0000-\u001f\u007f\u2028\u2029]/g, '').trim().slice(0, IMAGE_NAME_MAX).trim() || 'obraz'
   const dot = cleaned.lastIndexOf('.')
-  const hasExt = dot > 0
+  // A short extension only: a long one would push a de-duplicated name past IMAGE_NAME_MAX.
+  const hasExt = dot > 0 && cleaned.length - dot <= IMAGE_EXT_MAX
   const base = hasExt ? cleaned.slice(0, dot) : cleaned
   const ext = hasExt ? cleaned.slice(dot) : ''
   let name = cleaned
@@ -66,7 +69,7 @@ function bodyHtml(body, byName) {
   for (const para of normalise(body).split(/\n\s*\n/)) {
     let lines = []
     const flush = () => {
-      if (lines.length) blocks.push(`<p style="${P_STYLE}">${lines.map(linkify).join('<br>')}</p>`)
+      if (lines.some((l) => l !== '')) blocks.push(`<p style="${P_STYLE}">${lines.map(linkify).join('<br>')}</p>`)
       lines = []
     }
     for (const line of para.split('\n')) {

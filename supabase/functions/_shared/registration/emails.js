@@ -223,8 +223,8 @@ export function paymentRefundedEmail({ event, order, amount, reason }) {
 }
 
 /**
- * An organizer's refund (Plan 6), sent as the club: plain text only, like every organizer message
- * (spec 12.10). event { name }, person { firstName, lastName } (the entry, null names for a deleted
+ * An organizer's refund (Plan 6), sent as the club: plain text only (organizer messages are HTML
+ * since 2026-11-30, this e-mail is not). event { name }, person { firstName, lastName } (the entry, null names for a deleted
  * account), grosze (this refund), cancelled (the refund cancelled the entry), organizer { name }.
  */
 export function organizerRefundEmail({ event, person, grosze, cancelled, organizer, paidByOther = false }) {
