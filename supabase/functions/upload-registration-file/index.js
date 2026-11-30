@@ -10,8 +10,8 @@ import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { parseGpx, GpxError } from '../_shared/registration/gpx.js'
 
 // POST upload-registration-file (owner or admin of the event's club)
-//   poster, extra:   { eventId, kind: 'poster' | 'extra', dataUrl, fileName }  → 201 { data: { uploadId, url, meta } }
-//                    (extra: the image of an extra on sale, Plan 7)
+//   poster, extra, message: { eventId, kind: 'poster' | 'extra' | 'message', dataUrl, fileName }  → 201 { data: { uploadId, url, meta } }
+//                    (extra: the image of an extra on sale, Plan 7; message: an image inside an organizer's message)
 //   regulamin, gpx:  { eventId, kind, fileName, action: 'start' }               → 200 { data: { pendingPath, signedUrl, token } }
 //                    the browser PUTs the file to the PRIVATE registration-pending bucket, then
 //                    { eventId, kind, pendingPath, action: 'finish' }           → 201 { data: { uploadId, url, meta } }
@@ -59,6 +59,14 @@ const IMAGES = {
     tooBig: 'Zdjęcie dodatku może mieć najwyżej 5 MB.',
     width: `Zdjęcie dodatku musi mieć co najmniej ${EXTRA_MIN_WIDTH} px szerokości.`,
     dimensions: 'Zdjęcie dodatku ma zbyt duże wymiary.',
+  },
+  // An image inside an e-mail to runners: small minimum, 1200 px is plenty for a mail client.
+  message: {
+    minWidth: 100, maxWidth: 1200,
+    type: 'Obraz musi być plikiem JPG lub PNG.',
+    tooBig: 'Obraz może mieć najwyżej 5 MB.',
+    width: 'Obraz musi mieć co najmniej 100 px szerokości.',
+    dimensions: 'Obraz ma zbyt duże wymiary.',
   },
 }
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'

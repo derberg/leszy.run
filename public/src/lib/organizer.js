@@ -68,6 +68,11 @@ export async function uploadExtraImage(eventId, dataUrl, fileName) {
   return (await callFunction('upload-registration-file', { eventId, kind: 'extra', dataUrl, fileName })).data
 }
 
+/** An image inside an organizer's message: an already resized JPEG as a data URL, at least 100 px wide. → { uploadId, url, meta } */
+export async function uploadMessageImage(eventId, dataUrl, fileName) {
+  return (await callFunction('upload-registration-file', { eventId, kind: 'message', dataUrl, fileName })).data
+}
+
 /**
  * Regulamin PDF or GPX: too big for a JSON body, so start → PUT straight to
  * the private pending bucket through the signed token → finish.
