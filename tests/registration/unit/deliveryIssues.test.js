@@ -57,7 +57,9 @@ test('canResend: a resendable kind, blocked or a dropped that is no suppression'
     assert.equal(issueView(issue({ kind, outcome: 'bounced' }), self).canResend, false, `${kind} bounced`)
     assert.equal(issueView(issue({ kind, outcome: 'dropped', reason: 'Bounced Address' }), self).canResend, false, `${kind} dropped bounced address`)
     assert.equal(issueView(issue({ kind, outcome: 'dropped', reason: 'Invalid' }), self).canResend, false, `${kind} dropped invalid`)
-    assert.equal(issueView(issue({ kind, outcome: 'dropped', reason: 'Unsubscribed Address' }), self).canResend, true, `${kind} dropped other`)
+    assert.equal(issueView(issue({ kind, outcome: 'dropped', reason: 'Unsubscribed Address' }), self).canResend, false, `${kind} dropped unsubscribed`)
+    assert.equal(issueView(issue({ kind, outcome: 'dropped', reason: 'Spam Reporting Address' }), self).canResend, false, `${kind} dropped spam report`)
+    assert.equal(issueView(issue({ kind, outcome: 'dropped', reason: 'Recipient List over Package Quota' }), self).canResend, true, `${kind} dropped other`)
     assert.equal(issueView(issue({ kind, outcome: 'dropped', reason: null }), self).canResend, true, `${kind} dropped no reason`)
   }
   for (const kind of KINDS.filter((k) => !RESENDABLE_KINDS.includes(k))) {

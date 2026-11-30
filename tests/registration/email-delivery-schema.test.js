@@ -112,6 +112,23 @@ test('an event for another address (the e-mail was corrected since) is no open i
   assert.deepEqual(await issues(event.eventId), [])
 })
 
+test('a later event for the OLD address does not hide a failure on the new one', async () => {
+  const { event, regId, email } = await freeRunner()
+  // The new (current) address bounced; afterwards SendGrid reports a delivery to the old address.
+  await insert(row({ registration_id: regId, event_id: event.eventId, address_sha256: hash(email), occurred_at: minutesAgo(30) }))
+  await insert(row({ registration_id: regId, event_id: event.eventId, address_sha256: hash('old-address@test.local'), outcome: 'delivered', reason: null, occurred_at: minutesAgo(5) }))
+  const out = await issues(event.eventId)
+  assert.equal(out.length, 1)
+  assert.equal(out[0].registration_id, regId)
+  assert.equal(out[0].outcome, 'bounced')
+})
+
+test('a row whose own event_id is another event is no issue of this event', async () => {
+  const { event, regId, email } = await freeRunner()
+  await insert(row({ registration_id: regId, event_id: crypto.randomUUID(), address_sha256: hash(email) }))
+  assert.deepEqual(await issues(event.eventId), [])
+})
+
 test('a buyer issue compares the order\'s buyer_email', async () => {
   const event = await createPublishedPaidEvent(owner)
   const buyer = runnerEmail('buyer')

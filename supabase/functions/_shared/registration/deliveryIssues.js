@@ -34,9 +34,9 @@ export const OUTCOME_LABELS = {
   dropped: 'adres zablokowany po wcześniejszym zwrocie',
 }
 
-// SendGrid drops a mail to an address on its bounce or invalid list: sent again unchanged, it is
-// dropped again, so only a corrected address helps.
-const SUPPRESSION = /bounced address|invalid/i
+// SendGrid drops a mail to an address on one of its suppression lists (bounce, invalid, unsubscribe,
+// spam report): sent again unchanged, it is dropped again, so only a corrected address helps.
+const SUPPRESSION = /bounced address|invalid|unsubscribed address|spam reporting address/i
 
 // '23.11': the Warsaw day of the instant, month always two digits.
 function dayMonth(instant) {

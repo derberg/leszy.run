@@ -32,20 +32,24 @@ CREATE TABLE public.email_delivery_events (
 CREATE INDEX email_delivery_events_latest_idx
   ON public.email_delivery_events (registration_id, kind, to_role, occurred_at DESC);
 CREATE INDEX email_delivery_events_event_idx ON public.email_delivery_events (event_id);
+-- export-my-data and delete-my-account find a person's rows by the hash of their address.
+CREATE INDEX email_delivery_events_address_idx ON public.email_delivery_events (address_sha256);
 
 ALTER TABLE public.email_delivery_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.email_delivery_events FROM anon, authenticated;
 GRANT ALL ON TABLE public.email_delivery_events TO service_role;
 
--- The open issues of one event: per (registration, kind, role) the newest row, kept when it is not
--- `delivered` and was about the role's current address (runner, captain, holder, sender: the
--- registration's e-mail; guardian: its guardian_email; buyer: the buyer_email of the row's own
--- order_id when it has one, because a surcharge order can bill somebody other than the entry's
--- original order (the holder after a package transfer), else of the registration's order; with no
--- order at all (a free registration) the address of the account that registered the entry,
--- registered_by_profile_id, which is who register-free mails). The event is taken from the
--- registration, never from the row's own event_id. order_id (that order) and ref_id (the consent
--- request, transfer or refund the mail was about) let the organizer's re-send find the same mail.
+-- The open issues of one event: per (registration, kind, role) the newest row about the role's
+-- current address (runner, captain, holder, sender: the registration's e-mail; guardian: its
+-- guardian_email; buyer: the buyer_email of the row's own order_id when it has one, because a
+-- surcharge order can bill somebody other than the entry's original order (the holder after a
+-- package transfer), else of the registration's order; with no order at all (a free registration)
+-- the address of the account that registered the entry, registered_by_profile_id, which is who
+-- register-free mails), kept when it is not `delivered`. Rows about another address are left out
+-- before the newest is picked, so a corrected address closes the old issue at once and a late event
+-- for the old address neither reopens it nor hides a failure on the new one. The event is taken
+-- from the registration and the row alike. order_id (that order) and ref_id (the consent request,
+-- transfer or refund the mail was about) let the organizer's re-send find the same mail.
 CREATE OR REPLACE FUNCTION public.registration_email_issues(p_event uuid)
   RETURNS TABLE (registration_id uuid, kind text, to_role text, outcome text, reason text, occurred_at timestamptz,
                  order_id uuid, ref_id text)
@@ -57,23 +61,26 @@ AS $$
   SELECT l.registration_id, l.kind, l.to_role, l.outcome, l.reason, l.occurred_at, l.order_id, l.ref_id
     FROM (
       SELECT DISTINCT ON (e.registration_id, e.kind, e.to_role)
-             e.registration_id, e.kind, e.to_role, e.outcome, e.reason, e.occurred_at, e.address_sha256,
-             o.id AS order_id, e.ref_id,
-             CASE e.to_role
-               WHEN 'guardian' THEN r.guardian_email
-               WHEN 'buyer'    THEN CASE WHEN o.id IS NOT NULL THEN o.buyer_email ELSE bp.email END
-               ELSE r.email
-             END AS current_address
+             e.registration_id, e.kind, e.to_role, e.outcome, e.reason, e.occurred_at,
+             o.id AS order_id, e.ref_id
         FROM public.email_delivery_events e
         JOIN public.registrations r ON r.id = e.registration_id
         LEFT JOIN public.orders o ON o.id = coalesce(e.order_id, r.order_id)
         LEFT JOIN public.profiles bp ON bp.id = r.registered_by_profile_id AND bp.deleted_at IS NULL
+        CROSS JOIN LATERAL (
+          SELECT CASE e.to_role
+                   WHEN 'guardian' THEN r.guardian_email
+                   WHEN 'buyer'    THEN CASE WHEN o.id IS NOT NULL THEN o.buyer_email ELSE bp.email END
+                   ELSE r.email
+                 END AS current_address
+        ) c
        WHERE r.event_id = p_event
+         AND e.event_id = p_event
+         AND c.current_address IS NOT NULL
+         AND e.address_sha256 = encode(pg_catalog.sha256(convert_to(lower(c.current_address), 'UTF8')), 'hex')
        ORDER BY e.registration_id, e.kind, e.to_role, e.occurred_at DESC, e.created_at DESC, e.id DESC
     ) l
    WHERE l.outcome <> 'delivered'
-     AND l.current_address IS NOT NULL
-     AND l.address_sha256 = encode(pg_catalog.sha256(convert_to(lower(l.current_address), 'UTF8')), 'hex')
 $$;
 REVOKE ALL ON FUNCTION public.registration_email_issues(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.registration_email_issues(uuid) TO service_role;

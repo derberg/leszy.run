@@ -49,3 +49,21 @@ test('an error answer or a network failure is logged without the address and nev
   assert.ok(logged.length >= 2)
   assert.ok(logged.every((l) => !l.includes('secret') && !l.includes('%40')))
 })
+
+test('a network failure whose message quotes the URL logs neither the address nor its encoding', async () => {
+  const logged = []
+  const orig = console.error
+  console.error = (...args) => logged.push(args.join(' '))
+  try {
+    await clearSuppressions('secret@example.com', {
+      fetchFn: async (url) => { throw new TypeError(`error sending request for url (${url}): connection refused`) },
+      apiKey: 'SG.key',
+      captureUrl: '',
+    })
+  } finally {
+    console.error = orig
+  }
+  assert.equal(logged.length, 2)
+  assert.ok(logged.every((l) => !l.includes('@') && !l.includes('%40') && !l.includes('secret')))
+  assert.ok(logged.every((l) => l.includes('TypeError')))
+})

@@ -284,7 +284,10 @@ supabase secrets set SENDGRID_WEBHOOK_PUBLIC_KEY='MFkw…' --project-ref kojoxaz
 ```
 
 Until the secret is set the function answers 503 and logs `SENDGRID_WEBHOOK_PUBLIC_KEY is not set`.
-SendGrid retries a non-2xx answer for up to 24 hours, so events from that window still arrive.
+SendGrid retries a non-2xx answer for up to 24 hours, but the function refuses (403) any post whose
+signed timestamp is more than 10 minutes off its clock, so if it answers 503 or another 5xx for longer
+than that, SendGrid's retries may be refused and those events are lost: the panel then simply shows
+nothing for the mail they were about.
 
 **3. Check.** Use „Test Your Integration” on the webhook page. SendGrid's test events carry no
 `app` tag, so the function answers 200 `{"stored":0}`. A 403 means the secret is not the key that

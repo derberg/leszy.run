@@ -30,7 +30,8 @@ export async function clearSuppressions(address, { fetchFn = fetch, apiKey = env
       })
       if (!res.ok && res.status !== 404) console.error(`SendGrid suppression ${list} not cleared: HTTP ${res.status}`)
     } catch (err) {
-      console.error(`SendGrid suppression ${list} not cleared:`, err?.name === 'TimeoutError' ? `no answer in ${TIMEOUT_MS} ms` : err?.message)
+      // Never err.message: a network failure's TypeError quotes the request URL, which holds the address.
+      console.error(`SendGrid suppression ${list} not cleared:`, err?.name === 'TimeoutError' ? `no answer in ${TIMEOUT_MS} ms` : String(err?.name ?? 'Error'))
     }
   }))
 }
