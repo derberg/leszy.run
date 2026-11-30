@@ -435,7 +435,8 @@ Deno.serve(async (req) => {
   }))
 
   // What SendGrid reported about the mail sent to the person (email_delivery_events): the mail to
-  // their own entries (the buyer's copy excepted: on an added adult's entry it went to whoever paid)
+  // their own entries (the buyer's copy excepted: on an added adult's entry it went to whoever paid; a
+  // transfer's invite and its cancellation too: tagged with the sender's entry, sent to the invitee)
   // and every mail to their current address, whatever entry it was about. One entry per SendGrid
   // event (a mail naming several entries is stored once per entry), as { kind, outcome, at }: never
   // the reason (SendGrid's text can quote the address) nor the hash, an entry id or a SendGrid id.
@@ -443,7 +444,8 @@ Deno.serve(async (req) => {
   const deliveryLists = await Promise.all([
     ownRegIds.length > 0
       ? fetchAll(() => supabaseAdmin.from('email_delivery_events').select('id, sg_event_id, kind, outcome, occurred_at')
-        .in('registration_id', ownRegIds).neq('to_role', 'buyer').order('occurred_at').order('id'), 'email_delivery_events of own entries')
+        .in('registration_id', ownRegIds).neq('to_role', 'buyer')
+        .neq('kind', 'transfer_invite').neq('kind', 'transfer_cancelled').order('occurred_at').order('id'), 'email_delivery_events of own entries')
       : Promise.resolve([]),
     myAddressHash
       ? fetchAll(() => supabaseAdmin.from('email_delivery_events').select('id, sg_event_id, kind, outcome, occurred_at')

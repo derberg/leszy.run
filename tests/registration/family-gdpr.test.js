@@ -327,6 +327,10 @@ async function familyDelivery(f) {
     { kind: 'order_confirmation', toRole: 'buyer', address: f.payerEmail, outcome: 'delivered', at: '2026-11-30T10:00:00.000Z' })
   await deliveryEvent(eventId, [f.ids.adult],
     { kind: 'consent_request', toRole: 'runner', address: f.piotrEmail, outcome: 'bounced', at: '2026-11-30T10:01:00.000Z' })
+  // A package transfer's invite and its cancellation are tagged with the sender's entry and go to the invitee.
+  const invitee = runnerEmail('family-invitee')
+  await deliveryEvent(eventId, [f.ids.self], { kind: 'transfer_invite', toRole: 'runner', address: invitee })
+  await deliveryEvent(eventId, [f.ids.self], { kind: 'transfer_cancelled', toRole: 'sender', address: invitee })
 }
 
 test('ED-16 export-my-data: `email_delivery` lists what SendGrid said about the mail sent to the person, one entry per event, never the reason or the address hash; the payer never gets Piotr\'s, Piotr never the payer\'s', async () => {
