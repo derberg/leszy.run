@@ -43,13 +43,59 @@ ${sections || '<p>Brak drużyn.</p>'}
 </body></html>`
 }
 
-export function printTeamRoster(eventName, roster) {
+// One card per team, to cut out and hand to the captain: the baton's number (the team number),
+// the team, and every member with their bib, the captain first. Cards never split across pages.
+export function teamCardsHtml(eventName, roster) {
+  const cards = roster.flatMap(({ category, teams }) => teams.map(t => `
+<div class="card">
+  <div class="head">
+    <div class="baton"><span>Pałka nr</span><b>${t.number}</b></div>
+    <div class="title">
+      <div class="team">${esc(t.text)}</div>
+      <div class="meta">${esc(category.name)} · ${esc(eventName)}</div>
+    </div>
+  </div>
+  <table>
+    <thead><tr><th class="bibcol">Nr startowy</th><th>Zawodnik</th></tr></thead>
+    <tbody>
+${t.members.map(p => `      <tr><td class="bibcol">${p.bibNumber != null ? esc(p.bibNumber) : '—'}</td><td>${esc(personText(p))}${p === t.captain ? ' <span class="kpt">(kapitan)</span>' : ''}</td></tr>`).join('\n')}
+    </tbody>
+  </table>
+</div>`)).join('\n')
+  return `<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Kartki drużyn — ${esc(eventName)}</title>
+<style>
+  @page { size: A4; margin: 10mm; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #000; margin: 0; }
+  .card { border: 1px dashed #000; padding: 8pt 10pt; margin: 0 0 8mm; page-break-inside: avoid; break-inside: avoid; }
+  .head { display: flex; align-items: center; gap: 12pt; margin-bottom: 6pt; }
+  .baton { border: 2px solid #000; padding: 2pt 10pt; text-align: center; min-width: 60pt; }
+  .baton span { display: block; font-size: 9pt; text-transform: uppercase; letter-spacing: 1pt; }
+  .baton b { display: block; font-size: 30pt; line-height: 1.05; }
+  .team { font-size: 15pt; font-weight: bold; }
+  .meta { font-size: 9pt; color: #333; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #000; padding: 3pt 6pt; text-align: left; }
+  th { background: #eee; font-size: 9pt; }
+  .bibcol { width: 70pt; text-align: center; font-family: "Courier New", monospace; font-weight: bold; font-size: 14pt; }
+  th.bibcol { font-family: Arial, Helvetica, sans-serif; font-size: 9pt; }
+  .kpt { font-size: 9pt; color: #333; }
+</style></head>
+<body>
+${cards || '<p>Brak drużyn.</p>'}
+</body></html>`
+}
+
+function printHtml(html) {
   const w = window.open('', '_blank')
   if (!w) return false
   w.document.open()
-  w.document.write(teamRosterHtml(eventName, roster))
+  w.document.write(html)
   w.document.close()
   w.focus()
   setTimeout(() => w.print(), 200)
   return true
 }
+
+export const printTeamRoster = (eventName, roster) => printHtml(teamRosterHtml(eventName, roster))
+export const printTeamCards = (eventName, roster) => printHtml(teamCardsHtml(eventName, roster))
