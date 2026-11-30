@@ -21,6 +21,10 @@ import { sendSurchargeEmail } from '../_shared/registration/competitionChangeMai
 import { issueView } from '../_shared/registration/deliveryIssues.js'
 import { freeConfirmationResend } from '../_shared/registration/freeConfirmation.js'
 import { refundNoticeArgs, refundResend } from '../_shared/registration/refundNotice.js'
+import { EMAIL_INVALID_MESSAGE, isValidEmail } from '../_shared/registration/emailAddress.js'
+import { isEmailRetired, normalizeEmail, RETIRED_EMAIL_MESSAGE } from '../_shared/deletedEmails.js'
+import { clearSuppressions } from '../_shared/sendgridSuppressions.js'
+import { RESENDABLE_KINDS } from '../_shared/emailTags.js'
 
 function json(body, status, req, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -35,7 +39,7 @@ const DAY = 86400
 const ORGANIZER_PEOPLE_PER_DAY = 100
 const FIELD_MESSAGE = 'Sprawdź to pole.'
 const ACTIONS = ['extend', 'remind_payment', 'cancel', 'edit', 'rename_team', 'partner', 'transfer', 'mark_paid_offline', 'offline_note',
-  'change_competition_preview', 'change_competition', 'surcharge_cancel', 'surcharge_remind', 'resend_email']
+  'change_competition_preview', 'change_competition', 'surcharge_cancel', 'surcharge_remind', 'resend_email', 'edit_email']
 // A competition change's surcharge order (its event read from the order row, never the client).
 const SURCHARGE_ACTIONS = new Set(['surcharge_cancel', 'surcharge_remind'])
 // The order actions: the target is an order, named directly or through one of its registrations.
@@ -288,6 +292,29 @@ async function resendPlan(admin, settings, issue) {
   return { refused: 'not_resendable' }
 }
 
+/**
+ * A resendPlan that is not the consent request's, carried out with no allowance of its own (the
+ * reminders still claim their `pay-remind:<orderId>`) → { sent } | { failed } | { refused } | { throttled }.
+ */
+async function runPlan(plan) {
+  if (plan.remind) return plan.remind()
+  const sent = await trySend(plan.send)
+  return sent.ok ? { sent: true } : { failed: true }
+}
+
+// „Popraw e-mail” (spec §5): organizer_edit_email's refusals, in this action's own words.
+const EDIT_EMAIL_REFUSALS = {
+  not_editable: [409, 'Tego adresu nie można zmienić: należy do konta tej osoby.'],
+  race_day: [409, 'Od dnia zawodów nie można już zmienić adresu e-mail.'],
+  duplicate: [409, 'Ten adres e-mail ma już inne zgłoszenie na te zawody.'],
+  not_live: REFUSALS.not_live,
+  not_found: REFUSALS.not_found,
+  invalid_email: [422, EMAIL_INVALID_MESSAGE],
+}
+
+/** The role an edited field's mail goes to (emailTags.js). */
+const EDITED_ROLE = { email: 'runner', guardian_email: 'guardian' }
+
 // POST { action, registrationId | orderId | teamId, … } → the organizer's actions on one entry that
 // move no money (B3). The event comes from the target row, never from the client.
 //   extend          { orderId | registrationId, until }  → 200 { data: { expiresAt } }
@@ -357,6 +384,16 @@ async function resendPlan(admin, settings, issue) {
 //                   429 past 3 per 24 h (`email-resend:order:<orderId>` for a mail to an order's
 //                   buyer, else `email-resend:<registrationId>`; the reminders' and the consent
 //                   request's own allowances apply too), 502 email_failed (every allowance given back).
+//   edit_email      { registrationId, email }           → 200 { data: { field, resent: [kind] } }
+//                   „Popraw e-mail” (spec §5): organizer_edit_email corrects an added adult's address
+//                   (field 'email', the participant's too) or a named parent's ('guardian_email'),
+//                   links an account that already uses it, takes it off SendGrid's suppression
+//                   lists, then sends the open consent request to it (always, rotated) and every
+//                   other failed mail of that address that can be sent again, with no re-send
+//                   allowance. A failed send leaves the edit in place (absent from `resent`).
+//                   422 invalid_email with `fields.email`, 409 email_retired / not_editable /
+//                   race_day (from 00:00 Warsaw on event_date; allowed after closes_at) / duplicate
+//                   (the runner's address on another live entry) / not_live.
 // The owner or an admin of the event's club: a member 403, an outsider or a disabled club 404, an
 // unknown target 404. Every change writes one organizer_actions row naming its target; no personal
 // value goes into the payload or a log.
@@ -647,8 +684,8 @@ Deno.serve(async (req) => {
 
       let out
       try {
-        if (plan.remind) {
-          out = await plan.remind()
+        if (!plan.consent) {
+          out = await runPlan(plan)
           if (out.throttled) {
             await giveBack()
             return throttled(out.throttled, issue.kind === 'surcharge_request'
@@ -667,9 +704,6 @@ Deno.serve(async (req) => {
           // A first-mail wording: whoever it was for never got the link.
           const sent = await rotateAndSend(admin, target.registrationId, { reminder: false })
           out = sent === 'sent' ? { sent: true } : sent === 'not_awaiting' ? { refused: 'not_resendable' } : { failed: true }
-        } else {
-          const sent = await trySend(plan.send)
-          out = sent.ok ? { sent: true } : { failed: true }
         }
       } catch (err) {
         await giveBack()
@@ -687,6 +721,61 @@ Deno.serve(async (req) => {
         console.error('organizer-entry-action: resend not logged:', target.registrationId, err?.message)
       }
       return json({ data: { sent: true } }, 200, req)
+    }
+
+    if (action === 'edit_email') {
+      const email = typeof body.email === 'string' ? normalizeEmail(body.email) : ''
+      if (!isValidEmail(email)) {
+        return json({ error: EMAIL_INVALID_MESSAGE, code: 'invalid_email', fields: { email: EMAIL_INVALID_MESSAGE } }, 422, req)
+      }
+      if (await isEmailRetired(admin, email)) return json({ error: RETIRED_EMAIL_MESSAGE, code: 'email_retired' }, 409, req)
+      // Read before the update: an issue is open only while its address is the entry's current one,
+      // so after the edit the failed mails would no longer be listed.
+      const { data: issues, error: issuesErr } = await admin.rpc('registration_email_issues', { p_event: settings.event_id })
+        .eq('registration_id', target.registrationId)
+      if (issuesErr) throw issuesErr
+
+      const { data, error } = await admin.rpc('organizer_edit_email', {
+        p_registration: target.registrationId, p_email: email, p_actor: actor,
+      })
+      if (error) {
+        const refusal = EDIT_EMAIL_REFUSALS[error.message]
+        if (!refusal) throw error
+        const fields = refusal[0] === 422 ? { email: refusal[1] } : undefined
+        return json({ error: refusal[1], code: error.message, ...(fields ? { fields } : {}) }, refusal[0], req)
+      }
+      const field = data.field
+      // The address is saved: nothing below turns that into an error (a failed re-send is resent: []).
+      const resent = []
+      try {
+        await clearSuppressions(email)
+        // An open consent request always goes to the new address, so the link that went to the
+        // wrong one dies, whether or not its mail failed; it is never sent twice.
+        if (await rotateAndSend(admin, target.registrationId, { reminder: false }) === 'sent') resent.push('consent_request')
+        // Every other failed mail of the edited address that can be sent again: the address changed,
+        // so a bounce is worth a new try too. No re-send allowance is spent (spec §5).
+        const role = EDITED_ROLE[field]
+        for (const issue of issues ?? []) {
+          if (issue.to_role !== role || issue.kind === 'consent_request' || !RESENDABLE_KINDS.includes(issue.kind)) continue
+          try {
+            const plan = await resendPlan(admin, settings, issue)
+            if (plan.refused || plan.consent) continue
+            if ((await runPlan(plan)).sent) resent.push(issue.kind)
+          } catch (err) {
+            console.error('organizer-entry-action: re-send after an e-mail edit failed:', target.registrationId, issue.kind, err?.message)
+          }
+        }
+      } catch (err) {
+        console.error('organizer-entry-action: follow-up of an e-mail edit failed:', target.registrationId, err?.message)
+      }
+      // Ids and field names only: never the address.
+      try {
+        await log('entry_email_changed', target.registrationId,
+          { registrationId: target.registrationId, field, linkedProfile: data.linkedProfile ?? null, resent })
+      } catch (err) {
+        console.error('organizer-entry-action: e-mail edit not logged:', target.registrationId, err?.message)
+      }
+      return json({ data: { field, resent } }, 200, req)
     }
 
     // rename_team

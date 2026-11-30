@@ -7,8 +7,11 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { admin, fillThrottle, resetThrottle, sessionFor } from './helpers/stack.js'
 import { acceptAgreement, callFn, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
-import { attemptFor, confirmOk, profileFor, rpc, runnerEmail } from './helpers/orders.js'
-import { adult, orderGroupOk, registerGroup } from './helpers/groups.js'
+import { attemptFor, confirmOk, minutesFromNow, profileFor, rpc, runnerEmail, setSettings } from './helpers/orders.js'
+import { adult, minor, orderGroupOk, registerGroup } from './helpers/groups.js'
+import { captain, freeTeamEvent, teamOk } from './helpers/teams.js'
+import { hashToken, newToken } from '../../supabase/functions/_shared/registration/tokens.js'
+import { warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
 import { messagesTo, tagsFor } from './helpers/emailCapture.js'
 
 const db = () => admin()
@@ -306,4 +309,142 @@ test('a free registration\'s buyer issue is labelled for the person who register
   await insert(event, { registration_id: selfId, kind: 'free_confirmation', to_role: 'buyer', outcome: 'blocked', address_sha256: hash(buyer) })
   const row = (await list(event)).data.find((x) => x.id === selfId)
   assert.match(row.deliveryIssues[0].label, / \(do osoby zapisującej\)$/)
+})
+
+// ---------------------------------------------------------------- edit_email (Task 7, spec §5)
+
+const editEmail = (registrationId, email, session = owner) =>
+  callFn('organizer-entry-action', session, { action: 'edit_email', registrationId, email })
+const regRow = async (id) => (await db().from('registrations').select('*').eq('id', id).single()).data
+const TOKEN_RE = /\/zgoda#([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/
+
+/** An open consent request with a token we know → the token. */
+async function openConsent(registrationId) {
+  const { token, hash: tokenHash } = await newToken()
+  const issued = await rpc('issue_consent_request', { p_registration_id: registrationId, p_token_hash: tokenHash })
+  assert.equal(issued.data, true, JSON.stringify(issued.error))
+  return token
+}
+
+test('edit_email: an added adult\'s typo is corrected on the entry and the participant; the consent link goes to the new address and the old one dies', async () => {
+  const { event, addedId, addedEmail } = await groupWithAddedAdult()
+  const oldToken = await openConsent(addedId)
+  await insert(event, { registration_id: addedId, address_sha256: hash(addedEmail), outcome: 'bounced' })
+  const fixed = runnerEmail('fixed')
+
+  const r = await editEmail(addedId, `  ${fixed.toUpperCase()} `)
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.deepEqual(r.body, { data: { field: 'email', resent: ['consent_request'] } })
+  const reg = await regRow(addedId)
+  assert.equal(reg.email, fixed.toLowerCase())
+  assert.equal(reg.profile_id, null)
+  const { data: part } = await db().from('participants').select('email').eq('id', reg.participant_id).single()
+  assert.equal(part.email, fixed.toLowerCase())
+
+  const mails = await mailsOf(fixed, 'consent_request')
+  assert.equal(mails.length, 1, 'one consent mail, never two')
+  const newToken_ = (mails[0].text ?? mails[0].html ?? JSON.stringify(mails[0])).match(TOKEN_RE)?.[1]
+  assert.ok(newToken_, 'the mail carries the link')
+  const stored = await tokenHashOf(addedId)
+  assert.equal(stored, await hashToken(newToken_))
+  assert.notEqual(stored, await hashToken(oldToken), 'the link that went to the wrong address is dead')
+  // The old issue is closed (its address is no longer the entry's); the re-send spent no allowance.
+  assert.deepEqual((await list(event)).data.find((x) => x.id === addedId).deliveryIssues, [])
+  assert.equal(await attempts(`email-resend:${addedId}`), 0)
+  // Ids only in the audit.
+  const { data: audit } = await db().from('organizer_actions').select('payload, target')
+    .eq('action', 'entry_email_changed').eq('target', addedId)
+  assert.equal(audit.length, 1)
+  assert.ok(!JSON.stringify(audit[0].payload ?? {}).includes('@'))
+})
+
+test('edit_email: a named parent\'s address is corrected on guardian_email; the child\'s own email stays empty', async () => {
+  const event = await freeTeamEvent(owner)
+  const cat = event.categoryIds[0]
+  const parent = runnerEmail('parent')
+  const child = { ...minor(cat, { firstName: `Zosia${crypto.randomBytes(3).toString('hex')}` }), guardian: { name: 'Marta Leśna', email: parent } }
+  const out = await teamOk(event, { members: [captain(), adult(cat, 'adult'), child] })
+  const childId = out.registrations[2].id
+  await openConsent(childId)
+  const fixed = runnerEmail('parent-fixed')
+
+  const r = await editEmail(childId, fixed)
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(r.body.data.field, 'guardian_email')
+  const reg = await regRow(childId)
+  assert.equal(reg.guardian_email, fixed.toLowerCase())
+  assert.equal(reg.email, null)
+  assert.equal(reg.guardian_profile_id, null)
+  const { data: part } = await db().from('participants').select('email').eq('id', reg.participant_id).single()
+  assert.equal(part.email, null, 'the child\'s participant carries no address')
+  assert.equal((await mailsOf(fixed, 'consent_request')).length, 1)
+})
+
+test('edit_email refusals: self → 409 not_editable, another live entry\'s address → 409 duplicate, gmail..com → 422, retired → 409', async () => {
+  const { buyer, selfId, addedId } = await groupWithAddedAdult()
+  let r = await editEmail(selfId, runnerEmail('x'))
+  assert.equal(r.status, 409, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'not_editable')
+
+  r = await editEmail(addedId, buyer.toUpperCase())
+  assert.equal(r.status, 409, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'duplicate')
+
+  r = await editEmail(addedId, 'ala@gmail..com')
+  assert.equal(r.status, 422, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'invalid_email')
+  assert.ok(r.body.fields?.email)
+
+  const retired = runnerEmail('retired')
+  const ins = await db().from('deleted_email_hashes').upsert({ email_hash: hash(retired) }, { onConflict: 'email_hash' })
+  assert.ifError(ins.error)
+  r = await editEmail(addedId, retired)
+  assert.equal(r.status, 409, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'email_retired')
+
+  const member = await sessionFor('member@zatyrani-test.local')
+  r = await editEmail(addedId, runnerEmail('m'), member)
+  assert.equal(r.status, 403)
+  const reg = await regRow(addedId)
+  assert.notEqual(reg.email, retired)
+})
+
+test('edit_email on the race day (00:00 Warsaw on event_date) → 409 race_day, nothing changes', async () => {
+  const { event, addedId, addedEmail } = await groupWithAddedAdult()
+  await setSettings(event.eventId, { closes_at: minutesFromNow(-1), event_date: warsawToday(new Date()) })
+  const r = await editEmail(addedId, runnerEmail('late'))
+  assert.equal(r.status, 409, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'race_day')
+  assert.equal((await regRow(addedId)).email, addedEmail.toLowerCase())
+})
+
+test('edit_email after close but before race day is allowed (consent can still be given)', async () => {
+  const { event, addedId } = await groupWithAddedAdult()
+  await setSettings(event.eventId, { closes_at: minutesFromNow(-1) })
+  const r = await editEmail(addedId, runnerEmail('after-close'))
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+})
+
+test('edit_email to an address with an account links that profile; the entry is then no longer editable', async () => {
+  const { event, addedId } = await groupWithAddedAdult()
+  const known = runnerEmail('known')
+  const profile = await profileFor(known)
+  const r = await editEmail(addedId, known)
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal((await regRow(addedId)).profile_id, profile)
+  await insert(event, { registration_id: addedId, address_sha256: hash(known), outcome: 'blocked' })
+  const row = (await list(event)).data.find((x) => x.id === addedId)
+  assert.equal(row.deliveryIssues[0].canEdit, false)
+  const again = await editEmail(addedId, runnerEmail('again'))
+  assert.equal(again.status, 409)
+  assert.equal(again.body.code, 'not_editable')
+})
+
+test('edit_email on a cancelled entry → 409 not_live', async () => {
+  const { addedId } = await groupWithAddedAdult()
+  const upd = await db().from('registrations').update({ status: 'cancelled' }).eq('id', addedId)
+  assert.ifError(upd.error)
+  const r = await editEmail(addedId, runnerEmail('gone'))
+  assert.equal(r.status, 409, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'not_live')
 })
