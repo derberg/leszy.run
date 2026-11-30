@@ -258,6 +258,52 @@ supabase secrets set REGISTRATION_WATCHDOG_SECRET='<new>' --project-ref kojoxazl
 SELECT vault.update_secret((SELECT id FROM vault.secrets WHERE name = 'registration_watchdog_secret'), '<new>');
 ```
 
+## SendGrid delivery events: webhook and secret (operator, once)
+
+The `sendgrid-events` edge function receives SendGrid's Event Webhook and stores what happened to
+each registration e-mail in `email_delivery_events`. The organizer's Zgłoszenia panel reads it to show
+bounced, blocked and dropped mail. Only mail tagged `app = leszyrun` with a registration id is kept.
+zatyrani.pl mail on the same SendGrid account, opens, clicks, `processed` and `deferred` are
+answered 200 and dropped. The function stores no address, only its SHA-256.
+
+The account allows 2 event webhooks and had none on 2026-11-30, so this one takes a free slot.
+
+**1. SendGrid** (Settings → Mail Settings → Event Webhook → Create new webhook):
+
+- Post URL: `https://kojoxazlnxncrpxmnxiq.supabase.co/functions/v1/sendgrid-events`
+- Actions to be posted: **Delivered**, **Bounced** (bounce and blocked) and **Dropped** only. The
+  function ignores the others, but posting them costs requests for nothing.
+- Signature verification: **on**. Save, then copy the verification key that SendGrid shows, a base64
+  string starting `MFkw…`.
+- OAuth: off. The signature is the only authentication.
+
+**2. Function secret** (the public key from step 1, as one line):
+
+```bash
+supabase secrets set SENDGRID_WEBHOOK_PUBLIC_KEY='MFkw…' --project-ref kojoxazlnxncrpxmnxiq
+```
+
+Until the secret is set the function answers 503 and logs `SENDGRID_WEBHOOK_PUBLIC_KEY is not set`.
+SendGrid retries a non-2xx answer for up to 24 hours, so events from that window still arrive.
+
+**3. Check.** Use „Test Your Integration” on the webhook page. SendGrid's test events carry no
+`app` tag, so the function answers 200 `{"stored":0}`. A 403 means the secret is not the key that
+webhook signs with. Then register on a test event and check the row:
+
+```sql
+SELECT kind, to_role, outcome, occurred_at FROM email_delivery_events ORDER BY created_at DESC LIMIT 5;
+```
+
+The function answers:
+
+- 403 for a missing or wrong signature, and for a timestamp more than 10 minutes off;
+- 200 `{ stored }` once the batch is decided. Duplicate events are stored once (unique
+  `sg_event_id` + registration), and a registration that no longer exists is skipped;
+- 500 on a database error, which SendGrid retries.
+
+**4. Rotation.** Turning signature verification off and on again in SendGrid issues a new key. Set it
+as the function secret straight away. Events signed in between answer 403 and are retried.
+
 ## Day-to-day: making a schema change
 
 1. Create a migration file: `supabase migration new <name>` → edit the generated
