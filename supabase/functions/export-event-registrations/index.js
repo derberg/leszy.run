@@ -4,7 +4,7 @@ import { getSession } from '../_shared/session.js'
 import { logOrganizerAction } from '../_shared/organizer.js'
 import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { loadEntries } from '../_shared/registration/organizerEntries.js'
-import { filterEntries, filterSummary } from '../_shared/registration/entriesFilter.js'
+import { exportFilter, filterEntries, filterSummary } from '../_shared/registration/entriesFilter.js'
 import { entriesToCsv, extrasToCsv } from '../_shared/registration/entriesCsv.js'
 import { extrasList } from '../_shared/registration/extrasList.js'
 import { warsawToday } from '../_shared/registration/dates.js'
@@ -18,21 +18,13 @@ function json(body, status, req) {
 }
 
 const READERS = ['owner', 'admin']
-const FILTER_KEYS = ['categoryId', 'statusKey', 'q', 'partnerId', 'extraId']
 const AUDIT_FAILED = 'Nie udało się zapisać eksportu w historii zmian. Spróbuj ponownie za chwilę.'
 
-// Only the panel's filter keys, each a short string.
-function cleanFilter(filter) {
-  if (!filter || typeof filter !== 'object') return {}
-  return Object.fromEntries(FILTER_KEYS
-    .filter((k) => typeof filter[k] === 'string' && filter[k] !== '')
-    .map((k) => [k, filter[k].slice(0, 200)]))
-}
 
 // With `kind: 'extras'` and `format: 'csv' | 'pdf'` it answers the extras list instead (`extras_exported`).
 // POST { eventId, filter? } → 200 { data: { filename: 'zgloszenia-<slug>-<yyyy-mm-dd>.csv', csv } }.
 // The rows are list-event-registrations' (loadEntries, every page past PostgREST's 1000), narrowed
-// by the panel's own filter (filterEntries: categoryId, statusKey, q, partnerId), plus a child's
+// by the panel's own filter (filterEntries: categoryId, statusKey, q, partnerId, extraId, emailIssues), plus a child's
 // guardian address, and written by entriesToCsv (UTF-8 BOM, `;`, formula-safe cells). The date is
 // Warsaw's. Every export is logged (`csv_exported`: the row count, the filter keys used and whether
 // there was a search, never the search text) before the answer leaves, and an export that could
@@ -62,7 +54,7 @@ Deno.serve(async (req) => {
       if (body.format !== 'csv' && body.format !== 'pdf') return json({ error: 'Invalid format' }, 400, req)
     } else if (body.format !== undefined) return json({ error: 'Invalid format' }, 400, req)
 
-    const filter = cleanFilter(body.filter)
+    const filter = exportFilter(body.filter)
     const { rows } = await loadEntries(admin, settings, { guardianEmail: true })
     const picked = filterEntries(rows, filter)
 

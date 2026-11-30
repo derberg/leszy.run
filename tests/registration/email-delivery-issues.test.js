@@ -497,3 +497,61 @@ test('edit_email after closes_at changes the entry but leaves the host-owned par
   const { data: part } = await db().from('participants').select('email').eq('id', reg.participant_id).single()
   assert.equal(part.email, addedEmail.toLowerCase())
 })
+
+// ---------------------------------------------------------------- email_details (Task 8, spec §4)
+
+const emailDetails = (registrationId, session = owner) =>
+  callFn('organizer-entry-action', session, { action: 'email_details', registrationId })
+
+test('email_details: the current address of an editable issue, the runner\'s or the named parent\'s; 404 otherwise', async () => {
+  const { event, selfId, addedId, addedEmail } = await groupWithAddedAdult()
+  // No issue yet → 404, although the address could be corrected.
+  assert.equal((await emailDetails(addedId)).status, 404)
+  await insert(event, { registration_id: addedId, address_sha256: hash(addedEmail) })
+  let r = await emailDetails(addedId)
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.deepEqual(r.body, { data: { field: 'email', email: addedEmail.toLowerCase() } })
+
+  // The self entry's issue is never editable: its address is a login.
+  const { data: self } = await db().from('registrations').select('email').eq('id', selfId).single()
+  await insert(event, { registration_id: selfId, kind: 'free_confirmation', to_role: 'runner', address_sha256: hash(self.email) })
+  assert.equal((await emailDetails(selfId)).status, 404)
+
+  // A club member gets 403, like every write of the panel; an unknown id 404.
+  const member = await sessionFor('member@zatyrani-test.local')
+  assert.equal((await emailDetails(addedId, member)).status, 403)
+  assert.equal((await emailDetails(crypto.randomUUID())).status, 404)
+
+  // From 00:00 Warsaw on race day nothing is editable.
+  await setSettings(event.eventId, { closes_at: minutesFromNow(-1), event_date: warsawToday(new Date()) })
+  assert.equal((await emailDetails(addedId)).status, 404)
+})
+
+test('email_details: a named parent\'s address (guardian_email)', async () => {
+  const event = await freeTeamEvent(owner)
+  const cat = event.categoryIds[0]
+  const parent = runnerEmail('parent-d')
+  const child = { ...minor(cat, { firstName: `Ola${crypto.randomBytes(3).toString('hex')}` }), guardian: { name: 'Marta Leśna', email: parent } }
+  const out = await teamOk(event, { members: [captain(), adult(cat, 'adult'), child] })
+  const childId = out.registrations[2].id
+  await insert(event, { registration_id: childId, to_role: 'guardian', address_sha256: hash(parent) })
+  const r = await emailDetails(childId)
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.deepEqual(r.body, { data: { field: 'guardian_email', email: parent.toLowerCase() } })
+})
+
+test('the CSV export honours the „Problemy z e-mailem” filter (emailIssues: true) and logs the key, never a value', async () => {
+  const { event, addedId, addedEmail } = await groupWithAddedAdult()
+  await insert(event, { registration_id: addedId, address_sha256: hash(addedEmail) })
+  const all = await callFn('export-event-registrations', owner, { eventId: event.eventId, filter: {} })
+  assert.equal(all.status, 200, JSON.stringify(all.body))
+  const r = await callFn('export-event-registrations', owner, { eventId: event.eventId, filter: { emailIssues: true } })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const lines = (csv) => csv.replace(/^﻿/, '').trim().split(/\r?\n/)
+  assert.equal(lines(all.body.data.csv).length, 3, 'header and both people')
+  assert.equal(lines(r.body.data.csv).length, 2, 'header and the one with an issue')
+  assert.ok(r.body.data.csv.includes(addedEmail.toLowerCase()))
+  const { data: audit } = await db().from('organizer_actions').select('payload')
+    .eq('action', 'csv_exported').eq('event_id', event.eventId).order('created_at', { ascending: false }).limit(1)
+  assert.deepEqual(audit[0].payload.filter, { keys: ['emailIssues'], search: false })
+})

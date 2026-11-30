@@ -8,8 +8,8 @@ import { callFunction } from '../../../lib/auth.js'
 import { downloadCsv } from '../../../lib/csvDownload.js'
 import ActionMenu from '../../../components/ActionMenu.jsx'
 import {
-  AWAITING_CONSENT, competitionChips, entryActions, entryCounts, filterEntries, listedTile, noPlacesForAwaiting, offlineIncomeNote,
-  extraChips, otherIndividualCompetition, partnerChips, statusChips,
+  AWAITING_CONSENT, competitionChips, emailIssueChip, entryActions, entryCounts, filterEntries, listedTile, noPlacesForAwaiting,
+  offlineIncomeNote, extraChips, otherIndividualCompetition, partnerChips, statusChips,
 } from '../../../lib/entriesModel.js'
 import { teamStatusLabel } from '../../../lib/teamPage.js'
 import { btnGhost, btnPrimary } from '../settingsUi.js'
@@ -17,6 +17,9 @@ import EntryMenu from './entries/EntryMenu.jsx'
 import CancelDialog from './entries/CancelDialog.jsx'
 import ChangeCompetitionDialog, { SurchargeCancelDialog } from './entries/ChangeCompetitionDialog.jsx'
 import EditEntryDialog from './entries/EditEntryDialog.jsx'
+import EditEmailDialog from './entries/EditEmailDialog.jsx'
+import EmailIssueLine from './entries/EmailIssueLine.jsx'
+import ResendEmailDialog from './entries/ResendEmailDialog.jsx'
 import ExtendDialog from './entries/ExtendDialog.jsx'
 import MessageDialog from './entries/MessageDialog.jsx'
 import OfflinePaymentDialog from './entries/OfflinePaymentDialog.jsx'
@@ -44,6 +47,10 @@ import TransferDialog from './entries/TransferDialog.jsx'
 // ⋯ „Zmień konkurencję” (ChangeCompetitionDialog) moves a confirmed individual entry; a dearer
 // competition waits for the payer's surcharge, and the row reads „ZMIANA NA <cel> — CZEKA NA DOPŁATĘ”
 // with ⋯ „Przypomnij o dopłacie” and „Anuluj dopłatę” (asks first) until it is paid or ends.
+// An e-mail SendGrid reported as not delivered reads as a red line under the name (EmailIssueLine);
+// the chip „Problemy z e-mailem (N)” narrows the list and the CSV to those rows, and ⋯ „Wyślij
+// ponownie” (straight away, or ResendEmailDialog when there are several) and „Popraw e-mail”
+// (EditEmailDialog) act on them.
 
 const LIVE = new Set(['confirmed', 'pending_payment'])
 // Online payment, and with it the reminder and the extension, stops an hour before closes_at
@@ -271,6 +278,7 @@ function PersonCard({ r, ctx, testId = 'registration-card' }) {
             {r.bib != null && <span className="font-mono text-apex-muted mr-1.5">{r.bib}</span>}{r.name}
           </span>
           <SubLine r={r} />
+          <EmailIssueLine r={r} />
         </span>
         {rowMenu(r, ctx)}
       </div>
@@ -351,6 +359,7 @@ function PersonTableRow({ r, ctx, member = false }) {
       <td className={`py-2.5 ${member ? 'pl-7 pr-3' : 'px-3'} min-w-[200px]`}>
         <span className="block text-apex-text-bright font-semibold">{r.name}</span>
         <SubLine r={r} />
+        <EmailIssueLine r={r} />
       </td>
       <td className={td}>
         <span className="block">{r.competition}</span>
@@ -426,6 +435,7 @@ export default function Zgloszenia({
   const [statusKey, setStatusKey] = useState(null)
   const [partnerId, setPartnerId] = useState(null)
   const [extraId, setExtraId] = useState(null)
+  const [emailIssues, setEmailIssues] = useState(false)
   const [q, setQ] = useState('')
   const [openTeams, setOpenTeams] = useState(() => new Set())
   const [notice, setNotice] = useState(null)
@@ -470,8 +480,15 @@ export default function Zgloszenia({
   const partnerFilter = partnerId && state.partners.some((p) => p.id === partnerId) ? partnerId : undefined
   // An extra deleted meanwhile is no filter either.
   const extraFilter = extraId && state.extras.some((x) => x.id === extraId) ? extraId : undefined
-  const filter = { categoryId: categoryId ?? undefined, statusKey: statusKey ?? undefined, partnerId: partnerFilter, extraId: extraFilter, q }
-  const consentView = statusKey === AWAITING_CONSENT
+  const issueChip = emailIssueChip(counts)
+  // The chip goes away once nothing is left to fix, and its filter with it.
+  const issueFilter = emailIssues && issueChip !== null
+  const filter = {
+    categoryId: categoryId ?? undefined, statusKey: statusKey ?? undefined, partnerId: partnerFilter, extraId: extraFilter, q,
+    ...(issueFilter ? { emailIssues: true } : {}),
+  }
+  // A team opens to its members in the views that pick people out of it.
+  const consentView = statusKey === AWAITING_CONSENT || issueFilter
   const items = listItems(filterEntries(state.rows, filter), state.teams)
   const isOpen = (id) => consentView || openTeams.has(id)
   const toggle = (id) => setOpenTeams((ids) => {
@@ -493,6 +510,18 @@ export default function Zgloszenia({
     }
   }
 
+  async function resendEmail(row, issue, trigger) {
+    setNotice(null)
+    trigger?.focus()
+    try {
+      await callFunction('organizer-entry-action', { action: 'resend_email', registrationId: row.id, kind: issue.kind, toRole: issue.toRole })
+      setNotice({ text: `E-mail wysłany ponownie — ${row.name}.` })
+    } catch (err) {
+      failed(err)
+    }
+    await load()
+  }
+
   function onAction(action, row, { isTeamRow, trigger }) {
     if (action === 'remind_payment') return remind('organizer-entry-action', { action: 'remind_payment', registrationId: row.id }, row, trigger)
     if (action === 'surcharge_remind') {
@@ -500,6 +529,10 @@ export default function Zgloszenia({
     }
     if (action === 'remind_consent') return remind('remind-consent', { registrationId: row.id }, row, trigger)
     if (action === 'consent_office') return setOffice({ row, trigger })
+    if (action === 'resend_email') {
+      const resendable = (row.deliveryIssues ?? []).filter((i) => i.canResend)
+      if (resendable.length === 1) return resendEmail(row, resendable[0], trigger)
+    }
     setDialog({ kind: action, row, isTeamRow, trigger })
     return undefined
   }
@@ -524,7 +557,7 @@ export default function Zgloszenia({
     }
   }
 
-  const filterBody = Object.fromEntries(Object.entries(filter).filter(([, v]) => typeof v === 'string' && v !== ''))
+  const filterBody = Object.fromEntries(Object.entries(filter).filter(([, v]) => (typeof v === 'string' && v !== '') || v === true))
 
   async function exportCsv() {
     setExporting(true)
@@ -551,6 +584,7 @@ export default function Zgloszenia({
     if (partner) parts.push(`Partner: ${partner.name}`)
     const extra = extraFilter ? state.extras.find((x) => x.id === extraFilter) : null
     if (extra) parts.push(`Dodatek: ${extra.name}`)
+    if (issueFilter) parts.push('Problemy z e-mailem')
     if (q.trim()) parts.push('wyszukiwanie')
     return parts.join(' · ')
   }
@@ -636,6 +670,8 @@ export default function Zgloszenia({
       // The surcharge the dialog opened on, even when a re-read finds it ended meanwhile (the refusal stays readable).
       case 'surcharge_cancel': return <SurchargeCancelDialog row={row.surcharge ? row : dialog.row} {...common} />
       case 'edit': return <EditEntryDialog row={row} formFields={formFields} {...common} />
+      case 'edit_email': return <EditEmailDialog row={row} {...common} />
+      case 'resend_email': return <ResendEmailDialog row={row} {...common} />
       case 'rename_team': return captainOf ? <RenameTeamDialog team={captainOf} {...common} /> : null
       case 'partner': return <PartnerDialog row={row} partners={state.partners} {...common} />
       case 'transfer':
@@ -684,6 +720,16 @@ export default function Zgloszenia({
         selected={categoryId} onPick={setCategoryId} />
       <Chips testId="status-chips" label="Status" chips={statusChips(counts).map((c) => ({ id: c.key, label: c.label }))}
         selected={statusKey} onPick={setStatusKey} />
+      {issueChip && (
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" aria-pressed={issueFilter} onClick={() => setEmailIssues((on) => !on)} data-testid="email-issues-chip"
+            className={`min-h-9 px-3 border font-sans font-semibold text-sm whitespace-nowrap ${issueFilter
+              ? 'border-apex-red bg-apex-surface-2 text-apex-red'
+              : 'border-apex-red text-apex-red hover:bg-apex-surface-2'}`}>
+            {issueChip.label}
+          </button>
+        </div>
+      )}
       {state.partners.length > 0 && (
         <Chips testId="partner-chips" label="Partnerzy" chips={partnerChips(state.rows, state.partners)}
           selected={partnerFilter ?? null} onPick={setPartnerId} />

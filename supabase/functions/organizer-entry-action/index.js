@@ -25,6 +25,7 @@ import { EMAIL_INVALID_MESSAGE, isValidEmail } from '../_shared/registration/ema
 import { isEmailRetired, normalizeEmail, RETIRED_EMAIL_MESSAGE } from '../_shared/deletedEmails.js'
 import { clearSuppressions } from '../_shared/sendgridSuppressions.js'
 import { RESENDABLE_KINDS } from '../_shared/emailTags.js'
+import { warsawDayStart } from '../_shared/registration/dates.js'
 
 function json(body, status, req, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -39,7 +40,8 @@ const DAY = 86400
 const ORGANIZER_PEOPLE_PER_DAY = 100
 const FIELD_MESSAGE = 'Sprawdź to pole.'
 const ACTIONS = ['extend', 'remind_payment', 'cancel', 'edit', 'rename_team', 'partner', 'transfer', 'mark_paid_offline', 'offline_note',
-  'change_competition_preview', 'change_competition', 'surcharge_cancel', 'surcharge_remind', 'resend_email', 'edit_email']
+  'change_competition_preview', 'change_competition', 'surcharge_cancel', 'surcharge_remind', 'resend_email', 'edit_email',
+  'email_details']
 // A competition change's surcharge order (its event read from the order row, never the client).
 const SURCHARGE_ACTIONS = new Set(['surcharge_cancel', 'surcharge_remind'])
 // The order actions: the target is an order, named directly or through one of its registrations.
@@ -398,6 +400,11 @@ const EDITED_ROLE = { email: 'runner', guardian_email: 'guardian' }
 //                   422 invalid_email with `fields.email`, 409 email_retired / not_editable /
 //                   race_day (from 00:00 Warsaw on event_date; allowed after closes_at) / duplicate
 //                   (the runner's address on another live entry) / not_live.
+//   email_details   { registrationId }                  → 200 { data: { field, email } }
+//                   What „Popraw e-mail” shows (spec §4: the current address, shown only there): the
+//                   address of the entry's open delivery issue the organizer may correct (issueView's
+//                   canEdit, the panel's own rule), 'email' or 'guardian_email'. 404 when no open issue
+//                   of the entry is editable. A read: nothing is logged, as for change_competition_preview.
 // The owner or an admin of the event's club: a member 403, an outsider or a disabled club 404, an
 // unknown target 404. Every change writes one organizer_actions row naming its target; no personal
 // value goes into the payload or a log.
@@ -725,6 +732,21 @@ Deno.serve(async (req) => {
         console.error('organizer-entry-action: resend not logged:', target.registrationId, err?.message)
       }
       return json({ data: { sent: true } }, 200, req)
+    }
+
+    if (action === 'email_details') {
+      const read = await admin.rpc('registration_email_issues', { p_event: settings.event_id })
+        .eq('registration_id', target.registrationId)
+      if (read.error) throw read.error
+      const reg = await single(admin.from('registrations')
+        .select('id, email, guardian_email, profile_id, registered_by_profile_id, consent_state, guardian_name, guardian_profile_id, guardian_removed_at, guardian_named')
+        .eq('id', target.registrationId).single())
+      // „Popraw e-mail” stops at 00:00 Warsaw on race day, as loadEntries' editOpen.
+      const editOpen = !settings.event_date || new Date() < warsawDayStart(settings.event_date)
+      const editable = (read.data ?? []).map((i) => issueView(i, reg, { editOpen })).find((v) => v.canEdit)
+      const field = editable ? (editable.toRole === 'guardian' ? 'guardian_email' : 'email') : null
+      if (!field || !reg[field]) return json(NOT_FOUND, 404, req)
+      return json({ data: { field, email: reg[field] } }, 200, req)
     }
 
     if (action === 'edit_email') {
