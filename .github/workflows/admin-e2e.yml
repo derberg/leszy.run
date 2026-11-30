@@ -1,0 +1,77 @@
+name: Admin e2e
+
+# Playwright tests of the admin panel (frontend/e2e/) against the isolated
+# stack of frontend/e2e/stack.sh: a throwaway Postgres and Mosquitto in Docker,
+# the backend with no Supabase, the admin UI on Vite. No secrets.
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'backend/src/**'
+      - 'backend/package.json'
+      - 'packages/ui/**'
+      - 'package-lock.json'
+      - '.github/workflows/admin-e2e.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  playwright:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      # A cached browser still needs its system libraries on the fresh runner.
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Start the stack
+        run: frontend/e2e/stack.sh up
+
+      - name: Admin Playwright tests
+        working-directory: frontend
+        run: npx playwright test
+
+      - name: Stack logs on failure
+        if: failure()
+        run: tail -n 100 /tmp/e2e-admin-stack/backend.log /tmp/e2e-admin-stack/frontend.log || true
+
+      - name: Upload report on failure
+        if: failure()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: admin-e2e-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7

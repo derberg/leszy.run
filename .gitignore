@@ -42,3 +42,7 @@ tests/registration/test-results/
 public/public/kalendarz/
 public/public/listy/.manifest.json
 public/public/events/.manifest.json
+
+# Admin e2e (frontend/e2e): Playwright reports
+frontend/playwright-report/
+frontend/test-results/
