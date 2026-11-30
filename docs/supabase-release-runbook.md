@@ -304,6 +304,17 @@ The function answers:
 **4. Rotation.** Turning signature verification off and on again in SendGrid issues a new key. Set it
 as the function secret straight away. Events signed in between answer 403 and are retried.
 
+**5. After a release that touches `sendgrid-events` or the delivery tables** (and once after the first
+one): the webhook must still be enabled in SendGrid, and the function must answer 200, not 403 or
+503 (Edge Functions → `sendgrid-events` → Logs). On a day with registration mail, rows keep arriving:
+
+```sql
+SELECT outcome, count(*), max(created_at) FROM email_delivery_events
+ WHERE created_at > now() - interval '1 day' GROUP BY outcome;  -- delivered rows at least
+```
+
+No row while mail went out means the webhook is off, posts elsewhere, or the secret is wrong.
+
 ## Day-to-day: making a schema change
 
 1. Create a migration file: `supabase migration new <name>` → edit the generated
