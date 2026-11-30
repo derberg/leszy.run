@@ -40,28 +40,15 @@ Logs: `/tmp/e2e-admin-stack/`.
 - Tag EPCs are unique per seed: earlier tests' races stay active, and a shared
   tag would be timed in all of them.
 
-## Exploring with an AI agent (`e2e explore`)
+## Exploring
 
-[e2e](https://e2e.com) (Apache-2.0) can walk the panel toward a goal and
-report what looks wrong, with screenshots and reproduction steps. It finds
-paths nobody wrote a test for; each real finding becomes a Playwright test
-here. It is a manual tool, never CI. The `exploring-admin-ui` skill says when
-to suggest a run.
+To look for what no test covers, drive the panel on the same stack with
+`lib/explore.js`: a browser that saves a screenshot and the accessibility tree
+at each `snap` and collects console errors and failed API calls, written to
+`/tmp/e2e-admin-stack/explore/` (outside the repo: it shows the app's data).
+`seed-demo.js` creates an event with a timed race and a chip tie to explore.
+The `exploring-admin-ui` skill says when to offer this and how to run it.
 
-```bash
-cd frontend
-npm run e2e:stack up
-node e2e/seed-demo.js    # an event with a timed race and a chip tie to explore
-npm run e2e:explore -- 'Open the event „Eksploracja …” and check …' --max-steps 6
-npm run e2e:stack down
-```
-
-Results, screenshots and `report.json` land in `frontend/.e2e/` (ignored:
-they show the app's data).
-
-**The model.** Explore always runs e2e's own agent, which needs an API model;
-a Claude Code login cannot drive it. `e2e.config.js` uses Claude Sonnet when
-`ANTHROPIC_API_KEY` is set (billed per token), otherwise the local Ollama
-model. Measured on 2026-11-30: Ollama `qwen3.6:27b` (thinking off) is too slow
-to be useful: 2 of 4 steps in 10 minutes, both cut off at their time limit,
-nothing found.
+An AI test runner (e2e.com) was tried for this on 2026-11-30 and dropped: its
+`explore` cannot run on a Claude Code login, only on a paid API model, and on
+the local Ollama model it was too slow to finish a step.

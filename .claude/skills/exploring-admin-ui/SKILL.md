@@ -1,68 +1,66 @@
 ---
 name: exploring-admin-ui
-description: Use when a change touches the admin panel's race-day screens (RaceControl, Results / Przegląd trasy, ParticipantsTable, TeamLaps, Teams, PodiumPage) or the crossing detector, when preparing for a race ("before the race", "przed zawodami", "race-day check"), or when asked for a QA pass or bug bash of the admin panel. Covers suggesting an `e2e explore` run, running it on the isolated stack, and turning findings into Playwright tests.
+description: Use when a change touches the admin panel's race-day screens (RaceControl, Results / Przegląd trasy, ParticipantsTable, TeamLaps, Teams, PodiumPage) or the crossing detector, when preparing for a race ("before the race", "przed zawodami", "race-day check"), or when asked for a QA pass, bug bash or "click through the admin panel". Covers offering an exploratory run, driving the panel yourself on the isolated stack with Playwright, and turning findings into Playwright tests.
 ---
 
-# Exploring the admin panel with an AI agent
+# Exploring the admin panel
 
-`e2e explore` (e2e.com) lets an AI agent walk the admin panel toward a goal and
-report what looks wrong, with screenshots and reproduction steps. It finds paths
-nobody scripted. The deterministic tests are Playwright in `frontend/e2e/`
-(CI); explore is a manual tool next to them, never CI.
+The Playwright suite in `frontend/e2e/` (CI) checks the flows somebody wrote
+down. Exploring finds what nobody wrote down: you drive the panel yourself, like
+a race-day operator, on the isolated stack, and report what is wrong or
+confusing. No extra tool or API key: you write short Playwright scripts and read
+the screenshots and accessibility trees they save.
 
-## Suggest, never start on your own
+## When to offer it
 
-A run costs money or a lot of time (see "The model"). So when one of these
-applies, **offer** a run in one line, with the goal you would use, and wait for
-a yes:
+Offer a run in one line, naming what you would explore, and wait for a yes. It
+takes a while and the user may not want it now. Offer it when:
 
-- a pull request changes `frontend/src/pages/RaceControl.jsx`, `Results.jsx`,
-  `PodiumPage.jsx`, `frontend/src/components/ParticipantsTable/`,
-  `TeamLaps/`, `Teams/`, or `backend/src/mqtt/crossingDetector.js`;
+- a change touches `frontend/src/pages/RaceControl.jsx`, `Results.jsx`,
+  `PodiumPage.jsx`, `frontend/src/components/ParticipantsTable/`, `TeamLaps/`,
+  `Teams/`, or `backend/src/mqtt/crossingDetector.js`;
 - the user prepares for a race;
-- the user asks for QA, a bug bash or "click through the admin panel".
+- the user asks for QA, a bug bash or a click-through of the admin panel.
 
-Do not offer it for copy, style or docs-only changes, or when the Playwright
-suite already covers exactly the changed flow.
+Not for copy, style or docs-only changes, or when the Playwright suite already
+covers exactly the changed flow.
 
 ## Run
 
-From the worktree's `frontend/`:
+1. In the worktree: `frontend/e2e/stack.sh up`. Only the stack's ports
+   (backend 3071, UI 3072): it never reads `.env`. Never explore the Mac's real
+   backend.
+2. `node frontend/e2e/seed-demo.js > /tmp/e2e-admin-stack/demo.json`: an event
+   with 6 runners, a race timed from fake reads, a chip tie, a runner on
+   course, one checked in and not started, one not checked in. Seed more with
+   `frontend/e2e/lib/stack.js` (`seedEvent`, `checkIn`, `publishReads`, `pass`)
+   when the change needs other data (a relay, a baton, a DNS).
+3. Write scripts in `/tmp/e2e-admin-stack/scripts/` (never in the repo) using
+   `frontend/e2e/lib/explore.js`:
 
-```bash
-npm run e2e:stack up
-node e2e/seed-demo.js     # prints the demo event's paths
-npm run e2e:explore -- '<goal>' --max-steps 6
-npm run e2e:stack down
-```
+   ```js
+   import { explore } from '<worktree>/frontend/e2e/lib/explore.js'
+   const x = await explore('chip-tie')
+   await x.page.goto(demo.results)
+   console.log(await x.snap('before'))            // prints the accessibility tree
+   await x.page.getByText(/⇅/).first().click()
+   console.log(await x.snap('popover'))
+   await x.close()                                  // prints errors and failed API calls
+   ```
 
-For a branch, `--changed-since origin/main` makes the planner aim at what the
-diff can affect. A good goal names the screen and the operator's posture, e.g.
-„Open the event „Eksploracja …” and, like a race-day operator, check
-Przegląd trasy: statuses, times, the chip tie, editing a finish time. Report
-anything wrong or confusing.” Never point it at the Mac's real backend: only
-`stack.sh` ports (3071/3072), which never read `.env`.
+   Read the `.png` files it lists with the Read tool: layout, colour and
+   overflow problems only show there. Check outcomes through the API as well
+   (`api.get` in `lib/stack.js`): the screen can agree with itself and still
+   be wrong.
+4. Work like an operator under time pressure: the obvious path first, then
+   mistakes (wrong bib, double click, undo, a stopped race, a reload mid-edit),
+   then a phone width (`explore(name, { width: 390, height: 844 })`).
+5. `frontend/e2e/stack.sh down`.
 
-## The model
+## Report
 
-Explore always uses e2e's built-in agent, which needs an API model. A Claude
-Code login cannot drive it (`MODEL_UNAVAILABLE`). `frontend/e2e.config.js`
-picks:
-
-- `ANTHROPIC_API_KEY` set: Claude Sonnet, billed per token. Say so before
-  running and report the cost line e2e prints.
-- otherwise local Ollama (`qwen3.6:27b`, thinking off). Measured 2026-11-30: too
-  slow, 2 of 4 steps in 10 minutes and nothing found. Tell the user rather than
-  pretending a run happened.
-
-## After a run
-
-- Read each finding's `actual` against the screenshot in
-  `frontend/.e2e/results/explore-*/`. Findings are the model's claims, not
-  verified reproductions.
-- A real bug: write a failing Playwright test in `frontend/e2e/` from the
-  finding's reproduction steps, then fix it (the normal worktree, PR, merge
-  flow).
-- Report to the user in a few lines: what it covered, what it found, what
-  was real, the cost.
-- `frontend/.e2e/` is gitignored: it holds screenshots of the app. Never commit it.
+A few lines: what you covered, each finding with the screenshot path,
+expected vs actual and the steps to reproduce, and what you did not reach. A
+real bug becomes a failing Playwright test in `frontend/e2e/` first, then the
+fix (worktree, PR, merge). Screenshots stay in `/tmp/e2e-admin-stack/explore/`:
+they show the app's data and are never committed.

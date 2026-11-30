@@ -43,7 +43,6 @@ public/public/kalendarz/
 public/public/listy/.manifest.json
 public/public/events/.manifest.json
 
-# Admin e2e (frontend/e2e): Playwright reports, and e2e explore runs (screenshots of the app)
-frontend/.e2e/
+# Admin e2e (frontend/e2e): Playwright reports
 frontend/playwright-report/
 frontend/test-results/

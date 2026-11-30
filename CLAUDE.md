@@ -302,7 +302,7 @@ All messages are JSON: `{ type, payload }`
 - No page-level loading spinners — use skeleton placeholders
 - shadcn/ui components only (no mixing other component libraries)
 - File naming: PascalCase for components, camelCase for lib/utils
-- Admin e2e tests are Playwright in `frontend/e2e/`, against the isolated stack of `frontend/e2e/stack.sh` (own Postgres, Mosquitto and ports, backend without `.env`); CI runs them (`admin-e2e.yml`). A new race-day flow gets a test there. `e2e explore` (an AI agent hunting bugs) is manual only: see the `exploring-admin-ui` skill and [frontend/e2e/README.md](frontend/e2e/README.md)
+- Admin e2e tests are Playwright in `frontend/e2e/`, against the isolated stack of `frontend/e2e/stack.sh` (own Postgres, Mosquitto and ports, backend without `.env`); CI runs them (`admin-e2e.yml`). A new race-day flow gets a test there. Exploratory runs on the same stack (`frontend/e2e/lib/explore.js`): see the `exploring-admin-ui` skill and [frontend/e2e/README.md](frontend/e2e/README.md)
 - The admin panel is opened over plain http on `.local` and Tailscale addresses, which is not a secure context: no `crypto.randomUUID()`, `navigator.clipboard` or other secure-context API in `frontend/` (`newTeamId()` in `lib/teamGroups.js` builds a UUID from `getRandomValues`)
 
 ## RFID Crossing Detector
