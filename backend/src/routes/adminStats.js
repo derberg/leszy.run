@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient.js'
 import { buildAdminStats } from '../lib/adminStats.js'
+import { fetchEmailQuota } from '../lib/emailQuota.js'
 
 // PostgREST caps a response at 1000 rows, so every table is read in pages.
 async function fetchAll(table, columns) {
@@ -36,6 +37,18 @@ export async function adminStatsRoutes(fastify) {
       return { data: stats }
     } catch (err) {
       return reply.code(500).send({ error: err.message })
+    }
+  })
+
+  // E-mails sent in the current SendGrid cycle and how many are left. Its own
+  // endpoint, so SendGrid being down never blanks the growth figures.
+  fastify.get('/admin/stats/email', async (request, reply) => {
+    try {
+      const quota = await fetchEmailQuota()
+      if (!quota) return reply.code(503).send({ error: 'SENDGRID_API_KEY nie jest ustawiony' })
+      return { data: quota }
+    } catch (err) {
+      return reply.code(502).send({ error: err.message })
     }
   })
 }
