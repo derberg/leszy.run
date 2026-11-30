@@ -413,15 +413,23 @@ export async function teamEmailArgs(admin, teamId) {
  */
 export async function sendTeamConfirmation(admin, teamId, to) {
   try {
-    const { data: team, error } = await admin.from('teams')
-      .select('event_id, captain_registration_id').eq('id', teamId).single()
-    if (error) throw error
-    const tags = mailTags({ kind: 'free_confirmation', toRole: 'captain', eventId: team.event_id, registrationIds: [team.captain_registration_id] })
-    const res = await sendEmail({ to, ...teamConfirmationEmail({ ...(await teamEmailArgs(admin, teamId)), paid: null }), noTracking: true, tags })
+    const res = await deliverTeamConfirmation(admin, teamId, to)
     if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
   } catch (err) {
     console.error('team confirmation email failed:', err?.message)
   }
+}
+
+/**
+ * The free team's confirmation itself → the sender's answer; throws when it could not be built or
+ * sent. sendTeamConfirmation, and the organizer's re-send of a failed one (resend_email).
+ */
+export async function deliverTeamConfirmation(admin, teamId, to) {
+  const { data: team, error } = await admin.from('teams')
+    .select('event_id, captain_registration_id').eq('id', teamId).single()
+  if (error) throw error
+  const tags = mailTags({ kind: 'free_confirmation', toRole: 'captain', eventId: team.event_id, registrationIds: [team.captain_registration_id] })
+  return sendEmail({ to, ...teamConfirmationEmail({ ...(await teamEmailArgs(admin, teamId)), paid: null }), noTracking: true, tags })
 }
 
 // The order's confirmation: a team's when the order holds one (D5-25), so the first send and the
@@ -450,6 +458,25 @@ async function deliverConfirmation(admin, orderId) {
   const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
   if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
   return true
+}
+
+/**
+ * The organizer's re-send of a paid order's confirmation (resend_email): the same e-mail as the
+ * first send and the job's (a team's when the order holds one), to the order's buyer, without the
+ * confirmation_sent_at claim, which stays as it is. → { refused: 'not_resendable' } for an order
+ * that is not a paid registration order, { refused: 'no_address' } with no buyer address, else
+ * { send } (→ the sender's answer; throws when it could not be built or sent).
+ */
+export async function confirmationResend(admin, orderId) {
+  const view = await loadOrderView(admin, orderId)
+  if (!view || view.kind !== 'registration' || view.order.status !== 'paid') return { refused: 'not_resendable' }
+  if (!view.order.buyer_email) return { refused: 'no_address' }
+  return {
+    send: async () => {
+      const { tags, ...mail } = await confirmationMail(admin, view)
+      return sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
+    },
+  }
 }
 
 /** How long after payment the job keeps retrying a confirmation SendGrid refused for now. */

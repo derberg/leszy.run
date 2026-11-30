@@ -5,19 +5,22 @@ import { logOrganizerAction } from '../_shared/organizer.js'
 import { checkAndIncrement } from '../_shared/throttle.js'
 import { sendEmail } from '../_shared/email.js'
 import { isUuid, loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
-import { loadOrderView, orderEmailArgs, orderMailTags, settleConfirmOutcome } from '../_shared/registration/orderFlow.js'
+import { confirmationResend, deliverTeamConfirmation, loadOrderView, orderEmailArgs, orderMailTags, settleConfirmOutcome } from '../_shared/registration/orderFlow.js'
 import { paymentReminderEmail } from '../_shared/registration/emails.js'
-import { issueConsentRequests, publicSite } from '../_shared/registration/consentRequests.js'
+import { issueConsentRequests, publicSite, rotateAndSend } from '../_shared/registration/consentRequests.js'
 import { validatePerson } from '../_shared/registration/person.js'
 import { checkEdit } from '../_shared/registration/editCheck.js'
 import { personContexts } from '../_shared/registration/registrationRequest.js'
 import { TEAM_NAME_MESSAGE } from '../_shared/registration/team.js'
-import { releaseSlot, sendOnAllowance } from '../_shared/registration/organizerMail.js'
+import { releaseSlot, sendOnAllowance, trySend } from '../_shared/registration/organizerMail.js'
 import { callTransferRpc, organizerTransferRefusal, sendAcceptedTransferEmail } from '../_shared/registration/transfers.js'
 import { dpayConfig, DpayConfigError } from '../_shared/dpay.js'
 import { changeRefusal, PAYING_CLOSES_BEFORE_MS } from '../_shared/registration/competitionChange.js'
 import { changePreview, runChange } from '../_shared/registration/changeCompetitionFlow.js'
 import { sendSurchargeEmail } from '../_shared/registration/competitionChangeMail.js'
+import { issueView } from '../_shared/registration/deliveryIssues.js'
+import { freeConfirmationResend } from '../_shared/registration/freeConfirmation.js'
+import { refundNoticeArgs, refundResend } from '../_shared/registration/refundNotice.js'
 
 function json(body, status, req, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -32,7 +35,7 @@ const DAY = 86400
 const ORGANIZER_PEOPLE_PER_DAY = 100
 const FIELD_MESSAGE = 'Sprawdź to pole.'
 const ACTIONS = ['extend', 'remind_payment', 'cancel', 'edit', 'rename_team', 'partner', 'transfer', 'mark_paid_offline', 'offline_note',
-  'change_competition_preview', 'change_competition', 'surcharge_cancel', 'surcharge_remind']
+  'change_competition_preview', 'change_competition', 'surcharge_cancel', 'surcharge_remind', 'resend_email']
 // A competition change's surcharge order (its event read from the order row, never the client).
 const SURCHARGE_ACTIONS = new Set(['surcharge_cancel', 'surcharge_remind'])
 // The order actions: the target is an order, named directly or through one of its registrations.
@@ -73,6 +76,9 @@ const REFUSALS = {
   stock: [409, 'Dodatku z tego zamówienia nie ma już w magazynie.'],
   not_offline: [409, 'To zamówienie nie jest opłacone poza systemem.'],
   not_found: [404, NOT_FOUND.error],
+  // resend_email: an issue SendGrid would drop again unchanged (a bounce, a suppressed address), or a
+  // mail whose subject is gone (the order is no longer one to confirm, the consent was given).
+  not_resendable: [409, 'Tego e-maila nie da się wysłać ponownie.'],
   // extend / remind_payment on a competition change's surcharge order: it has its own reminder and
   // a window the change set (final review).
   surcharge_order: [409, 'To jest dopłata za zmianę konkurencji — użyj „Przypomnij o dopłacie”.'],
@@ -212,6 +218,76 @@ async function remindSurcharge(admin, settings, orderId) {
   })
 }
 
+// „Wyślij ponownie” (spec §6): the e-mail SendGrid reported as not delivered, sent again by the path
+// that built it the first time. 3 per 24 h; a mail to an order's buyer names every entry of the
+// order, so its re-send is counted once per order whichever row asked (Review Focus 1).
+const RESEND_LIMIT = 3
+const ORDER_RESEND_KINDS = new Set(['order_confirmation', 'payment_reminder', 'surcharge_request', 'refund'])
+const RESEND_THROTTLED = 'Wysłano już 3 razy w ciągu doby.'
+
+/**
+ * The open delivery issue of (registration, kind), read the way the panel reads it
+ * (registration_email_issues, issueView), never from the client. With several roles (a refund's
+ * payer and runner copies) `toRole` picks one; otherwise the newest that can be sent again, else
+ * the newest. → null when there is none.
+ */
+async function openIssue(admin, eventId, registrationId, kind, toRole) {
+  let query = admin.rpc('registration_email_issues', { p_event: eventId })
+    .eq('registration_id', registrationId).eq('kind', kind)
+  if (typeof toRole === 'string') query = query.eq('to_role', toRole)
+  const { data, error } = await query
+  if (error) throw error
+  if (!data?.length) return null
+  const reg = await single(admin.from('registrations')
+    .select('id, profile_id, registered_by_profile_id, consent_state, guardian_name, guardian_profile_id, guardian_removed_at, guardian_named')
+    .eq('id', registrationId).single())
+  const issues = data
+    .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at))
+    .map((row) => ({ row, view: issueView(row, reg) }))
+  return issues.find((i) => i.view.canResend) ?? issues[0]
+}
+
+/**
+ * The dispatch of one issue → { send } (the mail, ready to go once the allowance is claimed),
+ * { refused: code }, or for the two reminders { remind } (their own path claims its own
+ * `pay-remind:<orderId>` allowance and sends).
+ */
+async function resendPlan(admin, settings, issue) {
+  const { kind, to_role: toRole, registration_id: registrationId } = issue
+  const orderId = issue.order_id
+  if (kind === 'consent_request') return { consent: true }
+  if (kind === 'payment_reminder' || kind === 'surcharge_request') {
+    if (!orderId) return { refused: 'not_resendable' }
+    const order = await single(admin.from('orders').select('id, kind').eq('id', orderId).maybeSingle())
+    if (!order || order.kind !== (kind === 'surcharge_request' ? 'surcharge' : 'registration')) return { refused: 'not_resendable' }
+    return { remind: kind === 'surcharge_request' ? () => remindSurcharge(admin, settings, orderId) : () => remindPayment(admin, settings, orderId) }
+  }
+  if (kind === 'order_confirmation') {
+    if (!orderId) return { refused: 'not_resendable' }
+    return confirmationResend(admin, orderId)
+  }
+  if (kind === 'free_confirmation') {
+    if (toRole !== 'captain') return freeConfirmationResend(admin, registrationId)
+    // A free team's confirmation goes to its captain (sendTeamConfirmation).
+    const reg = await single(admin.from('registrations').select('team_id, email, status, order_id').eq('id', registrationId).single())
+    if (!reg.team_id || reg.order_id || reg.status !== 'confirmed') return { refused: 'not_resendable' }
+    if (!reg.email) return { refused: 'no_address' }
+    return { send: () => deliverTeamConfirmation(admin, reg.team_id, reg.email) }
+  }
+  if (kind === 'refund') {
+    if (!isUuid(issue.ref_id)) return { refused: 'not_resendable' }
+    const refund = await single(admin.from('refunds')
+      .select('id, order_id, order_line_id, amount, kind, dpay_status').eq('id', issue.ref_id).maybeSingle())
+    if (!refund || refund.kind !== 'organizer' || refund.dpay_status !== 'accepted' || (orderId && refund.order_id !== orderId)) {
+      return { refused: 'not_resendable' }
+    }
+    const args = await refundNoticeArgs(admin, refund)
+    if (!args || args.settings.club_id !== settings.club_id) return { refused: 'not_resendable' }
+    return refundResend(admin, args.settings, args.refund, toRole)
+  }
+  return { refused: 'not_resendable' }
+}
+
 // POST { action, registrationId | orderId | teamId, … } → the organizer's actions on one entry that
 // move no money (B3). The event comes from the target row, never from the client.
 //   extend          { orderId | registrationId, until }  → 200 { data: { expiresAt } }
@@ -273,6 +349,14 @@ async function remindSurcharge(admin, settings, orderId) {
 //                   cancel_surcharge; 409 paid / expired / cancelled, 409 not_surcharge for another order.
 //   surcharge_remind { orderId }                       → 200 { data: { sent: true } }
 //                   The surcharge e-mail again, as remind_payment (same `pay-remind:<orderId>` allowance).
+//   resend_email    { registrationId, kind, toRole? }   → 200 { data: { sent: true } }
+//                   „Wyślij ponownie”: the mail of the entry's open delivery issue of that kind
+//                   (registration_email_issues), sent again by the path that built it (spec §6).
+//                   404 when there is no open issue of that kind, 409 not_resendable (a bounce or a
+//                   suppression on an unchanged address, or nothing left to send), 409 no_address,
+//                   429 past 3 per 24 h (`email-resend:order:<orderId>` for a mail to an order's
+//                   buyer, else `email-resend:<registrationId>`; the reminders' and the consent
+//                   request's own allowances apply too), 502 email_failed (every allowance given back).
 // The owner or an admin of the event's club: a member 403, an outsider or a disabled club 404, an
 // unknown target 404. Every change writes one organizer_actions row naming its target; no personal
 // value goes into the payload or a log.
@@ -533,6 +617,76 @@ Deno.serve(async (req) => {
         console.error('organizer-entry-action: offline mark not logged:', target.orderId, err?.message)
       }
       return json({ data: { outcome: data?.outcome ?? null, registrations, emailed } }, 200, req)
+    }
+
+    if (action === 'resend_email') {
+      const found = typeof body.kind === 'string'
+        ? await openIssue(admin, settings.event_id, target.registrationId, body.kind, body.toRole)
+        : null
+      if (!found) return json(NOT_FOUND, 404, req)
+      if (!found.view.canResend) return refuse(req, 'not_resendable')
+      const issue = found.row
+      const plan = await resendPlan(admin, settings, issue)
+      if (plan.refused) return refuse(req, plan.refused)
+
+      const key = ORDER_RESEND_KINDS.has(issue.kind) && issue.to_role === 'buyer' && issue.order_id
+        ? `email-resend:order:${issue.order_id}`
+        : `email-resend:${target.registrationId}`
+      const throttled = (retryAfter, error = RESEND_THROTTLED) =>
+        json({ error, code: 'throttled' }, 429, req, { 'Retry-After': String(retryAfter ?? 60) })
+      const failed = () => json({ error: 'Nie udało się wysłać e-maila. Spróbuj ponownie za chwilę.', code: 'email_failed' }, 502, req)
+      // Fail closed: this sends e-mail to an address somebody else typed.
+      const slot = await checkAndIncrement(admin, key, RESEND_LIMIT, { windowSeconds: DAY, failOpen: false })
+      if (!slot.allowed) return throttled(slot.retryAfterSec)
+      const keys = [key]
+      const giveBack = async () => {
+        for (const k of keys) {
+          try { await releaseSlot(admin, k)() } catch (err) { console.error('organizer-entry-action: resend slot not given back:', err?.message) }
+        }
+      }
+
+      let out
+      try {
+        if (plan.remind) {
+          out = await plan.remind()
+          if (out.throttled) {
+            await giveBack()
+            return throttled(out.throttled, issue.kind === 'surcharge_request'
+              ? 'Przypomnienie o dopłacie można wysłać raz na dobę.'
+              : 'Przypomnienie o wpłacie można wysłać raz na dobę.')
+          }
+        } else if (plan.consent) {
+          // Remind-consent's own 3 per 24 h counts this too (spec §6).
+          const consentKey = `consent-remind:${target.registrationId}`
+          const consentSlot = await checkAndIncrement(admin, consentKey, RESEND_LIMIT, { windowSeconds: DAY, failOpen: false })
+          if (!consentSlot.allowed) {
+            await giveBack()
+            return throttled(consentSlot.retryAfterSec)
+          }
+          keys.push(consentKey)
+          // A first-mail wording: whoever it was for never got the link.
+          const sent = await rotateAndSend(admin, target.registrationId, { reminder: false })
+          out = sent === 'sent' ? { sent: true } : sent === 'not_awaiting' ? { refused: 'not_resendable' } : { failed: true }
+        } else {
+          const sent = await trySend(plan.send)
+          out = sent.ok ? { sent: true } : { failed: true }
+        }
+      } catch (err) {
+        await giveBack()
+        throw err
+      }
+      if (!out.sent) {
+        await giveBack()
+        if (out.refused) return refuse(req, out.refused)
+        return failed()
+      }
+      // Ids only: never the address the mail went to.
+      try {
+        await log('email_resent', target.registrationId, { registrationId: target.registrationId, kind: issue.kind })
+      } catch (err) {
+        console.error('organizer-entry-action: resend not logged:', target.registrationId, err?.message)
+      }
+      return json({ data: { sent: true } }, 200, req)
     }
 
     // rename_team

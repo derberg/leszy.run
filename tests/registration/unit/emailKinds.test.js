@@ -65,7 +65,7 @@ function sendSites() {
 
 test('the scan finds the registration send sites', () => {
   const files = new Set(sendSites().map((s) => s.file))
-  for (const f of ['_shared/registration/orderFlow.js', 'register-free/index.js', 'team-squad/index.js',
+  for (const f of ['_shared/registration/orderFlow.js', '_shared/registration/freeConfirmation.js', 'team-squad/index.js',
     '_shared/registration/consentRequests.js', 'send-organizer-message/index.js', 'transfer-invite/index.js']) {
     assert.ok(files.has(f), `no send call found in ${f}`)
   }
