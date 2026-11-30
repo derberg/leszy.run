@@ -20,6 +20,7 @@ import {
 
 const IMAGE_MAX_WIDTH = 1200
 const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp'
+const BODY_MAX = 5000
 
 function readDataUrl(blob) {
   return new Promise((resolve, reject) => {
@@ -122,12 +123,18 @@ export default function MessageDialog({ eventId, row, isTeamRow, team, competiti
   async function addImage(file) {
     if (!file) return
     const pos = cursor.current ?? text.length
-    setUploading(true)
     setError(null)
+    setFields({})
+    const name = cleanImageName(file.name, images.map((img) => img.name))
+    // The textarea is disabled while uploading, so the text (and the cursor) cannot move meanwhile.
+    if (insertMarker(text, pos, imageMarker(name)).length > BODY_MAX) {
+      setError(`Treść przekroczyłaby ${BODY_MAX} znaków.`)
+      return
+    }
+    setUploading(true)
     try {
       const jpeg = await resizePoster(file, { maxWidth: IMAGE_MAX_WIDTH })
       const r = await uploadMessageImage(eventId, await readDataUrl(jpeg), file.name)
-      const name = cleanImageName(file.name, images.map((img) => img.name))
       setImages((list) => [...list, { uploadId: r.uploadId, name, url: r.url, width: r.meta?.width, height: r.meta?.height }])
       setText((t) => insertMarker(t, pos, imageMarker(name)))
     } catch (err) {
@@ -177,8 +184,8 @@ export default function MessageDialog({ eventId, row, isTeamRow, team, competiti
       error={(error && !Object.keys(fields).length ? error : null) ?? previewError}
       actions={(
         <>
-          <button type="button" className={btnGhost} disabled={busy != null} onClick={() => post('test')}>Wyślij test do mnie</button>
-          <button type="button" className={btnPrimary} disabled={busy != null || !count} onClick={() => post('send')}>Wyślij</button>
+          <button type="button" className={btnGhost} disabled={busy != null || uploading} onClick={() => post('test')}>Wyślij test do mnie</button>
+          <button type="button" className={btnPrimary} disabled={busy != null || uploading || !count} onClick={() => post('send')}>Wyślij</button>
         </>
       )}>
       {!single && (
@@ -217,7 +224,7 @@ export default function MessageDialog({ eventId, row, isTeamRow, team, competiti
             srcDoc={renderOrganizerMessage({ body: text, images: used, clubName: clubName ?? '', eventName: eventName ?? '' }).html}
             className="block w-full h-[420px] border border-apex-border-mid bg-white" />
         ) : (
-          <textarea id={`${ids}-body`} ref={bodyRef} rows={7} value={text} maxLength={5000} disabled={busy != null} onChange={(e) => setText(e.target.value)}
+          <textarea id={`${ids}-body`} ref={bodyRef} rows={7} value={text} maxLength={BODY_MAX} disabled={busy != null || uploading} onChange={(e) => setText(e.target.value)}
             aria-invalid={fields.body ? 'true' : undefined} aria-describedby={fields.body ? `${ids}-body-err` : undefined}
             className={`${dialogInput} resize-y ${fields.body ? 'border-apex-red' : ''}`} />
         )}

@@ -648,7 +648,7 @@ test.describe('the entries panel dialogs (6b)', () => {
     expect(got.html).toContain('/message/')
   })
 
-  test('O-70 five images disable „+ Obraz”; an image whose marker left the text is not sent', async ({ actors }) => {
+  test('O-70 five images disable „+ Obraz”; only images whose marker is in the text are sent', async ({ actors }) => {
     const e = await small()
     const page = await open(actors.owner, 1440, zgloszenia(e.eventId))
     await page.getByRole('button', { name: 'Wiadomość do uczestników' }).click()
@@ -664,14 +664,42 @@ test.describe('the entries panel dialogs (6b)', () => {
     await body.fill((await body.inputValue()).replace('[obraz: mapa-5.png]', ''))
     await expect(button).toBeEnabled()
 
-    const subject = `Bez obrazów ${Date.now()}`
+    // Only the image whose marker is still in the text goes out, and an unknown marker stays text.
+    const subject = `Jeden obraz ${Date.now()}`
     await dialog.getByLabel('Temat').fill(subject)
-    await body.fill('Tylko tekst.\n[obraz: mapa-9.png]')
+    await body.fill('Tylko jeden.\n[obraz: mapa-3.png]\n[obraz: mapa-9.png]')
+    const sent = page.waitForRequest((r) => r.url().includes('send-organizer-message') && r.postDataJSON()?.mode === 'test')
     await dialog.getByRole('button', { name: 'Wyślij test do mnie' }).click()
+    const images = (await sent).postDataJSON().images
+    expect(images.map((i) => i.name)).toEqual(['mapa-3.png'])
+    expect(Object.keys(images[0]).sort()).toEqual(['name', 'uploadId'])
     await expect(dialog.getByRole('status')).toHaveText('Test wysłany.')
     const [got] = (await messagesTo(ACTOR_EMAILS.owner)).filter((m) => m.subject === subject)
-    expect(got.html).not.toContain('<img')
+    expect(got.html.match(/<img/g)).toHaveLength(1)
     expect(got.html).toContain('[obraz: mapa-9.png]')
+
+    // While an image uploads, neither send button nor the text can be used.
+    let release
+    const held = new Promise((r) => { release = r })
+    await page.route('**/upload-registration-file', async (route) => { await held; await route.continue() })
+    await dialog.getByTestId('message-image-input').setInputFiles({ name: 'plan.png', mimeType: 'image/png', buffer: png(200, 120) })
+    await expect(button).toHaveText('Wysyłanie…')
+    await expect(dialog.getByRole('button', { name: 'Wyślij', exact: true })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Wyślij test do mnie' })).toBeDisabled()
+    await expect(body).toBeDisabled()
+    release()
+    await expect(body).toHaveValue(/\[obraz: plan\.png\]/)
+    await expect(dialog.getByRole('button', { name: 'Wyślij test do mnie' })).toBeEnabled()
+
+    // A marker that would take the text past 5000 characters is refused before any upload.
+    let uploads = 0
+    await page.unroute('**/upload-registration-file')
+    await page.route('**/upload-registration-file', (route) => { uploads++; return route.continue() })
+    await body.fill('x'.repeat(4990))
+    await dialog.getByTestId('message-image-input').setInputFiles({ name: 'za-duzo.png', mimeType: 'image/png', buffer: png(200, 120) })
+    await expect(dialog.getByTestId('dialog-error')).toHaveText('Treść przekroczyłaby 5000 znaków.')
+    await expect(body).toHaveValue('x'.repeat(4990))
+    expect(uploads).toBe(0)
   })
 
   test('O-63 a captain\'s team: „Anulować drużynę?” names the team, and a full refund reads „… i anuluj drużynę (2 os.)”', async ({ actors }) => {
