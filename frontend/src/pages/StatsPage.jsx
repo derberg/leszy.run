@@ -74,6 +74,70 @@ function Delta({ now, before }) {
   )
 }
 
+const DAY_LABEL = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const dayLabel = (d) => DAY_LABEL.format(new Date(`${d}T00:00:00Z`))
+
+// SendGrid's quota for the current cycle, from GET /api/admin/stats/email.
+// Its own query: a SendGrid failure shows here and nowhere else.
+function EmailQuota() {
+  const { data: q, isLoading, error } = useQuery({
+    queryKey: ['admin-stats-email'],
+    queryFn: async () => {
+      const res = await fetch(`${API}/api/admin/stats/email`)
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error || 'Nie udało się pobrać limitu e-maili')
+      return body.data
+    },
+  })
+  const title = (
+    <div className="font-display font-bold text-[11px] tracking-widest uppercase text-apex-muted">
+      <Tip text="Wszystkie e-maile wysłane przez konto SendGrid w bieżącym cyklu rozliczeniowym: zapisy, logowanie, alerty.">E-maile (SendGrid)</Tip>
+    </div>
+  )
+  if (isLoading) return <div className="h-[86px] border border-apex-border bg-apex-surface animate-pulse mb-8" />
+  if (error) {
+    return (
+      <div className="border border-apex-border bg-apex-surface p-3 mb-8">
+        {title}
+        <p className="text-apex-red font-mono text-sm mt-1">{error.message}</p>
+      </div>
+    )
+  }
+  const share = q.total ? Math.min(1, q.used / q.total) : 0
+  const low = q.total && q.remain / q.total < 0.1
+  return (
+    <div className="border border-apex-border bg-apex-surface p-3 mb-8">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        {title}
+        {q.lastReset && q.nextReset && (
+          <div className="font-mono text-[11px] text-apex-muted">
+            cykl od {dayLabel(q.lastReset)} · reset {dayLabel(q.nextReset)}
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-x-8 gap-y-1 mt-1">
+        <div>
+          <span className="font-mono text-2xl text-apex-text-bright">{q.used.toLocaleString('pl-PL')}</span>
+          <span className="font-mono text-[11px] text-apex-muted ml-2">wysłane</span>
+        </div>
+        <div>
+          <span className={`font-mono text-2xl ${low ? 'text-apex-red' : 'text-apex-yellow'}`}>{q.remain.toLocaleString('pl-PL')}</span>
+          <span className="font-mono text-[11px] text-apex-muted ml-2">zostało z {q.total.toLocaleString('pl-PL')}</span>
+        </div>
+        {q.overage > 0 && (
+          <div>
+            <span className="font-mono text-2xl text-apex-red">{q.overage.toLocaleString('pl-PL')}</span>
+            <span className="font-mono text-[11px] text-apex-muted ml-2">ponad limit</span>
+          </div>
+        )}
+      </div>
+      <div className="h-1 bg-apex-border mt-2">
+        <div className={`h-1 ${low ? 'bg-apex-red' : 'bg-apex-yellow'}`} style={{ width: `${share * 100}%` }} />
+      </div>
+    </div>
+  )
+}
+
 export default function StatsPage() {
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin-stats'],
@@ -124,6 +188,8 @@ export default function StatsPage() {
           </div>
         ))}
       </div>
+
+      <EmailQuota />
 
       <h2 className="font-display font-bold text-xs tracking-widest uppercase text-apex-muted border-b border-apex-border pb-1 mb-3">
         Miesiące
