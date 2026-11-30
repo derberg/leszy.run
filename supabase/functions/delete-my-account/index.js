@@ -10,6 +10,7 @@ import { redactDpay } from '../_shared/registration/redactDpay.js'
 import { sendTransferEmail } from '../_shared/registration/transfers.js'
 import { transferCancelledEmail } from '../_shared/registration/transferEmails.js'
 import { getSession } from '../_shared/session.js'
+import { isUndeliverableTestAddress } from '../_shared/testAddress.js'
 
 async function sha256hex(text) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
@@ -37,6 +38,7 @@ async function sendDeletionEmail(email, code) {
     console.warn('SENDGRID_API_KEY not set — deletion confirmation email not sent (code stored in DB)')
     return
   }
+  if (isUndeliverableTestAddress(email)) return // never sent, the code is in the DB (testAddress.js)
 
   const plainText = `Potwierdzenie usunięcia konta na Leszy.run\n\nTwój kod potwierdzający:\n\n${code}\n\nKod jest ważny przez 10 minut.\n\nJeśli to nie Ty złożyłeś to żądanie, zignoruj tę wiadomość — Twoje konto pozostanie niezmienione.\n\nLeszy.run — kalendarz biegów w Polsce\nhttps://www.leszy.run`
   const html = `<!DOCTYPE html>

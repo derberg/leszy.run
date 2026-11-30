@@ -11,6 +11,7 @@
 // lets it become a 500, as it always did. SendGrid gets SENDGRID_TIMEOUT_MS, and
 // what it throws carries `deliveryUnknown: true` (postToSendGrid).
 import { sendInBatches } from './emailBatch.js'
+import { isUndeliverableTestAddress } from './testAddress.js'
 
 export function emailConfigured() {
   return Boolean(Deno.env.get('EMAIL_CAPTURE_URL') || Deno.env.get('SENDGRID_API_KEY'))
@@ -104,6 +105,13 @@ async function send({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', 
 
   const apiKey = Deno.env.get('SENDGRID_API_KEY')
   if (!apiKey) return { ok: false, status: 0 }
+
+  // A test address is answered as SendGrid would accept it, never sent (testAddress.js).
+  const all = Array.isArray(to) ? to : [to]
+  const real = all.filter((a) => !isUndeliverableTestAddress(a))
+  if (real.length < all.length) console.log(`Email: skipped ${all.length - real.length} test address(es)`)
+  if (real.length === 0) return { ok: true, status: 202 }
+  to = Array.isArray(to) ? real : real[0]
 
   const body = buildSendGridBody({ to, subject, text, html, replyTo, fromName, noTracking }, Deno.env.get('SENDGRID_FROM_EMAIL'))
 
