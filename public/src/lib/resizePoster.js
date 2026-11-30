@@ -36,6 +36,6 @@ export async function resizePoster(file, { maxWidth = POSTER_MAX_WIDTH, decode =
   ctx.drawImage(bitmap, 0, 0, width, height)
   bitmap.close?.()
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY))
-  if (!blob) throw new Error('Nie udało się przygotować plakatu.')
+  if (!blob) throw new Error('Nie udało się przygotować obrazu.')
   return blob
 }

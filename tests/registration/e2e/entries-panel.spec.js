@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import zlib from 'node:zlib'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
 import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
 import { callFn, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
@@ -31,6 +32,29 @@ async function open(context, width, path) {
   await page.setViewportSize({ width, height: 900 })
   await page.goto(path)
   return page
+}
+
+// A plain grey PNG (the same helper as organizer-pricing.spec.js).
+function png(width = 480, height = 320) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4)
+    len.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type), data])
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(zlib.crc32(body) >>> 0)
+    return Buffer.concat([len, body, crc])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8 // bit depth
+  header[9] = 2 // RGB
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x55)])
+  const raw = Buffer.concat(Array.from({ length: height }, () => row))
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+  ])
 }
 
 const member = (over) => ({ lastName: 'Leśny', birthDate: '1987-01-01', gender: 'M', phone: '600300400', ...over })
@@ -596,6 +620,58 @@ test.describe('the entries panel dialogs (6b)', () => {
     } finally {
       await context.close()
     }
+  })
+
+  test('O-70 „+ Obraz” puts a marker in the text, „Podgląd” shows the image, the sent message carries it', async ({ actors }) => {
+    const e = await small()
+    const page = await open(actors.owner, 1440, zgloszenia(e.eventId))
+    await page.getByRole('button', { name: 'Wiadomość do uczestników' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Wiadomość do uczestników' })
+    await expect(dialog.getByTestId('message-count')).toHaveText('DO 1 OSOBY')
+    const subject = `Mapa trasy ${Date.now()}`
+    await dialog.getByLabel('Temat').fill(subject)
+    await dialog.getByLabel('Treść').fill('Mapa trasy poniżej.')
+    await dialog.getByTestId('message-image-input').setInputFiles({ name: 'mapa.png', mimeType: 'image/png', buffer: png(600, 400) })
+    await expect(dialog.getByLabel('Treść')).toHaveValue(/\[obraz: mapa\.png\]/)
+
+    await dialog.getByTestId('message-preview-toggle').click()
+    await expect(dialog.getByTestId('message-preview')).toHaveAttribute('sandbox', '')
+    await expect(dialog.frameLocator('[data-testid=message-preview]').locator('img')).toBeVisible()
+    await expect(dialog.frameLocator('[data-testid=message-preview]').locator('body')).toContainText('Mapa trasy poniżej.')
+    await dialog.getByTestId('message-preview-toggle').click()
+    await expect(dialog.getByLabel('Treść')).toHaveValue(/Mapa trasy poniżej\./)
+
+    await dialog.getByRole('button', { name: 'Wyślij', exact: true }).click()
+    await expect(page.getByTestId('entries-notice')).toHaveText('Wysłano do 1 osoby.')
+    const [got] = (await messagesTo(e.jan.email)).filter((m) => m.subject === subject)
+    expect(got.html).toContain('<img')
+    expect(got.html).toContain('/message/')
+  })
+
+  test('O-70 five images disable „+ Obraz”; an image whose marker left the text is not sent', async ({ actors }) => {
+    const e = await small()
+    const page = await open(actors.owner, 1440, zgloszenia(e.eventId))
+    await page.getByRole('button', { name: 'Wiadomość do uczestników' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Wiadomość do uczestników' })
+    const body = dialog.getByLabel('Treść')
+    const button = dialog.getByTestId('message-image-button')
+    for (let i = 1; i <= 5; i++) {
+      await expect(button).toBeEnabled()
+      await dialog.getByTestId('message-image-input').setInputFiles({ name: 'mapa.png', mimeType: 'image/png', buffer: png(200, 120) })
+      await expect(body).toHaveValue(new RegExp(`\\[obraz: mapa${i === 1 ? '' : `-${i}`}\\.png\\]`))
+    }
+    await expect(button).toBeDisabled()
+    await body.fill((await body.inputValue()).replace('[obraz: mapa-5.png]', ''))
+    await expect(button).toBeEnabled()
+
+    const subject = `Bez obrazów ${Date.now()}`
+    await dialog.getByLabel('Temat').fill(subject)
+    await body.fill('Tylko tekst.\n[obraz: mapa-9.png]')
+    await dialog.getByRole('button', { name: 'Wyślij test do mnie' }).click()
+    await expect(dialog.getByRole('status')).toHaveText('Test wysłany.')
+    const [got] = (await messagesTo(ACTOR_EMAILS.owner)).filter((m) => m.subject === subject)
+    expect(got.html).not.toContain('<img')
+    expect(got.html).toContain('[obraz: mapa-9.png]')
   })
 
   test('O-63 a captain\'s team: „Anulować drużynę?” names the team, and a full refund reads „… i anuluj drużynę (2 os.)”', async ({ actors }) => {

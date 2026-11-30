@@ -87,7 +87,7 @@ export function renderOrganizerMessage({ body, images = [], clubName, eventName 
   const club = escapeHtml(clubName)
   const html = `<!DOCTYPE html><html lang="pl"><body style="margin:0;padding:0;background:#f3f3ee">`
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f3ee"><tr><td align="center" style="padding:24px 12px">`
-    + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#ffffff;border-radius:6px;font-family:Arial,Helvetica,sans-serif">`
+    + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;table-layout:fixed;background:#ffffff;border-radius:6px;font-family:Arial,Helvetica,sans-serif">`
     + `<tr><td style="padding:20px 24px;border-bottom:1px solid #e5e5dc;font-size:18px;font-weight:bold;color:#1a1a1a">${club}</td></tr>`
     + `<tr><td style="padding:24px 24px 8px 24px">${bodyHtml(source, byName)}</td></tr>`
     + `<tr><td style="padding:16px 24px 24px 24px;border-top:1px solid #e5e5dc;font-size:12px;line-height:1.4;color:#6b6b60">`

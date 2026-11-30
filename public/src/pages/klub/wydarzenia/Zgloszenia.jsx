@@ -646,7 +646,7 @@ export default function Zgloszenia({
       case 'message':
         return (
           <MessageDialog eventId={eventId} row={row} isTeamRow={dialog.isTeamRow} team={captainOf} competitions={state.competitions}
-            clubName={clubName} contactEmail={contactEmail} {...common} />
+            clubName={clubName} eventName={event.name ?? null} contactEmail={contactEmail} {...common} />
         )
       default: return null
     }

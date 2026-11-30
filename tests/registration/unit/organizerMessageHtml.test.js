@@ -45,6 +45,12 @@ test('small image keeps its own width', () => {
   assert.match(html, /width="300"/)
 })
 
+test('a wide image cannot widen the message past a phone screen (fixed table layout)', () => {
+  const { html } = render(imageMarker('a.jpg'), { images: [{ name: 'a.jpg', url: 'https://x/a.jpg', width: 1200 }] })
+  assert.match(html, /max-width:600px;table-layout:fixed/)
+  assert.match(html, /max-width:100%/)
+})
+
 test('unknown marker stays text', () => {
   const { html } = render('[obraz: brak.jpg]')
   assert.match(html, /\[obraz: brak\.jpg\]/)
