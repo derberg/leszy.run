@@ -22,7 +22,8 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   const [open, setOpen] = useState(() => new Set()) // expanded team ids
   const [confirm, setConfirm] = useState(null) // { label, people, needsConfirm } awaiting the desk's ticks
   const [ticks, setTicks] = useState({}) // { [participantId]: true }
-  const [checkingIn, setCheckingIn] = useState(null) // team id or participant id in progress
+  const [checkingIn, setCheckingIn] = useState(null) // team id or participant id in progress; one run at a time
+  const [refused, setRefused] = useState(0) // bumped on a refused edit, so the inputs reload what the host holds
 
   const relayCats = (categories || []).filter(c => c.teamMode === 'relay_free')
 
@@ -48,7 +49,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
     enabled: relayCats.length > 0,
   })
 
-  const { data: documents = [] } = useQuery({
+  const { data: documents = [], isLoading: documentsLoading } = useQuery({
     queryKey: ['documents', eventId],
     queryFn: () => api.documents.list(eventId),
     enabled: relayCats.length > 0,
@@ -61,7 +62,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   const update = useMutation({
     mutationFn: ({ id, ...body }) => api.participants.update(id, body),
     onSuccess: () => { setError(null); refreshParticipants() },
-    onError: (err) => { setError(err.message); refreshParticipants() },
+    onError: (err) => { setError(err.message); setRefused(n => n + 1); refreshParticipants() },
   })
   const uncheckin = useMutation({
     mutationFn: (id) => api.participants.uncheckin(id),
@@ -89,7 +90,9 @@ export default function TeamsTab({ eventId, eventName, categories }) {
 
   // One click: everybody goes straight through unless somebody needs a T-shirt or a minor's
   // documents confirmed, and then the dialog lists just those.
+  const checkinBlocked = checkingIn != null || documentsLoading
   const checkinPeople = (key, label, members) => {
+    if (checkinBlocked) return
     const plan = teamCheckinPlan(members, documents)
     if (!plan.pending.length) return
     if (plan.needsConfirm.length) {
@@ -176,7 +179,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {plan.pending.length > 0 ? (
-                        <Button size="sm" className="whitespace-nowrap" disabled={checkingIn != null} onClick={() => checkinPeople(t.teamId, t.text, t.members)}>
+                        <Button size="sm" className="whitespace-nowrap" disabled={checkinBlocked} onClick={() => checkinPeople(t.teamId, t.text, t.members)}>
                           <UserCheck size={13} className="mr-1.5" />
                           {checkingIn === t.teamId ? 'Zameldowywanie…' : `Zamelduj drużynę ${plan.done}/${starting}`}
                         </Button>
@@ -198,6 +201,8 @@ export default function TeamsTab({ eventId, eventName, categories }) {
                           captain={p === t.captain}
                           minor={minorDocs.length > 0 && isMinor(p)}
                           busy={checkingIn === p.id || checkingIn === t.teamId}
+                          blocked={checkinBlocked}
+                          refused={refused}
                           onSave={(field, value) => update.mutate({ id: p.id, [field]: value })}
                           onCheckin={() => checkinPeople(p.id, personText(p), [p])}
                           onUncheckin={() => uncheckin.mutate(p.id)}
@@ -248,7 +253,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
               disabled={!confirm || confirm.needsConfirm.some(p =>
                 (p.tshirtSize && !ticks[`${p.id}:tshirt`]) ||
                 (minorDocs.length > 0 && isMinor(p) && minorDocs.some(d => !ticks[`${p.id}:${d.id}`])))}
-              onClick={() => { const c = confirm; setConfirm(null); runCheckin(c.key, c.people) }}
+              onClick={() => { const c = confirm; setConfirm(null); if (checkingIn == null) runCheckin(c.key, c.people) }}
             >
               Zamelduj{confirm?.people.length > 1 ? ` (${confirm.people.length})` : ''}
             </Button>
@@ -276,19 +281,23 @@ function Tick({ checked, onChange, children }) {
   )
 }
 
-// A field saved on blur (or Enter) when it changed; Escape restores it. Keyed by the stored value,
-// so a refetch after the save, or a refused save, shows what the host holds.
-function Field({ value, onSave, className, type = 'text', placeholder }) {
+// A field saved on blur (or Enter) when it changed; Escape restores it. Keyed by the stored value
+// and the refusal counter, so a refetch after the save, or a refused save, shows what the host
+// holds. `parse` returns undefined for a value the host would refuse; the box then goes back.
+function Field({ value, onSave, className, type = 'text', placeholder, refused, parse = (v) => v }) {
   return (
     <Input
-      key={value ?? ''}
+      key={`${value ?? ''}:${refused}`}
       type={type}
       defaultValue={value ?? ''}
       placeholder={placeholder}
       className={cn('h-7 rounded-none px-1.5 text-xs', className)}
       onBlur={e => {
         const v = e.target.value.trim()
-        if (v !== String(value ?? '')) onSave(v)
+        if (v === String(value ?? '')) return
+        const parsed = parse(v)
+        if (parsed === undefined) { e.target.value = value ?? ''; return }
+        onSave(parsed)
       }}
       onKeyDown={e => {
         if (e.key === 'Enter') e.currentTarget.blur()
@@ -298,16 +307,19 @@ function Field({ value, onSave, className, type = 'text', placeholder }) {
   )
 }
 
-function MemberRow({ p, captain, minor, busy, onSave, onCheckin, onUncheckin }) {
+const parseBib = (v) => v === '' ? null : (/^\d+$/.test(v) && Number(v) > 0 ? Number(v) : undefined)
+const parseName = (v) => v || undefined // a name is required: an empty one is never sent
+
+function MemberRow({ p, captain, minor, busy, blocked, refused, onSave, onCheckin, onUncheckin }) {
   const confirmed = isConfirmed(p)
   const selfCheckedIn = p.checkin && !confirmed
   return (
     <li className={cn('flex flex-wrap items-center gap-x-2 gap-y-1.5 py-2 pl-4 pr-4 sm:pl-12', p.withdrawnAt && 'opacity-50')}>
-      <Field className="w-16 font-mono" type="number" value={p.bibNumber} placeholder="nr"
-        onSave={v => onSave('bibNumber', v === '' ? null : Number(v))} />
-      <Field className="min-w-0 flex-1 basis-24 sm:w-36 sm:flex-none" value={p.firstName} placeholder="imię" onSave={v => onSave('firstName', v || null)} />
-      <Field className="min-w-0 flex-1 basis-28 sm:w-44 sm:flex-none" value={p.lastName} placeholder="nazwisko" onSave={v => onSave('lastName', v || null)} />
-      <Field className="w-36" type="tel" value={p.phone} placeholder="telefon" onSave={v => onSave('phone', v || null)} />
+      <Field className="w-16 font-mono" type="number" value={p.bibNumber} placeholder="nr" refused={refused}
+        parse={parseBib} onSave={v => onSave('bibNumber', v)} />
+      <Field className="min-w-0 flex-1 basis-24 sm:w-36 sm:flex-none" value={p.firstName} placeholder="imię" refused={refused} parse={parseName} onSave={v => onSave('firstName', v)} />
+      <Field className="min-w-0 flex-1 basis-28 sm:w-44 sm:flex-none" value={p.lastName} placeholder="nazwisko" refused={refused} parse={parseName} onSave={v => onSave('lastName', v)} />
+      <Field className="w-36" type="tel" value={p.phone} placeholder="telefon" refused={refused} onSave={v => onSave('phone', v || null)} />
       <div className="flex min-w-0 items-center gap-2 text-xs">
         {captain && <span className="whitespace-nowrap border border-apex-yellow/50 px-1 text-apex-yellow">kpt.</span>}
         {minor && <span className="whitespace-nowrap text-apex-muted">niepełnoletni</span>}
@@ -317,12 +329,12 @@ function MemberRow({ p, captain, minor, busy, onSave, onCheckin, onUncheckin }) 
         {p.withdrawnAt ? (
           <span className="flex items-center gap-1 whitespace-nowrap text-xs text-apex-muted"><Ban size={13} />nie startuje</span>
         ) : confirmed ? (
-          <button type="button" className="flex items-center gap-1 whitespace-nowrap text-xs text-apex-yellow hover:text-apex-muted" disabled={busy}
+          <button type="button" className="flex items-center gap-1 whitespace-nowrap text-xs text-apex-yellow hover:text-apex-muted" disabled={blocked}
             title={`Zameldowany ${new Date(p.checkin.checkedInAt).toLocaleString('pl-PL')} — kliknij, aby cofnąć`} onClick={onUncheckin}>
             <UserCheck size={14} />zameldowany
           </button>
         ) : (
-          <button type="button" className={cn('flex items-center gap-1 whitespace-nowrap text-xs hover:text-apex-yellow', selfCheckedIn ? 'text-apex-cyan' : 'text-apex-muted')} disabled={busy}
+          <button type="button" className={cn('flex items-center gap-1 whitespace-nowrap text-xs hover:text-apex-yellow', selfCheckedIn ? 'text-apex-cyan' : 'text-apex-muted')} disabled={blocked}
             title={selfCheckedIn ? 'Samozameldowanie online — potwierdź odbiór pakietu' : 'Zamelduj'} onClick={onCheckin}>
             <UserX size={14} />{busy ? 'zameldowywanie…' : selfCheckedIn ? 'potwierdź' : 'zamelduj'}
           </button>
