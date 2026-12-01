@@ -203,6 +203,37 @@ test('V-13 extra image: wider than 1200 px is scaled down; narrower than 400 px,
   await assertNothingStored(other)
 })
 
+// ---------------------------------------------------------------- message image (organizer messages)
+
+test('O-68 a message image: 2000 px PNG → 201, stored JPEG at <eventId>/message/<uuid>.jpg, width 1200, kind message', async () => {
+  const eventId = await newEvent()
+  const big = await sharp({ create: { width: 2000, height: 1000, channels: 3, background: '#bbdd00' } }).png().toBuffer()
+  const r = await callFn(FN, owner, { eventId, kind: 'message', dataUrl: dataUrl(big, 'image/png'), fileName: 'mapa.png' })
+  assert.equal(r.status, 201, JSON.stringify(r.body))
+  const { uploadId, url, meta } = r.body.data
+  assert.match(url, new RegExp(`/registration-files/${eventId}/message/[0-9a-f-]{36}\\.jpg$`))
+  assert.deepEqual({ w: meta.width, h: meta.height, fileName: meta.fileName }, { w: 1200, h: 600, fileName: 'mapa.png' })
+  const [row] = await uploadsOf(eventId)
+  assert.equal(row.id, uploadId)
+  assert.equal(row.kind, 'message')
+  assert.equal((await sharp(await stored(row.path)).metadata()).format, 'jpeg')
+})
+
+test('O-68 a 50 px wide message image → 400, nothing stored', async () => {
+  const eventId = await newEvent()
+  const r = await callFn(FN, owner, { eventId, kind: 'message', dataUrl: dataUrl(await jpegWithExif(50, 50)), fileName: 'm.jpg' })
+  assert.equal(r.status, 400)
+  assert.equal(r.body.error, 'Obraz musi mieć co najmniej 100 px szerokości.')
+  await assertNothingStored(eventId)
+})
+
+test('O-68 a club member may not upload a message image', async () => {
+  const eventId = await newEvent()
+  const r = await callFn(FN, member, { eventId, kind: 'message', dataUrl: dataUrl(await jpegWithExif(600, 600)), fileName: 'm.jpg' })
+  assert.equal(r.status, 403)
+  await assertNothingStored(eventId)
+})
+
 // ---------------------------------------------------------------- regulamin
 
 test('W-12 regulamin PDF: two-step upload lands in the public bucket, pending object removed', async () => {

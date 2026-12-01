@@ -74,7 +74,7 @@ export function buildSendGridBody({ to, subject, text, html, replyTo, fromName =
     personalizations: (Array.isArray(to) ? to : [to]).map((email) => ({ to: [{ email }] })),
     from: { email: fromEmail, name: fromName },
     subject,
-    // Organizer messages are plain text only (spec 12.10): no html part then.
+    // Organizer messages carry html rendered by registration/organizerMessageHtml.js; most mail has none.
     content: [
       { type: 'text/plain', value: text },
       ...(html ? [{ type: 'text/html', value: html }] : []),

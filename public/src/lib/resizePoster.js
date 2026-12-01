@@ -7,10 +7,10 @@
 export const POSTER_MAX_WIDTH = 1600
 const QUALITY = 0.85
 
-/** Target size: width capped at 1600 px, aspect kept, never upscaled. */
-export function posterSize(width, height) {
-  if (width <= POSTER_MAX_WIDTH) return { width, height }
-  return { width: POSTER_MAX_WIDTH, height: Math.round((height * POSTER_MAX_WIDTH) / width) }
+/** Target size: width capped at maxWidth (default 1600 px), aspect kept, never upscaled. */
+export function posterSize(width, height, maxWidth = POSTER_MAX_WIDTH) {
+  if (width <= maxWidth) return { width, height }
+  return { width: maxWidth, height: Math.round((height * maxWidth) / width) }
 }
 
 function browserCanvas(width, height) {
@@ -22,13 +22,13 @@ function browserCanvas(width, height) {
 
 /**
  * @param {Blob} file the chosen image (jpg, png or webp)
- * @returns {Promise<Blob>} a JPEG at most 1600 px wide
+ * @returns {Promise<Blob>} a JPEG at most `maxWidth` (default 1600) px wide
  */
-export async function resizePoster(file, { decode = (f) => createImageBitmap(f), createCanvas = browserCanvas } = {}) {
+export async function resizePoster(file, { maxWidth = POSTER_MAX_WIDTH, decode = (f) => createImageBitmap(f), createCanvas = browserCanvas } = {}) {
   // createImageBitmap applies the EXIF orientation by default, so a phone
   // photo stays upright after the EXIF block is gone.
   const bitmap = await decode(file)
-  const { width, height } = posterSize(bitmap.width, bitmap.height)
+  const { width, height } = posterSize(bitmap.width, bitmap.height, maxWidth)
   const canvas = createCanvas(width, height)
   const ctx = canvas.getContext('2d')
   ctx.fillStyle = '#ffffff' // JPEG has no alpha: transparency would turn black
@@ -36,6 +36,6 @@ export async function resizePoster(file, { decode = (f) => createImageBitmap(f),
   ctx.drawImage(bitmap, 0, 0, width, height)
   bitmap.close?.()
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY))
-  if (!blob) throw new Error('Nie udało się przygotować plakatu.')
+  if (!blob) throw new Error('Nie udało się przygotować obrazu.')
   return blob
 }
