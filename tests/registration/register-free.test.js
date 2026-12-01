@@ -5,7 +5,7 @@ import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { admin, localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack.js'
-import { lastCodeFor, messagesTo, startCapture } from './helpers/emailCapture.js'
+import { lastCodeFor, messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn, createPublishedFreeEvent, makeClub } from './helpers/registrationFixtures.js'
 import { startScratchHost } from './helpers/hostPull.js'
 import { RETIRED_EMAIL_MESSAGE } from '../../supabase/functions/_shared/deletedEmails.js'
@@ -194,6 +194,9 @@ test('W-29 a new address with its captured code → 201, cookie, confirmed regis
   assert.ok(mail.text.includes('10:00'), mail.text)
   assert.ok(mail.html.includes('Bieg 9 km'))
   assert.doesNotMatch(mail.text, /numer startowy|\bnr\b/i)
+  assert.deepEqual(tagsFor(mail, email), {
+    app: 'leszyrun', kind: 'free_confirmation', to_role: 'buyer', event_id: event.eventId, registration_ids: reg.id,
+  })
 })
 
 test('W-29 my-event-registrations returns the session’s confirmed registrations; list-event-registrations for owner and admin only', async () => {
@@ -234,7 +237,7 @@ test('W-29 my-event-registrations returns the session’s confirmed registration
     team: null,
   })
   const { data: caps } = await admin().from('competitions').select('capacity, taken').eq('event_id', event.eventId)
-  assert.deepEqual(list.body.counts, { paid: 0, awaiting: 0, free: 1, placesLeft: caps.reduce((n, c) => n + c.capacity - c.taken, 0), teamPlacesLeft: null, awaitingConsent: 0, dpayFee: 0, offlineTotal: 0, offlineOrders: 0 })
+  assert.deepEqual(list.body.counts, { paid: 0, awaiting: 0, free: 1, placesLeft: caps.reduce((n, c) => n + c.capacity - c.taken, 0), teamPlacesLeft: null, awaitingConsent: 0, dpayFee: 0, offlineTotal: 0, offlineOrders: 0, deliveryIssues: 0 })
   assert.equal((await callFn('list-event-registrations', outsider, { eventId: event.eventId })).status, 404)
   assert.equal((await callFn('list-event-registrations', null, { eventId: event.eventId })).status, 401)
 })

@@ -7,6 +7,7 @@ import { sendBulkEmail, sendEmail } from '../_shared/email.js'
 import { isUuid, loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { allRows } from '../_shared/registration/allRows.js'
 import { resolveAudience } from '../_shared/registration/audience.js'
+import { mailTags } from '../_shared/emailTags.js'
 import { clubSenderWithName } from '../_shared/registration/organizerSender.js'
 import { IMAGE_NAME_MAX, MESSAGE_IMAGES_MAX, markerNames, renderOrganizerMessage } from '../_shared/registration/organizerMessageHtml.js'
 import { releaseSlot, sendOnAllowance } from '../_shared/registration/organizerMail.js'
@@ -218,8 +219,14 @@ Deno.serve(async (req) => {
       filter, recipient_count: 0, image_upload_ids: imageUploadIds,
     }).select('id').single()
     if (insErr) throw insErr
+    // Each address names the entries it stands for (resolveAudience); ref_id is the message.
+    const byAddress = new Map(recipients.map((r) => [r.email, r]))
     const { sent, failed } = await sendBulkEmail(recipients.map((r) => r.email), {
       subject: message.subject, text, html, ...sender,
+      tags: (address) => {
+        const r = byAddress.get(String(address).toLowerCase())
+        return mailTags({ kind: 'organizer_message', toRole: r?.toRole ?? 'runner', eventId: settings.event_id, registrationIds: r?.registrationIds, refId: row.id })
+      },
     })
     const { error: uErr } = await admin.from('organizer_messages').update({ recipient_count: sent }).eq('id', row.id)
     if (uErr) console.error('organizer_messages count update failed:', uErr.message)

@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sendOnAllowance, trySend } from '../../../supabase/functions/_shared/registration/organizerMail.js'
-import { filterSummary } from '../../../supabase/functions/_shared/registration/entriesFilter.js'
+import { exportFilter, filterSummary } from '../../../supabase/functions/_shared/registration/entriesFilter.js'
 
 const timeout = () => {
   const err = new Error('SendGrid: no answer in 10000 ms')
@@ -77,4 +77,13 @@ test('filterSummary: the filter keys used and whether there was a search, never 
   assert.deepEqual(s, { keys: ['categoryId', 'statusKey'], search: true })
   assert.ok(!JSON.stringify(s).includes('anna'))
   assert.deepEqual(filterSummary({ q: '   ' }), { keys: [], search: false })
+})
+
+test('filterSummary and exportFilter keep the emailIssues switch (spec §4: the chip narrows the CSV too)', () => {
+  assert.deepEqual(filterSummary({ emailIssues: true }), { keys: ['emailIssues'], search: false })
+  assert.deepEqual(filterSummary({ emailIssues: false }), { keys: [], search: false })
+  assert.deepEqual(exportFilter({ emailIssues: true, statusKey: 'paid', other: 'x', q: 'a'.repeat(300) }),
+    { statusKey: 'paid', q: 'a'.repeat(200), emailIssues: true })
+  assert.deepEqual(exportFilter({ emailIssues: 'yes' }), {})
+  assert.deepEqual(exportFilter(null), {})
 })

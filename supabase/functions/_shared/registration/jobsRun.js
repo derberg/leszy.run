@@ -5,7 +5,7 @@ import { dpayConfig, transactionDetails } from '../dpay.js'
 import { SENDGRID_TIMEOUT_MS, sendEmail } from '../email.js'
 import { operatorAlertEmail, orderExpiredEmail, paymentReminderEmail } from './emails.js'
 import {
-  checkAttemptsAtDpay, executeRefund, loadOrderView, refundLedger, logPaymentEvent, orderEmailArgs, raiseAlert, sendOrderConfirmation,
+  checkAttemptsAtDpay, executeRefund, loadOrderView, refundLedger, logPaymentEvent, orderEmailArgs, orderMailTags, raiseAlert, sendOrderConfirmation,
 } from './orderFlow.js'
 import { issueConsentRequestsReport, rotateAndSend } from './consentRequests.js'
 import { notifyRefundRunner, refundNoticeArgs } from './refundNotice.js'
@@ -182,7 +182,8 @@ async function mailClaimed(admin, orderId, kind, build) {
   try {
     const view = await loadOrderView(admin, orderId)
     if (!view?.order.buyer_email) return false
-    const res = await sendEmail({ to: view.order.buyer_email, ...build(orderEmailArgs(view)), noTracking: true })
+    const tags = orderMailTags(view, kind === 'reminder' ? 'payment_reminder' : 'order_expired')
+    const res = await sendEmail({ to: view.order.buyer_email, ...build(orderEmailArgs(view)), noTracking: true, tags })
     if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
     return true
   } catch (err) {

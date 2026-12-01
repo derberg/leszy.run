@@ -1,9 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { guardRequest } from '../_shared/cors.js'
-import { sendEmail } from '../_shared/email.js'
 import { clientIp } from '../_shared/organizer.js'
-import { eventPageUrl } from '../_shared/registration/slug.js'
-import { freeConfirmationEmail } from '../_shared/registration/emails.js'
+import { sendFreeConfirmation } from '../_shared/registration/freeConfirmation.js'
 import { issueConsentRequests } from '../_shared/registration/consentRequests.js'
 import {
   json, NOT_FOUND, NOT_FREE_CART, REFUSALS, groupRefusal, prepareRegistration, rpcPeople,
@@ -17,12 +15,6 @@ const REGISTER_LIMIT = 10
 // per-address limit (REGISTER_LIMIT) and the per-buyer people cap are the per-person guards.
 const REGISTER_IP_LIMIT = 200
 const REGISTER_WINDOW_SECONDS = 3600
-
-async function rows(query) {
-  const { data, error } = await query
-  if (error) throw error
-  return data ?? []
-}
 
 // ---------------------------------------------------------------- handler
 
@@ -95,23 +87,16 @@ Deno.serve(async (req) => {
 
     // Best effort: the registrations stand whether or not the e-mails go out.
     try {
-      const hours = await rows(admin.from('office_hours').select('starts_at, ends_at, note')
-        .eq('event_id', settings.event_id).order('starts_at')).catch(() => [])
-      const place = [settings.town_label, settings.place_details].filter(Boolean).join(', ')
-      const mail = freeConfirmationEmail({
-        event: {
-          name: settings.name, eventDate: settings.event_date, place,
-          officePlace: settings.office_same_as_event ? place : settings.office_address, url: eventPageUrl(settings.slug),
-        },
+      await sendFreeConfirmation(admin, settings, {
+        competitions,
         people: created.map((r) => ({
           role: r.person.role, firstName: r.person.firstName, lastName: r.person.lastName,
-          competition: competitions.get(r.person.categoryId)?.name, ageGroupLabel: r.person.ageGroupLabel,
-          startTime: startOf(r.person.categoryId),
+          categoryId: r.person.categoryId, ageGroupLabel: r.person.ageGroupLabel,
         })),
         payerFirstName: buyerFirstName,
-        officeHours: hours,
+        to: email,
+        registrationIds: created.map((r) => r.id),
       })
-      await sendEmail({ to: email, ...mail })
     } catch (err) {
       console.error('register-free: confirmation email failed:', err?.message)
     }

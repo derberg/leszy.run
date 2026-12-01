@@ -19,6 +19,7 @@
 // status: releasing it would send the delivered copy a second time (follow-up NB-1).
 // No address reaches a log or an alert.
 import { sendEmailToEach } from '../email.js'
+import { mailTags } from '../emailTags.js'
 import { organizerRefundEmail } from './emails.js'
 import { clubSender } from './organizerSender.js'
 import { trySend } from './organizerMail.js'
@@ -37,11 +38,81 @@ async function single(query) {
  * 2026-11-02). Null when there is none (a child, a deleted account).
  */
 async function refundRunnerAddress(admin, registrationId, reg) {
-  if (!reg?.team_id) return reg?.email ?? null
+  const own = { email: reg?.email ?? null, registrationId, role: 'runner' }
+  if (!reg?.team_id) return own
   const team = await single(admin.from('teams').select('captain_registration_id').eq('id', reg.team_id).maybeSingle())
-  if (!team?.captain_registration_id || team.captain_registration_id === registrationId) return reg.email ?? null
+  if (!team?.captain_registration_id || team.captain_registration_id === registrationId) return { ...own, role: team?.captain_registration_id ? 'captain' : 'runner' }
   const captain = await single(admin.from('registrations').select('email').eq('id', team.captain_registration_id).maybeSingle())
-  return captain?.email ?? null
+  return { email: captain?.email ?? null, registrationId: team.captain_registration_id, role: 'captain' }
+}
+
+/**
+ * The refund e-mail's copies, as notifyRefundRunner sends them → null with no address at all, else
+ * { copies: [{ copy, addresses, mail }], sender, tagsFor }. The payer (the order's buyer) and the
+ * entry's runner (its own address, or a team's captain): one message to both, or after a package
+ * transfer two separate copies, 'payer' and 'holder'. Throws when it cannot be built.
+ */
+async function refundCopies(admin, settings, { refundId, orderId, registrationId, grosze, cancelled }) {
+  const [order, reg, club] = await Promise.all([
+    single(admin.from('orders').select('buyer_email, event_id').eq('id', orderId).single()),
+    registrationId
+      ? single(admin.from('registrations').select('first_name, last_name, email, team_id').eq('id', registrationId).maybeSingle())
+      : null,
+    single(admin.from('clubs').select('name').eq('id', settings.club_id).single()),
+  ])
+  // A team's refund goes to its captain only (user decision 2026-11-02), never to another member:
+  // a member's own line (an extra) is the captain's to hear about, like the team's fee.
+  const runner = await refundRunnerAddress(admin, registrationId, reg)
+  const runnerEmail = runner.email
+  const to = [...new Set([order?.buyer_email, runnerEmail].filter(Boolean).map((a) => a.toLowerCase()))]
+  if (!to.length) return null
+  const deleted = reg?.first_name === 'Usunięte konto'
+  const named = deleted || !reg ? null : { firstName: reg.first_name, lastName: reg.last_name }
+  const base = { event: { name: settings.name }, grosze, cancelled, organizer: { name: club.name } }
+  const sender = await clubSender(admin, settings)
+  // A line a package transfer moved (Plan 7): its holder did not pay. The holder's copy says the
+  // money goes back to whoever paid, also when the payer's address is gone (an account deleted,
+  // NB-2): the money still goes to the payer's card, never the holder's. The payer's copy, sent
+  // only when there is a payer address, names the holder only after a runner's transfer
+  // (ruling N-1). Otherwise one message to both, as before.
+  const kind = registrationId ? (await transferredRegistrationIds(admin, [registrationId])).get(registrationId) : undefined
+  const buyer = order?.buyer_email?.toLowerCase() ?? null
+  const holder = runnerEmail?.toLowerCase() ?? null
+  // The payer's copy names the line's entry; the runner's (or holder's, or captain's) its own.
+  const roleOf = (address) => (address === buyer ? 'buyer' : (kind ? 'holder' : runner.role))
+  const tagsFor = (address) => mailTags({
+    kind: 'refund',
+    toRole: roleOf(address),
+    eventId: order.event_id,
+    registrationIds: [address === buyer ? registrationId : runner.registrationId],
+    orderId,
+    refId: refundId,
+  })
+  let copies
+  if (kind && buyer !== holder) {
+    copies = []
+    if (buyer) copies.push({ copy: 'payer', addresses: [buyer], mail: organizerRefundEmail({ ...base, person: kind === 'organizer' ? null : named }) })
+    if (holder) copies.push({ copy: 'holder', addresses: [holder], mail: organizerRefundEmail({ ...base, person: named, paidByOther: true }) })
+  } else {
+    copies = [{ copy: null, addresses: to, mail: organizerRefundEmail({ ...base, person: named }) }]
+  }
+  return { copies, sender, tagsFor, roleOf }
+}
+
+/**
+ * The organizer's re-send of one refund e-mail that did not arrive (resend_email): the copy that
+ * went to `toRole`'s address (the payer for 'buyer', the runner, captain or holder otherwise), to
+ * that address only, the same e-mail as the first send. refunds.runner_notified_at is neither read
+ * nor touched: the refund was notified; this repeats it. `refund` is refundNoticeArgs' refund.
+ * → { refused: 'no_address' } when that address is gone, else { send } (→ the sender's answer).
+ */
+export async function refundResend(admin, settings, refund, toRole) {
+  const built = await refundCopies(admin, settings, refund)
+  for (const c of built?.copies ?? []) {
+    const address = c.addresses.find((a) => built.roleOf(a) === toRole)
+    if (address) return { send: () => sendEmailToEach([address], { ...c.mail, ...built.sender, tags: built.tagsFor }) }
+  }
+  return { refused: 'no_address' }
 }
 
 /**
@@ -76,41 +147,11 @@ export async function notifyRefundRunner(admin, settings, { refundId, orderId, r
   // line's two copies, null for the one message of every other refund.
   let sends
   try {
-    const [order, reg, club] = await Promise.all([
-      single(admin.from('orders').select('buyer_email').eq('id', orderId).single()),
-      registrationId
-        ? single(admin.from('registrations').select('first_name, last_name, email, team_id').eq('id', registrationId).maybeSingle())
-        : null,
-      single(admin.from('clubs').select('name').eq('id', settings.club_id).single()),
-    ])
-    // A team's refund goes to its captain only (user decision 2026-11-02), never to another member:
-    // a member's own line (an extra) is the captain's to hear about, like the team's fee.
-    const runnerEmail = await refundRunnerAddress(admin, registrationId, reg)
-    const to = [...new Set([order?.buyer_email, runnerEmail].filter(Boolean).map((a) => a.toLowerCase()))]
-    if (!to.length) return 'no_address'
-    const deleted = reg?.first_name === 'Usunięte konto'
-    const named = deleted || !reg ? null : { firstName: reg.first_name, lastName: reg.last_name }
-    const base = { event: { name: settings.name }, grosze, cancelled, organizer: { name: club.name } }
-    const sender = await clubSender(admin, settings)
-    // A line a package transfer moved (Plan 7): its holder did not pay. The holder's copy says the
-    // money goes back to whoever paid, also when the payer's address is gone (an account deleted,
-    // NB-2): the money still goes to the payer's card, never the holder's. The payer's copy, sent
-    // only when there is a payer address, names the holder only after a runner's transfer
-    // (ruling N-1). Otherwise one message to both, as before.
-    const kind = registrationId ? (await transferredRegistrationIds(admin, [registrationId])).get(registrationId) : undefined
-    const buyer = order?.buyer_email?.toLowerCase() ?? null
-    const holder = runnerEmail?.toLowerCase() ?? null
-    if (kind && buyer !== holder) {
-      const copies = []
-      if (buyer) copies.push(['payer', buyer, organizerRefundEmail({ ...base, person: kind === 'organizer' ? null : named })])
-      if (holder) copies.push(['holder', holder, organizerRefundEmail({ ...base, person: named, paidByOther: true })])
-      sends = []
-      for (const [copy, address, mail] of copies) {
-        sends.push({ copy, ...(await trySend(() => sendEmailToEach([address], { ...mail, ...sender }))) })
-      }
-    } else {
-      const mail = organizerRefundEmail({ ...base, person: named })
-      sends = [{ copy: null, ...(await trySend(() => sendEmailToEach(to, { ...mail, ...sender }))) }]
+    const built = await refundCopies(admin, settings, { refundId, orderId, registrationId, grosze, cancelled })
+    if (!built) return 'no_address'
+    sends = []
+    for (const c of built.copies) {
+      sends.push({ copy: c.copy, ...(await trySend(() => sendEmailToEach(c.addresses, { ...c.mail, ...built.sender, tags: built.tagsFor }))) })
     }
   } catch (err) {
     console.error('refund e-mail: not built:', err?.message)

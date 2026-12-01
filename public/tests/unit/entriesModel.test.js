@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   AWAITING_CONSENT, actionLabel, competitionChips, entryActions, extendChoices, entryCounts, filterEntries, listedTile, noPlacesForAwaiting,
-  extraChips, offlineIncomeNote, partnerChips, statusChips, transferPersonFrom, transferRecipients, transferTargets,
+  extraChips, emailIssueChip, issueLineText, offlineIncomeNote, partnerChips, statusChips, transferPersonFrom, transferRecipients, transferTargets,
 } from '../../src/lib/entriesModel.js'
 
 const row = (over = {}) => ({
@@ -457,5 +457,63 @@ describe('extraChips (B3 „Dodatki”)', () => {
     assert.deepEqual(extraChips([{ id: 'x1', name: 'Koszulka', count: 3 }, { id: 'x2', name: 'Medal', count: 0 }]), [
       { id: null, label: 'Wszystkie' }, { id: 'x1', label: 'Koszulka · 3' }, { id: 'x2', label: 'Medal · 0' },
     ])
+  })
+})
+
+describe('e-mail delivery issues (spec §4)', () => {
+  const issue = (over = {}) => ({
+    kind: 'order_confirmation', toRole: 'buyer', outcome: 'blocked', reason: null, at: '2026-11-23T10:00:00Z',
+    label: 'E-mail nie dotarł: potwierdzenie zapisu — odrzucony przez serwer odbiorcy (23.11) (do płacącego)',
+    canResend: true, canEdit: false, ...over,
+  })
+  const blocked = row({ id: 'x', deliveryIssues: [issue()] })
+  const bounced = row({ id: 'y', role: 'adult', deliveryIssues: [issue({ kind: 'consent_request', toRole: 'runner', outcome: 'bounced', canResend: false, canEdit: true })] })
+  const clean = row({ id: 'z', deliveryIssues: [] })
+
+  it('offers „Wyślij ponownie” only when an issue can be sent again', () => {
+    assert.ok(entryActions(blocked).includes('resend_email'))
+    assert.ok(!entryActions(bounced).includes('resend_email'))
+    assert.ok(!entryActions(clean).includes('resend_email'))
+    assert.ok(!entryActions(row()).includes('resend_email'))
+  })
+  it('offers „Popraw e-mail” only when an issue\'s address can be corrected', () => {
+    assert.ok(entryActions(bounced).includes('edit_email'))
+    assert.ok(!entryActions(blocked).includes('edit_email'))
+    assert.ok(!entryActions(clean).includes('edit_email'))
+  })
+  it('never on a team row: the person rows hold them', () => {
+    assert.ok(!entryActions(blocked, { isTeamRow: true }).includes('resend_email'))
+    assert.ok(!entryActions(bounced, { isTeamRow: true }).includes('edit_email'))
+  })
+  it('stays offered on a row that is no longer live (a confirmation of an expired order is still the issue)', () => {
+    const lapsed = row({ status: 'cancelled', statusKey: 'cancelled', deliveryIssues: [issue()] })
+    assert.ok(entryActions(lapsed).includes('resend_email'))
+  })
+  it('„Popraw e-mail” only on a live entry (organizer_edit_email refuses not_live)', () => {
+    for (const over of [{ status: 'cancelled', statusKey: 'cancelled' }, { status: 'expired', statusKey: 'expired' },
+      { status: 'pending_payment', statusKey: 'expired' }]) {
+      assert.ok(!entryActions({ ...bounced, ...over }).includes('edit_email'), JSON.stringify(over))
+    }
+    assert.ok(entryActions({ ...bounced, status: 'pending_payment', statusKey: 'awaiting' }).includes('edit_email'))
+  })
+  it('labels', () => {
+    assert.equal(actionLabel('resend_email', blocked), 'Wyślij ponownie')
+    assert.equal(actionLabel('edit_email', bounced), 'Popraw e-mail')
+  })
+  it('the filter emailIssues keeps the rows with an open issue', () => {
+    assert.deepEqual(filterEntries([blocked, bounced, clean, row({ id: 'w' })], { emailIssues: true }).map((r) => r.id), ['x', 'y'])
+    assert.deepEqual(filterEntries([blocked, clean], { emailIssues: false }).map((r) => r.id), ['x', 'z'])
+  })
+  it('entryCounts counts the rows with an open issue', () => {
+    assert.equal(entryCounts([blocked, bounced, clean, row({ id: 'w' })], COMPETITIONS).deliveryIssues, 2)
+  })
+  it('the chip „Problemy z e-mailem (N)” only while N > 0', () => {
+    assert.deepEqual(emailIssueChip({ deliveryIssues: 2 }), { label: 'Problemy z e-mailem (2)' })
+    assert.equal(emailIssueChip({ deliveryIssues: 0 }), null)
+  })
+  it('the issue line says „popraw adres” when only a corrected address helps', () => {
+    assert.equal(issueLineText(bounced.deliveryIssues[0]), `${bounced.deliveryIssues[0].label} — popraw adres`)
+    assert.equal(issueLineText(blocked.deliveryIssues[0]), blocked.deliveryIssues[0].label)
+    assert.equal(issueLineText(issue({ canResend: false, canEdit: false })), issue().label)
   })
 })

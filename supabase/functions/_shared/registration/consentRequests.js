@@ -15,11 +15,12 @@
 // The token exists only in this process and in the e-mail: the database keeps its SHA-256
 // (tokens.js), and nothing here logs it or the address. Runs on the admin (service role) client.
 import { sendEmail } from '../email.js'
+import { mailTags } from '../emailTags.js'
 import { newToken } from './tokens.js'
 import { consentRequestEmail } from './emails.js'
 import { registeredByNames } from './registeredBy.js'
 import { owedDetails } from './memberDetails.js'
-import { consentRecipient, registrationRole } from './group.js'
+import { consentRecipient, consentRecipientRole, registrationRole } from './group.js'
 
 async function rows(query) {
   const { data, error } = await query
@@ -94,7 +95,10 @@ async function mailContext(admin, regs, { registeredBy = null, site = null } = {
 // Sends; throws when the sender refused. Then stamps emailed_at on the request that still holds
 // this token (a rotation meanwhile means another e-mail carries the live link).
 async function deliver(admin, r, hash, mail) {
-  const res = await sendEmail({ to: consentRecipient(r), ...mail, noTracking: true })
+  // ref_id is the request (one per registration); a failed read only leaves it out.
+  const { data: request } = await admin.from('consent_requests').select('id').eq('registration_id', r.id).maybeSingle()
+  const tags = mailTags({ kind: 'consent_request', toRole: consentRecipientRole(r), eventId: r.event_id, registrationIds: [r.id], refId: request?.id ?? null })
+  const res = await sendEmail({ to: consentRecipient(r), ...mail, noTracking: true, tags })
   if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
   const { error } = await admin.from('consent_requests').update({ emailed_at: new Date().toISOString() })
     .eq('registration_id', r.id).eq('token_hash', hash)

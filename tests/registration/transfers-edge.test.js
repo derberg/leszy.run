@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { localEnv, resetThrottle, sessionFor, EDGE_PROXY, fillThrottle } from './helpers/stack.js'
-import { lastCodeFor, messagesTo, startCapture } from './helpers/emailCapture.js'
+import { lastCodeFor, messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { attemptFor, confirmOk, consentIds, db, one, orderOf, orderOk, person, profileFor, rows, runnerEmail, setSettings } from './helpers/orders.js'
 import { dpayMode, payMock } from './helpers/dpayControl.js'
@@ -235,6 +235,11 @@ test('V-52 a forwarded link is accepted by a third address; the sender is told w
   const confirmed = await waitForMail(third, 1, bySubject(/^Jesteś na liście/))
   assert.equal(confirmed.length, 1)
   assert.equal(confirmed[0].subject, `Jesteś na liście — ${name}`)
+  const base = { app: 'leszyrun', event_id: event.eventId, ref_id: inv.transferId }
+  assert.deepEqual(tagsFor(inv.mail, inv.toEmail), { ...base, kind: 'transfer_invite', to_role: 'runner', registration_ids: a.reg.id })
+  assert.deepEqual(tagsFor(told[0], a.email), { ...base, kind: 'transfer_accepted', to_role: 'sender', registration_ids: a.reg.id })
+  assert.deepEqual(tagsFor(confirmed[0], third),
+    { ...base, kind: 'transfer_confirmation', to_role: 'runner', registration_ids: `${a.reg.id},${newReg.id}` })
   assert.equal((await messagesTo(inv.toEmail)).filter(bySubject(/^Jesteś na liście/)).length, 0, 'the invited address got nothing more')
 
   // The link is spent: another try is gone, and no e-mail goes out twice.

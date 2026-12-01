@@ -7,7 +7,7 @@ import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import postgres from 'postgres'
 import { localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack.js'
-import { lastCodeFor, messagesTo, startCapture } from './helpers/emailCapture.js'
+import { lastCodeFor, messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, makeClub } from './helpers/registrationFixtures.js'
 import { dpayMode, dpayRefunds, dpayReset, dpayTransactions, payMock, replayIpn, startDpayMock } from './helpers/dpayControl.js'
 import { competitionOf, consentIds, db, one, orderOf, orderOk, rows, runnerEmail } from './helpers/orders.js'
@@ -821,6 +821,12 @@ test('T-42 a swap of a child tells only the captain; the child in needs the guar
   assert.equal(summary.length, 1)
   assert.ok(summary[0].text.includes('Staś'))
   assert.ok(summary[0].text.includes('Janek'))
+  const captainId = (await one('teams', { id: teamId })).captain_registration_id
+  assert.deepEqual(tagsFor(summary[0], me),
+    { app: 'leszyrun', kind: 'team_swap', to_role: 'captain', event_id: event.eventId, registration_ids: captainId })
+  const signUp = (await messagesTo(me)).find((m) => m.subject !== summary[0].subject)
+  assert.deepEqual(tagsFor(signUp, me),
+    { app: 'leszyrun', kind: 'free_confirmation', to_role: 'captain', event_id: event.eventId, registration_ids: captainId })
   await sleep(300)
   assert.equal((await messagesTo(partner)).length, 1, 'the other adult hears nothing')
 })

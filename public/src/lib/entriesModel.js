@@ -1,6 +1,6 @@
 // The organizer panel's model (B3): filters, counts and the actions of one entry, over the rows
 // of list-event-registrations. Money is integer grosze.
-import { AWAITING_CONSENT, awaitingConsent, filterEntries } from '../../../supabase/functions/_shared/registration/entriesFilter.js'
+import { AWAITING_CONSENT, awaitingConsent, filterEntries, hasDeliveryIssue } from '../../../supabase/functions/_shared/registration/entriesFilter.js'
 import { pluralPl } from './plural.js'
 
 // The filter is shared with export-event-registrations, so the CSV holds the rows the panel shows.
@@ -60,6 +60,8 @@ export function entryCounts(rows, competitions) {
     // By status, so a cancelled row shown as withdraw_on_host or refund_unconfirmed still counts.
     expired: rows.filter((row) => row.status === 'expired' || row.statusKey === 'expired').length,
     cancelled: rows.filter((row) => row.status === 'cancelled').length,
+    // Rows with an open e-mail delivery issue (list-event-registrations' counts.deliveryIssues).
+    deliveryIssues: rows.filter(hasDeliveryIssue).length,
     clubIncome,
     byStatus,
     perCompetition: competitions.map(({ id, name, kind, capacity }) => ({
@@ -83,7 +85,9 @@ export function entryCounts(rows, competitions) {
  *   systemem”: an unpaid entry of a paid order, pending or expired, its whole order, until the race
  *   day), offline_note (the note of an order so marked), transfer (Plan 7, ruling 4: a confirmed
  *   adult's own row, a team member's only as captain, until the race day, after close too),
- *   refund, cancel, rename_team, squad
+ *   refund, cancel, rename_team, squad, resend_email („Wyślij ponownie”: an open delivery issue
+ *   that can be sent again), edit_email („Popraw e-mail”: an open issue whose address the organizer
+ *   may correct, on a live entry only); neither on a team row; the re-send whatever the entry's status
  */
 export function entryActions(row, {
   closed = false, payingClosed = closed, raceDay = false, isTeamRow = false, full = false, isCaptain = false,
@@ -107,8 +111,12 @@ export function entryActions(row, {
   // otherIndividualCompetition below); an event with one such competition never offers it.
   const canChange = row.status === 'confirmed' && !closed && !isTeamRow && !row.team && !row.refundPending && !surcharge
     && hasChangeTarget
+  const issues = isTeamRow ? [] : (row.deliveryIssues ?? [])
   return [
     ['edit', live && !closed && !isTeamRow],
+    ['resend_email', issues.some((i) => i.canResend)],
+    // organizer_edit_email refuses an entry that is no longer live (not_live).
+    ['edit_email', live && issues.some((i) => i.canEdit)],
     ['change_competition', canChange],
     ['surcharge_remind', Boolean(surcharge) && !isTeamRow && !payingClosed],
     ['surcharge_cancel', Boolean(surcharge) && !isTeamRow],
@@ -281,6 +289,20 @@ export function statusChips(counts) {
   ]
 }
 
+/** The „Problemy z e-mailem (N)” chip, only while some entry has an open delivery issue. */
+export function emailIssueChip(counts) {
+  const n = counts?.deliveryIssues ?? 0
+  return n > 0 ? { label: `Problemy z e-mailem (${n})` } : null
+}
+
+/**
+ * The red line of one delivery issue under the name: the server's label, and „popraw adres” when
+ * sending again would fail the same way and only a corrected address helps (spec §4).
+ */
+export function issueLineText(issue) {
+  return !issue.canResend && issue.canEdit ? `${issue.label} — popraw adres` : issue.label
+}
+
 /**
  * The ⋯ label of an action from entryActions. A team row writes to its captain; an unpaid entry's
  * cancel is „Anuluj nieopłacone zgłoszenie” (D6-16): it cancels the whole order and refunds nothing.
@@ -309,6 +331,8 @@ export function actionLabel(action, row, { isTeamRow = false, isCaptain = false 
     case 'change_competition': return 'Zmień konkurencję'
     case 'surcharge_remind': return 'Przypomnij o dopłacie'
     case 'surcharge_cancel': return 'Anuluj dopłatę'
+    case 'resend_email': return 'Wyślij ponownie'
+    case 'edit_email': return 'Popraw e-mail'
     default: throw new Error(`unknown action: ${action}`)
   }
 }

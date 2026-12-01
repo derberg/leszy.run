@@ -13,13 +13,13 @@ describe('resolveAudience (O-05)', () => {
       minor('e', 'rodzina@example.pl'), minor('f', 'Rodzina@example.pl '),
     ]
     assert.deepEqual(resolveAudience(rows, ALL), [
-      { email: 'rodzina@example.pl', registrationIds: ['a', 'b', 'c', 'd', 'e', 'f'] },
+      { email: 'rodzina@example.pl', registrationIds: ['a', 'b', 'c', 'd', 'e', 'f'], toRole: 'runner' },
     ])
   })
 
   it('a minor is reached through the guardian only, never through a stored own address', () => {
     assert.deepEqual(resolveAudience([minor('m', 'ewa@example.pl', { email: 'dziecko@example.pl' })], ALL),
-      [{ email: 'ewa@example.pl', registrationIds: ['m'] }])
+      [{ email: 'ewa@example.pl', registrationIds: ['m'], toRole: 'guardian' }])
   })
 
   it('a minor whose guardian address is gone, or an erased adult, is nobody to write to', () => {

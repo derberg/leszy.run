@@ -3,6 +3,7 @@
 // client. The transfer token never passes through here: only its SHA-256 (tokens.js) is read, and
 // nothing here logs an address.
 import { sendEmail } from '../email.js'
+import { mailTags } from '../emailTags.js'
 import { ageOn } from './ageGroups.js'
 import { warsawToday } from './dates.js'
 import { ADULT_AGE } from './person.js'
@@ -178,7 +179,7 @@ async function one(query) {
 
 /**
  * The e-mail a column of an ACCEPTED transfer stands for, built from the stored rows, so the
- * first send and the job's re-send are the same e-mail → { to, mail } or null (nobody to send to:
+ * first send and the job's re-send are the same e-mail → { to, mail, tags } or null (nobody to send to:
  * the sender deleted the account, or the row is not that kind of transfer).
  *   accepted_emailed_at      → the sender, „Pakiet przejęła <Imię Nazwisko>” (runner transfers)
  *   confirmation_emailed_at  → the recipient, „Jesteś na liście” (runner transfers)
@@ -201,14 +202,23 @@ export async function buildTransferMail(admin, transfer, column) {
   ])
   const event = eventFacts(settings)
   const recipient = { firstName: newReg.first_name, lastName: newReg.last_name }
+  const tagsOf = (kind, toRole, registrationIds) =>
+    mailTags({ kind, toRole, eventId: t.event_id, registrationIds, refId: t.id })
   if (column === 'accepted_emailed_at') {
-    return oldReg.email ? { to: oldReg.email, mail: transferAcceptedEmail({ event, senderFirstName: oldReg.first_name, recipient }) } : null
+    return oldReg.email
+      ? {
+        to: oldReg.email,
+        mail: transferAcceptedEmail({ event, senderFirstName: oldReg.first_name, recipient }),
+        tags: tagsOf('transfer_accepted', 'sender', [oldReg.id]),
+      }
+      : null
   }
   if (column === 'holder_emailed_at') {
     if (!oldReg.email) return null
     const club = settings.club_id ? await one(admin.from('clubs').select('name').eq('id', settings.club_id).maybeSingle()) : null
     return {
       to: oldReg.email,
+      tags: tagsOf('transfer_holder', 'holder', [oldReg.id]),
       // Ruling N-1: the recipient is not passed, so it cannot reach the old holder.
       mail: transferByOrganizerEmail({
         event, holderFirstName: oldReg.first_name,
@@ -220,6 +230,7 @@ export async function buildTransferMail(admin, transfer, column) {
   return newReg.email
     ? {
       to: newReg.email,
+      tags: tagsOf('transfer_confirmation', 'runner', [oldReg.id, newReg.id]),
       mail: transferConfirmationEmail({
         event: { ...event, url: eventPageUrl(settings.slug) },
         person: { firstName: newReg.first_name, ageGroupLabel: newReg.age_group_label },
@@ -236,7 +247,7 @@ export async function sendAcceptedTransferEmail(admin, transfer, column) {
   try {
     const built = await buildTransferMail(admin, transfer, column)
     if (!built) return false
-    return await sendTransferEmail(admin, transfer.id, column, built.to, built.mail)
+    return await sendTransferEmail(admin, transfer.id, column, built.to, { ...built.mail, tags: built.tags })
   } catch (err) {
     console.error(`transfer ${transfer.id}: ${column} not built:`, err?.message)
     return false
@@ -269,7 +280,7 @@ export async function resendTransferEmails(admin, { limit = 50, now = Date.now()
       if (!await claimTransferEmail(admin, t.id, column)) continue
       try {
         const built = await buildTransferMail(admin, t, column)
-        if (built && await sendTransferEmail(admin, t.id, column, built.to, built.mail, { claimed: true })) sent++
+        if (built && await sendTransferEmail(admin, t.id, column, built.to, { ...built.mail, tags: built.tags }, { claimed: true })) sent++
       } catch (err) {
         console.error(`transfer ${t.id}: ${column} re-send failed:`, err?.message)
         await transferAlert(admin, 'transfer_email_failed', t.id, column)

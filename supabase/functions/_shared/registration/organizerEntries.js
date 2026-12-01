@@ -8,6 +8,8 @@ import { dpayCommission } from './money.js'
 import { paymentStatusOf, registrationRole } from './group.js'
 import { entryMoney, entryStatusKey, pendingSurcharge, unconfirmedRefundGrosze } from './entries.js'
 import { entryOwedDetails } from './memberDetails.js'
+import { issueView } from './deliveryIssues.js'
+import { warsawDayStart } from './dates.js'
 
 const LIVE = new Set(['confirmed', 'pending_payment'])
 const ID_CHUNK = 100
@@ -104,12 +106,17 @@ const groupBy = (items, key) => {
  *                       variant, qty, amount, refunded, extraOrder, variantOrder }], in the event's order
  *                       (extra, then variant: sort_order, id; the two indexes are that order)
  *   withdrawn           the participant is withdrawn („Nie startuje”) or removed
+ *   deliveryIssues      the open e-mail delivery problems SendGrid reported about this entry
+ *                       (registration_email_issues, deliveryIssues.js issueView), newest first:
+ *                       [{ kind, toRole, outcome, reason, at, label, canResend, canEdit }], [] when
+ *                       none; never an address
  * partners are the event's: [{ id, name, count }], count = the live entries attributed to each
  * (pending_payment or confirmed, not lapsed). Organizer-only, like the rows (V-38).
  * extras are the event's extras in its order: [{ id, name, count }], count = units (qty) on live
  * entries (pending_payment or confirmed, not lapsed).
  * counts are per person (D5-32), with people's places (placesLeft) and teams' (teamPlacesLeft) apart;
  * counts.dpayFee is dpay's commission on the event so far (money.js dpayCommission), grosze;
+ * counts.deliveryIssues: the rows with at least one open delivery issue;
  * counts.offlineTotal / offlineOrders: the orders marked „opłacone poza systemem”, their totals in
  * grosze and their number, never added to the online income;
  * competitions are the visible ones (entryCounts' limit), in the event's order; a team carries
@@ -118,7 +125,7 @@ const groupBy = (items, key) => {
 export async function loadEntries(admin, settings, { guardianEmail = false, now = new Date() } = {}) {
   const eventId = settings.event_id
   const regColumns = guardianEmail ? `${REG_COLUMNS}, guardian_email` : REG_COLUMNS
-  const [regs, comps, orders, teamRows, lineRows, refundRows, participants, partnerRows, voucherRows, priceRows, attemptRows, extraRows] = await Promise.all([
+  const [regs, comps, orders, teamRows, lineRows, refundRows, participants, partnerRows, voucherRows, priceRows, attemptRows, extraRows, issueRows] = await Promise.all([
     allRows(() => admin.from('registrations').select(regColumns)
       .eq('event_id', eventId).order('created_at').order('id')),
     // In the event's own order (the wizard's), which the panel's chips follow.
@@ -143,6 +150,9 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     // The extras list (dodatki), in the event's order (the wizard's).
     allRows(() => admin.from('extras').select('id, name, sort_order')
       .eq('event_id', eventId).order('sort_order').order('id')),
+    // The open e-mail delivery problems (one per registration, kind and recipient role).
+    allRows(() => admin.rpc('registration_email_issues', { p_event: eventId })
+      .order('registration_id').order('kind').order('to_role')),
   ])
   const extraIds = extraRows.map((x) => x.id)
   const variantRows = extraIds.length
@@ -236,8 +246,15 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     dpayFee: dpayCommission({ attempts: attemptRows, refunds: refundRows }),
     offlineTotal: offline.reduce((n, o) => n + o.total, 0),
     offlineOrders: offline.length,
+    deliveryIssues: 0,
   }
   const registeredBy = await registeredByNames(admin, regs, orderOf, eventId)
+  // „Popraw e-mail” stops at 00:00 Warsaw on race day, like every other change of the entry.
+  const editOpen = !settings.event_date || now < warsawDayStart(settings.event_date)
+  const issuesOf = groupBy(issueRows, 'registration_id')
+  const deliveryIssuesOf = (r) => (issuesOf.get(r.id) ?? [])
+    .slice().sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at))
+    .map((i) => issueView(i, r, { editOpen }))
 
   const rows = regs.map((r) => {
     const order = orderOfReg(r)
@@ -306,7 +323,9 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
       extras: extrasOf(linesOf.get(r.id) ?? []),
       // The runner will not start (participants.withdrawn_at, „Nie startuje”) or was removed.
       withdrawn: participant != null && (participant.withdrawn_at != null || participant.removed_at != null),
+      deliveryIssues: deliveryIssuesOf(r),
     }
+    if (row.deliveryIssues.length) counts.deliveryIssues += 1
     row.statusKey = entryStatusKey({ ...row, refunds, participant }, now)
     if (guardianEmail) row.guardianEmail = role === 'minor' ? (r.guardian_email ?? null) : null
     return row

@@ -2,8 +2,8 @@
 
 **Administrator:** Wookiee Łukasz Górnicki, ul. Wierzbowa 2, 44-144 Nieborowice, NIP 6292248418, REGON 385416140, prowadzący serwis Leszy.run
 **Kontakt:** lukasz@leszy.run
-**Data ostatniej aktualizacji:** 2026-11-25
-**Wersja:** 1.12
+**Data ostatniej aktualizacji:** 2026-11-30
+**Wersja:** 1.13
 
 ## Rola Leszy.run
 
@@ -247,10 +247,24 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Prawa osób:** eksport (`export-my-data`) zawiera `registration_changes` zgłoszeń osoby, jej dziecka i zmian przez nią wykonanych (z nazwą i datą wydarzenia, znacznikiem `by_you`, bez identyfikatora konta i bez wartości), a zamówienia dopłat jak zamówienia z pkt 10. Zawodnik sam sprostowuje dane (art. 16) przed końcem zapisów, z wyjątkiem imienia, nazwiska i adresu e-mail, które zmienia Organizator.
 - **Środki bezpieczeństwa:** tabela z RLS i `REVOKE ALL … FROM anon, authenticated`; dostęp tylko przez funkcje z kluczem usługi; uprawnienie zawodnika ustalane po stronie serwera (jego konto, jego adres albo opiekun dziecka; inni dostają 404); Organizator może wyłączyć samodzielną zmianę konkurencji i poprawianie danych; kwoty liczone po stronie serwera w groszach, różnica zatwierdzana przez zawodnika porównywana z wyliczoną (`price_changed`); limit 10 zmian na zgłoszenie na dobę przy awarii licznika odmawiany.
 
+## 16. Doręczenie e-maili zapisów (`email_delivery_events`) i poprawianie adresu przez Organizatora
+
+- **Rola:** jak w pkt 10 i 13 — dane zgłoszeń LESZY.RUN przetwarza w imieniu Organizatora (art. 28 RODO).
+- **Cel:** pokazanie Organizatorowi w panelu zgłoszeń, że e-mail dotyczący zgłoszenia (potwierdzenie, przypomnienie o wpłacie, prośba o akceptację regulaminu, zwrot itd.) nie dotarł, aby mógł go wysłać ponownie albo poprawić błędnie wpisany adres; rozliczalność tych operacji.
+- **Podstawa prawna:** art. 6(1)(b) RODO — wykonanie umowy o udział w zawodach (informacje o zgłoszeniu muszą dotrzeć do zawodnika, opiekuna lub płacącego); art. 6(1)(f) — rozliczalność (`organizer_actions`) i ochrona przed nadużyciem (limity).
+- **Kategorie danych:** `email_delivery_events` — wynik doręczenia zgłoszony przez SendGrid (`delivered`, `bounced`, `blocked`, `dropped`), rodzaj e-maila, rola odbiorcy (zawodnik, opiekun, płacący, kapitan, posiadacz, przekazujący), identyfikatory zgłoszenia, wydarzenia, zamówienia i rzeczy, której e-mail dotyczył, czas zdarzenia, identyfikatory SendGrid oraz powód odrzucenia podany przez serwer pocztowy (do 300 znaków, adresy w nim maskowane). **Adresu e-mail nie zapisujemy** — tylko jego skrót SHA-256, porównywany z bieżącym adresem zgłoszenia. Zapisywane są tylko e-maile zapisów oznaczone przez LESZY.RUN; otwarcia i kliknięcia nie są zapisywane. Poprawienie adresu przez Organizatora zmienia adres zgłoszenia (dorosłego zapisanego przez kogoś innego albo rodzica wskazanego przez kapitana drużyny) i zapisuje w `organizer_actions` wpis `entry_email_changed` (identyfikatory i nazwa pola, bez adresu); ponowne wysłanie — wpis `email_resent` (identyfikator zgłoszenia i rodzaj e-maila).
+- **Kategorie osób:** zawodnicy, opiekunowie dzieci, osoby płacące; właściciele i administratorzy klubów (wysyłający ponownie i poprawiający adres).
+- **Odbiorcy:** Twilio / SendGrid (już podmiot przetwarzający z pkt 7 — przekazuje wynik doręczenia podpisanym webhookiem; przy poprawieniu adresu nowy adres jest usuwany z listy zablokowanych adresów SendGrid); Supabase, Inc.; Organizator — w panelu tylko rodzaj e-maila, wynik, data i powód, nigdy skrót adresu.
+- **Transfery poza EOG:** jak w pkt 1 (Supabase, SendGrid).
+- **Okres przechowywania:** 30 dni po dniu zawodów (czas warszawski), razem z danymi kontaktowymi zgłoszeń (`purge_registration_contact_data`); wcześniej przy usunięciu zgłoszenia (kaskadowo).
+- **Prawa osób:** eksport (`export-my-data`) zawiera `email_delivery`: rodzaj e-maila, wynik i czas dla e-maili wysłanych na adres zapisany w zgłoszeniu tej osoby (e-mail, który trafił do innej osoby, np. do płacącego, do osoby zaproszonej do przejęcia pakietu albo do nowego posiadacza pakietu, nie jest w jej eksporcie) i e-maili na jej bieżący adres, bez powodu, skrótu adresu i identyfikatorów SendGrid. Usunięcie konta (`delete-my-account`) usuwa wszystkie wiersze zgłoszeń, które są anonimizowane (także kopie wysłane do innych osób, np. do płacącego — zgłoszenie po anonimizacji nie wskazuje już nikogo), oraz wiersze e-maili wysłanych na jej adres (np. jako płacącej albo opiekuna).
+- **Środki bezpieczeństwa:** tabela z RLS i `REVOKE ALL … FROM anon, authenticated`; webhook przyjmuje tylko żądania z poprawnym podpisem SendGrid (ECDSA, klucz w sekretach funkcji) i znacznikiem czasu nie starszym niż 10 minut; ponowne wysłanie i poprawienie adresu tylko dla właściciela i administratora klubu, z limitem 3 na zgłoszenie (lub zamówienie) na dobę, przy awarii licznika odmawiane; poprawiony adres przechodzi tę samą walidację co formularz zapisów i nie może być adresem usuniętego konta.
+
 ## Historia zmian
 
 | Wersja | Data | Opis |
 |---|---|---|
+| 1.13 | 2026-11-30 | Dodano sekcję 16 (wynik doręczenia e-maili zapisów zgłaszany przez SendGrid: bez adresu, tylko skrót SHA-256, usuwany 30 dni po zawodach; ponowne wysłanie i poprawienie adresu przez Organizatora; eksport i usuwanie konta). |
 | 1.12 | 2026-11-25 | Dodano sekcję 15 (zmiana konkurencji przez Organizatora lub zawodnika, poprawianie danych przez zawodnika, dziennik `registration_changes` z nazwami pól bez wartości, zamówienia dopłat, `refunds.requested_by` z kontem zawodnika); retencja zamówień dopłat jak dowodów płatności. |
 | 1.11 | 2026-11-02 | Sekcja 14: partnerzy w jednej tabeli `event_partners` (zamiast `registration_partners`); partner publiczny (nazwa, logo, link) jest jawny na stronie zawodów, partner ukryty, notatki i partner przypisany do zgłoszenia pozostają wyłącznie dla Organizatora. |
 | 1.10 | 2026-11-01 | Sekcja 14: adres osoby zaproszonej usuwany przy przyjęciu przez nią zaproszenia, niezapisywany przy przekazaniu przez Organizatora, a w pozostałych przypadkach 30 dni po zawodach; dane osoby przejmującej po przekazaniu przez Organizatora nie trafiają do dotychczasowego zawodnika także na stronie zamówienia, w ponownie wysłanym potwierdzeniu i w e-mailu o zwrocie. |

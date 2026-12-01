@@ -5,6 +5,7 @@ import { checkAndIncrement } from '../_shared/throttle.js'
 import { clientIp, clubRegistrationEnabled, logOrganizerAction } from '../_shared/organizer.js'
 import { isEmailRetired, RETIRED_EMAIL_MESSAGE } from '../_shared/deletedEmails.js'
 import { sendEmail } from '../_shared/email.js'
+import { mailTags } from '../_shared/emailTags.js'
 import { isUuid, loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { ageOn } from '../_shared/registration/ageGroups.js'
 import { paymentStatusOf, registrationRole } from '../_shared/registration/group.js'
@@ -106,9 +107,9 @@ async function squadView(admin, team, settings, competition) {
 }
 
 // Best effort: the edit is committed and answered whatever happens to an e-mail. No address in a log.
-async function mail(what, to, message) {
+async function mail(what, to, message, tags) {
   try {
-    const res = await sendEmail({ to, ...message, noTracking: true })
+    const res = await sendEmail({ to, ...message, noTracking: true, tags })
     if (res && res.ok === false) console.error(`team-squad: ${what} e-mail not accepted (${res.status})`)
   } catch (err) {
     console.error(`team-squad: ${what} e-mail failed:`, err?.message)
@@ -120,7 +121,7 @@ async function mail(what, to, message) {
 // lands (settleConfirmOutcome covers every registration of the order). A swap keeping the address is
 // a correction, not a removal. A child has no address: the captain, their guardian, reads the summary,
 // and a child whose parent is not the captain is asked for at that parent's address.
-async function tellPeople(admin, { teamId, confirmed, captainEmail, captainName, person, result }) {
+async function tellPeople(admin, { teamId, eventId, captainRegistrationId, confirmed, captainEmail, captainName, person, result }) {
   const [added] = result.added
   const [removed] = result.removed
   const adult = person.role === 'adult'
@@ -128,13 +129,16 @@ async function tellPeople(admin, { teamId, confirmed, captainEmail, captainName,
   if (asked) await issueConsentRequests(admin, [added.id], { registeredBy: captainName })
   try {
     const args = await teamEmailArgs(admin, teamId)
+    const tags = (toRole, registrationIds) => mailTags({ kind: 'team_swap', toRole, eventId, registrationIds })
     if (confirmed && removed?.email && removed.email.toLowerCase() !== person.email?.toLowerCase()) {
-      await mail('removed', removed.email, squadRemovedEmail({ event: args.event, team: args.team, firstName: removed.firstName }))
+      await mail('removed', removed.email, squadRemovedEmail({ event: args.event, team: args.team, firstName: removed.firstName }),
+        tags('runner', [removed.id]))
     }
     // A child whose parent the captain named: that parent hears of it (team_squad_edit's guardianEmail).
     if (confirmed && removed?.guardianEmail) {
       await mail('removed', removed.guardianEmail,
-        squadRemovedEmail({ event: args.event, team: args.team, firstName: removed.firstName, child: true }))
+        squadRemovedEmail({ event: args.event, team: args.team, firstName: removed.firstName, child: true }),
+        tags('guardian', [removed.id]))
     }
     if (captainEmail) await mail('summary', captainEmail, squadChangedEmail({
       ...args,
@@ -142,7 +146,7 @@ async function tellPeople(admin, { teamId, confirmed, captainEmail, captainName,
       addedName: `${person.firstName} ${person.lastName}`,
       consentAsked: confirmed && adult ? person.firstName : null,
       parentAsked: confirmed && person.guardian ? person.guardian.name : null,
-    }))
+    }), tags('captain', [captainRegistrationId]))
   } catch (err) {
     console.error('team-squad: e-mails failed:', err?.message)
   }
@@ -290,6 +294,8 @@ Deno.serve(async (req) => {
         : null
       await tellPeople(admin, {
         teamId: team.id,
+        eventId: settings.event_id,
+        captainRegistrationId: team.captain_registration_id,
         confirmed: view.team.status === 'confirmed',
         captainEmail: asOrganizer ? captain.email : email,
         captainName: asOrganizer ? clubName : `${captain.first_name} ${captain.last_name}`,

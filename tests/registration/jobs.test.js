@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import postgres from 'postgres'
 import { admin, localEnv, resetThrottle, sessionFor, EDGE_PROXY, waitForRest } from './helpers/stack.js'
-import { messagesTo, startCapture } from './helpers/emailCapture.js'
+import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
 import { acceptAgreement, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { dpayMode, dpayRefunds, dpayReset, payMock, startDpayMock } from './helpers/dpayControl.js'
@@ -310,6 +310,11 @@ test('P-37 a 168 h window: no reminder 73 h before expiry, one 72 h before, none
   await sleep(300)
   assert.deepEqual(subjects(await messagesTo(email)), ['Zgłoszenie czeka na wpłatę'])
   assert.match(msgs[0].text, new RegExp(`/zamowienie/${orderId}`))
+  const regIds = (await db().from('registrations').select('id').eq('order_id', orderId)).data.map((r) => r.id).sort()
+  const tags = tagsFor(msgs[0], email)
+  assert.deepEqual({ ...tags, registration_ids: tags.registration_ids?.split(',').sort().join(',') }, {
+    app: 'leszyrun', kind: 'payment_reminder', to_role: 'buyer', event_id: event.eventId, registration_ids: regIds.join(','), order_id: orderId,
+  })
   assert.ok((await orderOf(orderId)).reminder_sent_at)
 
   const day = await pendingOrder({ event: await paidEvent(50, 24), tag: 'day' })

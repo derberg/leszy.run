@@ -28,3 +28,10 @@ export async function clearMessages() {
   await fetch(`${base}/messages`, { method: 'DELETE' })
 }
 export { clearMessages as reset }
+
+/** The tags a captured message carried for `address` ({} when none). */
+export function tagsFor(message, address) {
+  const tags = message?.tags ?? {}
+  const key = Object.keys(tags).find((k) => k.toLowerCase() === String(address).toLowerCase())
+  return key ? tags[key] : {}
+}
