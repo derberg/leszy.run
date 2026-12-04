@@ -76,7 +76,7 @@ export default function TeamLapsPanel({ category, run }) {
   const withLeg = (l) => ({ ...l, leg: legOf.get(l.id)?.leg, legMs: legOf.get(l.id)?.legMs })
   const rowsOf = (teamId) => listed
     .filter(l => l.teamId === teamId)
-    .map(l => ({ ...l, leg: legOf.get(l.id)?.leg, legMs: legOf.get(l.id)?.legMs }))
+    .map(withLeg)
     .sort((a, b) => new Date(a.closedAt) - new Date(b.closedAt))
   const act = {
     setRunner: (lap, participantId) => update.mutate({ id: lap.id, participantId }),
@@ -153,7 +153,8 @@ export default function TeamLapsPanel({ category, run }) {
             <div className="px-2 pb-2 text-xs">
               {pending.map(l => (
                 <LapRow key={l.id} lap={withLeg(l)} team={teamLabel(l.teamId)} reason={decisionReason(l, missed)}
-                  members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)} decide />
+                  members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)}
+                  maybeMissed={decisionReason(l, missed) !== 'long' && maybeMissed(l)} decide />
               ))}
             </div>
           </div>
