@@ -71,3 +71,14 @@ test('lapStream lists every team together, the newest lap first', async () => {
   assert.deepEqual(lapStream(laps).map(l => l.id), ['b', 'c', 'a'])
   assert.deepEqual(laps.map(l => l.id), ['a', 'b', 'c'], 'the input is not reordered')
 })
+
+test('decisionReason names why a lap waits in „Do decyzji”', async () => {
+  const { decisionReason } = await import('./teamLapReview.js')
+  const flagged = new Set(['c'])
+  assert.equal(decisionReason(lap('k', null, { status: 'candidate' }), flagged), 'candidate')
+  assert.equal(decisionReason(lap('n', 10 * min, { participantId: null }), flagged), 'no_runner')
+  assert.equal(decisionReason(lap('c', 30 * min), flagged), 'long')
+  // A long lap with no runner: picking the runner is the first thing to do.
+  assert.equal(decisionReason(lap('c', 30 * min, { participantId: null }), flagged), 'no_runner')
+  assert.equal(decisionReason(lap('a', 10 * min), flagged), null)
+})
