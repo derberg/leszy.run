@@ -37,6 +37,9 @@ const OFFICE_DAY = warsawDay(29)
 const OPENS_ON = warsawDay(-30)
 const CLOSES_ON = warsawDay(27)
 const EVENT_YEAR = Number(EVENT_DATE.slice(0, 4))
+// The publish button's „zapisy od D.MM”, formatted as Publikacja.jsx does.
+const OPENS_LABEL = new Intl.DateTimeFormat('pl-PL', { timeZone: 'Europe/Warsaw', day: 'numeric', month: 'numeric' })
+  .format(new Date(`${OPENS_ON}T12:00:00Z`))
 
 const GPX = readFileSync(new URL('../fixtures/gpx/loop-9km.gpx', import.meta.url))
 const GPX_HILLS = readFileSync(new URL('../fixtures/gpx/loop-9km-hills.gpx', import.meta.url))
@@ -389,7 +392,7 @@ test('W-25 owner creates an event, fills every step, reloads, previews as a runn
   await expect(page.getByTestId('registration-submit')).toBeDisabled()
   await page.getByRole('link', { name: 'Wróć do edycji' }).click()
 
-  await page.getByRole('button', { name: 'Opublikuj · zapisy od 1.11' }).click()
+  await page.getByRole('button', { name: `Opublikuj · zapisy od ${OPENS_LABEL}` }).click()
   await expect(page.getByTestId('published')).toContainText('OPUBLIKOWANE')
   await expect.poll(async () => (await settingsOf(eventId)).state, { timeout: 15_000 }).toBe('published')
 
