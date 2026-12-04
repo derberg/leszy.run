@@ -149,6 +149,26 @@ const SYNC_TABLES = [
 // How often dirty rows are pushed to Supabase.
 export const SYNC_INTERVAL_MS = 3_000
 
+// The longest a single request to Supabase may take. Without it a request over
+// a hotspot that silently drops packets waits for Node's 300 s default, and as
+// each push waits for the previous one, no result reached Supabase meanwhile.
+// A request that times out leaves its rows dirty; the next push sends them.
+export const REQUEST_TIMEOUT_MS = 20_000
+
+/**
+ * A fetch that gives up after `ms`, keeping any signal the caller passed.
+ * @param {typeof fetch} fetchImpl
+ * @param {number} ms
+ * @returns {typeof fetch}
+ */
+export function fetchWithTimeout(fetchImpl, ms) {
+  return (input, init = {}) => {
+    const timeout = AbortSignal.timeout(ms)
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout
+    return fetchImpl(input, { ...init, signal })
+  }
+}
+
 export function initSupabaseSync(db) {
   const url = process.env.SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -158,7 +178,7 @@ export function initSupabaseSync(db) {
     return
   }
 
-  supabase = createClient(url, key)
+  supabase = createClient(url, key, { global: { fetch: fetchWithTimeout(globalThis.fetch, REQUEST_TIMEOUT_MS) } })
   console.log(`[Sync] Supabase sync enabled, pushing every ${SYNC_INTERVAL_MS / 1000}s`)
 
   subscribeRealtime(db)
