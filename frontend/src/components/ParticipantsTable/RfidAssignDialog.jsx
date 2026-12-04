@@ -41,21 +41,23 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, onAssi
   }, [])
 
   const isTaken = (epc) => !!takenEpcs?.has(epc.trim().toUpperCase())
-  const hiddenCount = [...tags.keys()].filter(isTaken).length
-  const sortedTags = [...tags.entries()]
-    .filter(([epc]) => !isTaken(epc))
+  const allTags = [...tags.entries()]
     .map(([epc, data]) => ({ epc, ...data, isRecent: Date.now() - data.lastSeen < RECENT_TTL }))
     .sort((a, b) => b.peakRssi - a.peakRssi)
-    .slice(0, MAX_TAGS)
+  const hiddenCount = allTags.filter(t => isTaken(t.epc)).length
+  const sortedTags = allTags.filter(t => !isTaken(t.epc)).slice(0, MAX_TAGS)
 
-  // The top recent tag is "dominant" if it's significantly stronger than the rest
-  const recentTags = sortedTags.filter(t => t.isRecent)
-  const dominantEpc = recentTags.length >= 1
+  // The top recent tag is "dominant" if it's significantly stronger than the rest. Judged over
+  // every tag, held ones included: a held chip at the antenna must not make a free chip lying
+  // on the desk look dominant and get locked in its place.
+  const recentTags = allTags.filter(t => t.isRecent)
+  const strongestEpc = recentTags.length >= 1
     && (recentTags.length === 1 || recentTags[0].lastRssi - recentTags[1].lastRssi > DOMINANT_RSSI_GAP)
     ? recentTags[0].epc
     : null
+  const heldAtAntenna = strongestEpc && isTaken(strongestEpc) ? strongestEpc : null
+  const dominantEpc = strongestEpc && !heldAtAntenna ? strongestEpc : null
   const [lockedEpc, setLockedEpc] = useState(null)
-  const [showAmbient, setShowAmbient] = useState(false)
 
   // Auto-lock when a dominant tag is detected
   useEffect(() => {
@@ -64,6 +66,14 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, onAssi
       setSelected(dominantEpc)
     }
   }, [dominantEpc, lockedEpc])
+
+  // A tag that became held while the dialog was open (a sync pull, another tab) is dropped.
+  const lockedTaken = !!lockedEpc && isTaken(lockedEpc)
+  const selectedTaken = !!selected && isTaken(selected)
+  useEffect(() => {
+    if (lockedTaken) setLockedEpc(null)
+    if (selectedTaken) setSelected(null)
+  }, [lockedTaken, selectedTaken])
 
   const handleAssign = async (epc) => {
     setError(null)
@@ -94,6 +104,12 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, onAssi
             <Wifi size={14} className="animate-pulse text-apex-yellow" />
             Przytrzymaj chip przy antenie — najsilniejszy sygnał pojawi się na górze
           </div>
+
+          {heldAtAntenna && (
+            <div className="border border-apex-red/60 bg-apex-red/10 px-3 py-2 mb-2 text-sm">
+              Ten chip jest już przypisany: <span className="font-mono">{heldAtAntenna}</span>
+            </div>
+          )}
 
           {hiddenCount > 0 && (
             <div className="text-xs text-apex-muted mb-2">Ukryte przypisane chipy: {hiddenCount}</div>
