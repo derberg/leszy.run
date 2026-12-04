@@ -24,3 +24,15 @@ export function passesByRunner(passes) {
   }
   return map
 }
+
+/**
+ * The passes to show: an `online: false` answer carries none, so keep the last online answer's.
+ * prev: { passes } from before; body: the endpoint's { data, online } (or undefined while loading).
+ * @returns {{ passes: object[], offline: boolean }} offline only when there are passes to label.
+ */
+export function keepLastOnline(prev, body) {
+  const before = prev?.passes ?? []
+  if (!body) return { passes: before, offline: false }
+  if (body.online === false) return { passes: before, offline: before.length > 0 }
+  return { passes: body.data ?? [], offline: false }
+}

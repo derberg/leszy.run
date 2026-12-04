@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { computeTeamResults, formatTeamMs } from '@leszyrun/ui/teamResults'
 import { api } from '../../lib/api.js'
@@ -11,7 +11,7 @@ import { Tooltip } from '../ui/tooltip.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx'
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { streamWithPasses, passesByRunner } from '../../lib/manualPasses.js'
+import { streamWithPasses, passesByRunner, keepLastOnline } from '../../lib/manualPasses.js'
 import { sameLapNeighbours, needsDecision, decisionReason, possiblyMissedLaps, shownLaps, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
 
 // Relay in any order: the teams' laps live, and the operator's corrections (add a lap the
@@ -38,8 +38,9 @@ export default function TeamLapsPanel({ category, run }) {
     refetchInterval: 5000,
     placeholderData: keepPreviousData,
   })
-  const passes = passBody?.data ?? []
-  const passesOffline = passBody?.online === false && passes.length > 0
+  // An offline answer carries no passes: keep the last online answer's and say so.
+  const lastPasses = useRef({ passes: [] })
+  const { passes, offline: passesOffline } = (lastPasses.current = keepLastOnline(lastPasses.current, passBody))
   const passesOf = passesByRunner(passes)
   // The same names as the participants table: a host team's from host_teams, a registration
   // team's read from Supabase (never stored on the host); none → the squad's surnames.
@@ -308,13 +309,14 @@ const STATE_CLASS = {
 function LapList({ rows, members, passesOf, byRunner, act, sameLap, maybeMissed }) {
   if (!byRunner && !rows.length) return <div className="text-apex-muted">—</div>
   if (!byRunner) return <div className="divide-y divide-apex-border">{rows.map(l => <LapRow key={l.id} lap={l} members={members} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />)}</div>
-  const groups = [...members.map(p => [p.id, fullName(p)]), [null, 'bez biegacza']]
+  const groups = [...members.map(p => [p.id, fullName(p)]), [null, 'bez biegacza']].filter(([id]) =>
+    rows.some(l => (l.participantId ?? null) === id) || (id !== null && (passesOf.get(id) ?? []).length > 0))
+  if (!groups.length) return <div className="text-apex-muted">—</div>
   return (
     <div className="space-y-2">
       {groups.map(([id, label]) => {
         const mine = rows.filter(l => (l.participantId ?? null) === id)
         const manual = id === null ? [] : (passesOf.get(id) ?? [])
-        if (!mine.length && !manual.length) return null
         return (
           <div key={id ?? 'none'}>
             <div className="text-[11px] font-bold uppercase tracking-wider text-apex-muted">

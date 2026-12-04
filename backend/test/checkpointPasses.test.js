@@ -7,11 +7,11 @@ import { teamLapsRoutes } from '../src/routes/teamLaps.js'
 const mk = (n, o = 0) => Array.from({ length: n }, (_, i) => ({ id: `r${o + i}`, checkpoint_id: 'c1', bib_number: 1, observed_at: '2026-12-04T10:00:00Z' }))
 
 function fakePages(pages) {
-  const calls = { gte: [], range: [], from: [], in: [] }
+  const calls = { gte: [], range: [], from: [], in: [], order: [] }
   let n = 0
   const q = {
     select() { return q }, in(k, v) { calls.in.push([k, v]); return q },
-    gte(k, v) { calls.gte.push([k, v]); return q }, order() { return q },
+    gte(k, v) { calls.gte.push([k, v]); return q }, order(c) { calls.order.push(c); return q },
     range(a, b) { calls.range.push([a, b]); return Promise.resolve(pages[n++]) },
   }
   return { calls, from(t) { calls.from.push(t); return q } }
@@ -25,6 +25,7 @@ test('reads passes of the given checkpoints since the gun, paged', async () => {
   assert.deepEqual(sb.calls.gte, [['observed_at', '2026-12-04T09:00:00Z'], ['observed_at', '2026-12-04T09:00:00Z']])
   assert.deepEqual(sb.calls.range, [[0, 999], [1000, 1999]])
   assert.deepEqual(sb.calls.from, ['checkpoint_passes', 'checkpoint_passes'])
+  assert.deepEqual(sb.calls.order.slice(0, 2), ['observed_at', 'id'])
 })
 
 test('offline, error or timeout give online false', async () => {
@@ -46,12 +47,14 @@ test('no checkpoints makes no call', async () => {
   assert.deepEqual(await fetchCheckpointPasses(null, { checkpointIds: [], since: 'x' }), { online: false, rows: [] })
 })
 
-test('an unknown bib keeps participantId null', () => {
+test('attachRunners: own category kept, another category dropped, unknown bib kept with null', () => {
   const rows = [
     { id: 'a', checkpoint_id: 'c1', bib_number: 7, observed_at: 't1' },
     { id: 'b', checkpoint_id: 'c1', bib_number: 99, observed_at: 't2' },
+    { id: 'c', checkpoint_id: 'c1', bib_number: 8, observed_at: 't3' },
   ]
-  assert.deepEqual(attachRunners(rows, [{ id: 'p7', bibNumber: 7 }]), [
+  const ps = [{ id: 'p7', bibNumber: 7, categoryId: 'cat' }, { id: 'p8', bibNumber: 8, categoryId: 'other' }]
+  assert.deepEqual(attachRunners(rows, ps, 'cat'), [
     { id: 'a', checkpointId: 'c1', bibNumber: 7, participantId: 'p7', observedAt: 't1' },
     { id: 'b', checkpointId: 'c1', bibNumber: 99, participantId: null, observedAt: 't2' },
   ])

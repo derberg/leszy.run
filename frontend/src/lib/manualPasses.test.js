@@ -1,7 +1,7 @@
 // Run: node --test frontend/src/lib/manualPasses.test.js
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { streamWithPasses, passesByRunner } from './manualPasses.js'
+import { streamWithPasses, passesByRunner, keepLastOnline } from './manualPasses.js'
 
 const lap = (id, closedAt) => ({ id, closedAt })
 const pass = (id, observedAt, participantId = 'p1', bibNumber = 7) => ({ id, observedAt, participantId, bibNumber })
@@ -35,4 +35,19 @@ test('passesByRunner groups and orders oldest first', () => {
   ])
   assert.deepEqual(m.get('p1').map(p => p.id), ['a', 'b'])
   assert.deepEqual(m.get(null).map(p => p.id), ['c'])
+})
+
+test('keepLastOnline keeps the last online passes through an offline answer', () => {
+  const a = pass('a', '2026-12-04T10:00:00.000Z')
+  const on = keepLastOnline(undefined, { data: [a], online: true })
+  assert.deepEqual(on, { passes: [a], offline: false })
+  const off = keepLastOnline(on, { data: [], online: false })
+  assert.deepEqual(off, { passes: [a], offline: true })
+  assert.deepEqual(keepLastOnline(off, { data: [a, pass('b', '2026-12-04T10:01:00.000Z')], online: true }).offline, false)
+})
+
+test('keepLastOnline: offline with nothing to show is not labelled; online empty clears', () => {
+  assert.deepEqual(keepLastOnline(undefined, { data: [], online: false }), { passes: [], offline: false })
+  const a = pass('a', '2026-12-04T10:00:00.000Z')
+  assert.deepEqual(keepLastOnline({ passes: [a] }, { data: [], online: true }), { passes: [], offline: false })
 })

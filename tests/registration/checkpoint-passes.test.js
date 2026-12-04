@@ -1,11 +1,11 @@
 // checkpoint_passes: a checkpoint with record_every_pass keeps every volunteer entry (a relay gate
 // sees the same bib many times) in a table of its own; an ordinary checkpoint is unchanged.
-// Scenarios CP-1…CP-4 in docs/registration/scenario-matrix.md. LOCAL stack only.
+// Scenarios CP-1…CP-5 in docs/registration/scenario-matrix.md. LOCAL stack only.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { admin, localEnv } from './helpers/stack.js'
+import { admin, localEnv, authenticatedClient } from './helpers/stack.js'
 
 const ok = (r) => { assert.equal(r.error, null, r.error?.message); return r.data }
 const PIN = '1357924680'
@@ -75,10 +75,23 @@ test('CP-3 an ordinary checkpoint still refuses a second entry', async () => {
 test('CP-4 anon and authenticated cannot read or write checkpoint_passes', async () => {
   const { url, anonKey } = localEnv()
   const anon = createClient(url, anonKey, { auth: { persistSession: false } })
-  const read = await anon.from('checkpoint_passes').select('id').limit(1)
-  assert.ok(read.error || read.data.length === 0)
-  const ins = await anon.from('checkpoint_passes').insert({ checkpoint_id: everyId, bib_number: 5, observed_at: new Date().toISOString() })
-  assert.ok(ins.error, 'insert refused')
+  for (const [who, client] of [['anon', anon], ['authenticated', authenticatedClient()]]) {
+    const read = await client.from('checkpoint_passes').select('id').limit(1)
+    assert.ok(read.error || read.data.length === 0, `${who} read refused or empty`)
+    const ins = await client.from('checkpoint_passes').insert({ checkpoint_id: everyId, bib_number: 5, observed_at: new Date().toISOString() })
+    assert.ok(ins.error, `${who} insert refused`)
+  }
+  assert.equal((await passes(everyId, 5)).length, 0)
+})
+
+test('CP-5 an rfid entry at an every-pass checkpoint still goes to checkpoint_observations', async () => {
+  const o = obs(11, { source: 'rfid' })
+  const r = await write(everyId, o)
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.body.data, [{ id: o.id }])
+  assert.equal((await passes(everyId, 11)).length, 0)
+  const { count } = await admin().from('checkpoint_observations').select('id', { count: 'exact', head: true }).eq('checkpoint_id', everyId).eq('bib_number', 11)
+  assert.equal(count, 1)
 })
 
 test('an invalid bib or observed_at at an every-pass checkpoint is 400 invalid_observation', async () => {

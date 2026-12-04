@@ -46,9 +46,9 @@ export async function teamLapsRoutes(fastify) {
     const checkpointIds = everyPassCheckpointIds(cps, run.categoryId)
     if (!checkpointIds.length) return { data: [], online: true }
     const { online, rows } = await fetchCheckpointPasses(getSupabase(), { checkpointIds, since: new Date(run.startedAt).toISOString() })
-    const runners = await db.select({ id: participants.id, bibNumber: participants.bibNumber }).from(participants)
-      .where(and(eq(participants.categoryId, run.categoryId), isNull(participants.removedAt)))
-    return { data: attachRunners(rows, runners), online }
+    const runners = await db.select({ id: participants.id, bibNumber: participants.bibNumber, categoryId: participants.categoryId }).from(participants)
+      .where(and(eq(participants.eventId, run.category.eventId), isNull(participants.removedAt)))
+    return { data: attachRunners(rows, runners, run.categoryId), online }
   })
 
   fastify.post('/races/:raceRunId/team-laps', async (req, reply) => {

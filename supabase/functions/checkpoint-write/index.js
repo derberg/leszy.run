@@ -9,10 +9,14 @@
 // checkpoint-roster. Body: { action, checkpoint_id, pin, ... }
 //   verify    → 200 { data: { ok: true } }            (volunteer PIN screen)
 //   observe   → 200 { data: [{ id }] } saved, { data: [] } dropped by the
-//               rfid-over-manual trigger, 409 { code: '23505' } already there.
-//               At a checkpoint with record_every_pass the entry goes to
-//               checkpoint_passes instead (the same bib many times, a relay
-//               gate): always 200 { data: [{ id }] }, a re-sent id included.
+//               trigger (the bib's slot is taken: any second entry of a bib,
+//               a re-sent one included, unless rfid replaces manual),
+//               409 { code: '23505' } for a re-sent id the trigger let through.
+//               Every-pass path: at a checkpoint with record_every_pass a
+//               source 'manual' entry (the default) goes to checkpoint_passes
+//               instead (the same bib many times, a relay gate): always
+//               200 { data: [{ id }] }, a re-sent id included. An 'rfid'
+//               entry there still goes to checkpoint_observations as usual.
 //   heartbeat → 200 { data: null }
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
@@ -105,7 +109,7 @@ Deno.serve(async (req) => {
   const parsed = observationRow(checkpointId, body.observation)
   if (parsed.error) return json({ error: parsed.error, code: 'invalid_observation' }, 400, req)
 
-  if (checkpoint.record_every_pass) {
+  if (checkpoint.record_every_pass && parsed.row.source === 'manual') {
     const id = parsed.row.id ?? crypto.randomUUID()
     const { error: passErr } = await admin.from('checkpoint_passes').insert({
       id,
