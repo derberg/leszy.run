@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { shapeMyResults } from '../../../supabase/functions/_shared/myResults.js'
+import { exactEmailRows, shapeMyResults } from '../../../supabase/functions/_shared/myResults.js'
 
 const ME = 'me'
 const base = () => ({
@@ -54,4 +54,10 @@ test('events sorted newest first, null date last', () => {
     participants: [part(), part({ id: 'p2', event_id: 'e2', category_id: 'c2' }), part({ id: 'p3', event_id: 'e3', category_id: 'c3' })],
   })
   assert.deepEqual(r.map((e) => e.slug), ['new', 'old', 'none'])
+})
+
+test('exactEmailRows keeps only an exact address, so an ilike `*` wildcard matches nobody else', () => {
+  const rows = [{ id: 1, email: ' A*C@X.pl ' }, { id: 2, email: 'abc@x.pl' }, { id: 3, email: 'a*c@x.pl' }, { id: 4, email: null }]
+  assert.deepEqual(exactEmailRows(rows, 'a*c@x.pl').map((r) => r.id), [1, 3])
+  assert.deepEqual(exactEmailRows(rows, ''), [])
 })

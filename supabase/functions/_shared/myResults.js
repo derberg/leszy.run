@@ -33,3 +33,11 @@ export function shapeMyResults({ participants, events, categories, runs, regs, u
     return a.eventDate < b.eventDate ? 1 : -1
   })
 }
+
+// PostgREST's ilike treats `*` as a wildcard too, which the LIKE escaping does not cover, so the
+// rows an ilike read returns are narrowed here: this exact comparison is the authority.
+export function exactEmailRows(rows, email) {
+  const want = String(email ?? '').trim().toLowerCase()
+  if (!want) return []
+  return rows.filter((r) => String(r.email ?? '').trim().toLowerCase() === want)
+}

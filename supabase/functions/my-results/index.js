@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { getSession } from '../_shared/session.js'
 import { allRows } from '../_shared/registration/allRows.js'
-import { shapeMyResults } from '../_shared/myResults.js'
+import { exactEmailRows, shapeMyResults } from '../_shared/myResults.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -20,7 +20,7 @@ const chunks = (ids) => {
 // An address as an ILIKE pattern that matches only itself (case-insensitive).
 const likeEscape = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`)
 
-const PARTICIPANT_COLUMNS = 'id, event_id, category_id, first_name, last_name, registration_id, removed_at, deleted_at'
+const PARTICIPANT_COLUMNS = 'id, event_id, category_id, first_name, last_name, registration_id, removed_at, deleted_at, email'
 
 // POST {} → 200 { data: [{ eventId, slug, eventName, eventDate, entries: [{ participantId,
 //   categoryId, firstName, lastName, label: 'self' | 'child' | 'imported' }] }] }
@@ -54,8 +54,9 @@ Deno.serve(async (req) => {
         .in('registration_id', ids).order('id')))
     }
     if (session.email) {
-      participants.push(...await allRows(() => admin.from('participants').select(PARTICIPANT_COLUMNS)
-        .ilike('email', likeEscape(session.email)).is('registration_id', null).order('id')))
+      const byAddress = await allRows(() => admin.from('participants').select(PARTICIPANT_COLUMNS)
+        .ilike('email', likeEscape(session.email)).is('registration_id', null).order('id'))
+      participants.push(...exactEmailRows(byAddress, session.email))
     }
     const unique = [...new Map(participants.map((p) => [p.id, p])).values()]
 
