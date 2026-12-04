@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import { api } from '../../lib/api.js'
 import { useWsEvent } from '../../lib/ws.js'
 import { Button } from '../ui/button.jsx'
-import { Wifi, Signal } from 'lucide-react'
+import { Wifi, Signal, Check, AlertTriangle } from 'lucide-react'
+import { tagMatch } from '../../lib/rfidAssign.js'
 
 const RECENT_TTL = 5000
 const MAX_TAGS = 8
@@ -10,12 +11,32 @@ const DOMINANT_RSSI_GAP = 800  // cdBm gap to consider a tag "dominant" (8 dBm)
 
 // `takenEpcs`: upper-cased tags already held in the event (takenTags in lib/batons.js). They are
 // hidden from the list and never auto-locked, so only free chips near the antenna show.
-export default function RfidAssignDialog({ participant, label, takenEpcs, onAssign, onClose }) {
+// `currentEpc`: the tag the runner (or baton) holds now; the dialog says whether the chip at the
+// antenna is that one. `holders`: upper-cased tag → who holds it, to name the owner of a held chip.
+// `onAssignNext` + `nextLabel`: „Zapisz i dalej” saves and the parent opens the dialog for the
+// next runner; with the runner's own chip („Dalej”) or no chip („Pomiń”) it only moves on.
+export default function RfidAssignDialog({ participant, label, takenEpcs, currentEpc = null, holders, onAssign, onAssignNext, nextLabel, onClose }) {
   const [tags, setTags] = useState(new Map())
   const [selected, setSelected] = useState(null)
   const [error, setError] = useState(null)
   const tagsRef = useRef(tags)
   tagsRef.current = tags
+  const [lockedEpc, setLockedEpc] = useState(null)
+
+  // Moving to the next runner keeps the scan running and starts the list afresh. A layout
+  // effect, so no frame shows the next runner with the previous chip still selected.
+  const targetKey = participant?.id ?? label
+  const firstTarget = useRef(targetKey)
+  useLayoutEffect(() => {
+    if (firstTarget.current === targetKey) return
+    firstTarget.current = targetKey
+    const fresh = new Map()
+    tagsRef.current = fresh
+    setTags(fresh)
+    setLockedEpc(null)
+    setSelected(null)
+    setError(null)
+  }, [targetKey])
 
   useEffect(() => {
     api.participants.startScan()
@@ -57,7 +78,8 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, onAssi
     : null
   const heldAtAntenna = strongestEpc && isTaken(strongestEpc) ? strongestEpc : null
   const dominantEpc = strongestEpc && !heldAtAntenna ? strongestEpc : null
-  const [lockedEpc, setLockedEpc] = useState(null)
+  const match = tagMatch(currentEpc, selected)
+  const [busy, setBusy] = useState(false)
 
   // Auto-lock when a dominant tag is detected
   useEffect(() => {
@@ -77,10 +99,25 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, onAssi
 
   const handleAssign = async (epc) => {
     setError(null)
+    setBusy(true)
     try {
       await onAssign(epc)
     } catch (err) {
       setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleAssignNext = async (epc) => {
+    setError(null)
+    setBusy(true)
+    try {
+      await onAssignNext(!epc || tagMatch(currentEpc, epc) === 'same' ? null : epc)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -97,6 +134,9 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, onAssi
           <p className="text-sm text-apex-muted mt-0.5">
             {label ?? `#${participant.bibNumber} ${participant.firstName} ${participant.lastName}`}
           </p>
+          <p className="text-xs text-apex-muted mt-1">
+            Obecny chip: {currentEpc ? <span className="font-mono text-apex-text">{currentEpc}</span> : 'brak'}
+          </p>
         </div>
 
         <div className="px-5 py-4">
@@ -108,6 +148,18 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, onAssi
           {heldAtAntenna && (
             <div className="border border-apex-red/60 bg-apex-red/10 px-3 py-2 mb-2 text-sm">
               Ten chip jest już przypisany: <span className="font-mono">{heldAtAntenna}</span>
+              {holders?.get(heldAtAntenna.trim().toUpperCase()) && <> — {holders.get(heldAtAntenna.trim().toUpperCase())}</>}
+            </div>
+          )}
+
+          {match === 'same' && (
+            <div className="flex items-center gap-2 border border-green-700 bg-green-950/30 px-3 py-2 mb-2 text-sm">
+              <Check size={14} className="text-green-400 shrink-0" /> Zgadza się z obecnym chipem
+            </div>
+          )}
+          {match === 'different' && (
+            <div className="flex items-center gap-2 border border-apex-yellow/60 bg-apex-yellow/10 px-3 py-2 mb-2 text-sm">
+              <AlertTriangle size={14} className="text-apex-yellow shrink-0" /> Inny niż obecny chip — zapis go zastąpi
             </div>
           )}
 
@@ -198,14 +250,21 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, onAssi
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-apex-border px-5 py-4">
-          <Button variant="outline" onClick={onClose}>Anuluj</Button>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-apex-border px-5 py-4">
+          <Button variant="outline" className="whitespace-nowrap" disabled={busy} onClick={onClose}>Anuluj</Button>
           <Button
-            disabled={!selected}
+            variant={onAssignNext ? 'outline' : undefined}
+            className="whitespace-nowrap"
+            disabled={!selected || busy || match === 'same'}
             onClick={() => handleAssign(selected)}
           >
             Przypisz „{selected?.slice(0, 10)}{selected?.length > 10 ? '…' : ''}"
           </Button>
+          {onAssignNext && (
+            <Button className="whitespace-nowrap" disabled={busy} onClick={() => handleAssignNext(selected)}>
+              {busy ? 'Zapisywanie…' : !selected ? 'Pomiń' : match === 'same' ? 'Dalej' : 'Zapisz i dalej'}{!busy && nextLabel ? ` → ${nextLabel}` : ''}
+            </Button>
+          )}
         </div>
       </div>
     </div>

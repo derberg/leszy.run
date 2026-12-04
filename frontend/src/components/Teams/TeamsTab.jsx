@@ -265,6 +265,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
         <RfidAssignDialog
           label={target.label}
           takenEpcs={takenTags(participants, batons, batonOf[target.teamId])}
+          currentEpc={batonOf[target.teamId] ?? null}
           onAssign={(epc) => assignBaton.mutateAsync({ teamId: target.teamId, epc })}
           onClose={() => setTarget(null)}
         />
