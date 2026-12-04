@@ -11,7 +11,7 @@ import { Tooltip } from '../ui/tooltip.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx'
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { streamWithPasses, passesByRunner, keepLastOnline } from '../../lib/manualPasses.js'
+import { pairLapsWithPasses, passesByRunner, keepLastOnline } from '../../lib/manualPasses.js'
 import { sameLapNeighbours, needsDecision, decisionReason, possiblyMissedLaps, shownLaps, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
 
 // Relay in any order: the teams' laps live, and the operator's corrections (add a lap the
@@ -41,6 +41,10 @@ export default function TeamLapsPanel({ category, run }) {
   // An offline answer carries no passes: keep the last online answer's and say so.
   const lastPasses = useRef({ passes: [] })
   const { passes, offline: passesOffline } = (lastPasses.current = keepLastOnline(lastPasses.current, passBody))
+  // The „Wolontariusz” column applies when an every-pass checkpoint covers this category.
+  const lastEnabled = useRef(false)
+  if (passBody && typeof passBody.enabled === 'boolean') lastEnabled.current = passBody.enabled
+  const volunteerOn = lastEnabled.current
   const passesOf = passesByRunner(passes)
   // The same names as the participants table: a host team's from host_teams, a registration
   // team's read from Supabase (never stored on the host); none → the squad's surnames.
@@ -140,6 +144,7 @@ export default function TeamLapsPanel({ category, run }) {
     const p = passParticipant(pass)
     return p ? fullName(p) : `#${pass.bibNumber}`
   }
+  const teamOf = (participantId) => results.find(r => r.participantId === participantId)?.participant?.teamId ?? null
   const toggle = (id) => setOpen(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   return (
@@ -147,7 +152,7 @@ export default function TeamLapsPanel({ category, run }) {
       <CardHeader className="py-2.5">
         <CardTitle className="text-sm flex flex-wrap items-center justify-between gap-2">
           <span className="truncate">{category.name} · okrążenia drużyn</span>
-          {passesOffline && <span className="text-[10px] font-normal text-apex-muted whitespace-nowrap">ręczne: brak połączenia</span>}
+          {passesOffline && <span className="text-[10px] font-normal text-apex-muted whitespace-nowrap">wolontariusz: brak połączenia</span>}
           <span className="flex flex-wrap items-center gap-1.5">
             {removedCount > 0 && (
               <Tip text={TIPS.removedButton}><span><Button variant="outline" size="sm" className={cn('whitespace-nowrap', showRemoved && 'border-apex-yellow text-apex-yellow')}
@@ -237,10 +242,23 @@ export default function TeamLapsPanel({ category, run }) {
         </table>
         {view === 'stream' && (
           <div className="border-t border-apex-border px-2 py-1 text-xs divide-y divide-apex-border">
+            {volunteerOn && (
+              <div className="py-1 flex items-center gap-x-2 text-[10px] font-bold uppercase tracking-wider text-apex-muted whitespace-nowrap">
+                <span className="w-36 shrink-0">Drużyna</span>
+                <span className="w-12 shrink-0">Okr.</span>
+                <span className="w-20 shrink-0">Antena</span>
+                <span className="w-24 shrink-0">Wolontariusz</span>
+                <span>Zawodnik</span>
+              </div>
+            )}
             {listed.length === 0 && passes.length === 0 && <div className="py-2 text-xs text-apex-muted">—</div>}
-            {streamWithPasses(listed, passes).map(r => r.kind === 'pass'
-              ? <ManualPassRow key={`pass-${r.pass.id}`} pass={r.pass} team={passTeam(r.pass)} runner={passRunner(r.pass)} />
-              : <LapRow key={r.lap.id} lap={withLeg(r.lap)} team={teamLabel(r.lap.teamId)} members={membersOf(r.lap.teamId)} act={act} sameLap={sameLap(r.lap)} maybeMissed={maybeMissed(r.lap)} />)}
+            {volunteerOn
+              ? pairLapsWithPasses(listed, passes, { teamOf }).map(r => r.lap
+                ? <LapRow key={r.key} lap={withLeg(r.lap)} team={teamLabel(r.lap.teamId)} members={membersOf(r.lap.teamId)} act={act}
+                  sameLap={sameLap(r.lap)} maybeMissed={maybeMissed(r.lap)}
+                  volunteer={{ pass: r.pass, flag: r.flag, runner: r.pass ? passRunner(r.pass) : null }} />
+                : <ManualPassRow key={r.key} pass={r.pass} team={r.teamId ? teamLabel(r.teamId) : null} runner={passRunner(r.pass)} />)
+              : listed.map(l => <LapRow key={l.id} lap={withLeg(l)} team={teamLabel(l.teamId)} members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />)}
           </div>
         )}
       </CardContent>
@@ -320,7 +338,7 @@ function LapList({ rows, members, passesOf, byRunner, act, sameLap, maybeMissed 
         return (
           <div key={id ?? 'none'}>
             <div className="text-[11px] font-bold uppercase tracking-wider text-apex-muted">
-              {label} · {mine.filter(l => !l.deletedAt && l.status === 'counted').length} okr.{manual.length > 0 && ` · ${manual.length} ręcznie`}
+              {label} · {mine.filter(l => !l.deletedAt && l.status === 'counted').length} okr.{manual.length > 0 && ` · ${manual.length} wolontariusz`}
             </div>
             {manual.length > 0 && (
               <div className="font-mono text-[11px] text-apex-muted flex flex-wrap gap-x-2">
@@ -335,27 +353,37 @@ function LapList({ rows, members, passesOf, byRunner, act, sameLap, maybeMissed 
   )
 }
 
+const FLAG_TIPS = {
+  no_pass: 'Brak wpisu wolontariusza',
+  no_lap: 'Wolontariusz zapisał przejście, antena nie policzyła okrążenia',
+}
+const AMBER = 'bg-amber-500/15 outline outline-1 outline-amber-500/60'
+
 function ManualPassRow({ pass, team, runner }) {
   return (
-    <div className="py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+    <div className={cn('py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1', AMBER)} title={FLAG_TIPS.no_lap}>
       <span className="w-36 truncate text-apex-text-bright shrink-0" title={team ?? ''}>{team ?? ''}</span>
-      <span className="font-mono text-apex-muted">{clockTenths(pass.observedAt)}</span>
+      <span className="w-12 shrink-0 text-apex-muted">—</span>
+      <span className="w-20 shrink-0 font-mono text-apex-muted">—</span>
+      <span className="w-24 shrink-0 font-mono text-amber-400 whitespace-nowrap">{clockTenths(pass.observedAt)}</span>
       <span className="truncate">{runner}</span>
-      <span className="text-apex-muted whitespace-nowrap">ręcznie</span>
     </div>
   )
 }
 
-function LapRow({ lap, team, reason, members, act, decide, sameLap, maybeMissed }) {
+function LapRow({ lap, team, reason, members, act, decide, sameLap, maybeMissed, volunteer }) {
   const state = stateOf(lap)
   const counted = lap.status === 'counted' && !lap.deletedAt
   const iconBtn = 'text-apex-muted hover:text-apex-text'
+  const flag = volunteer?.flag
+  const flagTitle = flag === 'runner_mismatch' ? `Wolontariusz: ${volunteer.runner}` : flag ? FLAG_TIPS[flag] : undefined
   return (
-    <div className={cn('py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1', lap.deletedAt && 'opacity-60')}>
+    <div className={cn('py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1', lap.deletedAt && 'opacity-60', flag && AMBER)} title={flagTitle}>
       {team != null && <span className="w-36 truncate text-apex-text-bright shrink-0" title={team}>{team}</span>}
       {reason && <Tip text={REASONS[reason][1]}><span className="w-32 shrink-0 font-bold uppercase tracking-wider text-[10px] text-apex-yellow whitespace-nowrap cursor-help">{REASONS[reason][0]}</span></Tip>}
       <span className="w-12 font-bold text-apex-muted uppercase shrink-0">{counted && lap.leg != null ? `Okr. ${lap.leg}` : ''}</span>
       <span className={cn('font-mono text-apex-muted', lap.deletedAt && 'line-through')}>{clock(lap.closedAt)}</span>
+      {volunteer && <span className={cn('w-24 shrink-0 font-mono whitespace-nowrap', volunteer.pass ? 'text-amber-400' : 'text-apex-muted')}>{volunteer.pass ? clockTenths(volunteer.pass.observedAt) : '—'}</span>}
       <span className="font-mono min-w-[6rem] shrink-0 whitespace-nowrap text-right">{counted && lap.legMs != null ? formatTeamMs(lap.legMs) : '—'}</span>
       <div className="min-w-[9rem] flex-1 basis-40">
         <Select value={lap.participantId ?? ''} onValueChange={v => act.setRunner(lap, v)}>
@@ -364,6 +392,7 @@ function LapRow({ lap, team, reason, members, act, decide, sameLap, maybeMissed 
             {members.map(p => <SelectItem key={p.id} value={p.id}>{fullName(p)}</SelectItem>)}
           </SelectContent>
         </Select>
+        {flag === 'runner_mismatch' && <div className="text-apex-muted text-[10px] whitespace-nowrap">wol.: #{volunteer.pass.bibNumber}</div>}
       </div>
       <Tip text={SOURCE_TIPS[lap.source] ?? ''}><span className="text-apex-muted whitespace-nowrap cursor-help">{SOURCE[lap.source] ?? lap.source}</span></Tip>
       {lap.peakRssiCdbm != null && <Tip text={TIPS.peak}><span className="font-mono text-apex-muted whitespace-nowrap cursor-help">{`${(lap.peakRssiCdbm / 100).toFixed(1)} dBm`}</span></Tip>}

@@ -38,17 +38,18 @@ export async function teamLapsRoutes(fastify) {
   fastify.get('/races/:raceRunId/checkpoint-passes', async (req, reply) => {
     const run = await loadRun(req.params.raceRunId)
     if (!run) return reply.code(404).send({ error: 'Race run not found' })
-    if (!run.startedAt) return { data: [], online: true }
     const cps = await db.query.checkpoints.findMany({
       where: eq(checkpoints.eventId, run.category.eventId),
       with: { checkpointCategories: true },
     })
     const checkpointIds = everyPassCheckpointIds(cps, run.categoryId)
-    if (!checkpointIds.length) return { data: [], online: true }
+    // enabled: an every-pass checkpoint applies to this category (the panel's „Wolontariusz” column).
+    const enabled = checkpointIds.length > 0
+    if (!run.startedAt || !enabled) return { data: [], online: true, enabled }
     const { online, rows } = await fetchCheckpointPasses(getSupabase(), { checkpointIds, since: new Date(run.startedAt).toISOString() })
     const runners = await db.select({ id: participants.id, bibNumber: participants.bibNumber, categoryId: participants.categoryId }).from(participants)
       .where(and(eq(participants.eventId, run.category.eventId), isNull(participants.removedAt)))
-    return { data: attachRunners(rows, runners, run.categoryId), online }
+    return { data: attachRunners(rows, runners, run.categoryId), online, enabled }
   })
 
   fastify.post('/races/:raceRunId/team-laps', async (req, reply) => {

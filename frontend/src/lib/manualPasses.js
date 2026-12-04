@@ -1,17 +1,48 @@
 // Manual checkpoint passes (volunteer entries of an every-pass checkpoint) shown beside a
 // relay's laps. Read-only: nothing here counts toward a lap or a standing.
-import { lapStream } from './teamLapReview.js'
 
 const ms = (v) => new Date(v).getTime()
 
-/** Laps and passes in one list, the newest first; a lap before a pass at the same ms. */
-export function streamWithPasses(laps, passes) {
-  const rows = [
-    ...lapStream(laps).map(lap => ({ kind: 'lap', lap, at: ms(lap.closedAt), rank: 0 })),
-    ...passes.map(pass => ({ kind: 'pass', pass, at: ms(pass.observedAt), rank: 1 })),
-  ]
+/**
+ * One row per antenna lap / volunteer pass pair, the newest first (a lap before a pass on a tie).
+ * A pass pairs only with a lap of its runner's team within windowMs, nearest first, once each.
+ * flag: 'no_pass' | 'no_lap' | 'runner_mismatch' | null.
+ */
+export function pairLapsWithPasses(laps, passes, { teamOf, windowMs = 30000 }) {
+  const open = laps.filter(l => !l.deletedAt)
+  const cands = []
+  for (const lap of open) {
+    for (const pass of passes) {
+      if (pass.participantId == null) continue
+      const team = teamOf(pass.participantId)
+      if (!team || team !== lap.teamId) continue
+      const dt = Math.abs(ms(lap.closedAt) - ms(pass.observedAt))
+      if (dt <= windowMs) cands.push({ lap, pass, dt })
+    }
+  }
+  cands.sort((a, b) => a.dt - b.dt || ms(a.lap.closedAt) - ms(b.lap.closedAt))
+  const lapUsed = new Map()
+  const passUsed = new Set()
+  for (const c of cands) {
+    if (lapUsed.has(c.lap.id) || passUsed.has(c.pass.id)) continue
+    lapUsed.set(c.lap.id, c.pass)
+    passUsed.add(c.pass.id)
+  }
+  const rows = []
+  for (const lap of laps) {
+    const pass = lapUsed.get(lap.id) ?? null
+    const flag = !pass ? (lap.deletedAt ? null : 'no_pass')
+      : lap.participantId && lap.participantId !== pass.participantId ? 'runner_mismatch' : null
+    rows.push({ key: `lap-${lap.id}`, teamId: lap.teamId ?? null, lap, pass, flag, at: ms(lap.closedAt), rank: 0 })
+  }
+  for (const pass of passes) {
+    if (passUsed.has(pass.id)) continue
+    rows.push({ key: `pass-${pass.id}`, teamId: (pass.participantId != null && teamOf(pass.participantId)) || null, lap: null, pass, flag: 'no_lap', at: ms(pass.observedAt), rank: 1 })
+  }
+  // A paired row sorts by its later half.
+  for (const r of rows) if (r.lap && r.pass) r.at = Math.max(ms(r.lap.closedAt), ms(r.pass.observedAt))
   rows.sort((a, b) => b.at - a.at || a.rank - b.rank)
-  return rows.map(({ kind, lap, pass }) => (kind === 'lap' ? { kind, lap } : { kind, pass }))
+  return rows.map(({ at, rank, ...row }) => row)
 }
 
 /** Passes per participant id (null: a bib nobody in the relay wears), oldest first. */

@@ -96,8 +96,12 @@ test('route: 404 for an unknown or malformed run', async () => {
 test('route: no gun or no every-pass checkpoint for the category answers empty and online', async () => {
   const run = { id: RUN, categoryId: 'cat', startedAt: new Date(), category: { eventId: 'e' } }
   const noGun = await (await appFor({ ...run, startedAt: null })).inject({ method: 'GET', url: `/api/races/${RUN}/checkpoint-passes` })
-  assert.deepEqual(noGun.json(), { data: [], online: true })
+  assert.deepEqual(noGun.json(), { data: [], online: true, enabled: false })
   const cps = [{ id: 'o', recordEveryPass: true, checkpointCategories: [{ categoryId: 'x' }] }]
   const none = await (await appFor(run, cps)).inject({ method: 'GET', url: `/api/races/${RUN}/checkpoint-passes` })
-  assert.deepEqual(none.json(), { data: [], online: true })
+  assert.deepEqual(none.json(), { data: [], online: true, enabled: false })
+  // enabled even with no gun yet
+  const cpOk = [{ id: 'k', recordEveryPass: true, checkpointCategories: [] }]
+  const early = await (await appFor({ ...run, startedAt: null }, cpOk)).inject({ method: 'GET', url: `/api/races/${RUN}/checkpoint-passes` })
+  assert.deepEqual(early.json(), { data: [], online: true, enabled: true })
 })
