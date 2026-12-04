@@ -12,6 +12,7 @@ import { Badge } from '../ui/badge.jsx'
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from '../ui/alert-dialog.jsx'
 import RfidAssignDialog from './RfidAssignDialog.jsx'
 import { takenTags } from '../../lib/batons.js'
+import { tagHolders, nextByBib } from '../../lib/rfidAssign.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Trash2, Wifi, UserCheck, UserX, Plus, X, MessageSquare, Send, Check, RotateCcw, Ban, Users, Pencil, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { Tooltip } from '../ui/tooltip.jsx'
@@ -516,14 +517,26 @@ export default function ParticipantsTable({ eventId, categories }) {
         )}
       </div>
 
-      {rfidTarget && (
-        <RfidAssignDialog
-          participant={rfidTarget}
-          takenEpcs={takenTags(participants, batons, rfidTarget.rfidEpc)}
-          onAssign={async (epc) => { await update.mutateAsync({ id: rfidTarget.id, rfidEpc: epc }); setRfidTarget(null) }}
-          onClose={() => setRfidTarget(null)}
-        />
-      )}
+      {rfidTarget && (() => {
+        // Read the target from the list, so its chip is current after a save.
+        const target = participants.find(p => p.id === rfidTarget.id) ?? rfidTarget
+        const next = nextByBib(participants, target)
+        return (
+          <RfidAssignDialog
+            participant={target}
+            takenEpcs={takenTags(participants, batons, target.rfidEpc)}
+            currentEpc={target.rfidEpc}
+            holders={tagHolders(participants, batons)}
+            onAssign={async (epc) => { await update.mutateAsync({ id: target.id, rfidEpc: epc }); setRfidTarget(null) }}
+            onAssignNext={next ? async (epc) => {
+              if (epc) await update.mutateAsync({ id: target.id, rfidEpc: epc })
+              setRfidTarget(next)
+            } : undefined}
+            nextLabel={next ? `#${next.bibNumber}` : undefined}
+            onClose={() => setRfidTarget(null)}
+          />
+        )
+      })()}
 
       <Dialog open={!!withdrawTarget} onOpenChange={o => { if (!o) setWithdrawTarget(null) }}>
         <DialogContent>
