@@ -8,7 +8,9 @@ const RECENT_TTL = 5000
 const MAX_TAGS = 8
 const DOMINANT_RSSI_GAP = 800  // cdBm gap to consider a tag "dominant" (8 dBm)
 
-export default function RfidAssignDialog({ participant, label, onAssign, onClose }) {
+// `takenEpcs`: upper-cased tags already held in the event (takenTags in lib/batons.js). They are
+// hidden from the list and never auto-locked, so only free chips near the antenna show.
+export default function RfidAssignDialog({ participant, label, takenEpcs, onAssign, onClose }) {
   const [tags, setTags] = useState(new Map())
   const [selected, setSelected] = useState(null)
   const [error, setError] = useState(null)
@@ -38,7 +40,10 @@ export default function RfidAssignDialog({ participant, label, onAssign, onClose
     return () => clearInterval(iv)
   }, [])
 
+  const isTaken = (epc) => !!takenEpcs?.has(epc.trim().toUpperCase())
+  const hiddenCount = [...tags.keys()].filter(isTaken).length
   const sortedTags = [...tags.entries()]
+    .filter(([epc]) => !isTaken(epc))
     .map(([epc, data]) => ({ epc, ...data, isRecent: Date.now() - data.lastSeen < RECENT_TTL }))
     .sort((a, b) => b.peakRssi - a.peakRssi)
     .slice(0, MAX_TAGS)
@@ -89,6 +94,10 @@ export default function RfidAssignDialog({ participant, label, onAssign, onClose
             <Wifi size={14} className="animate-pulse text-apex-yellow" />
             Przytrzymaj chip przy antenie — najsilniejszy sygnał pojawi się na górze
           </div>
+
+          {hiddenCount > 0 && (
+            <div className="text-xs text-apex-muted mb-2">Ukryte przypisane chipy: {hiddenCount}</div>
+          )}
 
           {sortedTags.length === 0 && (
             <div className="py-6 text-center text-apex-muted text-sm border border-dashed border-apex-border-mid">

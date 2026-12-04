@@ -9,7 +9,7 @@ import { Wifi, Printer, ChevronRight, ChevronDown, UserCheck, UserX, Ban, IdCard
 import { Input } from '../ui/input.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { teamCheckinPlan, checkinDocuments, isMinor, minorDocuments, isConfirmed } from '../../lib/teamCheckin.js'
-import { batonTagClashes } from '../../lib/batons.js'
+import { batonTagClashes, takenTags } from '../../lib/batons.js'
 import { teamRoster, personText, bibText } from '../../lib/teamRoster.js'
 import { printTeamRoster, printTeamCards } from '../../lib/teamRosterPrint.js'
 
@@ -264,6 +264,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
       {target && (
         <RfidAssignDialog
           label={target.label}
+          takenEpcs={takenTags(participants, batons, batonOf[target.teamId])}
           onAssign={(epc) => assignBaton.mutateAsync({ teamId: target.teamId, epc })}
           onClose={() => setTarget(null)}
         />
