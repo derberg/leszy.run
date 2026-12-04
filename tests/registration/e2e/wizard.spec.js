@@ -27,6 +27,17 @@ const NOMINATIM = [
   },
 ]
 
+// W-25's dates are relative to today: fixed ones expired on 2026-12-04, when the
+// registration window closed and the runner preview stopped showing the form.
+function warsawDay(days) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw' }).format(new Date(Date.now() + days * 86_400_000))
+}
+const EVENT_DATE = warsawDay(30)
+const OFFICE_DAY = warsawDay(29)
+const OPENS_ON = warsawDay(-30)
+const CLOSES_ON = warsawDay(27)
+const EVENT_YEAR = Number(EVENT_DATE.slice(0, 4))
+
 const GPX = readFileSync(new URL('../fixtures/gpx/loop-9km.gpx', import.meta.url))
 const GPX_HILLS = readFileSync(new URL('../fixtures/gpx/loop-9km-hills.gpx', import.meta.url))
 const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n% LESZY.RUN regulamin\n'), Buffer.alloc(2048, 0x20), Buffer.from('\n%%EOF\n')])
@@ -90,10 +101,10 @@ test('W-25 owner creates an event, fills every step, reloads, previews as a runn
   await expect(page.getByLabel('Adres strony')).toHaveValue(new RegExp(`^${name.toLowerCase().replaceAll(' ', '-')}(-\\d+)?$`))
   await expect(page.getByRole('navigation', { name: 'Kroki' }).getByText('Płatności')).toHaveCount(0)
 
-  await page.getByLabel('Data wydarzenia').fill('2026-12-06')
+  await page.getByLabel('Data wydarzenia').fill(EVENT_DATE)
   await page.getByLabel('Start pierwszej konkurencji').fill('10:00')
-  await page.getByLabel('Zapisy otwarte od').fill('2026-11-01')
-  await page.getByLabel('Zapisy online do').fill('2026-12-03')
+  await page.getByLabel('Zapisy otwarte od').fill(OPENS_ON)
+  await page.getByLabel('Zapisy online do').fill(CLOSES_ON)
 
   // W-72: the description, plain text with its line breaks.
   await page.getByLabel('Opis wydarzenia').fill('Nocny bieg po lesie.\n\nZabierz czołówkę.')
@@ -146,17 +157,17 @@ test('W-25 owner creates an event, fills every step, reloads, previews as a runn
     return [s.event_date, s.first_start_time, s.town_label, s.town_area, Number(s.lat), s.place_details, s.is_charity,
       s.charity_goal, s.regulamin_kind, !!s.regulamin_upload_id, !!s.poster_upload_id, !!s.opens_at, !!s.closes_at, s.contact_email,
       s.description, s.charity_url]
-  }, { timeout: 15_000 }).toEqual(['2026-12-06', '10:00:00', 'Nieborowice', 'GM. PILCHOWICE · ŚLĄSKIE', 50.2381,
+  }, { timeout: 15_000 }).toEqual([EVENT_DATE, '10:00:00', 'Nieborowice', 'GM. PILCHOWICE · ŚLĄSKIE', 50.2381,
     'Boisko LKS, ul. Szkolna 12.', true, 'Leczenie Zuzi', 'pdf', true, true, true, true, 'zapisy@zatyrani.example',
     'Nocny bieg po lesie.\n\nZabierz czołówkę.', 'https://zbiorka.example.org/zuzia'])
   await expect(page.getByTestId('save-status')).toContainText('ZAPISANO AUTOMATYCZNIE')
 
   // Reload mid-wizard: everything comes back from the server.
   await page.reload()
-  await expect(page.getByLabel('Data wydarzenia')).toHaveValue('2026-12-06')
+  await expect(page.getByLabel('Data wydarzenia')).toHaveValue(EVENT_DATE)
   await expect(page.getByLabel('Start pierwszej konkurencji')).toHaveValue('10:00')
-  await expect(page.getByLabel('Zapisy otwarte od')).toHaveValue('2026-11-01')
-  await expect(page.getByLabel('Zapisy online do')).toHaveValue('2026-12-03')
+  await expect(page.getByLabel('Zapisy otwarte od')).toHaveValue(OPENS_ON)
+  await expect(page.getByLabel('Zapisy online do')).toHaveValue(CLOSES_ON)
   await expect(page.getByLabel('Miejscowość')).toHaveValue('Nieborowice')
   await expect(page.getByTestId('town-area')).toHaveText('GM. PILCHOWICE · ŚLĄSKIE')
   await expect(page.getByLabel('Szczegóły miejsca')).toHaveValue('Boisko LKS, ul. Szkolna 12.')
@@ -191,11 +202,11 @@ test('W-25 owner creates an event, fills every step, reloads, previews as a runn
   await page.getByLabel('Adres', { exact: true }).fill('Szkoła Podstawowa, ul. Szkolna 4, Nieborowice')
   await page.getByLabel('Uwagi').fill('Pakiet za inną osobę tylko z upoważnieniem.')
   await page.getByRole('button', { name: '+ Termin' }).click()
-  await page.getByLabel('Dzień 1').fill('2026-12-05')
+  await page.getByLabel('Dzień 1').fill(OFFICE_DAY)
   await page.getByLabel('Od 1').fill('17:00')
   await page.getByLabel('Do 1').fill('19:00')
   await page.getByRole('button', { name: '+ Termin' }).click()
-  await page.getByLabel('Dzień 2').fill('2026-12-06')
+  await page.getByLabel('Dzień 2').fill(EVENT_DATE)
   await page.getByLabel('Od 2').fill('08:00')
   await page.getByLabel('Do 2').fill('09:30')
 
@@ -210,7 +221,7 @@ test('W-25 owner creates an event, fills every step, reloads, previews as a runn
   await expect(page.getByLabel('Inne miejsce')).toBeChecked()
   await expect(page.getByLabel('Adres', { exact: true })).toHaveValue('Szkoła Podstawowa, ul. Szkolna 4, Nieborowice')
   await expect(page.getByLabel('Uwagi')).toHaveValue('Pakiet za inną osobę tylko z upoważnieniem.')
-  await expect(page.getByLabel('Dzień 1')).toHaveValue('2026-12-05')
+  await expect(page.getByLabel('Dzień 1')).toHaveValue(OFFICE_DAY)
   await expect(page.getByLabel('Od 1')).toHaveValue('17:00')
   await expect(page.getByLabel('Do 2')).toHaveValue('09:30')
 
@@ -296,7 +307,10 @@ test('W-25 owner creates an event, fills every step, reloads, previews as a runn
     const { data: kg } = await admin().from('kids_groups').select('label, birth_year_from, birth_year_to, distance_label')
       .eq('category_id', ids[1]).order('birth_year_from')
     return [ag.length, kg.map((g) => [g.label, g.birth_year_from, g.birth_year_to, g.distance_label])]
-  }, { timeout: 15_000 }).toEqual([9, [['2017–2018', 2017, 2018, '200 m'], ['2019–2020', 2019, 2020, null], ['2021–2022', 2021, 2022, null]]])
+  }, { timeout: 15_000 }).toEqual([9, [0, 2, 4].map((k, i) => {
+    const from = EVENT_YEAR - 9 + k
+    return [`${from}–${from + 1}`, from, from + 1, i === 0 ? '200 m' : null]
+  })])
   await page.reload()
   await expect(page.getByTestId('age-chips').locator('span')).toHaveCount(9)
   await expect(page.getByTestId('age-chips').getByText('K60+')).toHaveCount(0)
@@ -383,7 +397,7 @@ test('W-25 owner creates an event, fills every step, reloads, previews as a runn
   await page.getByTestId('event-editor').getByRole('link', { name: 'Wydarzenia', exact: true }).click()
   const card = page.getByTestId('event-card').filter({ hasText: name })
   await expect(card).toContainText('OPUBLIKOWANE')
-  await expect(card).toContainText('6.12.2026')
+  await expect(card).toContainText(`${Number(EVENT_DATE.slice(8))}.${EVENT_DATE.slice(5, 7)}.${EVENT_YEAR}`)
 })
 
 // A draft of the seed club, made through the edge functions as the owner.
