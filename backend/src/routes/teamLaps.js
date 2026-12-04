@@ -1,5 +1,7 @@
-import { eq } from 'drizzle-orm'
-import { raceRuns, participants, teamLaps } from '../db/schema.js'
+import { eq, and, isNull } from 'drizzle-orm'
+import { createClient } from '@supabase/supabase-js'
+import { raceRuns, participants, teamLaps, checkpoints } from '../db/schema.js'
+import { fetchCheckpointPasses, attachRunners, everyPassCheckpointIds } from '../lib/checkpointPasses.js'
 import { broadcast } from '../ws/broadcaster.js'
 import { getDetector } from '../mqtt/client.js'
 import { lapEdit } from '../lib/teamLapEdits.js'
@@ -9,6 +11,13 @@ import { lapEdit } from '../lib/teamLapEdits.js'
 // keeps its row with deleted_at set, because a DELETE would never reach the other hosts.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const isUuid = (v) => typeof v === 'string' && UUID.test(v)
+
+function getSupabase() {
+  const url = process.env.SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) return null
+  return createClient(url, key)
+}
 
 export async function teamLapsRoutes(fastify) {
   const { db } = fastify
@@ -22,6 +31,24 @@ export async function teamLapsRoutes(fastify) {
     if (!isUuid(req.params.raceRunId)) return reply.code(404).send({ error: 'Race run not found' })
     const rows = await db.select().from(teamLaps).where(eq(teamLaps.raceRunId, req.params.raceRunId))
     return { data: rows }
+  })
+
+  // The volunteer's manual passes at the event's every-pass checkpoints for this run's category,
+  // since the gun, read from Supabase per request (none offline: online false, the panel keeps its data).
+  fastify.get('/races/:raceRunId/checkpoint-passes', async (req, reply) => {
+    const run = await loadRun(req.params.raceRunId)
+    if (!run) return reply.code(404).send({ error: 'Race run not found' })
+    if (!run.startedAt) return { data: [], online: true }
+    const cps = await db.query.checkpoints.findMany({
+      where: eq(checkpoints.eventId, run.category.eventId),
+      with: { checkpointCategories: true },
+    })
+    const checkpointIds = everyPassCheckpointIds(cps, run.categoryId)
+    if (!checkpointIds.length) return { data: [], online: true }
+    const { online, rows } = await fetchCheckpointPasses(getSupabase(), { checkpointIds, since: new Date(run.startedAt).toISOString() })
+    const runners = await db.select({ id: participants.id, bibNumber: participants.bibNumber }).from(participants)
+      .where(and(eq(participants.categoryId, run.categoryId), isNull(participants.removedAt)))
+    return { data: attachRunners(rows, runners), online }
   })
 
   fastify.post('/races/:raceRunId/team-laps', async (req, reply) => {
