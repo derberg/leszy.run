@@ -146,6 +146,9 @@ const SYNC_TABLES = [
   { table: eventDocuments, name: 'event_documents' },
 ]
 
+// How often dirty rows are pushed to Supabase.
+export const SYNC_INTERVAL_MS = 3_000
+
 export function initSupabaseSync(db) {
   const url = process.env.SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -156,13 +159,23 @@ export function initSupabaseSync(db) {
   }
 
   supabase = createClient(url, key)
-  console.log('[Sync] Supabase sync enabled, polling every 30s')
+  console.log(`[Sync] Supabase sync enabled, pushing every ${SYNC_INTERVAL_MS / 1000}s`)
 
   subscribeRealtime(db)
 
-  setInterval(() => runSync(db), 10_000)
-  // Run once on startup after a short delay
-  setTimeout(() => runSync(db), 5_000)
+  // The next push is timed from the end of the previous one, so a slow push
+  // over a race-day hotspot never overlaps the next. The interval is most of
+  // the delay before a result shows on the public results page.
+  const loop = async () => {
+    try {
+      await runSync(db)
+    } catch (err) {
+      console.error('[Sync] Push failed:', err.message)
+    }
+    setTimeout(loop, SYNC_INTERVAL_MS)
+  }
+  // First run shortly after startup.
+  setTimeout(loop, 5_000)
 }
 
 export async function syncDelete(tableName, id) {
