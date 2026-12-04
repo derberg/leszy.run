@@ -90,8 +90,7 @@ runner qualified too. On Szalone Bałwanki's lap 1 the waiting #6 came 0.83 s cl
 baton's first read than #5, who brought it, and the lap was left with no runner; 1.2 s closer
 would have credited #6. So the detector now remembers **who left with the baton** and gives the
 lap to them when they come back (below). With it the 12-04 replay credits all 8 laps right, and
-the 11-27 replay 35 right, 1 to the operator and 1 wrong (Mikołaje lap 9: three runners stood
-about the gate when the baton left).
+the 11-27 replay 36 right, 1 to the operator and none wrong.
 
 ## The rules
 
@@ -144,8 +143,8 @@ silence before it. Runner bursts do two things:
 
    **The runner who left with the baton comes first.** When a baton leaves the antenna's range
    (unheard for the gone window, its pass closed), the member whose last read came within 4 s of
-   the baton's last read left with it (`departingCarrier`, `DEPARTURE_WINDOW_MS`); the closest one,
-   no one on a tie under 1 s. The runner just credited with the lap is left out when somebody else
+   the baton's last read left with it (`departingCarrier`, `DEPARTURE_WINDOW_MS`), if exactly one
+   did: teammates who walk away together leave it unknown. The runner just credited with the lap is left out when somebody else
    qualifies (they brought the baton and often stop being heard about when the next one leaves);
    alone, they ran again. At the gun this is the runner who starts. If that member is among those
    who qualify at the baton's next pass, the lap is theirs, however close the others came. Only

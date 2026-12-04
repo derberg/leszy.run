@@ -204,7 +204,7 @@ test('departingCarrier: the runner who brought the baton is left out when somebo
   // 2026-11-27, Mikołaje after lap 1: #1 (arrived) stopped 0.2 s after the baton, #2 (left) 1.0 s.
   const bursts = new Map([['p1', mkBurst(0, 100_200)], ['p2', mkBurst(0, 101_000)]])
   assert.equal(departingCarrier(bursts, ['p1', 'p2'], 100_000, { arrivedId: 'p1' }), 'p2')
-  assert.equal(departingCarrier(bursts, ['p1', 'p2'], 100_000), null, 'without it, 0.8 s apart is a tie')
+  assert.equal(departingCarrier(bursts, ['p1', 'p2'], 100_000), null, 'without it, two members: not known')
 })
 
 test('departingCarrier: the runner who brought the baton, alone, ran again', () => {
@@ -212,12 +212,13 @@ test('departingCarrier: the runner who brought the baton, alone, ran again', () 
   assert.equal(departingCarrier(bursts, ['p1'], 100_000, { arrivedId: 'p1' }), 'p1')
 })
 
-test('departingCarrier: window edges inclusive; nobody, or a tie, → null', () => {
+test('departingCarrier: window edges inclusive; nobody, or two or more, → null', () => {
   const at = ms => new Map([['p1', mkBurst(0, ms)]])
   assert.equal(departingCarrier(at(100_000 + DEPARTURE_WINDOW_MS), ['p1'], 100_000), 'p1')
   assert.equal(departingCarrier(at(100_000 - DEPARTURE_WINDOW_MS), ['p1'], 100_000), 'p1')
   assert.equal(departingCarrier(at(100_000 + DEPARTURE_WINDOW_MS + 1), ['p1'], 100_000), null)
   assert.equal(departingCarrier(new Map(), ['p1'], 100_000), null)
-  const tie = new Map([['p1', mkBurst(0, 100_200)], ['p2', mkBurst(0, 99_100)]])
-  assert.equal(departingCarrier(tie, ['p1', 'p2'], 100_000), null)
+  // 2026-11-27, Mikołaje after lap 8: #1, #2 and #3 all walked out within 3 s of the baton.
+  const together = new Map([['p1', mkBurst(0, 97_400)], ['p2', mkBurst(0, 102_200)], ['p3', mkBurst(0, 100_700)]])
+  assert.equal(departingCarrier(together, ['p1', 'p2', 'p3'], 100_000), null)
 })

@@ -853,6 +853,7 @@ export class CrossingDetector {
     presence.lastMs = at.getTime()
     clearTimeout(presence.timer)
     const left = () => {
+      if (this.activeRaces.get(raceRunId) !== race) return
       const open = this.inRange.get(key)
       if (open && Date.now() < open.dueAt) {
         presence.timer = setTimeout(left, open.dueAt - Date.now())
@@ -862,7 +863,7 @@ export class CrossingDetector {
       fr.presence.delete(event.epc)
       if (!presence.decides) return
       const carrier = departingCarrier(fr.bursts, fr.membersOf.get(teamId) ?? [], presence.lastMs, {
-        arrivedId: fr.lastCredited.get(teamId) ?? null, windowMs: departureWindowMs, tieMs: attributionTieMs,
+        arrivedId: fr.lastCredited.get(teamId) ?? null, windowMs: departureWindowMs,
       })
       fr.lastCredited.delete(teamId)
       fr.expectedCarrier.set(teamId, carrier)

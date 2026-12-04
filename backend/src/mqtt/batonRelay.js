@@ -130,25 +130,23 @@ export function attributeLap(bursts, memberIds, batonFirstReadMs, { beforeMs = A
 
 /**
  * The member who left with a baton whose last read before it left the antenna's range was at
- * `batonLastMs`: of the members whose current burst's last read came within `windowMs` of it, the
- * closest one. `arrivedId`, the runner credited with the lap the baton just closed, is left out
- * when somebody else qualifies, because the runner who brought the baton can stop being heard
- * about when the next one leaves; alone, they ran again (relay in any order). Two members less
- * than `tieMs` apart in closeness, or nobody → null.
+ * `batonLastMs`: the one member whose current burst's last read came within `windowMs` of it.
+ * `arrivedId`, the runner credited with the lap the baton just closed, is left out when somebody
+ * else qualifies, because the runner who brought the baton can stop being heard about when the
+ * next one leaves; alone, they ran again (relay in any order). Two or more members, or nobody →
+ * null: teammates who walk away together stop being heard together, and the closest of them is
+ * no better than a guess. Picking the closest gave Mikołaje lap 9 of 2026-11-27 to #3, who had
+ * walked out with #1, though the closest-burst rule had it right.
  * @param {Map<string, Burst>} bursts participantId -> current burst
  * @returns {string|null}
  */
-export function departingCarrier(bursts, memberIds, batonLastMs, { arrivedId = null, windowMs = DEPARTURE_WINDOW_MS, tieMs = ATTRIBUTION_TIE_MS } = {}) {
-  let found = []
-  for (const id of memberIds) {
+export function departingCarrier(bursts, memberIds, batonLastMs, { arrivedId = null, windowMs = DEPARTURE_WINDOW_MS } = {}) {
+  let found = memberIds.filter(id => {
     const b = bursts.get(id)
-    if (b && Math.abs(b.lastSeen - batonLastMs) <= windowMs) found.push({ id, offset: Math.abs(b.lastSeen - batonLastMs) })
-  }
-  if (found.length > 1 && arrivedId !== null) found = found.filter(f => f.id !== arrivedId)
-  if (!found.length) return null
-  found.sort((a, b) => a.offset - b.offset)
-  if (found.length > 1 && found[1].offset - found[0].offset < tieMs) return null
-  return found[0].id
+    return b && Math.abs(b.lastSeen - batonLastMs) <= windowMs
+  })
+  if (found.length > 1 && arrivedId !== null) found = found.filter(id => id !== arrivedId)
+  return found.length === 1 ? found[0] : null
 }
 
 /**
