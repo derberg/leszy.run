@@ -63,6 +63,18 @@ export function needsDecision(l, possiblyMissed = new Set()) {
 }
 
 /**
+ * Why a lap waits in „Do decyzji”: `candidate` (a runner's chip passed, the baton was not read),
+ * `no_runner` (the baton closed a lap nobody could be credited with), `long` (a possibly missed
+ * lap), or null when it does not wait.
+ */
+export function decisionReason(l, possiblyMissed = new Set()) {
+  if (!needsDecision(l, possiblyMissed)) return null
+  if (l.status === 'candidate') return 'candidate'
+  if (!l.participantId) return 'no_runner'
+  return 'long'
+}
+
+/**
  * The laps the panel lists: removed ones („odrzucone”) only when the operator asked to see them.
  * Every removed lap stays a row (a DELETE would not reach the other hosts), so after a
  * correction they outnumber the live ones.

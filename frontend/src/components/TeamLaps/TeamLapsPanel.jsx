@@ -11,7 +11,7 @@ import { Tooltip } from '../ui/tooltip.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx'
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { sameLapNeighbours, needsDecision, possiblyMissedLaps, shownLaps, lapStream, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
+import { sameLapNeighbours, needsDecision, decisionReason, possiblyMissedLaps, shownLaps, lapStream, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
 
 // Relay in any order: the teams' laps live, and the operator's corrections (add a lap the
 // chip missed, move one to the teammate who ran it, fix its time, remove a false one).
@@ -150,12 +150,10 @@ export default function TeamLapsPanel({ category, run }) {
         {pending.length > 0 && (
           <div className="border-b border-apex-border">
             <div className="px-3 py-2 text-xs font-bold uppercase tracking-widest text-apex-yellow">Do decyzji ({pending.length})</div>
-            <div className="px-2 pb-2">
+            <div className="px-2 pb-2 text-xs">
               {pending.map(l => (
-                <div key={l.id}>
-                  <div className="px-1 pt-1 text-[11px] text-apex-muted truncate">{teamLabel(l.teamId)}</div>
-                  <LapRow lap={{ ...l, leg: legOf.get(l.id)?.leg, legMs: legOf.get(l.id)?.legMs }} members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} decide />
-                </div>
+                <LapRow key={l.id} lap={withLeg(l)} team={teamLabel(l.teamId)} reason={decisionReason(l, missed)}
+                  members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)} decide />
               ))}
             </div>
           </div>
@@ -174,11 +172,12 @@ export default function TeamLapsPanel({ category, run }) {
           </thead>
           <tbody className="divide-y divide-apex-border">
             {teams.map(t => {
-              const isOpen = view !== 'stream' && open.has(t.teamId)
+              // „Biegacze” is the laps by runner, so every team is open there.
+              const isOpen = view === 'runners' || (view === 'teams' && open.has(t.teamId))
               return [
                 <tr key={t.teamId} className="hover:bg-apex-surface-2">
                   <td className="px-2 py-1.5">
-                    {view !== 'stream' && (
+                    {view === 'teams' && (
                       <button type="button" onClick={() => toggle(t.teamId)} className="text-apex-muted hover:text-apex-text" aria-expanded={isOpen}>
                         {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                       </button>
@@ -244,7 +243,7 @@ export default function TeamLapsPanel({ category, run }) {
 
 const VIEWS = [
   ['teams', 'Drużyny', 'Okrążenia pod każdą drużyną. Rozwiń drużynę strzałką.'],
-  ['runners', 'Biegacze', 'Okrążenia drużyny pogrupowane według zawodników.'],
+  ['runners', 'Biegacze', 'Okrążenia każdej drużyny pogrupowane według zawodników.'],
   ['stream', 'Strumień', 'Wszystkie okrążenia wszystkich drużyn w jednej liście, najnowsze na górze.'],
 ]
 const TIPS = {
@@ -255,6 +254,12 @@ const TIPS = {
   peak: 'Najsilniejszy odczyt w tym przejściu. Prawdziwe przejście pod anteną to zwykle −30…−63 dBm; słabszy szczyt jest podejrzany, np. pałka leżąca kilka metrów od anteny.',
   sameLap: 'Inne okrążenie tej drużyny jest bardzo blisko w czasie. To prawdopodobnie jedno okrążenie: zalicz jedno, odrzuć drugie.',
   missed: 'To okrążenie trwało ponad 1,7 raza dłużej niż zwykle w tej drużynie. Mogło połknąć okrążenie, którego pałki nie wykryto: dodaj brakujące „+ Okrążenie” albo zatwierdź, jeśli było naprawdę takie długie.',
+}
+// Why a lap waits in „Do decyzji” (decisionReason) and what each answer does.
+const REASONS = {
+  candidate: ['Chip bez pałki', 'Chip zawodnika przeszedł pod anteną, a pałki nie wykryto. „Zalicz”, jeśli to było okrążenie; „Odrzuć”, jeśli nie (np. zawodnik czekał w strefie zmian).'],
+  no_runner: ['Pałka bez biegacza', 'Pałka zamknęła okrążenie, ale nie wiadomo, kto je biegł. Wybierz zawodnika z listy albo „Zatwierdź” bez zawodnika. Okrążenie już się liczy.'],
+  long: ['Długie okrążenie', TIPS.missed],
 }
 const SOURCE_TIPS = {
   baton: 'Policzone automatycznie z przejścia pałki pod anteną.',
@@ -302,13 +307,14 @@ function LapList({ rows, members, byRunner, act, sameLap, maybeMissed }) {
   )
 }
 
-function LapRow({ lap, team, members, act, decide, sameLap, maybeMissed }) {
+function LapRow({ lap, team, reason, members, act, decide, sameLap, maybeMissed }) {
   const state = stateOf(lap)
   const counted = lap.status === 'counted' && !lap.deletedAt
   const iconBtn = 'text-apex-muted hover:text-apex-text'
   return (
     <div className={cn('py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1', lap.deletedAt && 'opacity-60')}>
       {team != null && <span className="w-36 truncate text-apex-text-bright shrink-0" title={team}>{team}</span>}
+      {reason && <Tip text={REASONS[reason][1]}><span className="w-32 shrink-0 font-bold uppercase tracking-wider text-[10px] text-apex-yellow whitespace-nowrap cursor-help">{REASONS[reason][0]}</span></Tip>}
       <span className="w-12 font-bold text-apex-muted uppercase shrink-0">{counted && lap.leg != null ? `Okr. ${lap.leg}` : ''}</span>
       <span className={cn('font-mono text-apex-muted', lap.deletedAt && 'line-through')}>{clock(lap.closedAt)}</span>
       <span className="font-mono min-w-[6rem] shrink-0 whitespace-nowrap text-right">{counted && lap.legMs != null ? formatTeamMs(lap.legMs) : '—'}</span>
