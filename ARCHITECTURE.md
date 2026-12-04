@@ -524,7 +524,7 @@ Animal pool:
 
 ## Supabase Sync
 
-- Background worker in Node.js, polls every 30 seconds
+- Background worker in Node.js, pushes every 3 seconds (`SYNC_INTERVAL_MS`), each push scheduled after the previous one ends
 - Checks connectivity: HTTP HEAD to Supabase URL
 - On success: syncs all rows where `synced_at IS NULL` or `updated_at > synced_at`
 - Tables synced: events, categories, participants, race_runs, gate_crossings, results
