@@ -11,6 +11,7 @@ import { Input } from '../ui/input.jsx'
 import { Badge } from '../ui/badge.jsx'
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from '../ui/alert-dialog.jsx'
 import RfidAssignDialog from './RfidAssignDialog.jsx'
+import { takenTags } from '../../lib/batons.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Trash2, Wifi, UserCheck, UserX, Plus, X, MessageSquare, Send, Check, RotateCcw, Ban, Users, Pencil } from 'lucide-react'
 import { Tooltip } from '../ui/tooltip.jsx'
@@ -39,6 +40,13 @@ export default function ParticipantsTable({ eventId, categories }) {
   // Supabase and never stored; a host team's from host_teams).
   const teamCats = new Set((categories || []).filter(c => c.teamMode).map(c => c.id))
   const hasTeams = participants.some(p => p.teamId) || teamCats.size > 0
+  // Baton tags are refused for a runner, so the RFID dialog hides them too.
+  const hasRelay = (categories || []).some(c => c.teamMode === 'relay_free')
+  const { data: batons = [] } = useQuery({
+    queryKey: ['team-batons', eventId],
+    queryFn: () => api.teamBatons.list(eventId).then(r => r.data ?? r),
+    enabled: hasRelay,
+  })
   const { data: teamNames = {} } = useQuery({
     queryKey: ['team-names', eventId],
     queryFn: () => api.participants.teamNames(eventId),
@@ -498,6 +506,7 @@ export default function ParticipantsTable({ eventId, categories }) {
       {rfidTarget && (
         <RfidAssignDialog
           participant={rfidTarget}
+          takenEpcs={takenTags(participants, batons, rfidTarget.rfidEpc)}
           onAssign={async (epc) => { await update.mutateAsync({ id: rfidTarget.id, rfidEpc: epc }); setRfidTarget(null) }}
           onClose={() => setRfidTarget(null)}
         />
