@@ -20,3 +20,21 @@ export function sortParticipants(participants, categories) {
     (a.firstName || '').localeCompare(b.firstName || '', 'pl', { sensitivity: 'base' })
   )
 }
+
+const byName = (a, b) =>
+  (a.lastName || '').localeCompare(b.lastName || '', 'pl', { sensitivity: 'base' }) ||
+  (a.firstName || '').localeCompare(b.firstName || '', 'pl', { sensitivity: 'base' })
+
+// Order chosen by clicking the „Nr” header: bib ascending or descending. Runners
+// without a bib go last either way, by name.
+export function sortByBib(participants, direction) {
+  const sign = direction === 'desc' ? -1 : 1
+  return [...(participants || [])].sort((a, b) => {
+    const x = a.bibNumber ?? null, y = b.bibNumber ?? null
+    if (x === null || y === null) return (x === null) - (y === null) || byName(a, b)
+    return sign * (x - y) || byName(a, b)
+  })
+}
+
+// Each click on „Nr”: ascending, then descending, then back to the default order.
+export const nextBibSort = (current) => (current === null ? 'asc' : current === 'asc' ? 'desc' : null)
