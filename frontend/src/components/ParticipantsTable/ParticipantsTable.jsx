@@ -530,7 +530,8 @@ export default function ParticipantsTable({ eventId, categories }) {
             onAssign={async (epc) => { await update.mutateAsync({ id: target.id, rfidEpc: epc }); setRfidTarget(null) }}
             onAssignNext={next ? async (epc) => {
               if (epc) await update.mutateAsync({ id: target.id, rfidEpc: epc })
-              setRfidTarget(next)
+              // Closed meanwhile (Anuluj is disabled while saving, but Escape or a re-render may close it): stay closed.
+              setRfidTarget(cur => (cur?.id === target.id ? next : cur))
             } : undefined}
             nextLabel={next ? `#${next.bibNumber}` : undefined}
             onClose={() => setRfidTarget(null)}

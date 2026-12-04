@@ -30,6 +30,7 @@ test('the RFID dialog checks the current chip and moves on to the next bib', asy
   // #2 has no chip: a free one is saved and the dialog moves to #3.
   await expect(dialog.getByText('#2 Piotr Dąbek')).toBeVisible()
   await expect(dialog.getByText('Obecny chip: brak')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Pomiń → #3' })).toBeVisible()
   await publishReads(hold(fresh))
   await dialog.getByRole('button', { name: 'Zapisz i dalej → #3' }).click()
   await expect(dialog.getByText('#3 Ewa Jodłowska')).toBeVisible()

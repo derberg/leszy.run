@@ -18,11 +18,11 @@ export function tagHolders(participants = [], batons = []) {
   return holders
 }
 
-/** The runner with the next higher bib (removed runners and runners without a bib skipped), or null. */
+/** The runner with the next higher bib, or null. Skipped: removed, „Nie startuje” (withdrawn) and no bib. */
 export function nextByBib(participants = [], current) {
   if (current?.bibNumber == null) return null
   return participants
-    .filter(p => p.bibNumber != null && !p.removedAt && p.bibNumber > current.bibNumber)
+    .filter(p => p.bibNumber != null && !p.removedAt && !p.withdrawnAt && p.bibNumber > current.bibNumber)
     .sort((a, b) => a.bibNumber - b.bibNumber)[0] ?? null
 }
 

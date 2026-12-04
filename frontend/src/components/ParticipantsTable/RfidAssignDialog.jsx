@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import { api } from '../../lib/api.js'
 import { useWsEvent } from '../../lib/ws.js'
 import { Button } from '../ui/button.jsx'
@@ -13,8 +13,8 @@ const DOMINANT_RSSI_GAP = 800  // cdBm gap to consider a tag "dominant" (8 dBm)
 // hidden from the list and never auto-locked, so only free chips near the antenna show.
 // `currentEpc`: the tag the runner (or baton) holds now; the dialog says whether the chip at the
 // antenna is that one. `holders`: upper-cased tag → who holds it, to name the owner of a held chip.
-// `onAssignNext` + `nextLabel`: „Zapisz i następny” saves (or, for the chip already held, only
-// moves on) and the parent opens the dialog for the next runner.
+// `onAssignNext` + `nextLabel`: „Zapisz i dalej” saves and the parent opens the dialog for the
+// next runner; with the runner's own chip („Dalej”) or no chip („Pomiń”) it only moves on.
 export default function RfidAssignDialog({ participant, label, takenEpcs, currentEpc = null, holders, onAssign, onAssignNext, nextLabel, onClose }) {
   const [tags, setTags] = useState(new Map())
   const [selected, setSelected] = useState(null)
@@ -23,14 +23,16 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, curren
   tagsRef.current = tags
   const [lockedEpc, setLockedEpc] = useState(null)
 
-  // Moving to the next runner keeps the scan running and starts the list afresh.
+  // Moving to the next runner keeps the scan running and starts the list afresh. A layout
+  // effect, so no frame shows the next runner with the previous chip still selected.
   const targetKey = participant?.id ?? label
   const firstTarget = useRef(targetKey)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (firstTarget.current === targetKey) return
     firstTarget.current = targetKey
-    tagsRef.current = new Map()
-    setTags(new Map())
+    const fresh = new Map()
+    tagsRef.current = fresh
+    setTags(fresh)
     setLockedEpc(null)
     setSelected(null)
     setError(null)
@@ -97,10 +99,13 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, curren
 
   const handleAssign = async (epc) => {
     setError(null)
+    setBusy(true)
     try {
       await onAssign(epc)
     } catch (err) {
       setError(err.message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -108,7 +113,7 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, curren
     setError(null)
     setBusy(true)
     try {
-      await onAssignNext(tagMatch(currentEpc, epc) === 'same' ? null : epc)
+      await onAssignNext(!epc || tagMatch(currentEpc, epc) === 'same' ? null : epc)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -246,7 +251,7 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, curren
         </div>
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-apex-border px-5 py-4">
-          <Button variant="outline" className="whitespace-nowrap" onClick={onClose}>Anuluj</Button>
+          <Button variant="outline" className="whitespace-nowrap" disabled={busy} onClick={onClose}>Anuluj</Button>
           <Button
             variant={onAssignNext ? 'outline' : undefined}
             className="whitespace-nowrap"
@@ -256,8 +261,8 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, curren
             Przypisz „{selected?.slice(0, 10)}{selected?.length > 10 ? '…' : ''}"
           </Button>
           {onAssignNext && (
-            <Button className="whitespace-nowrap" disabled={!selected || busy} onClick={() => handleAssignNext(selected)}>
-              {match === 'same' ? 'Dalej' : 'Zapisz i dalej'}{nextLabel ? ` → ${nextLabel}` : ''}
+            <Button className="whitespace-nowrap" disabled={busy} onClick={() => handleAssignNext(selected)}>
+              {busy ? 'Zapisywanie…' : !selected ? 'Pomiń' : match === 'same' ? 'Dalej' : 'Zapisz i dalej'}{!busy && nextLabel ? ` → ${nextLabel}` : ''}
             </Button>
           )}
         </div>

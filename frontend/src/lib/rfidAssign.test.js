@@ -12,8 +12,8 @@ test('tagHolders names the runner or the baton holding each tag, upper-cased', (
   assert.equal(h.size, 2)
 })
 
-test('nextByBib takes the next higher bib, skipping removed runners and runners without a bib', () => {
-  const list = [p('a', 3), p('b', 1), p('c', null), p('d', 2, null, { removedAt: '2026-12-01' }), p('e', 5)]
+test('nextByBib takes the next higher bib, skipping removed, withdrawn and bib-less runners', () => {
+  const list = [p('a', 3), p('b', 1), p('c', null), p('d', 2, null, { removedAt: '2026-12-01' }), p('e', 5), p('f', 4, null, { withdrawnAt: '2026-12-01' })]
   assert.equal(nextByBib(list, list[1]).id, 'a')   // 1 → 3 (2 removed)
   assert.equal(nextByBib(list, list[0]).id, 'e')   // 3 → 5
   assert.equal(nextByBib(list, list[4]), null)     // last
