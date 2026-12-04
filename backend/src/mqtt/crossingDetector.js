@@ -3,7 +3,7 @@ import { checkins, gateCrossings, gateEvents, results, teamLaps } from '../db/sc
 import { recalcPositions } from '../lib/positions.js'
 import {
   BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, ATTRIBUTION_TIE_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS,
-  CANDIDATE_WINDOW_MS, noteRead, rememberBurst, attributeLap, isCandidate, batonTeamMap,
+  CANDIDATE_WINDOW_MS, DEPARTURE_WINDOW_MS, noteRead, rememberBurst, attributeLap, departingCarrier, isCandidate, batonTeamMap,
 } from './batonRelay.js'
 
 /**
@@ -160,6 +160,7 @@ export class CrossingDetector {
       attributionTieMs: ATTRIBUTION_TIE_MS,
       batonGoneMinMs: BATON_GONE_MIN_MS,
       batonPassMaxMs: BATON_PASS_MAX_MS,
+      departureWindowMs: DEPARTURE_WINDOW_MS,
       candidateWindowMs: CANDIDATE_WINDOW_MS,
       ...batonWindows,
     }
@@ -269,6 +270,12 @@ export class CrossingDetector {
       // burst -> { timer, participantId, teamId }: the timer that decides that burst once it ends.
       // Keyed by burst, so a runner's new burst never cancels the decision of the previous one.
       freeRelay.candidateTimers = new Map()
+      // epc -> { lastMs, timer }: a baton heard at the antenna; the timer fires once it has left.
+      freeRelay.presence = new Map()
+      // teamId -> the member who left with the team's baton (null: not known), and the runner
+      // credited with the team's last baton lap, who is left out of the next departure.
+      freeRelay.expectedCarrier = new Map()
+      freeRelay.lastCredited = new Map()
       const withBaton = new Set(freeRelay.batonTeamOf.values())
       const without = [...freeRelay.teams.keys()].filter(id => !withBaton.has(id))
       console.log(`[Detector] Baton relay race ${raceRun.id}: ${withBaton.size} team(s) with a baton${without.length ? `, without: ${without.join(', ')} (candidates only)` : ''}`)
@@ -338,6 +345,7 @@ export class CrossingDetector {
       }
       timers.clear()
     }
+    for (const p of race?.freeRelay?.presence?.values() ?? []) clearTimeout(p.timer)
     if (pendingConfirms.length) {
       await Promise.all(pendingConfirms)
       console.log(`[Detector] Flushed ${pendingConfirms.length} pending crossing(s) on race stop`)
@@ -832,8 +840,36 @@ export class CrossingDetector {
     const prevSeen = fr.lastSeen.get(event.epc)
     fr.lastSeen.set(event.epc, at.getTime())
     if (team.done) return
-    const { attributionBeforeMs, attributionAfterMs, attributionTieMs, batonGoneMinMs, batonPassMaxMs } = this.batonWindows
+    const { attributionBeforeMs, attributionAfterMs, attributionTieMs, batonGoneMinMs, batonPassMaxMs, departureWindowMs } = this.batonWindows
     const goneWindowMs = Math.max((race.config.goneWindowSeconds ?? 3) * 1000, batonGoneMinMs)
+
+    // Who leaves with the baton: once it has been unheard for the gone window (and its open pass,
+    // if any, has closed), the member whose reads stopped with it. That member is expected to
+    // bring it back (attributeLap's `expected`). At the gun this is the runner who starts. Only a
+    // presence that began at the gun or counted a lap decides it: a baton heard for a moment out
+    // on the course, or back too soon to count, leaves with nobody new.
+    const presence = fr.presence.get(event.epc)
+      ?? { lastMs: 0, timer: null, decides: prevSeen === fr.gunStartTime.getTime() && at.getTime() - prevSeen < goneWindowMs }
+    presence.lastMs = at.getTime()
+    clearTimeout(presence.timer)
+    const left = () => {
+      if (this.activeRaces.get(raceRunId) !== race) return
+      const open = this.inRange.get(key)
+      if (open && Date.now() < open.dueAt) {
+        presence.timer = setTimeout(left, open.dueAt - Date.now())
+        return
+      }
+      if (open) open.closeLap()
+      fr.presence.delete(event.epc)
+      if (!presence.decides) return
+      const carrier = departingCarrier(fr.bursts, fr.membersOf.get(teamId) ?? [], presence.lastMs, {
+        arrivedId: fr.lastCredited.get(teamId) ?? null, windowMs: departureWindowMs,
+      })
+      fr.lastCredited.delete(teamId)
+      fr.expectedCarrier.set(teamId, carrier)
+    }
+    presence.timer = setTimeout(left, goneWindowMs)
+    fr.presence.set(event.epc, presence)
 
     const close = () => {
       const pass = this.inRange.get(key)
@@ -862,7 +898,12 @@ export class CrossingDetector {
       team.lastBoundary = pass.peakTime
       if (team.laps >= team.target) team.done = true
       team.lapTimes.push(pass.peakTime.getTime())
-      const participantId = attributeLap(fr.burstHistory, fr.membersOf.get(teamId) ?? [], pass.firstReadMs, { beforeMs: attributionBeforeMs, afterMs: attributionAfterMs, tieMs: attributionTieMs })
+      const participantId = attributeLap(fr.burstHistory, fr.membersOf.get(teamId) ?? [], pass.firstReadMs, {
+        beforeMs: attributionBeforeMs, afterMs: attributionAfterMs, tieMs: attributionTieMs, expected: fr.expectedCarrier.get(teamId) ?? null,
+      })
+      fr.lastCredited.set(teamId, participantId)
+      const counted = fr.presence.get(pass.epc)
+      if (counted) counted.decides = true
       return this.#recordLap({ raceRunId, teamId, lapNumber: team.laps, participantId, closedAt: pass.peakTime, lapMs, peakRssi: pass.peakRssi, source: 'baton' })
     }
 
