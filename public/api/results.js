@@ -5,7 +5,7 @@
 // Postgres Changes. Supabase authorizes every change once per subscriber on a
 // single thread, so that load grows with the viewer count and a bigger instance
 // does not raise it. Here the CDN answers the viewers, and Supabase sees about
-// one request per event every 5 s per CDN region.
+// one request per event every 3 s per CDN region.
 import { createHash } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { buildResultsSnapshot, isLive } from '../src/lib/resultsSnapshot.js'
@@ -41,13 +41,13 @@ function send(res, status, body, headers) {
 // CDN still holds a good copy, stale-while-revalidate keeps serving it.
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
-// While a race runs, the CDN refreshes every 5 s. Before and after it, every
+// While a race runs, the CDN refreshes every 3 s. Before and after it, every
 // 60 s. A stale copy keeps being served for up to 10 minutes while a refresh
 // runs or fails.
 function cacheHeaders(live) {
   return {
     // Vercel's CDN reads this header and strips it before the response leaves.
-    'Vercel-CDN-Cache-Control': `max-age=${live ? 5 : 60}, stale-while-revalidate=600, stale-if-error=600`,
+    'Vercel-CDN-Cache-Control': `max-age=${live ? 3 : 60}, stale-while-revalidate=600, stale-if-error=600`,
     // The browser always asks again, so a poll never reuses its own old copy.
     'Cache-Control': 'public, max-age=0, must-revalidate',
   }

@@ -1072,7 +1072,7 @@ An organizer (B3 „Zmień konkurencję”) or the runner (Moje zapisy and RA5 �
 
 ## Supabase sync — how it works
 
-The sync worker (`src/sync/supabase.js`) runs every 30s and pushes all local rows
+The sync worker (`src/sync/supabase.js`) runs every 3 s (`SYNC_INTERVAL_MS`, timed from the end of the previous push so two never overlap) and pushes all local rows
 where `synced_at IS NULL`. After a successful upsert it sets `synced_at = now()` locally.
 
 **A Postgres trigger (`0010_sync_trigger` migration) automatically resets `synced_at = NULL`
@@ -1153,9 +1153,9 @@ The landing page and kalendarz read directly from Supabase (`calendar_events` ta
 The results page (`/events/:slug/results`), "Blisko Mety" and the bib search read one JSON document per event from `GET /api/results?event=<event id>`, a Vercel Function in `public/api/results.js`. It reads Supabase with the anon key, so RLS still decides what is public, and `buildResultsSnapshot()` in `public/src/lib/resultsSnapshot.js` does the reading. `categoryView()` in the same file cuts out what one category section shows.
 
 - The snapshot carries only what the page shows. `buildResultsSnapshot()` leaves out untimed categories and their participants (no times or places to show; a timed kids' category shows like any other, because the regulamin a parent signs covers publishing the child's name and result), private checkpoints other than the near-finish one (the manual "Meta" holds volunteer entries only operators review), and observations from before the event's first gun. The anon key can read all of these, but the snapshot is pushed into every viewer's browser and the CDN, so filtering it in the page is not enough.
-- While a run is active, `Vercel-CDN-Cache-Control` is `max-age=5`, and pages poll every 5 s. Otherwise it is `max-age=60`, and pages poll every 60 s. Either way Supabase sees about one build per event per interval per CDN region, whatever the number of viewers. Polling pauses while the tab is hidden.
+- While a run is active, `Vercel-CDN-Cache-Control` is `max-age=3`, and pages poll every 3 s. Otherwise it is `max-age=60`, and pages poll every 60 s. Either way Supabase sees about one build per event per interval per CDN region, whatever the number of viewers. Polling pauses while the tab is hidden.
 - `stale-while-revalidate=600, stale-if-error=600` and an 8 s timeout on the Supabase fetch keep a stale copy on screen while Supabase is slow. Vercel collapses background revalidation into one function run, but not requests that find no cached copy, so a short stale window would let every poll start its own build against a struggling database. An error answers `no-store` and is never cached.
-- The response carries a `version` hash of the data. `public/src/lib/snapshotStore.js` re-renders only when it changes. A result reaches the page up to about 10 s after it reaches Supabase during a race.
+- The response carries a `version` hash of the data. `public/src/lib/snapshotStore.js` re-renders only when it changes. During a race a result reaches the page about 3 to 9 s after it reaches Supabase (a lone viewer's poll after `max-age` gets the stale copy and starts the refresh, so the next poll brings the new data), and the host pushes it 3 s plus the push's own duration after the detector confirms it; each request of the push gives up after 20 s (`REQUEST_TIMEOUT_MS`), so a stuck hotspot request cannot hold the next push back. "During a race" means any `race_runs` row of the event is `active` (`isLive`), any category, a relay or a test run included; the switch from 60 s to 3 s takes up to about 2 minutes after the gun, since the page and the CDN are still on the 60 s interval.
 - A relay category adds `teams` (null for every other event, so their snapshot is unchanged): each
   team category's mode, who is in which team, the live (not removed) laps, and the names from
   `results_team_names()`. Each of those reads is optional, so a failing one, or a database without
