@@ -266,6 +266,10 @@ entrypoint = "./functions/my-entry-action/index.js"
 verify_jwt = false
 entrypoint = "./functions/my-registrations/index.js"
 
+[functions.my-results]
+verify_jwt = false
+entrypoint = "./functions/my-results/index.js"
+
 [functions.check-voucher]
 verify_jwt = false
 entrypoint = "./functions/check-voucher/index.js"
