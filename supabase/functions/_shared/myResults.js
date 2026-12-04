@@ -15,7 +15,7 @@ export function shapeMyResults({ participants, events, categories, runs, regs, u
     const event = eventById.get(p.event_id)
     if (!event) continue
     const reg = p.registration_id ? regById.get(p.registration_id) : null
-    const label = !p.registration_id ? 'imported' : reg?.profile_id === userId ? 'self' : 'child'
+    const label = !p.registration_id ? 'imported' : reg?.profile_id === userId || reg?.own === true ? 'self' : 'child'
     if (p.registration_id && !reg) continue
     if (!byEvent.has(event.id)) {
       byEvent.set(event.id, {

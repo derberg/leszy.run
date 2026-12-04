@@ -7,6 +7,7 @@ import { localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack
 import { startCapture } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn, createPublishedFreeEvent } from './helpers/registrationFixtures.js'
 import { db, runnerEmail } from './helpers/orders.js'
+import { adult, registerGroup } from './helpers/groups.js'
 
 let owner, stopCapture
 before(async () => {
@@ -117,4 +118,24 @@ test('a cancelled entry never appears', async () => {
   const { error } = await db().from('registrations').update({ status: 'cancelled' }).eq('id', reg)
   assert.equal(error, null)
   assert.deepEqual(await mine(session), [])
+})
+
+test('an adult entry at the session address with no profile_id is self; the buyer who added it does not get it', async () => {
+  const event = await createPublishedFreeEvent(owner)
+  await finishedRun(event.categoryIds[0])
+  const buyerEmail = runnerEmail('buy')
+  const addedEmail = runnerEmail('added')
+  const buyer = await sessionFor(buyerEmail)
+  const added = await sessionFor(addedEmail)
+  const cat = event.categoryIds[0]
+  const r = await registerGroup(event, [adult(cat, 'self', buyerEmail), adult(cat, 'adult', addedEmail, { firstName: 'Dodana' })])
+  assert.equal(r.error, null, JSON.stringify(r))
+  // An office-signed entry has no account link of its own.
+  const { error } = await db().from('registrations').update({ profile_id: null }).eq('event_id', event.eventId).eq('email', addedEmail.toLowerCase())
+  assert.equal(error, null)
+  const data = await mine(added)
+  assert.equal(data.length, 1)
+  assert.deepEqual(data[0].entries.map((e) => [e.firstName, e.label]), [['Dodana', 'self']])
+  const theirs = await mine(buyer)
+  assert.ok(!theirs.flatMap((e) => e.entries.map((x) => x.firstName)).includes('Dodana'))
 })

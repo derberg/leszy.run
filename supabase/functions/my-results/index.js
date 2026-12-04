@@ -46,7 +46,16 @@ Deno.serve(async (req) => {
       .select('id, profile_id, guardian_profile_id').in('status', ['confirmed']).eq('profile_id', me).order('id'))
     const guarded = await allRows(() => admin.from('registrations')
       .select('id, profile_id, guardian_profile_id').in('status', ['confirmed']).eq('guardian_profile_id', me).order('id'))
-    const regs = [...new Map([...mine, ...guarded].map((r) => [r.id, r])).values()]
+    // An adult entry at the session's own address (an office-signed or transferred entry with no
+    // profile_id), the rule of actsOnEntry. A child's entry has no e-mail, so it never matches.
+    let byEmail = []
+    if (session.email) {
+      byEmail = exactEmailRows(await allRows(() => admin.from('registrations')
+        .select('id, profile_id, guardian_profile_id, email').in('status', ['confirmed'])
+        .ilike('email', likeEscape(session.email)).order('id')), session.email)
+        .map((r) => ({ ...r, own: true }))
+    }
+    const regs = [...new Map([...mine, ...guarded, ...byEmail].map((r) => [r.id, r])).values()]
 
     const participants = []
     for (const ids of chunks(regs.map((r) => r.id))) {
