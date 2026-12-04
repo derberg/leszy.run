@@ -12,7 +12,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // the timer below still answers.
 export const SUPABASE_TIMEOUT_MS = 3000
 
-function bounded(builder, ms) {
+export function bounded(builder, ms) {
   const query = typeof builder?.abortSignal === 'function' ? builder.abortSignal(AbortSignal.timeout(ms)) : builder
   let timer
   const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms) })

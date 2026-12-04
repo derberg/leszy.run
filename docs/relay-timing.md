@@ -246,6 +246,10 @@ Before the day:
    out „bez biegacza”.
 4. Test at real pace: at least 50 baton passes; every pass must produce a lap. Note how often
    laps come out „bez biegacza” and whether the 1.7× flag fires on real laps.
+   Optional cross-check: on the checkpoint at the gate switch on „Zapisuj każde przejście”
+   (release `20261204120000_checkpoint_passes` first), and give a volunteer its link to type
+   each arriving bib. Wyniki → „okrążenia drużyn” then shows those passes as „ręcznie” beside the
+   baton laps („Strumień”, „Biegacze”). They count nothing and need a connection to Supabase.
 
 At the venue:
 

@@ -330,6 +330,13 @@
       "when": 1792900000000,
       "tag": "0046_lap_rssi",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1793000000000,
+      "tag": "0047_checkpoint_record_every_pass",
+      "breakpoints": true
     }
   ]
 }

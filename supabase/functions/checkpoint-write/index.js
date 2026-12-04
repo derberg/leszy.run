@@ -9,7 +9,14 @@
 // checkpoint-roster. Body: { action, checkpoint_id, pin, ... }
 //   verify    → 200 { data: { ok: true } }            (volunteer PIN screen)
 //   observe   → 200 { data: [{ id }] } saved, { data: [] } dropped by the
-//               rfid-over-manual trigger, 409 { code: '23505' } already there
+//               trigger (the bib's slot is taken: any second entry of a bib,
+//               a re-sent one included, unless rfid replaces manual),
+//               409 { code: '23505' } for a re-sent id the trigger let through.
+//               Every-pass path: at a checkpoint with record_every_pass a
+//               source 'manual' entry (the default) goes to checkpoint_passes
+//               instead (the same bib many times, a relay gate): always
+//               200 { data: [{ id }] }, a re-sent id included. An 'rfid'
+//               entry there still goes to checkpoint_observations as usual.
 //   heartbeat → 200 { data: null }
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
@@ -73,7 +80,7 @@ Deno.serve(async (req) => {
   )
 
   const { data: checkpoint, error: cpErr } = await admin
-    .from('checkpoints').select('id, event_id').eq('id', checkpointId).maybeSingle()
+    .from('checkpoints').select('id, event_id, record_every_pass').eq('id', checkpointId).maybeSingle()
   if (cpErr) return json({ error: 'Lookup failed' }, 500, req)
   if (!checkpoint) return json({ error: 'Checkpoint not found', code: 'not_found' }, 404, req)
 
@@ -101,6 +108,22 @@ Deno.serve(async (req) => {
 
   const parsed = observationRow(checkpointId, body.observation)
   if (parsed.error) return json({ error: parsed.error, code: 'invalid_observation' }, 400, req)
+
+  if (checkpoint.record_every_pass && parsed.row.source === 'manual') {
+    const id = parsed.row.id ?? crypto.randomUUID()
+    const { error: passErr } = await admin.from('checkpoint_passes').insert({
+      id,
+      checkpoint_id: checkpointId,
+      bib_number: parsed.row.bib_number,
+      observed_at: parsed.row.observed_at,
+    })
+    // 23505: the volunteer outbox re-sent an entry that was already stored.
+    if (passErr && passErr.code !== '23505') {
+      console.error('[checkpoint-write] pass insert failed', passErr)
+      return json({ error: 'Insert failed', code: '' }, 500, req)
+    }
+    return json({ data: [{ id }] }, 200, req)
+  }
 
   // .select() is what makes a dropped row visible: the
   // trg_checkpoint_obs_priority BEFORE INSERT trigger returns NULL when the

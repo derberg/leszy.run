@@ -238,6 +238,8 @@ export const checkpoints = pgTable('checkpoints', {
   // The volunteer's finish entry ("Ręczna meta"). The admin live view compares
   // its observations with the chip finish; it never changes a result.
   isFinish: boolean('is_finish').notNull().default(false),
+  // Every volunteer entry kept as its own row (relay gate: the same bib many times).
+  recordEveryPass: boolean('record_every_pass').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   syncedAt: timestamp('synced_at', { withTimezone: true }),
 })
