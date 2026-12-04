@@ -39,6 +39,6 @@ export function resultLine(snapshot, entry) {
   return {
     kind: 'individual', categoryName, status: row.positionType,
     position: row.positionType === 'final' ? row.estimatedPosition : null,
-    durationMs: row.durationMs ?? row.gunDurationMs ?? null,
+    durationMs: row.gunDurationMs ?? row.durationMs ?? null,
   }
 }

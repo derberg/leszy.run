@@ -106,3 +106,15 @@ test('an imported participant matches by address, case-insensitively and literal
   assert.equal(data[0].eventId, ev.id)
   assert.deepEqual(data[0].entries.map((e) => [e.firstName, e.label]), [['Imp', 'imported']])
 })
+
+test('a cancelled entry never appears', async () => {
+  const event = await createPublishedFreeEvent(owner)
+  await finishedRun(event.categoryIds[0])
+  const email = runnerEmail('cxl')
+  const session = await sessionFor(email)
+  const reg = await registerFree(event, email, session)
+  assert.equal((await mine(session)).length, 1)
+  const { error } = await db().from('registrations').update({ status: 'cancelled' }).eq('id', reg)
+  assert.equal(error, null)
+  assert.deepEqual(await mine(session), [])
+})

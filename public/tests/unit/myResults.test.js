@@ -30,7 +30,7 @@ describe('resultLine individual', () => {
   const s = snap(base)
   it('first finisher', () => {
     assert.deepEqual(resultLine(s, entry('p1')),
-      { kind: 'individual', categoryName: '10 km', status: 'final', position: 1, durationMs: 1000000 })
+      { kind: 'individual', categoryName: '10 km', status: 'final', position: 1, durationMs: 1001000 })
   })
   it('second finisher', () => {
     assert.equal(resultLine(s, entry('p2')).position, 2)
@@ -46,6 +46,13 @@ describe('resultLine individual', () => {
     const l = resultLine(snap({ participants: [part('p1', 1)], results: [res('r1', 'p1', { status: 'started', start_time: GUN })], runStatus: 'active' }), entry('p1'))
     assert.equal(l.status, 'started')
     assert.equal(l.position, null)
+  })
+  it('shows the gun time when gun and net differ', () => {
+    assert.equal(resultLine(s, entry('p2')).durationMs, 1101000)
+  })
+  it('falls back to net duration without a gun time', () => {
+    const l = resultLine(snap({ participants: [part('p1', 1)], results: [res('r1', 'p1', { finish_time: 'f', duration_ms: 7 })] }), entry('p1'))
+    assert.equal(l.durationMs, 7)
   })
   it('falls back to gun duration', () => {
     const l = resultLine(snap({ participants: [part('p1', 1)], results: [res('r1', 'p1', { finish_time: 'f', gun_duration_ms: 5 })] }), entry('p1'))
