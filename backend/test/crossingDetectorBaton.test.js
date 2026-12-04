@@ -388,3 +388,46 @@ test('the pass cap: a baton read longer than the cap is timed at its strongest r
   await wait(CLOSE)
   assert.deepEqual(counted(db).map(l => [l.peakRssiCdbm, l.closedAt.getTime()]), [[-4500, new Date(inCap.receivedAt).getTime()]])
 })
+
+// Relay in any order: one runner may run several laps in a row. Since #553 a lap goes first to
+// the member who left with the baton, and the runner who just brought it is left out of that
+// unless they left alone; these check that a runner who keeps the baton is still credited.
+test('one runner runs three laps in a row while a teammate waits at the line: all three are theirs', async (t) => {
+  const { detector, db } = await makeRace(t, { cfg: config({ minFinishSeconds: 1 }), gunAgoMs: 0 })
+  await hold(detector, ['E2', 'E1', 'B1'], 300)            // the gun: p1 leaves with the baton, p2 stays
+  for (let lap = 0; lap < 3; lap++) {
+    await hold(detector, ['E2'], 1500)                      // p1 on the course
+    await hold(detector, ['E2', 'E1', 'B1'], 300)           // p1 runs through with the baton
+  }
+  await hold(detector, ['E2'], 1500)
+  await wait(CLOSE + CANDIDATE_CHECK + 100)
+  assert.deepEqual(counted(db).map(l => l.participantId), ['p1', 'p1', 'p1'])
+  assert.equal(candidates(db).length, 0)
+})
+
+test('one runner runs two laps in a row, then hands the baton over', async (t) => {
+  const { detector, db } = await makeRace(t, { cfg: config({ minFinishSeconds: 1 }), gunAgoMs: 0 })
+  await hold(detector, ['E2', 'E1', 'B1'], 300)
+  await hold(detector, ['E2'], 1500)
+  await hold(detector, ['E2', 'E1', 'B1'], 300)            // lap 1: p1 runs on
+  await hold(detector, ['E2'], 1500)
+  await hold(detector, ['E2', 'E1', 'B1'], 300)            // lap 2: p1 hands over to p2
+  await hold(detector, ['E1'], 1500)                        // p2 on the course, p1 at the line
+  await hold(detector, ['E1', 'E2', 'B1'], 300)            // lap 3
+  await hold(detector, ['E1'], 1500)
+  await wait(CLOSE + CANDIDATE_CHECK + 100)
+  assert.deepEqual(counted(db).map(l => l.participantId), ['p1', 'p1', 'p2'])
+  assert.equal(candidates(db).length, 0)
+})
+
+test('one runner runs three laps in a row with nobody else at the line: all three are theirs', async (t) => {
+  const { detector, db } = await makeRace(t, { cfg: config({ minFinishSeconds: 1 }), gunAgoMs: 0 })
+  await hold(detector, ['E1', 'B1'], 300)
+  for (let lap = 0; lap < 3; lap++) {
+    await wait(1500)
+    await hold(detector, ['E1', 'B1'], 300)
+  }
+  await wait(1500 + CLOSE + CANDIDATE_CHECK + 100)
+  assert.deepEqual(counted(db).map(l => l.participantId), ['p1', 'p1', 'p1'])
+  assert.equal(candidates(db).length, 0)
+})
