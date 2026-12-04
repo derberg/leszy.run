@@ -1,7 +1,7 @@
 // Run: node --test frontend/src/lib/participantOrder.test.js
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sortParticipants } from './participantOrder.js'
+import { sortParticipants, sortByBib, nextBibSort } from './participantOrder.js'
 
 // Listed by name, the way the categories API returns them; created in a different order.
 const categories = [
@@ -45,4 +45,29 @@ test('participants without a category go last; does not mutate input', () => {
 test('handles missing categories and names', () => {
   const rows = sortParticipants([p(null, 'B', 'x'), p('A', null, 'x')], undefined)
   assert.deepEqual(rows.map(r => r.lastName), [null, 'B'])
+})
+
+const b = (bibNumber, lastName) => ({ bibNumber, firstName: 'A', lastName })
+
+test('sortByBib: ascending, runners without a bib last', () => {
+  const rows = sortByBib([b(151, 'Przybylska'), b(null, 'Bez'), b(2, 'Dwa'), b(10, 'Dziesięć'), b(1, 'Jeden')], 'asc')
+  assert.deepEqual(rows.map(r => r.bibNumber), [1, 2, 10, 151, null])
+})
+
+test('sortByBib: descending, runners without a bib still last', () => {
+  const rows = sortByBib([b(1, 'Jeden'), b(null, 'Bez'), b(151, 'Przybylska'), b(10, 'Dziesięć')], 'desc')
+  assert.deepEqual(rows.map(r => r.bibNumber), [151, 10, 1, null])
+})
+
+test('sortByBib: runners without a bib by name, input untouched', () => {
+  const input = [b(null, 'Żak'), b(null, 'Adamowicz'), b(3, 'Trzy')]
+  const rows = sortByBib(input, 'asc')
+  assert.deepEqual(rows.map(r => r.lastName), ['Trzy', 'Adamowicz', 'Żak'])
+  assert.equal(input[0].lastName, 'Żak')
+})
+
+test('nextBibSort cycles none → asc → desc → none', () => {
+  assert.equal(nextBibSort(null), 'asc')
+  assert.equal(nextBibSort('asc'), 'desc')
+  assert.equal(nextBibSort('desc'), null)
 })

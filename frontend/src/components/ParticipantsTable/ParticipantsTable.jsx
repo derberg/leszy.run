@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useReactTable, getCoreRowModel, flexRender } from '@tanstack/react-table'
 import { api } from '../../lib/api.js'
 import { cn } from '../../lib/utils.js'
-import { sortParticipants } from '../../lib/participantOrder.js'
+import { sortParticipants, sortByBib, nextBibSort } from '../../lib/participantOrder.js'
 import { checkinCounts } from '../../lib/checkinCounts.js'
 import { teamLabels, teamLabelText, teamMembersByTeam, teamOptions, newTeamId, legAfterMove, hostTeamNameToSave, HOST_TEAM_NAME_MAX } from '../../lib/teamGroups.js'
 import { Button } from '../ui/button.jsx'
@@ -13,7 +13,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescripti
 import RfidAssignDialog from './RfidAssignDialog.jsx'
 import { takenTags } from '../../lib/batons.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
-import { Trash2, Wifi, UserCheck, UserX, Plus, X, MessageSquare, Send, Check, RotateCcw, Ban, Users, Pencil } from 'lucide-react'
+import { Trash2, Wifi, UserCheck, UserX, Plus, X, MessageSquare, Send, Check, RotateCcw, Ban, Users, Pencil, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { Tooltip } from '../ui/tooltip.jsx'
 
 export default function ParticipantsTable({ eventId, categories }) {
@@ -30,6 +30,7 @@ export default function ParticipantsTable({ eventId, categories }) {
   const [minorDocChecks, setMinorDocChecks] = useState({}) // { docId: true/false }
   const [tshirtConfirmed, setTshirtConfirmed] = useState(false)
   const [teamsOnly, setTeamsOnly] = useState(false)
+  const [bibSort, setBibSort] = useState(null) // null | 'asc' | 'desc', set by clicking „Nr”
 
   const { data: participants = [] } = useQuery({
     queryKey: ['participants', eventId],
@@ -154,7 +155,9 @@ export default function ParticipantsTable({ eventId, categories }) {
   const showTeamsOnly = hasTeams && teamsOnly
   const sortedParticipants = showTeamsOnly
     ? teamMembersByTeam(participants, labels)
-    : sortParticipants(participants, categories)
+    : bibSort
+      ? sortByBib(participants, bibSort)
+      : sortParticipants(participants, categories)
 
   const isMinor = (p) => {
     if (!p?.birthDate) return false
@@ -310,6 +313,16 @@ export default function ParticipantsTable({ eventId, categories }) {
                         <span className="text-apex-muted/50 text-[10px] border border-apex-border rounded-full w-3.5 h-3.5 inline-flex items-center justify-center leading-none">?</span>
                       </span>
                     </Tooltip>
+                  ) : h === 'Nr' ? (
+                    <button
+                      type="button"
+                      className={cn('inline-flex items-center gap-1 uppercase tracking-wider font-bold hover:text-apex-text-bright cursor-pointer', bibSort && !showTeamsOnly && 'text-apex-yellow')}
+                      onClick={() => { setTeamsOnly(false); setBibSort(showTeamsOnly ? 'asc' : nextBibSort(bibSort)) }}
+                      aria-label="Sortuj po numerze"
+                    >
+                      Nr
+                      {bibSort && !showTeamsOnly ? (bibSort === 'asc' ? <ArrowUp size={11} /> : <ArrowDown size={11} />) : <ArrowUpDown size={11} className="opacity-40" />}
+                    </button>
                   ) : h === 'NS' ? (
                     <span className="cursor-default" title="Nie startuje: wynik DNS, odczyty chipa ignorowane">NS</span>
                   ) : h}
