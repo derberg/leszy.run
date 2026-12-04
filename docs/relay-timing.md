@@ -177,8 +177,11 @@ approves. The Zespoły tab shows „brak pałki” for it, and Sterowanie „Bra
 
 ## Operator panel (Wyniki → „okrążenia drużyn”)
 
-- **Do decyzji** (top): candidates, counted laps with no runner, and laps flagged
-  „możliwe pominięte okrążenie”.
+- **Do decyzji** (top): one row per lap waiting for the operator, with its team and the reason
+  (`decisionReason` in `frontend/src/lib/teamLapReview.js`): „Chip bez pałki” (a candidate:
+  „Zalicz” or „Odrzuć”), „Pałka bez biegacza” (a counted lap with no runner: pick the runner or
+  „Zatwierdź”), „Długie okrążenie” (flagged „możliwe pominięte okrążenie”: „+ Okrążenie” or
+  „Zatwierdź”).
 - **Per team**: every lap — number (counted laps only), clock time, lap time, runner or
   „bez biegacza”, source (pałka / chip / ręcznie), peak RSSI, state (liczone / zatwierdzone /
   kandydat / odrzucone).
@@ -186,8 +189,8 @@ approves. The Zespoły tab shows „brak pałki” for it, and Sterowanie „Bra
   the lap already counts), „Zalicz” (counts a candidate), „Odrzuć” (asks first for a counted lap;
   the row keeps `deleted_at` and can be restored, because a DELETE would not reach other hosts),
   „+ Okrążenie” (add a lap by hand).
-- **Views** (buttons in the panel header): „Drużyny” (laps under each team), „Biegacze” (the
-  same grouped per runner) and „Strumień” (every team's laps in one list, the newest first).
+- **Views** (buttons in the panel header): „Drużyny” (laps under each team), „Biegacze” (every
+  team open, its laps grouped per runner) and „Strumień” (every team's laps in one list, the newest first).
 - **Removed laps are hidden** until „Odrzucone (N)” is pressed: every lap rejected with „Odrzuć”
   stays as a row (a DELETE would not reach the other hosts), and after a correction they can
   outnumber the live ones.
