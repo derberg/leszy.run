@@ -193,6 +193,13 @@ test('relay_free: the lap after a candidate is timed from the last counted lap',
 test('relay_free: a lap with no runner is shown as „bez biegacza”, never as „#” and a blank name', () => {
   const a = row('A', null, { lastName: 'Nowak' })
   const [t] = computeTeamResults({ mode: 'relay_free', results: [{ ...a, status: 'started' }], laps: lapsOf('A', [[a.participantId, 10], [null, 10]]), gunStartedAt: GUN })
-  assert.deepEqual(lapRunnerCells(t.members[1], () => 'X'), { bib: '', name: 'bez biegacza', missing: true })
-  assert.deepEqual(lapRunnerCells(t.members[0], (m) => m.participant.lastName), { bib: `#${a.participant.bibNumber}`, name: 'Nowak', missing: false })
+  assert.deepEqual(lapRunnerCells(t.members[1], () => 'X'), { bib: '', name: 'bez biegacza', emoji: '', missing: true })
+  assert.deepEqual(lapRunnerCells(t.members[0], (m) => m.participant.lastName), { bib: `#${a.participant.bibNumber}`, name: 'Nowak', emoji: '', missing: false })
+})
+
+test('a lap row carries its runner\'s emoji, as the podium of an individual race does', () => {
+  const a = row('A', null, { lastName: 'Nowak' })
+  a.participant.emoji = '🦊'
+  const [t] = computeTeamResults({ mode: 'relay_free', results: [{ ...a, status: 'started' }], laps: lapsOf('A', [[a.participantId, 10]]), gunStartedAt: GUN })
+  assert.equal(lapRunnerCells(t.members[0], (m) => m.participant.lastName).emoji, '🦊')
 })

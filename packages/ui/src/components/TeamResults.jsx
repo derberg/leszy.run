@@ -25,6 +25,12 @@ const STATUS_CLS = {
 
 const memberName = (m) => anonymizedName(m.participant).displayName
 
+/** The runner's emoji before the name, as on an individual race's podium. Nothing when absent. */
+function RunnerEmoji({ emoji }) {
+  if (!emoji) return null
+  return <span className="mr-1" aria-hidden="true">{emoji}</span>
+}
+
 function TeamStatus({ team }) {
   if (team.status === 'finished') return null
   const live = team.status === 'racing' && team.currentLeg
@@ -105,7 +111,7 @@ export function TeamStandings({ teams, mode, formatDuration, defaultOpen = false
                           {mode === 'relay' ? `Zm. ${m.leg}` : `Okr. ${m.leg}`}
                         </td>
                         <td className="py-1.5 pr-2 w-12 font-mono">{cells.bib}</td>
-                        <td className={`py-1.5 pr-2 truncate${cells.missing ? ' text-apex-muted italic' : ''}`}>{cells.name}</td>
+                        <td className={`py-1.5 pr-2 truncate${cells.missing ? ' text-apex-muted italic' : ''}`}><RunnerEmoji emoji={cells.emoji} />{cells.name}</td>
                         <td className="py-1.5 pr-2 text-right font-mono whitespace-nowrap">
                           {m.legMs != null ? formatDuration(m.legMs) : '—'}<LegRank rank={m.legRank} />
                         </td>
@@ -160,7 +166,7 @@ export function RelayLegMatrix({ teams, formatDuration }) {
                   <td key={i} className={`px-2 py-2 text-center ${onCourse ? 'bg-apex-surface-2' : ''}`}>
                     {m ? (
                       <>
-                        <div className="text-apex-text truncate max-w-[9rem] mx-auto">{m.participant?.lastName}</div>
+                        <div className="text-apex-text truncate max-w-[9rem] mx-auto"><RunnerEmoji emoji={m.participant?.emoji} />{m.participant?.lastName}</div>
                         <div className="font-mono">
                           {m.legMs != null ? formatDuration(m.legMs) : onCourse ? <span className="text-apex-cyan">biegnie</span> : '—'}
                           <LegRank rank={m.legRank} />
@@ -201,7 +207,7 @@ export function TeamRunnersList({ rows, by = 'best', mode, formatDuration }) {
           <span className="font-display text-xl text-apex-yellow w-6 shrink-0">{r.rank}</span>
           <span className="font-mono text-xs text-apex-muted w-10 shrink-0">#{r.participant?.bibNumber}</span>
           <span className="flex-1 min-w-0 flex flex-col md:flex-row md:items-center gap-1 md:gap-3">
-            <span className="truncate md:flex-1">{memberName(r)}</span>
+            <span className="truncate md:flex-1"><RunnerEmoji emoji={r.participant?.emoji} />{memberName(r)}</span>
             <span><TeamTag name={r.teamName} /></span>
           </span>
           <span className="text-right w-24 shrink-0">

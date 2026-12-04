@@ -271,12 +271,13 @@ export function formatTeamMs(ms) {
 
 /**
  * The bib and name cells of one row of a team's lap or leg list. A baton lap nobody has been
- * credited with yet (participantId null) reads „bez biegacza”.
- * @param {{ participantId?: string|null, participant?: { bibNumber?: number } }} m
+ * credited with yet (participantId null) reads „bez biegacza”. The runner's emoji goes before the
+ * name, as on an individual race's podium; a relay has no podium, so this is where it shows.
+ * @param {{ participantId?: string|null, participant?: { bibNumber?: number, emoji?: string } }} m
  * @param {(m: object) => string} nameOf the runner's display name
  */
 export function lapRunnerCells(m, nameOf) {
-  if (m.participantId == null) return { bib: '', name: 'bez biegacza', missing: true }
+  if (m.participantId == null) return { bib: '', name: 'bez biegacza', emoji: '', missing: true }
   const bib = m.participant?.bibNumber
-  return { bib: bib != null ? `#${bib}` : '', name: nameOf(m), missing: false }
+  return { bib: bib != null ? `#${bib}` : '', name: nameOf(m), emoji: m.participant?.emoji ?? '', missing: false }
 }
