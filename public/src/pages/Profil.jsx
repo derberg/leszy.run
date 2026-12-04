@@ -8,11 +8,11 @@ import { ProfilContext } from './profil/context.js'
 
 // Content sections shown in the profile nav (rail on desktop, tab strip on mobile).
 // Settings is reached via the gear icon in the header, not a tab — it is a utility,
-// not a browse destination. Future sections (Wyniki, Osiągnięcia) slot in here:
-//   { to: '/profil/wyniki', label: 'Wyniki' },
+// not a browse destination. Future sections (Osiągnięcia) slot in here:
 //   { to: '/profil/osiagniecia', label: 'Osiągnięcia' },
 const SECTIONS = [
   { to: '/profil/zapisy', label: 'Zapisy' },
+  { to: '/profil/wyniki', label: 'Wyniki' },
   { to: '/profil/obserwowane', label: 'Obserwowane' },
   { to: '/profil/zgloszenia', label: 'Zgłoszenia' },
   { to: '/profil/klub', label: 'Klub' },
