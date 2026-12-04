@@ -27,13 +27,15 @@ test('replay 2026-11-27: the lap threshold keeps every read in gate_events', asy
 })
 
 // Who the detector credits, lap by lap (null: left to the operator). Against the operator's record
-// that is 33 right, 3 left to the operator and 1 wrong: Renifery lap 17 was run by #6, who came in
-// 2.0 s after the baton's first read, while #8, who ran only lap 3 and then walked about the gate,
-// came back 0.5 s after it.
-const MIKOLAJE = [1, 2, 3, 4, 1, null, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2]
-const RENIFERY = [6, 7, 8, null, 6, 7, 5, 6, 7, 5, 6, 7, 5, null, 7, 5, 8, 7, 5]
+// that is 35 right, 1 left to the operator and 1 wrong. Each lap goes first to the member who left
+// with the baton (departingCarrier), so Renifery lap 17 is #6's, though #8, who ran only lap 3 and
+// then walked about the gate, came back closer to the baton's first read. Mikołaje lap 9 is the
+// one wrong: when the baton left after lap 8, #1, #2 and #3 were all heard within 3 s of its last
+// read, and #3's last read came closest to it, not #1's.
+const MIKOLAJE = [1, 2, 3, 4, 1, 2, 3, 4, 3, 2, 3, 4, 1, 2, 3, 4, 1, 2]
+const RENIFERY = [6, 7, 8, 5, 6, 7, 5, 6, 7, 5, 6, 7, 5, null, 7, 5, 6, 7, 5]
 
-test('replay 2026-11-27: a lap goes to the member who came in closest to the baton', async (t) => {
+test('replay 2026-11-27: a lap goes to the member who left with the baton', async (t) => {
   const { table } = await replayBatonRelay(t, fixture, { lapRssiCdbm: -7200 })
   assert.deepEqual(table('mikolaje').map(l => l.bib), MIKOLAJE)
   assert.deepEqual(table('renifery').map(l => l.bib), RENIFERY)

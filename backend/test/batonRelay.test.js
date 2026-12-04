@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, ATTRIBUTION_TIE_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS, CANDIDATE_WINDOW_MS,
-  BURST_HISTORY_MS, noteRead, rememberBurst, attributeLap, isCandidate, batonTeamMap,
+  BURST_HISTORY_MS, DEPARTURE_WINDOW_MS, noteRead, rememberBurst, attributeLap, departingCarrier, isCandidate, batonTeamMap,
 } from '../src/mqtt/batonRelay.js'
 
 const ARRIVAL = 15_000
@@ -15,6 +15,7 @@ test('the window values are the ones checked against the 2026-11-22 desk test', 
   assert.equal(BATON_GONE_MIN_MS, 5000)
   assert.equal(BATON_PASS_MAX_MS, 30_000)
   assert.equal(CANDIDATE_WINDOW_MS, 10_000)
+  assert.equal(DEPARTURE_WINDOW_MS, 4000)
 })
 
 test('noteRead: the first read opens a burst from the course and tracks its peak', () => {
@@ -175,4 +176,48 @@ test('rememberBurst: keeps each burst once, drops bursts unheard for longer than
   assert.deepEqual(history.get('p1'), [old])
   rememberBurst(history, 'p1', cur, 1000 + BURST_HISTORY_MS + 1)
   assert.deepEqual(history.get('p1'), [cur])
+})
+
+const mkBurst = (start, lastSeen, fromCourse = true) => ({ start, lastSeen, peakRssi: -6000, peakAt: start, fromCourse, candidateDone: false })
+
+test('attributeLap 2026-12-04, Bałwanki lap 1: the runner who left with the baton wins over a teammate who came closer', () => {
+  // #5 came in 4.83 s before the baton's first read, #6 (walking up to take over, heard for the
+  // first time) 4.00 s before it: without `expected` that is a tie and the lap has no runner.
+  const bursts = new Map([['p5', mkBurst(95_170, 100_000)], ['p6', mkBurst(95_997, 100_000)]])
+  assert.equal(attributeLap(bursts, ['p5', 'p6'], 100_000), null)
+  assert.equal(attributeLap(bursts, ['p5', 'p6'], 100_000, { expected: 'p5' }), 'p5')
+})
+
+test('attributeLap: the expected runner counts only when they came from the course in the window', () => {
+  const bursts = new Map([['p1', mkBurst(99_000, 101_000)], ['p2', mkBurst(50_000, 101_000)], ['p3', mkBurst(99_500, 101_000, false)]])
+  assert.equal(attributeLap(bursts, ['p1', 'p2'], 100_000, { expected: 'p2' }), 'p1', 'outside the window')
+  assert.equal(attributeLap(bursts, ['p1', 'p3'], 100_000, { expected: 'p3' }), 'p1', 'not from the course')
+  assert.equal(attributeLap(bursts, ['p1'], 100_000, { expected: 'p9' }), 'p1', 'not a qualifying member')
+})
+
+test('departingCarrier: the member whose reads stopped with the baton\'s; the waiting one still heard is not', () => {
+  const bursts = new Map([['p1', mkBurst(0, 102_100)], ['p2', mkBurst(90_000, 94_000)], ['p3', mkBurst(90_000, 108_000)]])
+  assert.equal(departingCarrier(bursts, ['p1', 'p2', 'p3'], 100_000), 'p1')
+})
+
+test('departingCarrier: the runner who brought the baton is left out when somebody else left with it', () => {
+  // 2026-11-27, Mikołaje after lap 1: #1 (arrived) stopped 0.2 s after the baton, #2 (left) 1.0 s.
+  const bursts = new Map([['p1', mkBurst(0, 100_200)], ['p2', mkBurst(0, 101_000)]])
+  assert.equal(departingCarrier(bursts, ['p1', 'p2'], 100_000, { arrivedId: 'p1' }), 'p2')
+  assert.equal(departingCarrier(bursts, ['p1', 'p2'], 100_000), null, 'without it, 0.8 s apart is a tie')
+})
+
+test('departingCarrier: the runner who brought the baton, alone, ran again', () => {
+  const bursts = new Map([['p1', mkBurst(0, 102_800)]])
+  assert.equal(departingCarrier(bursts, ['p1'], 100_000, { arrivedId: 'p1' }), 'p1')
+})
+
+test('departingCarrier: window edges inclusive; nobody, or a tie, → null', () => {
+  const at = ms => new Map([['p1', mkBurst(0, ms)]])
+  assert.equal(departingCarrier(at(100_000 + DEPARTURE_WINDOW_MS), ['p1'], 100_000), 'p1')
+  assert.equal(departingCarrier(at(100_000 - DEPARTURE_WINDOW_MS), ['p1'], 100_000), 'p1')
+  assert.equal(departingCarrier(at(100_000 + DEPARTURE_WINDOW_MS + 1), ['p1'], 100_000), null)
+  assert.equal(departingCarrier(new Map(), ['p1'], 100_000), null)
+  const tie = new Map([['p1', mkBurst(0, 100_200)], ['p2', mkBurst(0, 99_100)]])
+  assert.equal(departingCarrier(tie, ['p1', 'p2'], 100_000), null)
 })

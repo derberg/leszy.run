@@ -82,6 +82,17 @@ laps are its ground truth.
   right, leaves 3 to the operator and credits 1 wrong: Renifery lap 17, run by #6, who came in
   2.0 s after the baton, went to #8, who walked back into range 0.5 s after it.
 
+The 2026-12-04 test (two teams of four, a loop of about 1:44, Szubin's settings, replayed in
+`backend/test/crossingDetectorBatonReplay1204.test.js`) showed the other side of the same rule.
+Each next runner walked up to the gate for the first time in the race a few seconds before the
+baton came in, and a tag never heard before counts as coming from the course, so the waiting
+runner qualified too. On Szalone Bałwanki's lap 1 the waiting #6 came 0.83 s closer to the
+baton's first read than #5, who brought it, and the lap was left with no runner; 1.2 s closer
+would have credited #6. So the detector now remembers **who left with the baton** and gives the
+lap to them when they come back (below). With it the 12-04 replay credits all 8 laps right, and
+the 11-27 replay 35 right, 1 to the operator and 1 wrong (Mikołaje lap 9: three runners stood
+about the gate when the baton left).
+
 ## The rules
 
 **One baton, one team, one tag.** A team has at most one baton with one tag (`team_batons`, the
@@ -130,6 +141,17 @@ silence before it. Runner bursts do two things:
    continuously and never qualifies. The window is anchored on the first read, not the peak,
    because a slow approach can peak 10 s after the baton is first heard, while the runner's own
    tag is first heard within a few seconds of the baton's.
+
+   **The runner who left with the baton comes first.** When a baton leaves the antenna's range
+   (unheard for the gone window, its pass closed), the member whose last read came within 4 s of
+   the baton's last read left with it (`departingCarrier`, `DEPARTURE_WINDOW_MS`); the closest one,
+   no one on a tie under 1 s. The runner just credited with the lap is left out when somebody else
+   qualifies (they brought the baton and often stop being heard about when the next one leaves);
+   alone, they ran again. At the gun this is the runner who starts. If that member is among those
+   who qualify at the baton's next pass, the lap is theirs, however close the others came. Only
+   the baton leaving after the gun or after a counted lap decides it, so a baton heard for a moment
+   out on the course changes nothing. Not known (a tie, nobody, a host restarted mid-race) → the
+   closest-burst rule above.
 2. **Candidates — a possible lap without the baton.** A from-the-course burst becomes a
    **candidate** (`team_laps.status = 'candidate'`) when no counted lap of the team (a baton lap,
    a lap added by hand, an approved candidate) falls between
@@ -143,7 +165,7 @@ silence before it. Runner bursts do two things:
    „Zalicz”.
 
 The window values live in `backend/src/mqtt/batonRelay.js` (burst gap 5 s, attribution 7 s
-before to 5 s after with a 1 s tie margin, baton gone window at least 5 s, pass cap 30 s, candidate window 10 s); the pass closing on the gone window and the attribution
+before to 5 s after with a 1 s tie margin, departure 4 s, baton gone window at least 5 s, pass cap 30 s, candidate window 10 s); the pass closing on the gone window and the attribution
 window were set from the desk tests above. Runner reads ignore `confirm_rssi_cdbm` (the tracking
 floor and the lap threshold apply), so a far read can start a burst early: a runner first heard more than
 7 s before the baton gets no credit. After `team_time_limit_seconds` a candidate can still

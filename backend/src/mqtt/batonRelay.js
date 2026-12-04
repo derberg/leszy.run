@@ -9,6 +9,10 @@
  * been silent for the event's arrival silence before it: the runner arriving with the baton
  * did, the teammate waiting at the line (read continuously) did not.
  *
+ * The detector also remembers who left with each baton (departingCarrier): when the baton leaves
+ * the antenna's range, the member whose reads stopped with it. At the baton's next pass that
+ * member, if they came from the course, is its runner (attributeLap's `expected`).
+ *
  * A baton pass closes once the baton has been silent for the event's gone window (it has left the
  * antenna's range), never later than BATON_PASS_MAX_MS after its first read, and is timed at its
  * strongest read. The windows were checked against the desk test of 2026-11-22
@@ -29,6 +33,11 @@ export const ATTRIBUTION_AFTER_MS = 5000
 // other's burst started less than this much further from it (the antenna's timing of two tags can
 // differ by half a second), when the operator decides.
 export const ATTRIBUTION_TIE_MS = 1000
+// The runner who left with the baton is the member whose last read came within this long of the
+// baton's last read before it left the antenna's range. On 2026-11-22, 11-27 and 12-04 the leaving
+// runner's last read came 1.8 s before to 3.8 s after the baton's; the runner who had brought the
+// baton usually stopped being heard earlier. 3.5 s lost Renifery's lap 4 on 11-27 (#5 at +3.8 s).
+export const DEPARTURE_WINDOW_MS = 4000
 // A baton pass closes once the baton has been unheard for the event's gone window, but never less
 // than this: on 2026-11-22 a baton inside one pass went up to 2.4 s unheard, and a runner's burst
 // splits at the same 5 s (BURST_GAP_MS).
@@ -97,10 +106,13 @@ export function rememberBurst(history, participantId, burst, atMs, keepMs = BURS
  * Several members qualify when a teammate who is not running walks away from the gate and back:
  * on 2026-11-27 one came back 0.3 s before the baton while its carrier came 0.5 s after it. The
  * carrier enters the antenna's range together with the baton, so the closer one is the carrier.
+ *
+ * `expected` is the member who left with the baton (departingCarrier). When they are among the
+ * members who qualify, the lap is theirs, however close the others came.
  * @param {Map<string, Burst|Burst[]>} bursts participantId -> recent bursts (or the current one)
  * @returns {string|null}
  */
-export function attributeLap(bursts, memberIds, batonFirstReadMs, { beforeMs = ATTRIBUTION_BEFORE_MS, afterMs = ATTRIBUTION_AFTER_MS, tieMs = ATTRIBUTION_TIE_MS } = {}) {
+export function attributeLap(bursts, memberIds, batonFirstReadMs, { beforeMs = ATTRIBUTION_BEFORE_MS, afterMs = ATTRIBUTION_AFTER_MS, tieMs = ATTRIBUTION_TIE_MS, expected = null } = {}) {
   const found = []
   for (const id of memberIds) {
     const list = [].concat(bursts.get(id) ?? [])
@@ -109,6 +121,30 @@ export function attributeLap(bursts, memberIds, batonFirstReadMs, { beforeMs = A
       .map(b => Math.abs(b.start - batonFirstReadMs))
     if (offsets.length) found.push({ id, offset: Math.min(...offsets) })
   }
+  if (!found.length) return null
+  if (expected !== null && found.some(f => f.id === expected)) return expected
+  found.sort((a, b) => a.offset - b.offset)
+  if (found.length > 1 && found[1].offset - found[0].offset < tieMs) return null
+  return found[0].id
+}
+
+/**
+ * The member who left with a baton whose last read before it left the antenna's range was at
+ * `batonLastMs`: of the members whose current burst's last read came within `windowMs` of it, the
+ * closest one. `arrivedId`, the runner credited with the lap the baton just closed, is left out
+ * when somebody else qualifies, because the runner who brought the baton can stop being heard
+ * about when the next one leaves; alone, they ran again (relay in any order). Two members less
+ * than `tieMs` apart in closeness, or nobody → null.
+ * @param {Map<string, Burst>} bursts participantId -> current burst
+ * @returns {string|null}
+ */
+export function departingCarrier(bursts, memberIds, batonLastMs, { arrivedId = null, windowMs = DEPARTURE_WINDOW_MS, tieMs = ATTRIBUTION_TIE_MS } = {}) {
+  let found = []
+  for (const id of memberIds) {
+    const b = bursts.get(id)
+    if (b && Math.abs(b.lastSeen - batonLastMs) <= windowMs) found.push({ id, offset: Math.abs(b.lastSeen - batonLastMs) })
+  }
+  if (found.length > 1 && arrivedId !== null) found = found.filter(f => f.id !== arrivedId)
   if (!found.length) return null
   found.sort((a, b) => a.offset - b.offset)
   if (found.length > 1 && found[1].offset - found[0].offset < tieMs) return null
