@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { computeTeamResults, formatTeamMs } from '@leszyrun/ui/teamResults'
 import { api } from '../../lib/api.js'
 import { useWsEvent } from '../../lib/ws.js'
@@ -11,7 +11,8 @@ import { Tooltip } from '../ui/tooltip.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx'
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { sameLapNeighbours, needsDecision, decisionReason, possiblyMissedLaps, shownLaps, lapStream, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
+import { streamWithPasses, passesByRunner } from '../../lib/manualPasses.js'
+import { sameLapNeighbours, needsDecision, decisionReason, possiblyMissedLaps, shownLaps, SAME_LAP_FALLBACK_MS } from '../../lib/teamLapReview.js'
 
 // Relay in any order: the teams' laps live, and the operator's corrections (add a lap the
 // chip missed, move one to the teammate who ran it, fix its time, remove a false one).
@@ -23,12 +24,23 @@ const toLocal = (v) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 const clock = (v) => new Date(v).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const clockTenths = (v) => `${clock(v)}.${Math.floor(new Date(v).getMilliseconds() / 100)}`
 const fullName = (p) => `#${p?.bibNumber ?? '—'} ${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim()
 
 export default function TeamLapsPanel({ category, run }) {
   const qc = useQueryClient()
   const key = ['team-laps', run.id]
   const { data: laps = [] } = useQuery({ queryKey: key, queryFn: () => api.teamLaps.list(run.id), refetchInterval: 5000 })
+  // Volunteer passes of an every-pass checkpoint; [] (and nothing shown) when the event has none.
+  const { data: passBody } = useQuery({
+    queryKey: ['checkpoint-passes', run.id],
+    queryFn: () => api.checkpointPasses.list(run.id),
+    refetchInterval: 5000,
+    placeholderData: keepPreviousData,
+  })
+  const passes = passBody?.data ?? []
+  const passesOffline = passBody?.online === false && passes.length > 0
+  const passesOf = passesByRunner(passes)
   // The same names as the participants table: a host team's from host_teams, a registration
   // team's read from Supabase (never stored on the host); none → the squad's surnames.
   const { data: teamNames = {} } = useQuery({
@@ -121,6 +133,12 @@ export default function TeamLapsPanel({ category, run }) {
   const pending = laps.filter(l => needsDecision(l, missed))
     .sort((a, b) => new Date(a.closedAt) - new Date(b.closedAt))
   const teamLabel = (teamId) => teamNames[teamId] || membersOf(teamId).map(p => p.lastName).join(' · ')
+  const passParticipant = (pass) => results.find(r => r.participantId === pass.participantId)?.participant
+  const passTeam = (pass) => { const t = passParticipant(pass)?.teamId; return t ? teamLabel(t) : null }
+  const passRunner = (pass) => {
+    const p = passParticipant(pass)
+    return p ? fullName(p) : `#${pass.bibNumber}`
+  }
   const toggle = (id) => setOpen(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   return (
@@ -128,6 +146,7 @@ export default function TeamLapsPanel({ category, run }) {
       <CardHeader className="py-2.5">
         <CardTitle className="text-sm flex flex-wrap items-center justify-between gap-2">
           <span className="truncate">{category.name} · okrążenia drużyn</span>
+          {passesOffline && <span className="text-[10px] font-normal text-apex-muted whitespace-nowrap">ręczne: brak połączenia</span>}
           <span className="flex flex-wrap items-center gap-1.5">
             {removedCount > 0 && (
               <Tip text={TIPS.removedButton}><span><Button variant="outline" size="sm" className={cn('whitespace-nowrap', showRemoved && 'border-apex-yellow text-apex-yellow')}
@@ -207,7 +226,7 @@ export default function TeamLapsPanel({ category, run }) {
                   <tr key={`${t.teamId}-laps`} className="bg-apex-surface-2">
                     <td></td>
                     <td colSpan={6} className="px-2 py-2">
-                      <LapList rows={rowsOf(t.teamId)} members={membersOf(t.teamId)} byRunner={view === 'runners'} act={act} sameLap={sameLap} maybeMissed={maybeMissed} />
+                      <LapList rows={rowsOf(t.teamId)} members={membersOf(t.teamId)} passesOf={passesOf} byRunner={view === 'runners'} act={act} sameLap={sameLap} maybeMissed={maybeMissed} />
                     </td>
                   </tr>
                 ),
@@ -217,10 +236,10 @@ export default function TeamLapsPanel({ category, run }) {
         </table>
         {view === 'stream' && (
           <div className="border-t border-apex-border px-2 py-1 text-xs divide-y divide-apex-border">
-            {listed.length === 0 && <div className="py-2 text-xs text-apex-muted">—</div>}
-            {lapStream(listed).map(l => (
-              <LapRow key={l.id} lap={withLeg(l)} team={teamLabel(l.teamId)} members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />
-            ))}
+            {listed.length === 0 && passes.length === 0 && <div className="py-2 text-xs text-apex-muted">—</div>}
+            {streamWithPasses(listed, passes).map(r => r.kind === 'pass'
+              ? <ManualPassRow key={`pass-${r.pass.id}`} pass={r.pass} team={passTeam(r.pass)} runner={passRunner(r.pass)} />
+              : <LapRow key={r.lap.id} lap={withLeg(r.lap)} team={teamLabel(r.lap.teamId)} members={membersOf(r.lap.teamId)} act={act} sameLap={sameLap(r.lap)} maybeMissed={maybeMissed(r.lap)} />)}
           </div>
         )}
       </CardContent>
@@ -286,24 +305,41 @@ const STATE_CLASS = {
   liczone: 'text-apex-muted border-apex-border',
 }
 
-function LapList({ rows, members, byRunner, act, sameLap, maybeMissed }) {
-  if (!rows.length) return <div className="text-apex-muted">—</div>
+function LapList({ rows, members, passesOf, byRunner, act, sameLap, maybeMissed }) {
+  if (!byRunner && !rows.length) return <div className="text-apex-muted">—</div>
   if (!byRunner) return <div className="divide-y divide-apex-border">{rows.map(l => <LapRow key={l.id} lap={l} members={members} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />)}</div>
   const groups = [...members.map(p => [p.id, fullName(p)]), [null, 'bez biegacza']]
   return (
     <div className="space-y-2">
       {groups.map(([id, label]) => {
         const mine = rows.filter(l => (l.participantId ?? null) === id)
-        if (!mine.length) return null
+        const manual = id === null ? [] : (passesOf.get(id) ?? [])
+        if (!mine.length && !manual.length) return null
         return (
           <div key={id ?? 'none'}>
             <div className="text-[11px] font-bold uppercase tracking-wider text-apex-muted">
-              {label} · {mine.filter(l => !l.deletedAt && l.status === 'counted').length} okr.
+              {label} · {mine.filter(l => !l.deletedAt && l.status === 'counted').length} okr.{manual.length > 0 && ` · ${manual.length} ręcznie`}
             </div>
+            {manual.length > 0 && (
+              <div className="font-mono text-[11px] text-apex-muted flex flex-wrap gap-x-2">
+                {manual.map(p => <span key={p.id} className="whitespace-nowrap">{clockTenths(p.observedAt)}</span>)}
+              </div>
+            )}
             <div className="divide-y divide-apex-border">{mine.map(l => <LapRow key={l.id} lap={l} members={members} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />)}</div>
           </div>
         )
       })}
+    </div>
+  )
+}
+
+function ManualPassRow({ pass, team, runner }) {
+  return (
+    <div className="py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="w-36 truncate text-apex-text-bright shrink-0" title={team ?? ''}>{team ?? ''}</span>
+      <span className="font-mono text-apex-muted">{clockTenths(pass.observedAt)}</span>
+      <span className="truncate">{runner}</span>
+      <span className="text-apex-muted whitespace-nowrap">ręcznie</span>
     </div>
   )
 }

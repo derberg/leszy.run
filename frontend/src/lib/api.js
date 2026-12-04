@@ -153,6 +153,11 @@ export const api = {
       request('POST', `/races/${raceRunId}/checkpoint-imports?label=${encodeURIComponent(label)}`, formData, true),
   },
 
+  // Manual passes of an every-pass checkpoint: the whole body, { data, online }
+  checkpointPasses: {
+    list: (raceRunId) => send('GET', `/races/${raceRunId}/checkpoint-passes`),
+  },
+
   // Relay in any order: a team's laps and the operator's corrections
   teamLaps: {
     list: (raceRunId) => request('GET', `/races/${raceRunId}/team-laps`),
