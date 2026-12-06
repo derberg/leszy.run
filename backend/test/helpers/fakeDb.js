@@ -8,7 +8,7 @@
 //   db.insert(t).values(v).returning()
 //   db.insert(t).values(v).onConflictDoUpdate({ set })
 //   db.insert(t).values(v)                             (fire-and-forget, .catch())
-//   db.update(t).set(patch).where()
+//   db.update(t).set(patch).where()                    (team_laps: by the id in the predicate)
 //   db.select({ participantId }).from(checkins).where()  -> checked-in rows
 //
 // Result rows are keyed by participantId so ON CONFLICT DO UPDATE and findFirst
@@ -96,10 +96,21 @@ export function createFakeDb({ resultsRows = [], checkinRows = [], lapRows = [] 
       }
     },
 
-    update() {
+    update(t) {
+      const name = tableName(t)
       return {
         set: (patch) => ({
           where: (pred) => {
+            // team_laps: the rows whose id the predicate names, still without a runner (the
+            // detector's guard: an operator's assignment is never overwritten).
+            if (name === 'team_laps') {
+              const ids = new Set(stringsIn(pred))
+              const targets = (inserts.team_laps ?? []).filter((r) => ids.has(r.id) && r.participantId == null)
+              targets.forEach((r) => Object.assign(r, patch))
+              const p = Promise.resolve(targets)
+              p.returning = () => Promise.resolve(targets)
+              return p
+            }
             const pid = extractParticipantId(pred)
             const targets = pid ? rows.filter((r) => r.participantId === pid) : rows
             targets.forEach((r) => Object.assign(r, patch))
@@ -133,6 +144,16 @@ function extractParticipantId(node, depth = 0) {
     }
   }
   return null
+}
+
+// Every string bound anywhere in a Drizzle condition object.
+function stringsIn(node, depth = 0, out = [], seen = new Set()) {
+  if (!node || depth > 12) return out
+  if (typeof node === 'string') { out.push(node); return out }
+  if (typeof node !== 'object' || seen.has(node)) return out
+  seen.add(node)
+  for (const v of Array.isArray(node) ? node : Object.values(node)) stringsIn(v, depth + 1, out, seen)
+  return out
 }
 
 export function createFakeBroadcast() {

@@ -10,12 +10,17 @@ import { createFakeDb, createFakeBroadcast, wait } from './helpers/fakeDb.js'
 // is kept about every 200 ms; the burst gap (400 ms) is above that.
 const QUIET = 40
 const ARRIVAL = 500
-const WINDOWS = { burstGapMs: 400, attributionBeforeMs: 450, attributionAfterMs: 450, batonPassMaxMs: 1000, batonGoneMinMs: 0, candidateWindowMs: 300 }
+const WINDOWS = {
+  burstGapMs: 400, attributionBeforeMs: 450, attributionAfterMs: 450, batonPassMaxMs: 1000, batonGoneMinMs: 0,
+  departureBeforeMs: 400, departureAfterMs: 250, lapQuietAfterMs: 400, lapQuietBeforeMs: 400, shortLapQuietMs: 300,
+  meetingWindowMs: 250, missedLapWindowMs: 1000, freshWithinMs: 400, strongSegmentGapMs: 300,
+}
 // A baton pass closes once the baton has been silent for the gone window (40 ms here), and never
 // before the attribution window after its first read has passed.
 const CLOSE = WINDOWS.attributionAfterMs + 60
-// A runner burst is decided once it has ended (burst gap) and the candidate window after it passed.
-const CANDIDATE_CHECK = WINDOWS.burstGapMs + WINDOWS.candidateWindowMs + 60
+// Two members meeting at the line are decided once the missed-lap window after it has passed
+// (plus the detector's 1 s margin).
+const CANDIDATE_CHECK = WINDOWS.missedLapWindowMs + 1000 + 60
 
 const config = (over = {}) => ({
   id: 'e1',
@@ -30,14 +35,14 @@ const TEAM = [
   { id: 'p2', rfidEpc: 'E2', teamId: 'T' },
 ]
 
-async function makeRace(t, { cfg = config(), lapRows = [], gunAgoMs = 60_000 } = {}) {
+async function makeRace(t, { cfg = config(), lapRows = [], gunAgoMs = 60_000, participants = TEAM, windows = {} } = {}) {
   const db = createFakeDb({ lapRows })
   const broadcast = createFakeBroadcast()
   const detector = new CrossingDetector({
-    db, broadcast, finishQuietMs: QUIET, finishMaxPassMs: 4 * QUIET, lapArrivalSilenceMs: ARRIVAL, batonWindows: WINDOWS,
+    db, broadcast, finishQuietMs: QUIET, finishMaxPassMs: 4 * QUIET, lapArrivalSilenceMs: ARRIVAL, batonWindows: { ...WINDOWS, ...windows },
   })
   const raceRun = { id: 'rr1', startedAt: new Date(Date.now() - gunAgoMs) }
-  await detector.startRace(raceRun, cfg, TEAM)
+  await detector.startRace(raceRun, cfg, participants)
   t.after(() => detector.stopRace(raceRun.id).catch(() => {}))
   return { detector, db, broadcast }
 }
@@ -93,20 +98,21 @@ test('(c) a baton left next to the antenna makes one lap, never more', async (t)
   assert.equal(teamState(detector).laps, 1)
 })
 
-test('(d) a runner from the course without the baton raises one candidate, which does not count', async (t) => {
+test('(d) two members meeting at the line without the baton raise one candidate, which does not count', async (t) => {
   const { detector, db, broadcast } = await makeRace(t)
   detector.processEvent(read('E1', -5000))
   await wait(5)
-  const peak = read('E1', -3500)
-  detector.processEvent(peak)
-  await hold(detector, ['E1'], 300, { rssi: -6000 })
+  const meeting = read('E2', -6000)                     // p2 heard with p1 at the line: they met
+  detector.processEvent(meeting)
+  await hold(detector, ['E1', 'E2'], 300, { rssi: -6000 })
   await wait(CANDIDATE_CHECK + 100)
-  assert.deepEqual(candidates(db).map(l => [l.participantId, l.source, l.peakRssiCdbm]), [['p1', 'chip', -3500]])
-  assert.equal(candidates(db)[0].closedAt.getTime(), new Date(peak.receivedAt).getTime(), 'timed at the runner\'s peak')
+  assert.deepEqual(candidates(db).map(l => [l.source, l.status]), [['chip', 'candidate']])
+  assert.equal(candidates(db)[0].closedAt.getTime(), new Date(meeting.receivedAt).getTime(), 'timed when they met')
   assert.equal(counted(db).length, 0)
   assert.equal(teamState(detector).laps, 0)
   assert.equal(broadcast.sent.filter(s => s.event === 'team:lap')[0].payload.status, 'candidate')
   // The team's first counted lap is still lap 1.
+  await wait(ARRIVAL)
   detector.processEvent(read('B1'))
   await wait(CLOSE)
   assert.equal(counted(db).length, 1)
@@ -123,7 +129,7 @@ test('(e) runner tags alone never close a lap', async (t) => {
   await wait(CANDIDATE_CHECK)
   assert.equal(counted(db).length, 0)
   assert.equal(teamState(detector).laps, 0)
-  assert.ok(candidates(db).length >= 1, 'they are candidates for the operator')
+  assert.equal(candidates(db).length, 0, 'one runner at a time at the line is no missed lap')
 })
 
 test('(f) a category with the old team_lap_source = \'runner\' stored is still baton-only', async (t) => {
@@ -137,7 +143,6 @@ test('(f) a category with the old team_lap_source = \'runner\' stored is still b
   }
   await wait(CANDIDATE_CHECK)
   assert.equal(counted(db).length, 0, 'runner passes closed no lap')
-  assert.ok(candidates(db).length >= 1, 'they are candidates')
   detector.processEvent(read('B1', -3500))
   await wait(CLOSE)
   assert.deepEqual(counted(db).map(l => l.source), ['baton'])
@@ -207,7 +212,7 @@ test('reloadBatons: a newly mapped baton closes a lap once it has been silent fo
 
 test('a team without a baton gets only candidates', async (t) => {
   const { detector, db } = await makeRace(t, { cfg: config({ batons: [] }) })
-  detector.processEvent(read('E1', -3500))
+  await hold(detector, ['E1', 'E2'], 300, { rssi: -3500 })
   await wait(CLOSE + CANDIDATE_CHECK + 60)
   assert.equal(counted(db).length, 0)
   assert.equal(candidates(db).length, 1)
@@ -235,30 +240,25 @@ test('after a restart, recorded baton laps keep a returning runner from becoming
 })
 
 test('a teammate who walks up mid-lap, waits longer than the window, and leaves with the baton is no candidate', async (t) => {
-  // min lap 1 s. Lap 1: p1 brings the baton (p2 runs off with it, unread).
+  // min lap 1 s. Lap 1: p1 brings the baton, p2 takes it.
   const { detector, db } = await makeRace(t, { cfg: config({ minFinishSeconds: 1 }) })
-  await hold(detector, ['E1', 'B1'], 300)
+  await hold(detector, ['E1', 'E2', 'B1'], 300)
   await wait(1000)                                      // p1 off the line, p2 on the course
   await hold(detector, ['E1'], 1200)                    // p1 walks up (min lap + δ) and waits
   await hold(detector, ['E1', 'E2', 'B1'], 300)         // p2 brings the baton, p1 takes it
   await hold(detector, ['E2'], 300)                     // p1 gone with the baton, p2 stays a moment
   await wait(CLOSE + CANDIDATE_CHECK + 100)
+  // Lap 1 closed tied (both at the line, the gun no condition); p2 left with the baton, so it is p1's.
   assert.deepEqual(counted(db).map(l => [l.participantId, l.source]), [['p1', 'baton'], ['p2', 'baton']])
   assert.equal(candidates(db).length, 0)
 })
 
-test('a runner in from the course without the baton is one candidate, written only after the burst ends', async (t) => {
+test('a meeting at the line is decided only once the missed-lap window has passed', async (t) => {
   const { detector, db } = await makeRace(t)
-  detector.processEvent(read('E1', -6000))
-  await wait(10)
-  const peak = read('E1', -3500)
-  detector.processEvent(peak)
-  await hold(detector, ['E1'], 800, { rssi: -6000 })     // stays longer than the window
-  assert.equal(candidates(db).length, 0, 'still at the line: undecided')
+  await hold(detector, ['E1', 'E2'], 300, { rssi: -5000 })
+  assert.equal(candidates(db).length, 0, 'a baton may still come: undecided')
   await wait(CANDIDATE_CHECK + 100)
   assert.equal(candidates(db).length, 1)
-  assert.equal(candidates(db)[0].participantId, 'p1')
-  assert.equal(candidates(db)[0].closedAt.getTime(), new Date(peak.receivedAt).getTime())
   assert.equal(teamState(detector).laps, 0)
 })
 
@@ -272,28 +272,34 @@ test('a waiter who arrived just before the baton and its runner leaves the lap w
   assert.equal(candidates(db).length, 0)
 })
 
-test('a runner who steps out and returns within the arrival silence still gets the first burst decided', async (t) => {
+test('two teammates standing at the line raise one candidate, not one per window', async (t) => {
   const { detector, db } = await makeRace(t)
-  const peak = read('E1', -3500)
-  detector.processEvent(peak)                           // in from the course, no baton
-  await wait(WINDOWS.burstGapMs + 50)                   // a new burst (gap) ...
-  detector.processEvent(read('E1', -6000))              // ... within the arrival silence: not from the course
+  await hold(detector, ['E1', 'E2'], 3000, { rssi: -5000 })
   await wait(CANDIDATE_CHECK + 100)
-  assert.equal(candidates(db).length, 1, 'exactly one candidate, for the first burst')
-  assert.equal(candidates(db)[0].closedAt.getTime(), new Date(peak.receivedAt).getTime())
+  assert.equal(candidates(db).length, 1)
 })
 
-test('stopping the race decides a runner burst in progress: no baton → one candidate', async (t) => {
+test('a lone runner in from the course, or two members loitering off the line, raise no candidate', async (t) => {
+  const { detector, db } = await makeRace(t)
+  await hold(detector, ['E1'], 300, { rssi: -3500 })
+  await wait(ARRIVAL + 100)
+  await hold(detector, ['E1', 'E2'], 300, { rssi: -6800 })  // both strong, neither right under the antenna
+  await wait(CANDIDATE_CHECK + 100)
+  assert.equal(candidates(db).length, 0)
+})
+
+test('stopping the race decides a meeting in progress: no baton → one candidate', async (t) => {
   const { detector, db } = await makeRace(t)
   detector.processEvent(read('E1', -3500))
+  detector.processEvent(read('E2', -3500))
   await wait(5)
   await detector.stopRace('rr1')
-  assert.deepEqual(candidates(db).map(l => [l.participantId, l.status]), [['p1', 'candidate']])
+  assert.equal(candidates(db).length, 1)
   await wait(CANDIDATE_CHECK + 60)
   assert.equal(candidates(db).length, 1, 'decided once')
 })
 
-test('stopping the race decides a runner burst in progress: a baton lap inside the window → no candidate', async (t) => {
+test('stopping the race decides a meeting in progress: a baton lap inside the window → no candidate', async (t) => {
   const { detector, db } = await makeRace(t)
   detector.processEvent(read('E1', -3600))
   detector.processEvent(read('B1', -3500))
@@ -430,4 +436,59 @@ test('one runner runs three laps in a row with nobody else at the line: all thre
   await wait(1500 + CLOSE + CANDIDATE_CHECK + 100)
   assert.deepEqual(counted(db).map(l => l.participantId), ['p1', 'p1', 'p1'])
   assert.equal(candidates(db).length, 0)
+})
+
+// 2026-12-06: the strong-read rule (lapRunner). A member strongly heard during the lap is never
+// its runner; a tied lap gets its runner once the next handover shows who left with the baton.
+const TEAM3 = [...TEAM, { id: 'p3', rfidEpc: 'E3', teamId: 'T' }]
+
+test('a member standing at the gate all race (the speaker) is never credited with a teammate\'s lap', async (t) => {
+  const { detector, db } = await makeRace(t, { cfg: config({ minFinishSeconds: 1 }), gunAgoMs: 0, participants: TEAM3 })
+  await hold(detector, ['E3', 'E1', 'B1'], 300)            // the gun: p1 leaves with the baton; p3 stands there
+  await hold(detector, ['E3'], 1500)
+  await hold(detector, ['E3', 'E1', 'E2', 'B1'], 300)      // p1 brings it, p2 takes it
+  await hold(detector, ['E3'], 1500)
+  await hold(detector, ['E3', 'E2', 'B1'], 300)            // p2 brings it back
+  await hold(detector, ['E3'], 300)
+  await wait(CLOSE + 100)
+  assert.deepEqual(counted(db).map(l => l.participantId), ['p1', 'p2'])
+})
+
+test('a lap that closed tied gets its runner when the next handover shows who left with the baton', async (t) => {
+  // Gone window 0.3 s, departure window 0.25 s (4 s on the host).
+  const { detector, db, broadcast } = await makeRace(t, { cfg: config({ minFinishSeconds: 1, goneWindowSeconds: 0.3 }), windows: { departureWindowMs: 250 } })
+  await hold(detector, ['E1', 'E2', 'B1'], 300)            // p1 (from the course) and p2 (just walked up)
+  await hold(detector, ['E2', 'B1'], 700)                  // p1 steps away; p2 leaves with the baton
+  assert.deepEqual(counted(db).map(l => l.participantId), [null], 'tied at the close')
+  await wait(600)                                          // the baton has left the antenna's range
+  assert.deepEqual(counted(db).map(l => l.participantId), ['p1'])
+  const fix = broadcast.sent.filter(s => s.event === 'team:lap' && s.payload.corrected)
+  assert.deepEqual(fix.map(s => [s.payload.id, s.payload.participantId]), [[counted(db)[0].id, 'p1']])
+})
+
+test('a tied lap the operator has already assigned is left alone', async (t) => {
+  const { detector, db } = await makeRace(t, { cfg: config({ minFinishSeconds: 1 }) })
+  await hold(detector, ['E1', 'E2', 'B1'], 300)
+  await wait(CLOSE)
+  counted(db)[0].participantId = 'p2'                      // the operator picked p2 meanwhile
+  await wait(500)
+  assert.deepEqual(counted(db).map(l => l.participantId), ['p2'])
+})
+
+test('after Stop the race\'s reads are still written to gate_events for the audit window, and count nowhere', async (t) => {
+  const db = createFakeDb()
+  const detector = new CrossingDetector({ db, broadcast: createFakeBroadcast(), lapArrivalSilenceMs: ARRIVAL, batonWindows: WINDOWS, postStopAuditMs: 300 })
+  await detector.startRace({ id: 'rr1', startedAt: new Date(Date.now() - 60_000) }, config(), TEAM)
+  await detector.stopRace('rr1')
+  const events = () => (db._inserts().gate_events ?? []).map(g => g.epc)
+  detector.processEvent(read('B1'))                        // the baton a moment after Stop
+  detector.processEvent(read('E1'))
+  detector.processEvent(read('X9'))                        // not this race's tag
+  detector.processEvent(read('B1', -9500))                 // below the event's floor
+  await wait(CLOSE)
+  assert.deepEqual(events(), ['B1', 'E1'])
+  assert.equal(rows(db).length, 0, 'no lap')
+  await wait(300)
+  detector.processEvent(read('E2'))
+  assert.deepEqual(events(), ['B1', 'E1'], 'past the window: not written')
 })

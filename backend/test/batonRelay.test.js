@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, ATTRIBUTION_TIE_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS, CANDIDATE_WINDOW_MS,
-  BURST_HISTORY_MS, DEPARTURE_WINDOW_MS, noteRead, rememberBurst, attributeLap, departingCarrier, isCandidate, batonTeamMap,
+  BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, ATTRIBUTION_TIE_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS,
+  BURST_HISTORY_MS, DEPARTURE_WINDOW_MS, noteRead, rememberBurst, attributeLap, departingCarrier, batonTeamMap,
 } from '../src/mqtt/batonRelay.js'
 
 const ARRIVAL = 15_000
@@ -14,14 +14,13 @@ test('the window values are the ones checked against the 2026-11-22 desk test', 
   assert.equal(ATTRIBUTION_TIE_MS, 1000)
   assert.equal(BATON_GONE_MIN_MS, 5000)
   assert.equal(BATON_PASS_MAX_MS, 30_000)
-  assert.equal(CANDIDATE_WINDOW_MS, 10_000)
   assert.equal(DEPARTURE_WINDOW_MS, 4000)
 })
 
 test('noteRead: the first read opens a burst from the course and tracks its peak', () => {
   const bursts = new Map()
   const b = noteRead(bursts, 'p1', 1000, -6000, ARRIVAL)
-  assert.deepEqual(b, { start: 1000, lastSeen: 1000, peakRssi: -6000, peakAt: 1000, fromCourse: true, candidateDone: false })
+  assert.deepEqual(b, { start: 1000, lastSeen: 1000, peakRssi: -6000, peakAt: 1000, fromCourse: true })
   noteRead(bursts, 'p1', 2000, -4000, ARRIVAL)
   noteRead(bursts, 'p1', 3000, -5000, ARRIVAL)
   const same = bursts.get('p1')
@@ -50,9 +49,9 @@ test('attributeLap: the incoming runner, not the teammate read continuously at t
   const T = 600_000
   const bursts = new Map([
     // waiting since two minutes before the lap, read all the time
-    ['p2', { start: T - 120_000, lastSeen: T + 1000, peakRssi: -4000, peakAt: T - 60_000, fromCourse: true, candidateDone: false }],
+    ['p2', { start: T - 120_000, lastSeen: T + 1000, peakRssi: -4000, peakAt: T - 60_000, fromCourse: true }],
     // came in with the baton
-    ['p1', { start: T - 3000, lastSeen: T + 1000, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
+    ['p1', { start: T - 3000, lastSeen: T + 1000, peakRssi: -3500, peakAt: T, fromCourse: true }],
   ])
   assert.equal(attributeLap(bursts, ['p1', 'p2', 'p3'], T), 'p1')
 })
@@ -60,8 +59,8 @@ test('attributeLap: the incoming runner, not the teammate read continuously at t
 test('attributeLap: of two members arriving, the one who came in closest to the baton', () => {
   const T = 600_000
   const bursts = new Map([
-    ['p1', { start: T - 3000, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
-    ['p2', { start: T + 500, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
+    ['p1', { start: T - 3000, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: true }],
+    ['p2', { start: T + 500, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: true }],
   ])
   assert.equal(attributeLap(bursts, ['p1', 'p2'], T), 'p2')
 })
@@ -69,8 +68,8 @@ test('attributeLap: of two members arriving, the one who came in closest to the 
 test('attributeLap: two members arriving less than ATTRIBUTION_TIE_MS apart in closeness leave the lap without a runner', () => {
   const T = 600_000
   const at = (o1, o2) => new Map([
-    ['p1', { start: T + o1, lastSeen: T + 3000, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
-    ['p2', { start: T + o2, lastSeen: T + 3000, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }],
+    ['p1', { start: T + o1, lastSeen: T + 3000, peakRssi: -3500, peakAt: T, fromCourse: true }],
+    ['p2', { start: T + o2, lastSeen: T + 3000, peakRssi: -3500, peakAt: T, fromCourse: true }],
   ])
   assert.equal(attributeLap(at(-300, 500), ['p1', 'p2'], T), null)
   assert.equal(attributeLap(at(-500, 500), ['p1', 'p2'], T), null, 'equally close')
@@ -81,8 +80,8 @@ test('attributeLap: two members arriving less than ATTRIBUTION_TIE_MS apart in c
 test('attributeLap 2026-11-27, Renifery lap 4: #8 walking about the gate 0.3 s before the baton, #5 carrying it 0.5 s after → the operator decides', () => {
   const T = 71_389
   const bursts = new Map([
-    ['r8', { start: T - 300, lastSeen: T + 400, peakRssi: -7150, peakAt: T, fromCourse: true, candidateDone: false }],
-    ['r5', { start: T + 500, lastSeen: T + 7300, peakRssi: -3400, peakAt: T + 2000, fromCourse: true, candidateDone: false }],
+    ['r8', { start: T - 300, lastSeen: T + 400, peakRssi: -7150, peakAt: T, fromCourse: true }],
+    ['r5', { start: T + 500, lastSeen: T + 7300, peakRssi: -3400, peakAt: T + 2000, fromCourse: true }],
   ])
   assert.equal(attributeLap(bursts, ['r5', 'r8'], T), null)
 })
@@ -91,16 +90,16 @@ test('attributeLap: nobody arrived (or only a burst that did not come from the c
   const T = 600_000
   assert.equal(attributeLap(new Map(), ['p1', 'p2'], T), null)
   const bursts = new Map([
-    ['p1', { start: T - 3000, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: false, candidateDone: false }],
-    ['p2', { start: T + 5500, lastSeen: T + 5500, peakRssi: -3500, peakAt: T + 5500, fromCourse: true, candidateDone: false }],
-    ['x9', { start: T - 1000, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: true, candidateDone: false }], // another team
+    ['p1', { start: T - 3000, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: false }],
+    ['p2', { start: T + 5500, lastSeen: T + 5500, peakRssi: -3500, peakAt: T + 5500, fromCourse: true }],
+    ['x9', { start: T - 1000, lastSeen: T, peakRssi: -3500, peakAt: T, fromCourse: true }], // another team
   ])
   assert.equal(attributeLap(bursts, ['p1', 'p2'], T), null)
 })
 
 test('attributeLap: the window is 7 s before to 5 s after the baton\'s first read, edges inclusive', () => {
   const T = 600_000
-  const at = (start) => new Map([['p1', { start, lastSeen: start, peakRssi: -4000, peakAt: start, fromCourse: true, candidateDone: false }]])
+  const at = (start) => new Map([['p1', { start, lastSeen: start, peakRssi: -4000, peakAt: start, fromCourse: true }]])
   assert.equal(attributeLap(at(T - ATTRIBUTION_BEFORE_MS), ['p1'], T), 'p1')
   assert.equal(attributeLap(at(T + ATTRIBUTION_AFTER_MS), ['p1'], T), 'p1')
   assert.equal(attributeLap(at(T - ATTRIBUTION_BEFORE_MS - 1), ['p1'], T), null)
@@ -113,43 +112,10 @@ test('attributeLap 2026-11-22, Renifery lap 1: the runner heard 3.2 s before the
   // carried it) from 36.698 s, #17 (who took it) had waited at the antenna since 23.960 s. A window
   // around the peak (46.815 - 10 s) missed #15 by 0.08 s.
   const bursts = new Map([
-    ['r15', { start: 36_698, lastSeen: 52_657, peakRssi: -3900, peakAt: 47_538, fromCourse: true, candidateDone: false }],
-    ['r17', { start: 23_960, lastSeen: 49_212, peakRssi: -2750, peakAt: 27_591, fromCourse: true, candidateDone: false }],
+    ['r15', { start: 36_698, lastSeen: 52_657, peakRssi: -3900, peakAt: 47_538, fromCourse: true }],
+    ['r17', { start: 23_960, lastSeen: 49_212, peakRssi: -2750, peakAt: 27_591, fromCourse: true }],
   ])
   assert.equal(attributeLap(bursts, ['r15', 'r17'], 39_936), 'r15')
-})
-
-const burst = (over = {}) => ({ start: 400_000, lastSeen: 402_000, peakRssi: -4000, peakAt: 401_000, fromCourse: true, candidateDone: false, ...over })
-
-test('isCandidate: a runner from the course with no lap near them', () => {
-  assert.equal(isCandidate(burst(), { teamLastCountedMs: 300_000, minLapMs: 60_000, lapTimesMs: [300_000] }), true)
-})
-
-test('isCandidate: a runner who handed over and walks back within min lap is no candidate', () => {
-  // the team's last lap closed at 380 s; the runner is back at 400 s with a 60 s min lap
-  assert.equal(isCandidate(burst(), { teamLastCountedMs: 380_000, minLapMs: 60_000, lapTimesMs: [380_000] }), false)
-})
-
-test('isCandidate: a counted lap from 10 s before the burst to 10 s after it ended means the baton came or left with them', () => {
-  // burst 400 s .. 402 s
-  const opts = (t) => ({ teamLastCountedMs: 0, minLapMs: 60_000, lapTimesMs: [t] })
-  assert.equal(isCandidate(burst(), opts(400_000 - CANDIDATE_WINDOW_MS)), false)
-  assert.equal(isCandidate(burst(), opts(402_000 + CANDIDATE_WINDOW_MS)), false)
-  assert.equal(isCandidate(burst(), opts(400_000 - CANDIDATE_WINDOW_MS - 1)), true)
-  assert.equal(isCandidate(burst(), opts(402_000 + CANDIDATE_WINDOW_MS + 1)), true)
-})
-
-test('isCandidate: a teammate who waited at the line and left with the baton is no candidate', () => {
-  // walked up at 70 s into the lap (min lap 60 s), waited 20 s, the baton lap closed at 90 s as
-  // they took it; the burst ends a second later
-  const waiter = burst({ start: 70_000, lastSeen: 91_000, peakAt: 72_000 })
-  assert.equal(isCandidate(waiter, { teamLastCountedMs: 0, minLapMs: 60_000, lapTimesMs: [0, 90_000] }), false)
-})
-
-test('isCandidate: not from the course, or already raised, is no candidate', () => {
-  const opts = { teamLastCountedMs: 0, minLapMs: 0, lapTimesMs: [] }
-  assert.equal(isCandidate(burst({ fromCourse: false }), opts), false)
-  assert.equal(isCandidate(burst({ candidateDone: true }), opts), false)
 })
 
 test('batonTeamMap: only batons with a tag, of teams in this race', () => {
@@ -161,8 +127,8 @@ test('batonTeamMap: only batons with a tag, of teams in this race', () => {
 
 test('attributeLap: every recent burst counts, so a carrier heard again since is still credited', () => {
   const T = 600_000
-  const arrived = { start: T - 1000, lastSeen: T + 1000, peakRssi: -4000, peakAt: T, fromCourse: true, candidateDone: false }
-  const again = { start: T + 8000, lastSeen: T + 8000, peakRssi: -6000, peakAt: T + 8000, fromCourse: false, candidateDone: false }
+  const arrived = { start: T - 1000, lastSeen: T + 1000, peakRssi: -4000, peakAt: T, fromCourse: true }
+  const again = { start: T + 8000, lastSeen: T + 8000, peakRssi: -6000, peakAt: T + 8000, fromCourse: false }
   assert.equal(attributeLap(new Map([['p1', again]]), ['p1'], T), null, 'the latest burst alone says nothing')
   assert.equal(attributeLap(new Map([['p1', [arrived, again]]]), ['p1'], T), 'p1')
 })
@@ -178,7 +144,7 @@ test('rememberBurst: keeps each burst once, drops bursts unheard for longer than
   assert.deepEqual(history.get('p1'), [cur])
 })
 
-const mkBurst = (start, lastSeen, fromCourse = true) => ({ start, lastSeen, peakRssi: -6000, peakAt: start, fromCourse, candidateDone: false })
+const mkBurst = (start, lastSeen, fromCourse = true) => ({ start, lastSeen, peakRssi: -6000, peakAt: start, fromCourse })
 
 test('attributeLap 2026-12-04, Bałwanki lap 1: the runner who left with the baton wins over a teammate who came closer', () => {
   // #5 came in 4.83 s before the baton's first read, #6 (walking up to take over, heard for the

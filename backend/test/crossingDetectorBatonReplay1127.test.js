@@ -26,17 +26,13 @@ test('replay 2026-11-27: the lap threshold keeps every read in gate_events', asy
   assert.equal(gateEvents.length, fixture.reads.length)
 })
 
-// Who the detector credits, lap by lap (null: left to the operator). Against the operator's record
-// that is 36 right, 1 left to the operator and none wrong. Each lap goes first to the member who
-// left with the baton (departingCarrier), so Renifery lap 17 is #6's, though #8, who ran only lap
-// 3 and then walked about the gate, came back closer to the baton's first read.
-const MIKOLAJE = [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2]
-const RENIFERY = [6, 7, 8, 5, 6, 7, 5, 6, 7, 5, 6, 7, 5, null, 7, 5, 6, 7, 5]
-
-test('replay 2026-11-27: a lap goes to the member who left with the baton', async (t) => {
+// Who the detector credits: every one of the 37 laps to the operator's runner (until 2026-12-06,
+// 36 and one left to the operator). A lap of this loop is too short for a quiet stretch between
+// two handovers, so the strong-read rule cannot tell the runner from a teammate waiting at the
+// line; the member who left with the baton (departingCarrier) and the burst closest to the
+// baton's first read decide (attributeLap).
+test('replay 2026-11-27: every lap goes to the member who ran it', async (t) => {
   const { table } = await replayBatonRelay(t, fixture, { lapRssiCdbm: -7200 })
-  assert.deepEqual(table('mikolaje').map(l => l.bib), MIKOLAJE)
-  assert.deepEqual(table('renifery').map(l => l.bib), RENIFERY)
-  const wrong = (got, truth) => got.filter((bib, i) => bib !== null && bib !== truth[i]).length
-  assert.equal(wrong(MIKOLAJE, fixture.carriers.mikolaje) + wrong(RENIFERY, fixture.carriers.renifery), 0)
+  assert.deepEqual(table('mikolaje').map(l => l.bib), fixture.carriers.mikolaje)
+  assert.deepEqual(table('renifery').map(l => l.bib), fixture.carriers.renifery)
 })

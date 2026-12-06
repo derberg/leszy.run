@@ -22,9 +22,9 @@ test('replay 2026-12-04: the laps are timed as on the host', async (t) => {
   assert.deepEqual(table('balwanki').map(l => [l.atMs, l.peak]), [[99243, -5600], [202918, -5750], [300493, -4700], [404118, -6200]])
 })
 
-test('replay 2026-12-04: #1 heard weakly mid-lap near the gate is the one candidate, as on the host', async (t) => {
+// The host raised one candidate: #1, heard weakly mid-lap near the gate, came "from the course".
+// A candidate now needs two members meeting at the line with no baton near, and there was none.
+test('replay 2026-12-04: no candidate (no lap came in without the baton)', async (t) => {
   const { laps } = await replayBatonRelay(t, fixture)
-  const candidates = laps.filter(l => l.status === 'candidate')
-  assert.equal(candidates.length, 1)
-  assert.equal(candidates[0].participantId, 'p-R1')
+  assert.equal(laps.filter(l => l.status === 'candidate').length, 0)
 })

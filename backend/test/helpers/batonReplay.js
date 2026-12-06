@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import { CrossingDetector } from '../../src/mqtt/crossingDetector.js'
 import { createFakeDb, createFakeBroadcast } from './fakeDb.js'
 
@@ -7,9 +8,13 @@ import { createFakeDb, createFakeBroadcast } from './fakeDb.js'
 // delivered at its own time, and every timer due before it fires first, as it did on the host.
 // A fixture holds the gun time, the stop time, the event's settings, the tags (alias -> team and
 // bib, bib null for a baton) and every read as [ms after the gun, alias, rssi, antenna port].
+// replayBatonRelay also returns `score(truth)` for a fixture whose ground truth is per team
+// [[ms after the gun, bib, source], ...] (the operator's corrected laps).
 
 export function loadFixture(name) {
-  return JSON.parse(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'utf8'))
+  const raw = readFileSync(new URL(`../fixtures/${name}`, import.meta.url))
+  // A whole race is gzipped (relay-baton-2026-12-06.json.gz: 136,000 reads, 3.4 MB as JSON).
+  return JSON.parse((name.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8'))
 }
 
 const EPC = alias => `EPC-${alias}`
@@ -60,5 +65,31 @@ export async function replayBatonRelay(t, fixture, eventOverrides = {}) {
     .filter(l => l.teamId === team && l.status === 'counted')
     .sort((a, b) => a.closedAt - b.closedAt)
     .map(l => ({ bib: bibOf.get(l.participantId) ?? null, atMs: l.closedAt.getTime() - gunMs, peak: l.peakRssiCdbm }))
-  return { laps, table, gunMs, gateEvents: db._inserts().gate_events ?? [] }
+  const bibOf2 = id => bibOf.get(id) ?? null
+  return { laps, table, gunMs, bibOf: bibOf2, gateEvents: db._inserts().gate_events ?? [], score: truth => score(laps, truth, gunMs, bibOf2) }
+}
+
+// Counted laps against the operator's laps (matched within 8 s): right runner, no runner, wrong
+// runner, and counted laps the operator does not have. Candidates against the laps the operator
+// added by hand (source other than 'baton', within 30 s).
+function score(laps, truth, gunMs, bibOf) {
+  const out = { counted: 0, right: 0, noRunner: 0, wrong: [], extra: [], candidates: [], candidatesOnMissed: 0 }
+  const at = l => l.closedAt.getTime() - gunMs
+  for (const [team, rows] of Object.entries(truth)) {
+    for (const l of laps.filter(l => l.teamId === team && l.status === 'counted')) {
+      out.counted++
+      const match = rows.find(([ms]) => Math.abs(ms - at(l)) < 8000)
+      const bib = bibOf(l.participantId)
+      if (!match) out.extra.push([team, at(l)])
+      else if (bib === null) out.noRunner++
+      else if (bib === match[1]) out.right++
+      else out.wrong.push([team, at(l), bib, match[1]])
+    }
+    for (const l of laps.filter(l => l.teamId === team && l.status === 'candidate')) {
+      const missed = rows.find(([ms, , source]) => source !== 'baton' && Math.abs(ms - at(l)) < 30_000)
+      if (missed) out.candidatesOnMissed++
+      out.candidates.push([team, at(l), bibOf(l.participantId), missed ? missed[1] : undefined])
+    }
+  }
+  return out
 }
