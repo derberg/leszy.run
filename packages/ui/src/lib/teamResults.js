@@ -128,14 +128,15 @@ export function runnerTeam(teams, participantId) {
     if (!rows.some(r => r.participantId === participantId)) continue
     if (t.runners) {
       const ownLaps = t.members.filter(m => m.participantId === participantId).length
+      const ownBestMs = t.runners.find(r => r.participantId === participantId)?.bestLapMs ?? null
       return { teamId: t.teamId, name: t.name, status: t.status, position: t.position ?? null,
-        completed: t.completed, totalMs: t.totalMs ?? null, legs: false, ownLaps, ownMs: null }
+        completed: t.completed, totalMs: t.totalMs ?? null, legs: false, ownLaps, ownMs: null, ownBestMs }
     }
     // A fixed-order relay: one leg per runner, with its own time once the handover is known.
     const leg = t.members.find(m => m.participantId === participantId)
     return { teamId: t.teamId, name: t.name, status: t.status, position: t.position ?? null,
       completed: t.completed, totalMs: t.totalMs ?? null, legs: true,
-      ownLaps: leg?.legMs != null ? 1 : 0, ownMs: leg?.legMs ?? null }
+      ownLaps: leg?.legMs != null ? 1 : 0, ownMs: leg?.legMs ?? null, ownBestMs: null }
   }
   return null
 }

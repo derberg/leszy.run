@@ -1,4 +1,5 @@
 import { anonymizedName } from '../lib/anonymizedName.js'
+import { plural } from '../lib/plural.js'
 
 const STATUS = {
   dns: { label: 'DNS', note: 'Nie wystartował(a).', tone: 'text-apex-muted' },
@@ -40,15 +41,19 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
     ? 'border-apex-yellow bg-apex-yellow/10'
     : onCourse ? 'border-apex-cyan bg-apex-cyan/10' : 'border-apex-border-bright bg-apex-surface'
 
+  const label = 'font-mono text-[11px] font-semibold tracking-[0.15em] uppercase text-apex-yellow-dim'
+  const lapsText = n => `${n} ${plural(n, 'okrążenie', 'okrążenia', 'okrążeń')}`
+  const legsText = n => `${n} ${plural(n, 'zmiana', 'zmiany', 'zmian')}`
+
   return (
     <div className={`border-2 ${frame} p-3.5 flex flex-col gap-2.5`}>
       <div className="flex items-center gap-3.5">
-        {(finished || (team && onCourse)) && position != null && (
-          <span className={`font-display font-extrabold text-5xl leading-none ${finished ? 'text-apex-yellow' : 'text-apex-cyan'}`}>{position}.</span>
+        {!team && finished && position != null && (
+          <span className="font-display font-extrabold text-5xl leading-none text-apex-yellow">{position}.</span>
         )}
         <div className="flex-1 min-w-0 flex flex-col">
           <span className={`text-xl font-bold truncate ${isAnonymized ? 'italic text-apex-muted' : 'text-apex-text-bright'}`}>{displayName}</span>
-          <span className="font-mono text-xs text-apex-muted">#{participant.bibNumber} · {categoryName}</span>
+          {!team && <span className="font-mono text-xs text-apex-muted">#{participant.bibNumber} · {categoryName}</span>}
         </div>
         {onCourse && (
           <span className="flex items-center gap-1.5 font-mono text-xs font-bold tracking-widest uppercase text-apex-cyan whitespace-nowrap">
@@ -56,27 +61,43 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
             Na trasie
           </span>
         )}
-        {status && (
+        {!team && status && (
           <span className={`font-mono text-xs font-bold tracking-widest uppercase ${status.tone}`}>{status.label}</span>
         )}
       </div>
 
       {team && (
-        <div className="text-[15px] text-apex-text-bright">Drużyna <span className="font-semibold">„{team.name}”</span></div>
-      )}
-      {team && team.completed > 0 && (
-        <div className="flex items-baseline gap-3 flex-wrap">
-          {team.totalMs != null && (
-            <span className={`font-mono text-3xl font-bold ${finished ? 'text-apex-yellow' : 'text-apex-text-bright'}`}>{formatDuration(team.totalMs)}</span>
+        <div className="flex flex-col gap-1">
+          <span className={label}>Twój wynik</span>
+          {/* room for the runner's distance line */}
+          {!team.legs && <span className="font-mono text-xl font-bold text-apex-text-bright">{lapsText(team.ownLaps)}</span>}
+          {!team.legs && team.ownBestMs != null && (
+            <span className="text-sm text-apex-text">najszybsze okrążenie <span className="font-mono font-bold text-apex-text-bright">{formatDuration(team.ownBestMs)}</span></span>
           )}
-          <span className="font-mono text-sm text-apex-text">{team.completed} {team.legs ? 'zm.' : 'okr.'}</span>
+          {team.legs && team.ownMs != null && (
+            <span className="text-sm text-apex-text">zmiana <span className="font-mono font-bold text-apex-text-bright">{formatDuration(team.ownMs)}</span></span>
+          )}
         </div>
       )}
-      {team && !team.legs && team.ownLaps > 0 && (
-        <div className="text-sm text-apex-text">Własne okrążenia: <span className="font-mono font-bold text-apex-text-bright">{team.ownLaps}</span></div>
-      )}
-      {team && team.legs && team.ownMs != null && (
-        <div className="text-sm text-apex-text">Własna zmiana: <span className="font-mono font-bold text-apex-text-bright">{formatDuration(team.ownMs)}</span></div>
+
+      {team && (
+        <div className="flex flex-col gap-1 border-t border-apex-border pt-2.5">
+          <span className={label}>Drużyna</span>
+          <span className="text-[15px] font-semibold text-apex-text-bright">„{team.name}”</span>
+          {status && (
+            <>
+              <span className={`font-mono text-xs font-bold tracking-widest uppercase ${status.tone}`}>{status.label}</span>
+              <span className="text-sm text-apex-text">{status.note}</span>
+            </>
+          )}
+          {position != null && (
+            <span className={`font-display font-extrabold text-4xl leading-none ${finished ? 'text-apex-yellow' : 'text-apex-cyan'}`}>{position}. miejsce</span>
+          )}
+          {/* room for the team's distance line */}
+          {team.completed > 0 && (
+            <span className="font-mono text-sm text-apex-text">{team.legs ? legsText(team.completed) : lapsText(team.completed)}</span>
+          )}
+        </div>
       )}
 
       {!team && finished && (
@@ -96,8 +117,8 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
       )}
       {!team && onCourse && <div className="text-sm text-apex-text">Czas pojawi się tu sam po przekroczeniu mety.</div>}
 
-      {status && <div className="text-sm text-apex-text">{status.note}</div>}
-      {noResult && (
+      {!team && status && <div className="text-sm text-apex-text">{status.note}</div>}
+      {!team && noResult && (
         <div className="text-sm text-apex-text">
           {raceOver ? 'Brak wyniku.' : 'Jeszcze nie wystartował(a). Czas pojawi się tu sam.'}
         </div>
