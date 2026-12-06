@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { resultImageUrl, isResultImage } from '../lib/resultImage.js'
 import { shareLinks, resultShareUrl, resultShareText } from '../lib/shareLinks.js'
 import { labelCls } from './registration/ui.js'
@@ -33,9 +33,10 @@ export default function ResultShareActions({ slug, participant, withImage }) {
   const busy = useRef(false)
   const fileCache = useRef(null)
   const currentId = useRef(participant.id)
-  const files = canShareFiles()
+  const files = useMemo(canShareFiles, [])
   const sheet = typeof navigator !== 'undefined' && !!navigator.share
   const idleLabel = files ? 'Instagram' : 'Obrazek na Instagram'
+  const igLabel = imageLabel ?? idleLabel
 
   // The component stays mounted while another runner of the same category is
   // picked, so a transient label must not carry over to them.
@@ -117,14 +118,16 @@ export default function ResultShareActions({ slug, participant, withImage }) {
       <span className={labelCls}>Pochwal się</span>
       <div className="grid grid-cols-2 gap-2" data-testid="result-share">
         {shareLinks({ url, text }).map((l) => (
-          <a key={l.id} href={l.href} target="_blank" rel="noopener noreferrer" className={shareBtn}>{l.label}</a>
+          // A button, not a link: the address carries ?nr=<bib>, and GA4's automatic
+          // outbound-click event would send an <a href> whole as link_url, leaking the runner.
+          <button key={l.id} type="button" onClick={() => window.open(l.href, '_blank', 'noopener,noreferrer')} className={shareBtn}>{l.label}</button>
         ))}
         {withImage && (
-          <button type="button" onClick={instagram} className={`${shareBtn} ${files ? '' : 'px-1 text-sm'}`} data-testid="result-share-instagram">
-            {imageLabel ?? idleLabel}
+          <button type="button" onClick={instagram} className={`${shareBtn} ${igLabel === 'Instagram' ? '' : 'px-1 text-sm'}`} data-testid="result-share-instagram">
+            {igLabel}
           </button>
         )}
-        <button type="button" onClick={more} className={shareBtn} data-testid="result-share-more">
+        <button type="button" onClick={more} className={`${shareBtn} ${withImage ? '' : 'col-span-2'}`} data-testid="result-share-more">
           {sheet ? 'Więcej…' : copied ? 'Skopiowano' : 'Kopiuj link'}
         </button>
       </div>
