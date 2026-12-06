@@ -66,7 +66,7 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
         )}
       </div>
 
-      {team && (
+      {team && !(team.legs && team.ownMs == null) && (
         <div className="flex flex-col gap-1">
           <span className={label}>Twój wynik</span>
           {/* room for the runner's distance line */}

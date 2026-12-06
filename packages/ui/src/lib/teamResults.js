@@ -118,8 +118,9 @@ export function teamRunners(teams, by = 'best') {
 /**
  * The team one runner belongs to, as the bib search shows it. In a relay a runner's own result
  * row says nothing (in a relay in any order it is DNS for everybody, since the baton times the
- * laps), so the team's place, laps and time stand in for it. ownLaps: the runner's laps. legs:
- * a fixed-order relay, where completed counts legs and ownMs is the runner's leg time.
+ * laps), so the team's place, laps and time stand in for it. ownLaps: the runner's laps, ownBestMs their
+ * fastest lap (null when none, and in a fixed-order relay). legs: a fixed-order relay, where
+ * completed counts legs and ownMs is the runner's leg time.
  * null when the runner is in no team.
  */
 export function runnerTeam(teams, participantId) {
