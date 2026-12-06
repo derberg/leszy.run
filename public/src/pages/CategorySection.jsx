@@ -56,7 +56,7 @@ export default function CategorySection({ eventId, categoryId, afterPodium }) {
         </div>
         {afterPodium}
         {/* A relay's laps last seconds: its times carry tenths. */}
-        <TeamResultsTabs mode={team.mode} teams={teams} formatDuration={formatTeamMs} />
+        <TeamResultsTabs mode={team.mode} teams={teams} formatDuration={formatTeamMs} lapMeters={team.lapMeters ?? null} />
       </div>
     )
   }

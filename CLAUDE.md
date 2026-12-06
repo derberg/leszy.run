@@ -386,7 +386,7 @@ team is never timed by a tag of its own, and its standing is derived by `compute
   pulled like `results`). Teams rank by laps done, then by when the last
   one closed. `team_lap_count` fixes the number of laps (NULL: as many as possible) and
   `team_time_limit_seconds` stops counting laps that long after the gun (NULL, the default: until
-  the operator stops the race; a lap pass still open at the stop closes as a lap).
+  the operator stops the race; a lap pass still open at the stop closes as a lap). `categories.team_lap_meters` („Długość pętli (m)”, NULL = unknown) turns laps into distance on the public results and the bib search card; Drizzle `0048_team_lap_meters.sql`, Supabase `20261206120000_team_lap_meters.sql`, which must be applied before a host on this code pushes `categories`.
 - Lap corrections (the admin's „okrążenia drużyn” panel on Wyniki, `TeamLapsPanel`): `GET`/`POST
   /api/races/:raceRunId/team-laps`, `PATCH /api/team-laps/:id` `{ participantId?, closedAt?, deleted? }`
   (`lib/teamLapEdits.js` holds the rules: a teammate only, between the gun and now). A lap's number

@@ -257,11 +257,18 @@ describe('buildResultsSnapshot teams', () => {
 
   it('carries the mode, the members, the live laps (never a removed one) and the names', async () => {
     const snap = await buildResultsSnapshot(fakeSupabase(relay, { rpc: names }), 'e1')
-    assert.deepEqual(snap.teams.categories, { sz: { mode: 'relay_free', lapCount: null } })
+    assert.deepEqual(snap.teams.categories, { sz: { mode: 'relay_free', lapCount: null, lapMeters: null } })
     assert.deepEqual(snap.teams.members, { s1: { teamId: 'T', teamLeg: null }, s2: { teamId: 'T', teamLeg: null } })
     assert.deepEqual(snap.teams.laps.map(l => l.id), ['l1'])
     assert.deepEqual(Object.keys(snap.teams.laps[0]).sort(), ['closedAt', 'id', 'participantId', 'raceRunId', 'teamId'])
     assert.deepEqual(snap.teams.names, { T: 'Zatyrani' })
+  })
+
+  it('carries the loop length when set, and passes it to the category view', async () => {
+    const withLoop = { ...relay, categories: relay.categories.map(c => c.id === 'sz' ? { ...c, team_lap_meters: 400 } : c) }
+    const snap = await buildResultsSnapshot(fakeSupabase(withLoop, { rpc: names }), 'e1')
+    assert.equal(snap.teams.categories.sz.lapMeters, 400)
+    assert.equal(categoryView(snap, 'sz').team.lapMeters, 400)
   })
 
   it('a failing team read leaves the rest of the page intact', async () => {

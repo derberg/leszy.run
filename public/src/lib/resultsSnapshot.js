@@ -100,7 +100,7 @@ async function optional(read, fallback) {
 async function readTeams(supabase, eventId, categoryIds, shownRuns) {
   if (!categoryIds.length) return null
   const modes = await optional(() => readAll(() => supabase.from('categories')
-    .select('id, team_mode, team_lap_count').eq('event_id', eventId).order('id')), [])
+    .select('id, team_mode, team_lap_count, team_lap_meters').eq('event_id', eventId).order('id')), [])
   const teamCats = modes.filter(c => c.team_mode && categoryIds.includes(c.id))
   if (!teamCats.length) return null
   const teamCatIds = teamCats.map(c => c.id)
@@ -121,7 +121,7 @@ async function readTeams(supabase, eventId, categoryIds, shownRuns) {
     }, []),
   ])
   return {
-    categories: Object.fromEntries(teamCats.map(c => [c.id, { mode: c.team_mode, lapCount: c.team_lap_count ?? null }])),
+    categories: Object.fromEntries(teamCats.map(c => [c.id, { mode: c.team_mode, lapCount: c.team_lap_count ?? null, lapMeters: c.team_lap_meters ?? null }])),
     members: Object.fromEntries(members.filter(m => m.team_id).map(m => [m.id, { teamId: m.team_id, teamLeg: m.team_leg ?? null }])),
     // A removed lap is the operator's correction, a candidate one is unconfirmed: the public sees neither.
     laps: laps.filter(l => !l.deleted_at && l.status !== 'candidate').map(l => ({
@@ -179,6 +179,7 @@ export function categoryView(snapshot, categoryId) {
   const team = teamCat && run ? {
     mode: teamCat.mode,
     lapCount: teamCat.lapCount,
+    lapMeters: teamCat.lapMeters ?? null,
     names: snapshot.teams.names,
     laps: snapshot.teams.laps.filter(l => l.raceRunId === run.id),
   } : null
