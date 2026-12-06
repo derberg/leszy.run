@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useParams } from 'react-router-dom'
 import { useCategoryResults } from '../hooks/useCategoryResults.js'
 import { useResultsSnapshot } from '../hooks/useResultsSnapshot.js'
 import { formatDuration } from '../lib/formatDuration.js'
 import { RunnerResultCard, estimatePositions, findRunners, runnerSummary, anonymizedName, computeTeamResults, runnerTeam, formatTeamMs } from '../ui/index.js'
+import { canShareResult, hasResultImage, resultImageUrl, isResultImage } from '../lib/resultImage.js'
 
 /**
  * "Znajdź swój wynik": type a bib (or a name) and see that runner's result,
@@ -173,13 +174,22 @@ export default function BibFinder({ eventId, categories, raceRuns, isPastEvent }
 
 function FoundRunner({ eventId, participant, categoryName, raceOver }) {
   const { raceRun, results, checkpoints, observations, team, loaded } = useCategoryResults(eventId, participant.category_id)
+  const { slug } = useParams()
   const [shareLabel, setShareLabel] = useState('Udostępnij')
+  const [imageLabel, setImageLabel] = useState('Obrazek')
   const labelTimer = useRef(null)
+  const imageTimer = useRef(null)
+  const busy = useRef(false)
+  const fileCache = useRef(null)
+  const currentId = useRef(participant.id)
   // The component stays mounted while another runner of the same category is
   // picked, so a "copied" label must not carry over to them.
   useEffect(() => {
     setShareLabel('Udostępnij')
-    return () => clearTimeout(labelTimer.current)
+    setImageLabel('Obrazek')
+    currentId.current = participant.id
+    clearTimeout(imageTimer.current)
+    return () => { clearTimeout(labelTimer.current); clearTimeout(imageTimer.current) }
   }, [participant.id])
 
   const summary = useMemo(() => {
@@ -200,7 +210,7 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
   if (!loaded) return <div className="h-24 bg-apex-surface-2 animate-pulse" />
 
   const share = async () => {
-    const url = `${window.location.origin}${window.location.pathname}?nr=${participant.bibNumber}`
+    const url = `${window.location.origin}/events/${slug}/results?nr=${participant.bibNumber}`
     try {
       if (navigator.share) {
         await navigator.share({ url, title: `Wynik #${participant.bibNumber}` })
@@ -215,6 +225,58 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
     }
   }
 
+  const shareImage = async () => {
+    if (busy.current) return
+    const id = participant.id
+    const bib = participant.bibNumber
+    const current = () => currentId.current === id
+    const label = (text, ms) => {
+      if (!current()) return
+      setImageLabel(text)
+      clearTimeout(imageTimer.current)
+      if (ms) imageTimer.current = setTimeout(() => current() && setImageLabel('Obrazek'), ms)
+    }
+    const download = (file) => {
+      const href = URL.createObjectURL(file)
+      const a = document.createElement('a')
+      a.href = href
+      a.download = file.name
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(href), 1000)
+    }
+    busy.current = true
+    try {
+      let file = fileCache.current?.id === id ? fileCache.current.file : null
+      if (!file) {
+        label('Przygotowuję…')
+        try {
+          const res = await fetch(resultImageUrl(slug, bib))
+          if (!isResultImage(res)) return label('Brak obrazka', 2000)
+          const blob = await res.blob()
+          file = new File([blob], `wynik-${bib}.png`, { type: 'image/png' })
+          fileCache.current = { id, file }
+        } catch {
+          return label('Brak obrazka', 2000)
+        }
+      }
+      label('Obrazek')
+      if (!navigator.canShare?.({ files: [file] })) return download(file)
+      try {
+        await navigator.share({ files: [file] })
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        // Safari refuses a share that follows a fetch (the tap's activation
+        // is spent): the file is kept, so the next tap shares it at once.
+        if (err?.name === 'NotAllowedError') return label('Udostępnij obrazek')
+        download(file)
+      }
+    } finally {
+      busy.current = false
+    }
+  }
+
   return (
     <RunnerResultCard
       participant={participant}
@@ -225,8 +287,10 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
       // A relay's laps last seconds: its times carry tenths.
       formatDuration={teamLine ? formatTeamMs : formatDuration}
       // A link can only point at a runner through their bib.
-      onShare={participant.bibNumber != null ? share : undefined}
+      onShare={canShareResult(participant.bibNumber, raceOver) ? share : undefined}
       shareLabel={shareLabel}
+      onImage={slug && canShareResult(participant.bibNumber, raceOver) && hasResultImage(summary, participant.bibNumber, { team: teamLine, raceOver }) ? shareImage : undefined}
+      imageLabel={imageLabel}
     />
   )
 }

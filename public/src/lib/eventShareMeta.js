@@ -4,7 +4,7 @@
 // "Leszy.run — Pomiar czasu i obsługa biegów". api/event-page.js serves the SPA
 // shell through injectShareMeta(), and api/event-og.js draws the image.
 //
-// No imports: both run as Vercel Functions.
+// No imports: both run as Vercel Functions (resultShare.js imports from here).
 
 export const SITE = 'https://www.leszy.run'
 
@@ -85,11 +85,16 @@ export function shortBlurb(text, max) {
   return atWord.replace(/[\s,.;:–—-]+$/, '') + '…'
 }
 
-function escapeAttr(s) {
+export function escapeAttr(s) {
   return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-function truncate(s, max) {
+/** Replaces the quoted value after capture group 1 (the tag's opening) with `value`. */
+export function setAttr(html, pattern, value) {
+  return html.replace(pattern, (_, head) => `${head}${value}"`)
+}
+
+export function truncate(s, max) {
   return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s
 }
 
@@ -117,7 +122,7 @@ export function injectShareMeta(shell, fields, slug, { signedUp = false } = {}) 
 
   const t = escapeAttr(title)
   const d = escapeAttr(description)
-  const set = (html, pattern, value) => html.replace(pattern, (_, head) => `${head}${value}"`)
+  const set = setAttr
 
   let html = shell.replace(/<title>[^<]*<\/title>/, `<title>${t}</title>`)
   html = set(html, /(<meta name="description" content=")[^"]*"/, d)
