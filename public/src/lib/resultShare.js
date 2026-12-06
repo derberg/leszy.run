@@ -1,11 +1,11 @@
 import { escapeAttr, polishDate, setAttr, SITE, truncate } from './eventShareMeta.js'
 import { categoryView } from './resultsSnapshot.js'
-import { resultLine } from './myResults.js'
+import { teamShownStatus } from './resultImage.js'
 import { formatDuration } from './formatDuration.js'
 // Straight from the shared package's lib files: ../ui/index.js also exports JSX components, which node:test cannot load.
 import { estimatePositions } from '../../../packages/ui/src/lib/positionEstimation.js'
 import { anonymizedName } from '../../../packages/ui/src/lib/anonymizedName.js'
-import { formatTeamMs } from '../../../packages/ui/src/lib/teamResults.js'
+import { computeTeamResults, runnerTeam, formatTeamMs } from '../../../packages/ui/src/lib/teamResults.js'
 
 /**
  * What a shared link to /events/<slug>/results?nr=<bib> says about that runner: the same facts the
@@ -30,14 +30,20 @@ export function resultShareLine(snapshot, bib) {
   const base = { name, bib: n, categoryName }
 
   if (view.team) {
-    const line = resultLine(snapshot, { participantId: p.id, categoryId: p.category_id })
-    if (!line || line.kind !== 'team') return null
-    const status = line.status === 'finished' ? 'final' : line.status === 'dnf' || line.status === 'dsq' ? line.status : null
+    const { team: cfg, raceRun } = view
+    const raceOver = raceRun.status === 'finished'
+    // The same inputs BibFinder's teamLine uses, so the image says what the card says.
+    const teams = computeTeamResults({
+      mode: cfg.mode, results: view.results, laps: cfg.laps, teamNames: cfg.names, lapCount: cfg.lapCount ?? undefined,
+      gunStartedAt: raceRun.started_at, raceFinished: raceOver,
+    })
+    const t = runnerTeam(teams, p.id)
+    const status = teamShownStatus(t, raceOver)
     if (!status) return null
+    if (status === 'dns') return { ...base, kind: 'team', status, teamName: t.name, position: null, time: null }
     return {
-      ...base, kind: 'team', status, teamName: line.teamName, laps: line.completed,
-      position: status === 'final' ? line.position : null,
-      time: status === 'final' && line.totalMs != null ? formatTeamMs(line.totalMs) : null,
+      ...base, kind: 'team', status, teamName: t.name, laps: t.completed, position: t.position ?? null,
+      time: status === 'final' && t.totalMs != null ? formatTeamMs(t.totalMs) : null,
     }
   }
 
@@ -61,6 +67,9 @@ const STATUS_LABEL = { dnf: 'DNF', dsq: 'DSQ', dns: 'DNS' }
 function resultTitle(line, eventName) {
   const who = line.kind === 'team' ? line.teamName || line.name : line.name
   let outcome = STATUS_LABEL[line.status]
+  if (line.kind === 'team' && outcome && line.position != null) {
+    outcome = `${outcome}, ${line.position}. miejsce${line.laps != null ? `, ${line.laps} okr.` : ''}`
+  }
   if (line.status === 'final') {
     const tail = line.kind === 'team'
       ? (line.laps != null ? `${line.laps} okr.` : null)

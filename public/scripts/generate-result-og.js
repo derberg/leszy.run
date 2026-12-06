@@ -100,6 +100,14 @@ export async function renderResultOg(line, event, { format = 'link', footer = 'l
     parts.push(`<text x="${cx}" y="${y}" ${BODY} font-weight="600" font-size="${size}" letter-spacing="2" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(sub)}</text>`)
   }
 
+  // A team that gave up keeps its place and laps, as on the card.
+  if (!final && team && line.status !== 'dns' && (line.position != null || line.laps != null)) {
+    const text = [line.position != null ? `${line.position}. miejsce` : null, line.laps != null ? `${line.laps} okr.` : null].filter(Boolean).join(' · ')
+    const size = Math.round(40 * k)
+    y += 18 * k + size * 0.9
+    parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${size}" letter-spacing="3" text-anchor="middle" fill="${TEXT_BRIGHT}">${escapeXml(text)}</text>`)
+  }
+
   if (final && line.time) {
     const size = Math.round(72 * k)
     y += 20 * k + size * 0.9

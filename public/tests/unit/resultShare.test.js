@@ -100,3 +100,54 @@ describe('resultShareLine team', () => {
   })
   it('other team second', () => assert.equal(resultShareLine(t, '3').position, 2))
 })
+
+describe('resultShareLine team, as the card shows it', () => {
+  const mk = tid => ({ teamId: tid, teamLeg: null })
+  const lap = (id, tid, pid, at) => ({ id, raceRunId: 'run', teamId: tid, participantId: pid, closedAt: `2026-10-17T${at}Z` })
+  function relay({ runStatus, lapCount = null, laps = [], rows }) {
+    return snap({
+      categoryId: 'cr', runStatus,
+      participants: ['a1', 'a2'].map((id, i) => part(id, i + 1, { category_id: 'cr' })),
+      results: rows ?? [res('r1', 'a1', { status: 'started', start_time: GUN }), res('r2', 'a2', { status: 'started', start_time: GUN })],
+      teams: {
+        categories: { cr: { mode: 'relay_free', lapCount } },
+        members: { a1: mk('A'), a2: mk('A') },
+        names: { A: 'Alfa' },
+        laps,
+      },
+    })
+  }
+  it('racing: no line', () => {
+    const s = relay({ runStatus: 'active', laps: [lap('l1', 'A', 'a1', '09:05:00')] })
+    assert.equal(resultShareLine(s, '1'), null)
+  })
+  it('reaching lapCount mid-run is final', () => {
+    const s = relay({ runStatus: 'active', lapCount: 2, laps: [lap('l1', 'A', 'a1', '09:05:00'), lap('l2', 'A', 'a2', '09:10:00')] })
+    const l = resultShareLine(s, '2')
+    assert.equal(l.status, 'final')
+    assert.equal(l.position, 1)
+    assert.equal(l.laps, 2)
+  })
+  it('a DNF team keeps its place and laps', () => {
+    const s = relay({
+      runStatus: 'active',
+      rows: [res('r1', 'a1', { status: 'dnf', start_time: GUN }), res('r2', 'a2', { status: 'dnf', start_time: GUN })],
+      laps: [lap('l1', 'A', 'a1', '09:05:00')],
+    })
+    const l = resultShareLine(s, '1')
+    assert.equal(l.status, 'dnf')
+    assert.equal(l.position, 1)
+    assert.equal(l.laps, 1)
+    assert.equal(l.time, null)
+  })
+  it('a DNS team is DNS with no place or time', () => {
+    const s = relay({
+      runStatus: 'finished',
+      rows: [res('r1', 'a1', { status: 'dns' }), res('r2', 'a2', { status: 'dns' })],
+    })
+    const l = resultShareLine(s, '1')
+    assert.equal(l.status, 'dns')
+    assert.equal(l.position, null)
+    assert.equal(l.time, null)
+  })
+})

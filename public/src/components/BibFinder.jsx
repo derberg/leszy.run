@@ -289,7 +289,7 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
       // A link can only point at a runner through their bib.
       onShare={participant.bibNumber != null ? share : undefined}
       shareLabel={shareLabel}
-      onImage={slug && hasResultImage(summary, participant.bibNumber) ? shareImage : undefined}
+      onImage={slug && hasResultImage(summary, participant.bibNumber, { team: teamLine, raceOver }) ? shareImage : undefined}
       imageLabel={imageLabel}
     />
   )

@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { hasResultImage, resultImageUrl, isResultImage } from '../../src/lib/resultImage.js'
+import { hasResultImage, teamShownStatus, resultImageUrl, isResultImage } from '../../src/lib/resultImage.js'
 
 describe('hasResultImage', () => {
   it('is true for a result or a status', () => {
@@ -11,6 +11,25 @@ describe('hasResultImage', () => {
     assert.equal(hasResultImage({ positionType: 'started' }, 7), false)
     assert.equal(hasResultImage(null, 7), false)
     assert.equal(hasResultImage({ positionType: 'final' }, null), false)
+  })
+})
+
+describe('hasResultImage for a relay member', () => {
+  const dnsOwn = { positionType: 'dns' }
+  const team = (status, position = null) => ({ status, position })
+  it('the team decides, not the member\'s own DNS', () => {
+    assert.equal(hasResultImage(dnsOwn, 7, { team: team('racing'), raceOver: false }), false)
+    assert.equal(hasResultImage(dnsOwn, 7, { team: team('finished', 2), raceOver: false }), true)
+    assert.equal(hasResultImage(dnsOwn, 7, { team: team('racing', 2), raceOver: true }), true)
+    assert.equal(hasResultImage(dnsOwn, 7, { team: team('dnf', 3), raceOver: false }), true)
+    assert.equal(hasResultImage(dnsOwn, 7, { team: team('dns'), raceOver: true }), true)
+    assert.equal(hasResultImage({ positionType: 'final' }, 7, { team: team('racing'), raceOver: false }), false)
+    assert.equal(hasResultImage(dnsOwn, null, { team: team('finished', 1) }), false)
+  })
+  it('teamShownStatus', () => {
+    assert.equal(teamShownStatus(null, true), null)
+    assert.equal(teamShownStatus(team('finished'), true), null)
+    assert.equal(teamShownStatus(team('finished', 1), false), 'final')
   })
 })
 
