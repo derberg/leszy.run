@@ -1,0 +1,18 @@
+# /etc/default/leszyrun-wifi-uplink: settings for deploy/pi/wifi-uplink.sh.
+# Every line is optional; the values below are the defaults.
+#
+# 0 turns the switching off (NetworkManager alone decides again).
+#WIFI_UPLINK_ENABLED=1
+#WIFI_IFACE=wlan0
+# Any HTTP answer counts as online; no answer within 8 s counts as offline.
+#CHECK_URL=https://www.gstatic.com/generate_204
+# Failed checks in a row (one a minute) before leaving a network.
+#OFFLINE_CHECKS=3
+# Runs in a row a higher-priority network must be seen before moving to it.
+#SEEN_CHECKS=2
+# Weakest signal (0-100, as in `nmcli device wifi`) worth moving to.
+#MIN_SIGNAL=40
+# Seconds after a switch before the next move to a preferred network.
+#MIN_DWELL_S=600
+# Seconds a network that failed the internet check is skipped.
+#COOLDOWN_S=1800
