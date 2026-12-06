@@ -214,8 +214,9 @@ test('runnerTeam: a relay_free member gets the team result, not their own DNS ro
     mode: 'relay_free', results: [a, b, c], laps, gunStartedAt: GUN, raceFinished: true, teamNames: { A: 'Alfa' },
   })
   const t = runnerTeam(teams, a.participantId)
-  assert.deepEqual(t, { teamId: 'A', name: 'Alfa', status: 'finished', position: 1, completed: 3, totalMs: 33 * MIN, legs: false, ownLaps: 2, ownMs: null })
+  assert.deepEqual(t, { teamId: 'A', name: 'Alfa', status: 'finished', position: 1, completed: 3, totalMs: 33 * MIN, legs: false, ownLaps: 2, ownMs: null, ownBestMs: 10 * MIN })
   assert.equal(runnerTeam(teams, c.participantId).position, 2)
+  assert.equal(runnerTeam(teams, b.participantId).ownBestMs, 11 * MIN)
   assert.equal(runnerTeam(teams, 'nobody'), null)
 })
 
@@ -224,7 +225,7 @@ test('runnerTeam: a fixed-order relay member gets their leg and its time', () =>
     mode: 'relay', results: [row('A', 1, { gun: 10 * MIN }), row('A', 2, { gun: 21 * MIN })],
   })
   const pid = teams[0].members[1].participantId
-  assert.deepEqual(runnerTeam(teams, pid), { teamId: 'A', name: teams[0].name, status: 'finished', position: 1, completed: 2, totalMs: 21 * MIN, legs: true, ownLaps: 1, ownMs: 11 * MIN })
+  assert.deepEqual(runnerTeam(teams, pid), { teamId: 'A', name: teams[0].name, status: 'finished', position: 1, completed: 2, totalMs: 21 * MIN, legs: true, ownLaps: 1, ownMs: 11 * MIN, ownBestMs: null })
 })
 
 test('runnerTeam: a relay_free team that gave up keeps its place and laps; a live team has a place too', () => {
@@ -235,4 +236,14 @@ test('runnerTeam: a relay_free team that gave up keeps its place and laps; a liv
   assert.deepEqual([gaveUp.status, gaveUp.position, gaveUp.completed], ['dnf', 2, 1])
   const live = runnerTeam(teams, b.participantId)
   assert.deepEqual([live.status, live.position, live.completed], ['racing', 1, 2])
+})
+
+test('runnerTeam: a relay_free member with no laps has ownLaps 0 and no best lap', () => {
+  const a = row('A', null, { status: 'dns' }), b = row('A', null, { status: 'dns' })
+  const teams = computeTeamResults({
+    mode: 'relay_free', results: [a, b], laps: lapsOf('A', [[a.participantId, 10]]), gunStartedAt: GUN, raceFinished: true,
+  })
+  const t = runnerTeam(teams, b.participantId)
+  assert.equal(t.ownLaps, 0)
+  assert.equal(t.ownBestMs, null)
 })
