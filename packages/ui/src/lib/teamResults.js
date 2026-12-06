@@ -142,6 +142,11 @@ export function runnerTeam(teams, participantId) {
   return null
 }
 
+/** Every counted lap of every team (the relay's total, shown above its results). */
+export function relayTotalLaps(teams) {
+  return (teams ?? []).reduce((sum, t) => sum + (t.completed ?? 0), 0)
+}
+
 function relayTeam(teamId, rows) {
   const members = [...rows]
     .sort((a, b) => (a.participant.teamLeg ?? Infinity) - (b.participant.teamLeg ?? Infinity))

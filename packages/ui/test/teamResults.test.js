@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { computeTeamResults, teamRunners, formatTeamMs, lapRunnerCells, runnerTeam } from '../src/lib/teamResults.js'
+import { computeTeamResults, teamRunners, formatTeamMs, lapRunnerCells, runnerTeam, relayTotalLaps } from '../src/lib/teamResults.js'
 
 const MIN = 60_000
 let n = 0
@@ -246,4 +246,14 @@ test('runnerTeam: a relay_free member with no laps has ownLaps 0 and no best lap
   const t = runnerTeam(teams, b.participantId)
   assert.equal(t.ownLaps, 0)
   assert.equal(t.ownBestMs, null)
+})
+
+test('relayTotalLaps: every counted lap of every team, removed and candidate laps left out', () => {
+  const a = row('A', null), b = row('B', null)
+  const laps = [...lapsOf('A', [[a.participantId, 10], [a.participantId, 10]]), ...lapsOf('B', [[b.participantId, 9]])]
+  laps.push({ id: 'x', teamId: 'B', participantId: b.participantId, closedAt: '2026-12-06T12:00:00Z', status: 'candidate' })
+  laps[0].deletedAt = '2026-12-06T11:00:00Z'
+  const teams = computeTeamResults({ mode: 'relay_free', results: [a, b], laps, gunStartedAt: GUN })
+  assert.equal(relayTotalLaps(teams), 2)
+  assert.equal(relayTotalLaps([]), 0)
 })

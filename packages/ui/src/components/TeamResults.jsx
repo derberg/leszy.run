@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { anonymizedName } from '../lib/anonymizedName.js'
 import { formatDistance } from '../lib/distance.js'
-import { teamRunners, lapRunnerCells } from '../lib/teamResults.js'
+import { teamRunners, lapRunnerCells, relayTotalLaps } from '../lib/teamResults.js'
+import { plural } from '../lib/plural.js'
 
 // Team result views. Every one takes the output of computeTeamResults() and renders it;
 // none computes a time itself. Three layouts are here for comparison (EXPLORATION):
@@ -195,8 +196,8 @@ export function RelayLegMatrix({ teams, formatDuration }) {
 /** The badge an individual result row carries: which team, which leg. */
 export function TeamTag({ name, leg }) {
   return (
-    <span className="inline-flex items-center gap-1 border border-apex-border px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-apex-muted whitespace-nowrap">
-      <span className="text-apex-yellow">◆</span>{name}{leg ? ` · zm. ${leg}` : ''}
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 border border-apex-border px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-apex-muted whitespace-nowrap">
+      <span className="text-apex-yellow shrink-0">◆</span><span className="truncate">{name}{leg ? ` · zm. ${leg}` : ''}</span>
     </span>
   )
 }
@@ -211,7 +212,7 @@ export function TeamRunnersList({ rows, by = 'best', mode, formatDuration, lapMe
           <span className="font-mono text-xs text-apex-muted w-10 shrink-0">#{r.participant?.bibNumber}</span>
           <span className="flex-1 min-w-0 flex flex-col md:flex-row md:items-center gap-1 md:gap-3">
             <span className="truncate md:flex-1"><RunnerEmoji emoji={r.participant?.emoji} />{memberName(r)}</span>
-            <span><TeamTag name={r.teamName} /></span>
+            <span className="flex min-w-0 md:max-w-[50%]"><TeamTag name={r.teamName} /></span>
           </span>
           <span className="text-right w-24 shrink-0">
             {by === 'laps' ? (
@@ -251,11 +252,34 @@ const TEAM_VIEWS = {
  * @param {'relay'|'relay_free'} mode
  * @param {Array} teams computeTeamResults() output
  */
+/** A relay in any order: every lap all teams ran, and the distance once the loop length is known. */
+function RelayTotals({ teams, lapMeters }) {
+  const laps = relayTotalLaps(teams)
+  if (!laps) return null
+  const stat = 'font-display font-extrabold text-4xl sm:text-5xl leading-none text-apex-yellow'
+  const label = 'mt-1 font-mono text-[11px] font-semibold tracking-[0.15em] uppercase text-apex-muted'
+  return (
+    <div className="flex justify-center gap-10 sm:gap-16 mb-6">
+      <div className="text-center">
+        <div className={stat}>{laps}</div>
+        <div className={label}>{plural(laps, 'okrążenie', 'okrążenia', 'okrążeń')} razem</div>
+      </div>
+      {lapMeters > 0 && (
+        <div className="text-center">
+          <div className={`${stat} whitespace-nowrap`}>{formatDistance(laps * lapMeters)}</div>
+          <div className={label}>przebiegli wszyscy</div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function TeamResultsTabs({ mode, teams, formatDuration, lapMeters = null }) {
   const views = TEAM_VIEWS[mode] ?? TEAM_VIEWS.relay_free
   const [view, setView] = useState(views[0].key)
   return (
     <div>
+      {mode === 'relay_free' && <RelayTotals teams={teams} lapMeters={lapMeters} />}
       <div className="flex flex-wrap justify-center gap-1 mb-6">
         {views.map(v => (
           <button key={v.key} type="button" onClick={() => setView(v.key)}
