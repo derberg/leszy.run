@@ -154,6 +154,18 @@ test('teamRunners: best lap and most laps, across teams', () => {
   assert.deepEqual(teamRunners(teams, 'laps').map(r => [r.participant.lastName, r.laps]), [['Nowak', 2], ['Wrona', 1], ['Lis', 1]])
 })
 
+test('teamRunners by gender: only that gender, ranked among themselves', () => {
+  const a = row('A', null, { lastName: 'Nowak' }), b = row('A', null, { lastName: 'Lis' }), c = row('B', null, { lastName: 'Wrona' })
+  a.participant.gender = 'M'; b.participant.gender = 'K'; c.participant.gender = 'K'
+  const teams = computeTeamResults({
+    mode: 'relay_free', results: [a, b, c], gunStartedAt: GUN,
+    laps: [...lapsOf('A', [[a.participantId, 8], [b.participantId, 10]]), ...lapsOf('B', [[c.participantId, 9]])],
+  })
+  assert.deepEqual(teamRunners(teams, 'best', 'K').map(r => [r.participant.lastName, r.rank]), [['Wrona', 1], ['Lis', 2]])
+  assert.deepEqual(teamRunners(teams, 'best', 'M').map(r => [r.participant.lastName, r.rank]), [['Nowak', 1]])
+  assert.equal(teamRunners(teams, 'best').length, 3)
+})
+
 test('teamRunners in a fixed-order relay: every timed leg, fastest first', () => {
   const teams = computeTeamResults({
     mode: 'relay',

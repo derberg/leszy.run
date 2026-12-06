@@ -101,12 +101,13 @@ export function computeTeamResults({ mode, results, teamNames = {}, laps = [], l
  * One row per runner across every team, for the individual views. In a relay in any order a
  * runner's own laps are summed; in a fixed-order relay each runner has one leg.
  * by: 'best' (fastest lap or leg first) or 'laps' (most laps, then the fastest best lap).
+ * gender: 'M' or 'K' keeps only that gender, ranked among themselves (null: everybody).
  * Runners with no timed lap or leg are left out.
  */
-export function teamRunners(teams, by = 'best') {
+export function teamRunners(teams, by = 'best', gender = null) {
   const rows = teams.flatMap(t => (t.runners
     ?? t.members.filter(m => m.legMs != null).map(m => ({ ...m, laps: 1, bestLapMs: m.legMs })))
-    .filter(r => r.laps > 0)
+    .filter(r => r.laps > 0 && (!gender || r.participant?.gender === gender))
     .map(r => ({ ...r, teamId: t.teamId, teamName: t.name })))
   rows.sort(by === 'laps'
     ? (a, b) => b.laps - a.laps || a.bestLapMs - b.bestLapMs
