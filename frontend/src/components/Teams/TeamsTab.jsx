@@ -12,6 +12,8 @@ import { teamCheckinPlan, checkinDocuments, isMinor, minorDocuments, isConfirmed
 import { batonTagClashes, takenTags } from '../../lib/batons.js'
 import { teamRoster, personText, bibText } from '../../lib/teamRoster.js'
 import { printTeamRoster, printTeamCards } from '../../lib/teamRosterPrint.js'
+import { useConsentPending, useConsentGate } from '../Checkin/ConsentCheckinDialog.jsx'
+import { pendingAmong, pendingCount } from '../../lib/consentPending.js'
 
 const shortEpc = (epc) => epc.length > 8 ? `…${epc.slice(-6)}` : epc
 
@@ -55,6 +57,8 @@ export default function TeamsTab({ eventId, eventName, categories }) {
     enabled: relayCats.length > 0,
   })
   const minorDocs = minorDocuments(documents)
+  const consent = useConsentPending(eventId, relayCats.length > 0 && participants.some(p => p.registrationId))
+  const { gate: consentGate, dialog: consentDialog } = useConsentGate(eventId, consent)
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['team-batons', eventId] })
   const refreshParticipants = () => qc.invalidateQueries({ queryKey: ['participants', eventId] })
@@ -88,19 +92,22 @@ export default function TeamsTab({ eventId, eventName, categories }) {
     if (failed.length) setError(`Nie zameldowano: ${failed.join('; ')}`)
   }
 
-  // One click: everybody goes straight through unless somebody needs a T-shirt or a minor's
-  // documents confirmed, and then the dialog lists just those.
+  // One click: everybody goes straight through unless somebody has not accepted the consents
+  // (asked first, one dialog for the whole team) or needs a T-shirt or a minor's documents
+  // confirmed, and then the dialog lists just those.
   const checkinBlocked = checkingIn != null || documentsLoading
   const checkinPeople = (key, label, members) => {
     if (checkinBlocked) return
     const plan = teamCheckinPlan(members, documents)
     if (!plan.pending.length) return
-    if (plan.needsConfirm.length) {
-      setTicks({})
-      setConfirm({ key, label, people: plan.pending, needsConfirm: plan.needsConfirm })
-    } else {
-      runCheckin(key, plan.pending)
-    }
+    consentGate(plan.pending, () => {
+      if (plan.needsConfirm.length) {
+        setTicks({})
+        setConfirm({ key, label, people: plan.pending, needsConfirm: plan.needsConfirm })
+      } else {
+        runCheckin(key, plan.pending)
+      }
+    })
   }
 
   const toggle = (teamId) => setOpen(prev => {
@@ -125,6 +132,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   const batonOf = Object.fromEntries(batons.filter(b => b.epc).map(b => [b.teamId, b.epc]))
   const clashes = batonTagClashes(batons, participants)
   const roster = teamRoster(relayCats, participants, labels, captains)
+  const withoutConsent = pendingCount(roster.flatMap(r => r.teams.flatMap(t => t.members)), consent)
 
   if (relayCats.length === 0) {
     return <div className="py-12 text-center text-apex-muted text-sm">Brak kategorii sztafetowych.</div>
@@ -135,7 +143,12 @@ export default function TeamsTab({ eventId, eventName, categories }) {
       {error && (
         <p className="text-xs text-terrain-burgundy border border-red-200 bg-red-50 px-3 py-2">{error}</p>
       )}
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {withoutConsent > 0 && (
+          <span className="mr-auto whitespace-nowrap border border-apex-red/60 px-2 py-1 font-mono text-xs text-apex-red" title="Nie zaakceptowali regulaminu — ukryci w publicznych wynikach">
+            Bez zgody: {withoutConsent}
+          </span>
+        )}
         <Button size="sm" variant="outline" className="whitespace-nowrap" disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamCards(eventName || '', roster) ? null : 'Przeglądarka zablokowała nowe okno.')}>
           <IdCard size={13} className="mr-1.5" />Kartki dla kapitanów
         </Button>
@@ -155,6 +168,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
                 const expanded = open.has(t.teamId)
                 const plan = teamCheckinPlan(t.members, documents)
                 const starting = t.members.length - plan.withdrawn
+                const noConsent = pendingAmong(t.members, consent)
                 return (
                   <li key={t.teamId}>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
@@ -169,6 +183,9 @@ export default function TeamsTab({ eventId, eventName, categories }) {
                       </div>
                       <div className="font-mono text-xs text-apex-muted">{t.members.filter(p => p.bibNumber != null).map(p => p.bibNumber).sort((a, b) => a - b).map(b => `#${b}`).join(' ') || '—'}</div>
                       {clashes.has(t.teamId) && <div className="text-xs text-apex-red">Tag pałki jest też tagiem zawodnika</div>}
+                      {noConsent.length > 0 && (
+                        <div className="truncate text-xs text-apex-red">bez zgody: {noConsent.map(e => bibText(e.person) || personText(e.person)).join(' ')}</div>
+                      )}
                     </div>
                     <div className="whitespace-nowrap text-xs font-mono">
                       {epc ? (
@@ -199,6 +216,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
                           key={p.id}
                           p={p}
                           captain={p === t.captain}
+                          consentRole={!p.withdrawnAt && consent.online ? consent.data[p.id]?.role : undefined}
                           minor={minorDocs.length > 0 && isMinor(p)}
                           busy={checkingIn === p.id || checkingIn === t.teamId}
                           blocked={checkinBlocked}
@@ -261,6 +279,8 @@ export default function TeamsTab({ eventId, eventName, categories }) {
         </DialogContent>
       </Dialog>
 
+      {consentDialog}
+
       {target && (
         <RfidAssignDialog
           label={target.label}
@@ -312,7 +332,7 @@ function Field({ value, onSave, className, type = 'text', placeholder, refused, 
 const parseBib = (v) => v === '' ? null : (/^\d+$/.test(v) && Number(v) > 0 ? Number(v) : undefined)
 const parseName = (v) => v || undefined // a name is required: an empty one is never sent
 
-function MemberRow({ p, captain, minor, busy, blocked, refused, onSave, onCheckin, onUncheckin }) {
+function MemberRow({ p, captain, consentRole, minor, busy, blocked, refused, onSave, onCheckin, onUncheckin }) {
   const confirmed = isConfirmed(p)
   const selfCheckedIn = p.checkin && !confirmed
   return (
@@ -324,6 +344,11 @@ function MemberRow({ p, captain, minor, busy, blocked, refused, onSave, onChecki
       <Field className="w-36" type="tel" value={p.phone} placeholder="telefon" refused={refused} onSave={v => onSave('phone', v || null)} />
       <div className="flex min-w-0 items-center gap-2 text-xs">
         {captain && <span className="whitespace-nowrap border border-apex-yellow/50 px-1 text-apex-yellow">kpt.</span>}
+        {consentRole && (
+          <span className="whitespace-nowrap border border-apex-red/60 px-1 text-apex-red" title={consentRole === 'minor' ? 'Brak zgody rodzica lub opiekuna' : 'Brak zgody zawodnika'}>
+            {consentRole === 'minor' ? 'bez zgody opiekuna' : 'bez zgody'}
+          </span>
+        )}
         {minor && <span className="whitespace-nowrap text-apex-muted">niepełnoletni</span>}
         {p.tshirtSize && <span className="whitespace-nowrap text-apex-muted">koszulka {p.tshirtSize}</span>}
       </div>

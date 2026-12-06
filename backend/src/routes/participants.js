@@ -13,6 +13,7 @@ import { teamEditRefusal } from '../lib/teamEdit.js'
 import { hostTeamNameRefusal, mergeTeamNames } from '../lib/hostTeams.js'
 import { localTeamNameInputs } from '../lib/hostTeamNames.js'
 import { runnerTagRefusal } from '../lib/teamBatons.js'
+import { consentLinks, fetchConsentPending, markConsentOffice } from '../lib/consentPending.js'
 
 function getSupabase() {
   const url = process.env.SUPABASE_URL
@@ -58,6 +59,29 @@ export async function participantsRoutes(fastify) {
     const { eventId } = req.params
     if (!UUID_RE.test(eventId)) return { data: {} }
     return { data: await fetchTeamCaptains(getSupabase(), eventId) }
+  })
+
+  // Participants of the event whose online registration still waits for the runner's (or a
+  // child's parent's) consent, { data: { [participantId]: { role } }, online }, read from Supabase
+  // per request and never stored (lib/consentPending.js). Offline: { data: {}, online: false }.
+  fastify.get('/events/:eventId/consent-pending', async (req) => {
+    const { eventId } = req.params
+    const supabase = getSupabase()
+    if (!supabase || !UUID_RE.test(eventId)) return { data: {}, online: false }
+    return fetchConsentPending(supabase, eventId, await consentLinks(db, eventId))
+  })
+
+  // „Podpisał(a) w biurze”: the runner's registration is marked signed on paper through Supabase's
+  // mark_consent_office, with one organizer_actions row (lib/consentPending.js).
+  fastify.post('/participants/:id/consent-office', async (req, reply) => {
+    const participant = UUID_RE.test(req.params.id)
+      ? await db.query.participants.findFirst({ where: eq(participants.id, req.params.id) })
+      : null
+    if (!participant || participant.removedAt || participant.deletedAt || !participant.registrationId) {
+      return reply.code(404).send({ error: 'Ten zawodnik nie ma zgłoszenia online.' })
+    }
+    const { status, body } = await markConsentOffice(getSupabase(), { registrationId: participant.registrationId, eventId: participant.eventId })
+    return reply.code(status).send(body)
   })
 
   // Name (or rename) a team set up on the host. A registration team is refused (its name stays
