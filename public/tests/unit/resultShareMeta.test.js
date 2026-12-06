@@ -4,13 +4,26 @@ import { readFileSync } from 'node:fs'
 import { injectResultMeta } from '../../src/lib/resultShare.js'
 
 const shell = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
-const event = { name: 'Wilczy Półmaraton 2026', date: '2026-10-17' }
+const event = { name: 'Wilczy Półmaraton 2026', date: '2026-10-17', location: 'Zabrze' }
 const final = { name: 'Ala N.', bib: 12, categoryName: '21 km', kind: 'individual', status: 'final', position: 3, time: '1:25:10' }
 
 function meta(html, attr, key) {
   const m = new RegExp(`<meta ${attr}="${key}" content="([^"]*)"`).exec(html)
   return m && m[1]
 }
+
+describe('injectResultMeta description', () => {
+  it('drops the empty parts', () => {
+    const html = injectResultMeta(shell, { ...final, categoryName: null }, { name: 'Bieg', date: '', location: '' }, 'b')
+    assert.equal(meta(html, 'property', 'og:description'), '#12 · Bieg. Pomiar czasu i wyniki: LESZY.RUN')
+  })
+  it('keeps the LESZY.RUN reference when the rest is long', () => {
+    const html = injectResultMeta(shell, final, { ...event, name: 'X'.repeat(400) }, 'b')
+    const d = meta(html, 'property', 'og:description')
+    assert.ok(d.length <= 300)
+    assert.ok(d.endsWith('Pomiar czasu i wyniki: LESZY.RUN'))
+  })
+})
 
 describe('injectResultMeta', () => {
   it('sets every preview tag for a finisher', () => {
@@ -19,7 +32,7 @@ describe('injectResultMeta', () => {
     assert.match(html, new RegExp(`<title>${title}</title>`))
     assert.equal(meta(html, 'property', 'og:title'), title)
     assert.equal(meta(html, 'twitter', 'twitter:title') ?? meta(html, 'name', 'twitter:title'), title)
-    assert.equal(meta(html, 'property', 'og:description'), '#12 · 21 km · Wilczy Półmaraton 2026, 17 października 2026. Wyniki na leszy.run.')
+    assert.equal(meta(html, 'property', 'og:description'), '#12 · 21 km · Wilczy Półmaraton 2026, 17 października 2026, Zabrze. Pomiar czasu i wyniki: LESZY.RUN')
     assert.equal(meta(html, 'property', 'og:url'), 'https://www.leszy.run/events/wilczy/results?nr=12')
     assert.equal(meta(html, 'property', 'og:image'), 'https://www.leszy.run/api/result-og?slug=wilczy&amp;nr=12')
     assert.equal(meta(html, 'name', 'robots'), 'noindex, follow')

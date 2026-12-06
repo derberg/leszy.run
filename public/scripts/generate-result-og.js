@@ -35,7 +35,7 @@ function fitBody(text, width, max, spacing) {
  * and posts. It shows what the public results page shows, nothing more.
  * @param {{ name, bib, categoryName, kind: 'individual'|'team', status: 'final'|'dnf'|'dsq'|'dns',
  *   position: number|null, time: string|null, teamName?: string, laps?: number }} line
- * @param {{ name: string, date: string }} event
+ * @param {{ name: string, date: string, location?: string }} event
  * @param {{ format?: 'link'|'story', footer?: string }} [opts]
  * @returns {Promise<Buffer>}
  */
@@ -56,11 +56,11 @@ export async function renderResultOg(line, event, { format = 'link', footer = 'l
   const eventSize = fitSize(eventName, textW - 2 * eventName.length, Math.round(32 * k), Math.round(10 * k))
   y += eventSize
   parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${eventSize}" letter-spacing="2" text-anchor="middle" fill="${TEXT_BRIGHT}">${escapeXml(eventName)}</text>`)
-  const date = formatPolishDate(event.date)
-  if (date) {
-    const size = Math.round(22 * k)
+  const dateLine = truncate([formatPolishDate(event.date), (event.location || '').toUpperCase()].filter(Boolean).join('  ·  '), story ? 44 : 56)
+  if (dateLine) {
+    const size = fitBody(dateLine, textW - 140, Math.round(22 * k), 4)
     y += size + 8 * k
-    parts.push(`<text x="${cx}" y="${y}" font-family="'Barlow Condensed', Arial, sans-serif" font-weight="700" font-size="${size}" letter-spacing="4" text-anchor="middle" fill="${YELLOW}">${escapeXml(date)}</text>`)
+    parts.push(`<text x="${cx}" y="${y}" font-family="'Barlow Condensed', Arial, sans-serif" font-weight="700" font-size="${size}" letter-spacing="4" text-anchor="middle" fill="${YELLOW}">${escapeXml(dateLine)}</text>`)
   }
 
   // The hero: the place with the laps beside it, or the status.
@@ -115,14 +115,16 @@ export async function renderResultOg(line, event, { format = 'link', footer = 'l
   }
 
   // Centre the content (logo included) between the top bar and the footer.
-  const footerH = story ? 130 : 50
+  const footerH = story ? 170 : 50
   const top = Math.max(0, Math.round((H - footerH - 4 - y) / 2) + 4)
 
+  const REFERENCE = 'POMIAR CZASU I WYNIKI · LESZY.RUN'
   const footerSvg = story
-    ? `<text x="${cx}" y="${H - 70}" ${BODY} font-weight="600" font-size="30" letter-spacing="3" text-anchor="middle" fill="${YELLOW}">${escapeXml(footer)}</text>`
+    ? `<text x="${cx}" y="${H - 96}" ${BODY} font-weight="600" font-size="${fitBody(footer, W - 80, 28, 1)}" letter-spacing="1" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(footer)}</text>
+  <text x="${cx}" y="${H - 50}" ${BODY} font-weight="700" font-size="34" letter-spacing="3" text-anchor="middle" fill="${YELLOW}">${escapeXml(REFERENCE)}</text>`
     : `<line x1="0" y1="${H - 50}" x2="${W}" y2="${H - 50}" stroke="${BORDER}" stroke-width="1"/>
-  <text x="60" y="${H - 20}" ${BODY} font-weight="500" font-size="14" letter-spacing="3" fill="${TEXT_MUTED}" opacity="0.7">${escapeXml(footer)}</text>
-  <text x="${W - 60}" y="${H - 20}" ${BODY} font-weight="600" font-size="14" letter-spacing="3" text-anchor="end" fill="${YELLOW}">WYNIKI · LESZY.RUN</text>`
+  <text x="60" y="${H - 20}" ${BODY} font-weight="500" font-size="16" letter-spacing="2" fill="${TEXT_MUTED}">${escapeXml(footer)}</text>
+  <text x="${W - 60}" y="${H - 20}" ${BODY} font-weight="700" font-size="16" letter-spacing="3" text-anchor="end" fill="${YELLOW}">${escapeXml(REFERENCE)}</text>`
 
   const svg = `
 <svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">

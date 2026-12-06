@@ -85,13 +85,15 @@ function resultTitle(line, eventName) {
  * and the page is noindex: a personal result is for the link, not for search.
  * @param {string} shell
  * @param {NonNullable<ReturnType<typeof resultShareLine>>} line
- * @param {{ name: string, date: string }} event - date ISO YYYY-MM-DD
+ * @param {{ name: string, date: string, location?: string }} event - date ISO YYYY-MM-DD
  */
 export function injectResultMeta(shell, line, event, slug) {
   const title = escapeAttr(resultTitle(line, event.name))
   const date = polishDate(event.date)
-  const description = escapeAttr(truncate(
-    `#${line.bib} · ${[line.categoryName, `${event.name}${date ? `, ${date}` : ''}`].filter(Boolean).join(' · ')}. Wyniki na leszy.run.`, 300))
+  const tail = ` Pomiar czasu i wyniki: LESZY.RUN`
+  const where = [event.name, date, event.location].filter(Boolean).join(', ')
+  const head = [`#${line.bib}`, line.categoryName, where].filter(Boolean).join(' · ')
+  const description = escapeAttr(`${truncate(`${head}.`, 300 - tail.length)}${tail}`)
   const page = `${SITE}/events/${slug}/results`
   const image = `${SITE}/api/result-og?slug=${slug}&amp;nr=${line.bib}`
 

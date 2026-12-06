@@ -24,13 +24,13 @@ export function client() {
 export async function loadEvent(slug) {
   const { data, error } = await client()
     .from('events')
-    .select('id, name, date, visibility')
+    .select('id, name, date, location, visibility')
     .eq('slug', slug)
     .limit(1)
   if (error) throw new Error(error.message)
   const row = data?.[0]
   if (!row?.name || (row.visibility !== 'public' && row.visibility !== 'unlisted')) return null
-  return { id: row.id, name: row.name, date: (row.date || '').slice(0, 10) }
+  return { id: row.id, name: row.name, date: (row.date || '').slice(0, 10), location: row.location || '' }
 }
 
 /**
