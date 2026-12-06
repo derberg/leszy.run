@@ -1,0 +1,140 @@
+import sharp from 'sharp'
+import { readFileSync } from 'fs'
+import { resolve, dirname } from 'path'
+import { fileURLToPath } from 'url'
+import { escapeXml, formatPolishDate, truncate, PALETTE } from './generate-event-og.js'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const { BG, YELLOW, GREEN, TEXT_BRIGHT, TEXT_MUTED, BORDER } = PALETTE
+const RED = '#B91C1C'
+
+// The two canvases: the 1200x630 link preview, and a 1080x1920 Instagram story
+// with the same blocks at 1.8 times the type size.
+const FORMATS = {
+  link: { W: 1200, H: 630, k: 1 },
+  story: { W: 1080, H: 1920, k: 1.8 },
+}
+
+const DISPLAY = "font-family=\"'Barlow Condensed', Arial, sans-serif\" font-weight=\"800\""
+const BODY = "font-family=\"'Rajdhani', Arial, sans-serif\""
+
+/** A font size that keeps `text` inside `width`, Barlow Condensed averaging about half its size a character. */
+function fitSize(text, width, max, min) {
+  return Math.max(min, Math.min(max, Math.floor(width / (Math.max(text.length, 1) * 0.62))))
+}
+
+/**
+ * The image of one runner's result: the link preview of
+ * /events/<slug>/results?nr=<bib> and, as a story, the picture a runner saves
+ * and posts. It shows what the public results page shows, nothing more.
+ * @param {{ name, bib, categoryName, kind: 'individual'|'team', status: 'final'|'dnf'|'dsq'|'dns',
+ *   position: number|null, time: string|null, teamName?: string, laps?: number }} line
+ * @param {{ name: string, date: string }} event
+ * @param {{ format?: 'link'|'story', footer?: string }} [opts]
+ * @returns {Promise<Buffer>}
+ */
+export async function renderResultOg(line, event, { format = 'link', footer = 'leszy.run' } = {}) {
+  const { W, H, k } = FORMATS[format] || FORMATS.link
+  const story = format === 'story'
+  const cx = W / 2
+  const textW = W - 120
+  const logoSvg = readFileSync(resolve(ROOT, 'public/logo-z-napisem.svg'), 'utf-8')
+  const LOGO = Math.round((story ? 100 : 84) * k)
+
+  const parts = []
+  let y = 0 // the bottom of what is drawn, relative to the top of the content
+
+  // Event and date, under the logo.
+  y += LOGO + 30 * k
+  const eventName = truncate((event.name || '').toUpperCase(), 52)
+  const eventSize = fitSize(eventName, textW, Math.round(32 * k), Math.round(20 * k))
+  y += eventSize
+  parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${eventSize}" letter-spacing="2" text-anchor="middle" fill="${TEXT_BRIGHT}">${escapeXml(eventName)}</text>`)
+  const date = formatPolishDate(event.date)
+  if (date) {
+    const size = Math.round(22 * k)
+    y += size + 8 * k
+    parts.push(`<text x="${cx}" y="${y}" font-family="'Barlow Condensed', Arial, sans-serif" font-weight="700" font-size="${size}" letter-spacing="4" text-anchor="middle" fill="${YELLOW}">${escapeXml(date)}</text>`)
+  }
+
+  // The hero: the place with the laps beside it, or the status.
+  const final = line.status === 'final'
+  const team = line.kind === 'team'
+  const heroSize = Math.round((story ? 150 : 104) * k)
+  y += (story ? 70 : 32) * k + heroSize * 0.8
+  if (final) {
+    const place = line.position != null ? `${line.position}.` : ''
+    const laps = team && line.laps != null ? `${line.laps} okr.` : ''
+    const lapSize = Math.round(heroSize * 0.36)
+    parts.push(`<text x="${cx}" y="${y}" text-anchor="middle" ${DISPLAY} font-size="${heroSize}" fill="${YELLOW}">`
+      + `${escapeXml(place)}${laps ? `<tspan font-size="${lapSize}" dx="${Math.round(22 * k)}" fill="${TEXT_BRIGHT}">${escapeXml(laps)}</tspan>` : ''}</text>`)
+  } else {
+    const label = { dnf: 'DNF', dsq: 'DSQ', dns: 'DNS' }[line.status] || ''
+    parts.push(`<text x="${cx}" y="${y}" text-anchor="middle" ${DISPLAY} font-size="${heroSize}" letter-spacing="4" fill="${line.status === 'dns' ? TEXT_MUTED : RED}">${label}</text>`)
+  }
+
+  // Who: a team's name is the main line and the runner the small one.
+  const who = team ? (line.teamName || line.name) : line.name
+  const whoText = truncate(who || '', 40)
+  const whoSize = fitSize(whoText, textW, Math.round(56 * k), Math.round(30 * k))
+  y += 22 * k + whoSize
+  parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${whoSize}" letter-spacing="1" text-anchor="middle" fill="${TEXT_BRIGHT}">${escapeXml(whoText)}</text>`)
+
+  if (team && line.teamName) {
+    const size = Math.round(26 * k)
+    y += 8 * k + size
+    parts.push(`<text x="${cx}" y="${y}" ${BODY} font-weight="600" font-size="${size}" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(truncate(`w drużynie: ${line.name}`, 60))}</text>`)
+  }
+
+  const sub = truncate([`#${line.bib}`, line.categoryName].filter(Boolean).join(' · '), 56)
+  {
+    const size = Math.round(28 * k)
+    y += 8 * k + size
+    parts.push(`<text x="${cx}" y="${y}" ${BODY} font-weight="600" font-size="${size}" letter-spacing="2" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(sub)}</text>`)
+  }
+
+  if (final && line.time) {
+    const size = Math.round(72 * k)
+    y += 20 * k + size * 0.9
+    parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${size}" letter-spacing="3" text-anchor="middle" fill="${TEXT_BRIGHT}">${escapeXml(line.time)}</text>`)
+  }
+
+  // Centre the content (logo included) between the top bar and the footer.
+  const footerH = story ? 130 : 50
+  const top = Math.max(0, Math.round((H - footerH - 4 - y) / 2) + 4)
+
+  const footerSvg = story
+    ? `<text x="${cx}" y="${H - 70}" ${BODY} font-weight="600" font-size="30" letter-spacing="3" text-anchor="middle" fill="${YELLOW}">${escapeXml(footer)}</text>`
+    : `<line x1="0" y1="${H - 50}" x2="${W}" y2="${H - 50}" stroke="${BORDER}" stroke-width="1"/>
+  <text x="60" y="${H - 20}" ${BODY} font-weight="500" font-size="14" letter-spacing="3" fill="${TEXT_MUTED}" opacity="0.7">${escapeXml(footer)}</text>
+  <text x="${W - 60}" y="${H - 20}" ${BODY} font-weight="600" font-size="14" letter-spacing="3" text-anchor="end" fill="${YELLOW}">WYNIKI · LESZY.RUN</text>`
+
+  const svg = `
+<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="30%" r="45%">
+      <stop offset="0%" stop-color="${GREEN}" stop-opacity="0.10"/>
+      <stop offset="60%" stop-color="${GREEN}" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="${BG}" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="${W}" height="${H}" fill="${BG}"/>
+  <rect width="${W}" height="${H}" fill="url(#glow)"/>
+  <rect x="0" y="0" width="${W}" height="${Math.round(4 * k)}" fill="${YELLOW}"/>
+  <g transform="translate(0 ${top})">
+  ${parts.join('\n  ')}
+  </g>
+  ${footerSvg}
+  <rect x="0" y="${H - 3}" width="${W}" height="3" fill="${YELLOW}" opacity="0.4"/>
+</svg>`
+
+  const logo = await sharp(Buffer.from(logoSvg))
+    .resize({ height: LOGO, fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png().toBuffer()
+  const logoW = (await sharp(logo).metadata()).width || LOGO
+  const base = await sharp(Buffer.from(svg)).resize(W, H).png().toBuffer()
+  return sharp(base)
+    .composite([{ input: logo, left: Math.round((W - logoW) / 2), top }])
+    .png({ compressionLevel: 9 })
+    .toBuffer()
+}

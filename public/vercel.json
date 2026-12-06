@@ -19,7 +19,8 @@
   "functions": {
     "api/result-page.js": { "includeFiles": "dist/index.html" },
     "api/event-page.js": { "includeFiles": "dist/index.html" },
-    "api/event-og.js": { "includeFiles": "{public/logo-z-napisem.svg,og-fonts/*.ttf}" }
+    "api/event-og.js": { "includeFiles": "{public/logo-z-napisem.svg,og-fonts/*.ttf}" },
+    "api/result-og.js": { "includeFiles": "{public/logo-z-napisem.svg,og-fonts/*.ttf}" }
   },
   "rewrites": [
     { "source": "/kalendarz/:slug/og.png", "destination": "https://kojoxazlnxncrpxmnxiq.supabase.co/storage/v1/object/public/calendar-og/kalendarz/:slug/og.png" },

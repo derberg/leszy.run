@@ -20,6 +20,8 @@ const TEXT_MUTED = '#6B6980'
 const BORDER = '#DCDCE8'
 const CYAN = '#0891B2'
 
+export const PALETTE = { BG, YELLOW, GREEN, TEXT_BRIGHT, TEXT_MUTED, BORDER, CYAN }
+
 const LOGO_H = 170
 
 const POLISH_MONTHS = [
@@ -27,7 +29,7 @@ const POLISH_MONTHS = [
   'LIPCA', 'SIERPNIA', 'WRZEŚNIA', 'PAŹDZIERNIKA', 'LISTOPADA', 'GRUDNIA'
 ]
 
-function escapeXml(str) {
+export function escapeXml(str) {
   if (!str) return ''
   return String(str)
     .replace(/&/g, '&amp;')
@@ -37,7 +39,7 @@ function escapeXml(str) {
     .replace(/'/g, '&apos;')
 }
 
-function truncate(str, max) {
+export function truncate(str, max) {
   if (!str) return ''
   return str.length > max ? str.slice(0, max - 1) + '\u2026' : str
 }
@@ -63,7 +65,7 @@ function wrapTitle(text, maxCharsPerLine) {
   return [line1, words.slice(bestSplit).join(' ')]
 }
 
-function formatPolishDate(dateStr) {
+export function formatPolishDate(dateStr) {
   if (!dateStr) return ''
   const d = new Date(dateStr + 'T00:00:00')
   if (isNaN(d.getTime())) return ''
