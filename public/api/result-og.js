@@ -11,7 +11,8 @@ import { resultShareLine } from '../src/lib/resultShare.js'
 import { useBundledFonts } from '../src/lib/ogFonts.js'
 import { loadEvent, loadSnapshot } from '../src/lib/resultShareData.js'
 
-const BIB = /^\d{1,6}$/
+// The one spelling we generate, so the CDN keeps one entry per runner and format.
+const QUERY = /^slug=([^&]+)&nr=(0|[1-9]\d{0,5})(&v=story)?$/
 
 let render = null
 
@@ -37,8 +38,8 @@ const CACHED = {
 }
 // A runner on course has no result yet, but will: the fallback must not stick.
 const SHORT = {
-  'Vercel-CDN-Cache-Control': 'max-age=60',
-  'Cache-Control': 'public, max-age=60',
+  'Vercel-CDN-Cache-Control': 'max-age=5',
+  'Cache-Control': 'no-store',
 }
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
@@ -50,20 +51,15 @@ export function createHandler({
   render: draw = async (...args) => (await renderer())(...args),
 } = {}) {
   return async function handler(req, res) {
-    // One spelling of the query string, so the CDN keeps one entry per runner.
-    const params = new URL(req.url, 'http://localhost').searchParams
-    const slug = params.get('slug')
-    const nr = params.get('nr')
-    const v = params.get('v')
-    const keys = [...params.keys()]
-    const spelled = keys.length === 2 || (keys.length === 3 && v === 'story')
-    if (!spelled || !isEventSlug(slug) || !BIB.test(nr || '')) return fallback(res, CACHED)
+    const m = QUERY.exec(new URL(req.url, 'http://localhost').search.slice(1))
+    if (!m || !isEventSlug(m[1])) return fallback(res, CACHED)
+    const [, slug, nr, story] = m
     try {
       const event = await readEvent(slug)
       const line = event && shareLine(await readSnapshot(event, req), nr)
       if (!line) return fallback(res, SHORT)
       const png = await draw(line, event, {
-        format: v === 'story' ? 'story' : 'link',
+        format: story ? 'story' : 'link',
         footer: `leszy.run/events/${slug}/results`,
       })
       res.statusCode = 200

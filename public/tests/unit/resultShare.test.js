@@ -150,4 +150,13 @@ describe('resultShareLine team, as the card shows it', () => {
     assert.equal(l.position, null)
     assert.equal(l.time, null)
   })
+  it('a runner with no team in a team category is an individual, as on the card', () => {
+    const s = relay({
+      runStatus: 'finished',
+      rows: [res('r1', 'a1', { status: 'finished', start_time: GUN, finish_time: 'f', duration_ms: 1000, gun_duration_ms: 1000 }), res('r2', 'a2', { status: 'dns' })],
+    })
+    s.teams.members = {} // nobody is on a team
+    const l = resultShareLine(s, '1')
+    assert.equal(l?.kind, 'individual')
+  })
 })

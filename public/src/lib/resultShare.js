@@ -29,15 +29,15 @@ export function resultShareLine(snapshot, bib) {
   const name = anonymizedName(p).displayName
   const base = { name, bib: n, categoryName }
 
-  if (view.team) {
-    const { team: cfg, raceRun } = view
-    const raceOver = raceRun.status === 'finished'
-    // The same inputs BibFinder's teamLine uses, so the image says what the card says.
-    const teams = computeTeamResults({
-      mode: cfg.mode, results: view.results, laps: cfg.laps, teamNames: cfg.names, lapCount: cfg.lapCount ?? undefined,
-      gunStartedAt: raceRun.started_at, raceFinished: raceOver,
-    })
-    const t = runnerTeam(teams, p.id)
+  const cfg = view.team
+  const raceOver = view.raceRun.status === 'finished'
+  // The same inputs BibFinder's teamLine uses, so the image says what the card says.
+  const t = cfg ? runnerTeam(computeTeamResults({
+    mode: cfg.mode, results: view.results, laps: cfg.laps, teamNames: cfg.names, lapCount: cfg.lapCount ?? undefined,
+    gunStartedAt: view.raceRun.started_at, raceFinished: raceOver,
+  }), p.id) : null
+  // A runner with no team in a team category is shown as an individual, as the card does.
+  if (t) {
     const status = teamShownStatus(t, raceOver)
     if (!status) return null
     if (status === 'dns') return { ...base, kind: 'team', status, teamName: t.name, position: null, time: null }

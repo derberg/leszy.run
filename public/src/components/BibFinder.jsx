@@ -210,7 +210,7 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
   if (!loaded) return <div className="h-24 bg-apex-surface-2 animate-pulse" />
 
   const share = async () => {
-    const url = `${window.location.origin}${window.location.pathname}?nr=${participant.bibNumber}`
+    const url = `${window.location.origin}/events/${slug}/results?nr=${participant.bibNumber}`
     try {
       if (navigator.share) {
         await navigator.share({ url, title: `Wynik #${participant.bibNumber}` })

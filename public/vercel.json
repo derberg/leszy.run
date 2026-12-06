@@ -24,7 +24,7 @@
   },
   "rewrites": [
     { "source": "/kalendarz/:slug/og.png", "destination": "https://kojoxazlnxncrpxmnxiq.supabase.co/storage/v1/object/public/calendar-og/kalendarz/:slug/og.png" },
-    { "source": "/events/:slug/results", "has": [{ "type": "query", "key": "nr", "value": "(?<nr>\\d{1,6})" }], "destination": "/api/result-page?slug=:slug&nr=:nr" },
+    { "source": "/events/:slug/results", "has": [{ "type": "query", "key": "nr", "value": "^(?<nr>\\d{1,6})$" }], "destination": "/api/result-page?slug=:slug&nr=:nr" },
     { "source": "/events/:slug", "destination": "/api/event-page?slug=:slug" },
     { "source": "/((?!assets/|edge/).*)", "destination": "/index.html" }
   ],

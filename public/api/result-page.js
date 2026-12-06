@@ -31,6 +31,13 @@ const CACHED = {
   'Cache-Control': 'public, max-age=0, must-revalidate',
 }
 
+// No line yet is not final: right after a finish the CDN's copy of /api/results can be one
+// poll older than the runner's browser, and the crawler must not keep the fallback.
+const SHORT = {
+  'Vercel-CDN-Cache-Control': 'max-age=5',
+  'Cache-Control': 'no-store',
+}
+
 // The plain shell after an error or a bad request is never cached.
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
@@ -54,7 +61,7 @@ export function createHandler({
         if (line) return send(res, injectResultMeta(html, line, event, slug), CACHED)
       }
       const fields = await readEventFields(slug)
-      send(res, fields ? injectShareMeta(html, fields, slug) : html, CACHED)
+      send(res, fields ? injectShareMeta(html, fields, slug) : html, SHORT)
     } catch (err) {
       console.error(`[api/result-page] ${slug}: ${err.message}`)
       send(res, html, NO_STORE)

@@ -52,7 +52,8 @@ describe('api/result-og', () => {
   })
   it('anything else is the site image', async () => {
     for (const url of [
-      '/api/result-og?slug=bieg-testowy&nr=7&x=1', '/api/result-og?slug=bieg-testowy&nr=abc',
+      '/api/result-og?nr=7&slug=bieg-testowy', '/api/result-og?slug=bieg-testowy&nr=07', '/api/result-og?slug=bieg-testowy&nr=1234567',
+      '/api/result-og?slug=bieg-testowy&v=story&nr=7', '/api/result-og?slug=bieg-testowy&nr=7&x=1', '/api/result-og?slug=bieg-testowy&nr=abc',
       '/api/result-og?slug=bieg-testowy&nr=7&v=z', '/api/result-og?slug=bieg-testowy&nr=7&v=story&x=1',
       '/api/result-og?slug=A_B&nr=7', '/api/result-og?nr=7', '/api/result-og?slug=bieg-testowy',
     ]) {
@@ -64,6 +65,9 @@ describe('api/result-og', () => {
   it('no line or no event is the site image', async () => {
     assert.equal((await run({ shareLine: () => null }, '/api/result-og?slug=bieg-testowy&nr=7')).statusCode, 302)
     assert.equal((await run({ loadEvent: async () => null }, '/api/result-og?slug=bieg-testowy&nr=7')).statusCode, 302)
+    const res = await run({ shareLine: () => null }, '/api/result-og?slug=bieg-testowy&nr=7')
+    assert.equal(res.headers['Vercel-CDN-Cache-Control'], 'max-age=5')
+    assert.equal(res.headers['Cache-Control'], 'no-store')
   })
   it('an error is the site image, never cached', async () => {
     const res = await run({ loadSnapshot: async () => { throw new Error('boom') } }, '/api/result-og?slug=bieg-testowy&nr=7')

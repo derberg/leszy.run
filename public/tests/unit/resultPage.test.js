@@ -45,10 +45,14 @@ describe('api/result-page', () => {
   it('an unknown bib falls back to the event preview', async () => {
     const { res } = await run({}, '/api/result-page?slug=bieg-testowy&nr=99')
     assert.match(ogTitle(res.body), /Bieg Testowy — 17 października 2026/)
+    assert.equal(res.headers['Vercel-CDN-Cache-Control'], 'max-age=5')
+    assert.equal(res.headers['Cache-Control'], 'no-store')
   })
   it('an unknown event or no event fields gives the plain shell', async () => {
     const a = await run({ loadEvent: async () => null, readEventFields: async () => null }, '/api/result-page?slug=bieg-testowy&nr=7')
     assert.equal(a.res.body, shell)
+    assert.equal(a.res.headers['Vercel-CDN-Cache-Control'], 'max-age=5')
+    assert.equal(a.res.headers['Cache-Control'], 'no-store')
   })
   it('a failing loader gives the shell, never cached', async () => {
     const { res } = await run({ loadSnapshot: async () => { throw new Error('boom') } }, '/api/result-page?slug=bieg-testowy&nr=7')
