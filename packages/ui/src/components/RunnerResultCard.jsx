@@ -14,8 +14,6 @@ const TEAM_STATUS = {
   dsq: { ...STATUS.dsq, note: 'Drużyna zdyskwalifikowana.' },
 }
 
-const ACTION = 'h-10 px-3.5 whitespace-nowrap border border-apex-text-bright text-apex-text-bright text-xs font-bold tracking-widest uppercase hover:bg-apex-text-bright hover:text-apex-bg transition-colors'
-
 /**
  * The one runner a results-page search found: place and time once they have
  * finished, the last checkpoint passed while they are on course.
@@ -24,16 +22,13 @@ const ACTION = 'h-10 px-3.5 whitespace-nowrap border border-apex-text-bright tex
  * @param {string} categoryName
  * @param {object|null} summary - from runnerSummary(); null when the runner has no result yet
  * @param {Function} formatDuration - (ms) => display string
- * @param {Function} [onShare]
- * @param {string} [shareLabel] - button text, e.g. "Skopiowano link" after a copy
- * @param {Function} [onImage] - shows the „Obrazek” button next to the share one
- * @param {string} [imageLabel]
+ * @param {import('react').ReactNode} [actions] - rendered at the bottom of the card (share buttons)
  * @param {boolean} [raceOver] - the run has ended: nothing more will arrive for this runner
  * @param {number|null} [lapMeters] - the loop length of a relay in any order: laps are shown with their distance
  * @param {object|null} [team] - from runnerTeam(): a relay member is shown with the team's result,
  *   since their own row says nothing (DNS for every member of a relay in any order)
  */
-export function RunnerResultCard({ participant, categoryName, summary, formatDuration, onShare, shareLabel = 'Udostępnij', onImage, imageLabel = 'Obrazek', raceOver = false, team = null, lapMeters = null }) {
+export function RunnerResultCard({ participant, categoryName, summary, formatDuration, actions, raceOver = false, team = null, lapMeters = null }) {
   const { displayName, isAnonymized } = anonymizedName(participant)
   const type = summary?.positionType
   const status = team ? TEAM_STATUS[team.status] : STATUS[type]
@@ -130,16 +125,7 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
         </div>
       )}
 
-      {(onShare || onImage) && (
-        <div className="flex gap-2">
-          {onShare && (
-            <button type="button" onClick={onShare} className={ACTION}>{shareLabel}</button>
-          )}
-          {onImage && (
-            <button type="button" onClick={onImage} className={ACTION}>{imageLabel}</button>
-          )}
-        </div>
-      )}
+      {actions}
     </div>
   )
 }

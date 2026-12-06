@@ -14,6 +14,16 @@ export function signedUpShareText(title, date) {
   return `Jestem na liście startowej: ${title}${date ? ` (${date})` : ''}! Zapisz się też 👉`
 }
 
+/** The address a runner shares for their result: the results page opened on their bib. */
+export function resultShareUrl(slug, bib) {
+  return `https://www.leszy.run/events/${slug}/results?nr=${bib}`
+}
+
+/** WhatsApp's text above the result link. */
+export function resultShareText() {
+  return 'Zobacz mój wynik 👉'
+}
+
 /** @param {{ url: string, text: string }} p */
 export function shareLinks({ url, text }) {
   return [
