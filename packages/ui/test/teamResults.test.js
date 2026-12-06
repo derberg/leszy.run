@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { computeTeamResults, teamRunners, formatTeamMs, lapRunnerCells } from '../src/lib/teamResults.js'
+import { computeTeamResults, teamRunners, formatTeamMs, lapRunnerCells, runnerTeam } from '../src/lib/teamResults.js'
 
 const MIN = 60_000
 let n = 0
@@ -202,4 +202,27 @@ test('a lap row carries its runner\'s emoji, as the podium of an individual race
   a.participant.emoji = '🦊'
   const [t] = computeTeamResults({ mode: 'relay_free', results: [{ ...a, status: 'started' }], laps: lapsOf('A', [[a.participantId, 10]]), gunStartedAt: GUN })
   assert.equal(lapRunnerCells(t.members[0], (m) => m.participant.lastName).emoji, '🦊')
+})
+
+test('runnerTeam: a relay_free member gets the team result, not their own DNS row', () => {
+  // A finished relay in any order: every member's own row is DNS (laps come from the baton).
+  const a = row('A', null, { status: 'dns' }), b = row('A', null, { status: 'dns' })
+  const c = row('B', null, { status: 'dns' })
+  const laps = [...lapsOf('A', [[a.participantId, 10], [b.participantId, 11], [a.participantId, 12]]),
+    ...lapsOf('B', [[c.participantId, 15]])]
+  const teams = computeTeamResults({
+    mode: 'relay_free', results: [a, b, c], laps, gunStartedAt: GUN, raceFinished: true, teamNames: { A: 'Alfa' },
+  })
+  const t = runnerTeam(teams, a.participantId)
+  assert.deepEqual(t, { teamId: 'A', name: 'Alfa', status: 'finished', position: 1, completed: 3, totalMs: 33 * MIN, ownLaps: 2 })
+  assert.equal(runnerTeam(teams, c.participantId).position, 2)
+  assert.equal(runnerTeam(teams, 'nobody'), null)
+})
+
+test('runnerTeam: a fixed-order relay member counts their leg as their own lap', () => {
+  const teams = computeTeamResults({
+    mode: 'relay', results: [row('A', 1, { gun: 10 * MIN }), row('A', 2, { gun: 21 * MIN })],
+  })
+  const pid = teams[0].members[1].participantId
+  assert.deepEqual(runnerTeam(teams, pid), { teamId: 'A', name: teams[0].name, status: 'finished', position: 1, completed: 2, totalMs: 21 * MIN, ownLaps: 1 })
 })

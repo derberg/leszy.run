@@ -115,6 +115,25 @@ export function teamRunners(teams, by = 'best') {
   return rows
 }
 
+/**
+ * The team one runner belongs to, as the bib search shows it. In a relay a runner's own result
+ * row says nothing (in a relay in any order it is DNS for everybody, since the baton times the
+ * laps), so the team's place, laps and time stand in for it. ownLaps: the runner's laps (a leg
+ * in a fixed-order relay counts as one once timed). null when the runner is in no team.
+ */
+export function runnerTeam(teams, participantId) {
+  for (const t of teams ?? []) {
+    const rows = t.runners ?? t.members
+    if (!rows.some(r => r.participantId === participantId)) continue
+    const ownLaps = t.runners
+      ? t.members.filter(m => m.participantId === participantId).length
+      : t.members.filter(m => m.participantId === participantId && m.legMs != null).length
+    return { teamId: t.teamId, name: t.name, status: t.status, position: t.position ?? null,
+      completed: t.completed, totalMs: t.totalMs ?? null, ownLaps }
+  }
+  return null
+}
+
 function relayTeam(teamId, rows) {
   const members = [...rows]
     .sort((a, b) => (a.participant.teamLeg ?? Infinity) - (b.participant.teamLeg ?? Infinity))
