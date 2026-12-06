@@ -43,8 +43,8 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
   return (
     <div className={`border-2 ${frame} p-3.5 flex flex-col gap-2.5`}>
       <div className="flex items-center gap-3.5">
-        {finished && position != null && (
-          <span className="font-display font-extrabold text-5xl leading-none text-apex-yellow">{position}.</span>
+        {(finished || (team && onCourse)) && position != null && (
+          <span className={`font-display font-extrabold text-5xl leading-none ${finished ? 'text-apex-yellow' : 'text-apex-cyan'}`}>{position}.</span>
         )}
         <div className="flex-1 min-w-0 flex flex-col">
           <span className={`text-xl font-bold truncate ${isAnonymized ? 'italic text-apex-muted' : 'text-apex-text-bright'}`}>{displayName}</span>
@@ -69,11 +69,14 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
           {team.totalMs != null && (
             <span className={`font-mono text-3xl font-bold ${finished ? 'text-apex-yellow' : 'text-apex-text-bright'}`}>{formatDuration(team.totalMs)}</span>
           )}
-          <span className="font-mono text-sm text-apex-text">{team.completed} okr.</span>
+          <span className="font-mono text-sm text-apex-text">{team.completed} {team.legs ? 'zm.' : 'okr.'}</span>
         </div>
       )}
-      {team && team.ownLaps > 0 && (
+      {team && !team.legs && team.ownLaps > 0 && (
         <div className="text-sm text-apex-text">Własne okrążenia: <span className="font-mono font-bold text-apex-text-bright">{team.ownLaps}</span></div>
+      )}
+      {team && team.legs && team.ownMs != null && (
+        <div className="text-sm text-apex-text">Własna zmiana: <span className="font-mono font-bold text-apex-text-bright">{formatDuration(team.ownMs)}</span></div>
       )}
 
       {!team && finished && (

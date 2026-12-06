@@ -214,15 +214,25 @@ test('runnerTeam: a relay_free member gets the team result, not their own DNS ro
     mode: 'relay_free', results: [a, b, c], laps, gunStartedAt: GUN, raceFinished: true, teamNames: { A: 'Alfa' },
   })
   const t = runnerTeam(teams, a.participantId)
-  assert.deepEqual(t, { teamId: 'A', name: 'Alfa', status: 'finished', position: 1, completed: 3, totalMs: 33 * MIN, ownLaps: 2 })
+  assert.deepEqual(t, { teamId: 'A', name: 'Alfa', status: 'finished', position: 1, completed: 3, totalMs: 33 * MIN, legs: false, ownLaps: 2, ownMs: null })
   assert.equal(runnerTeam(teams, c.participantId).position, 2)
   assert.equal(runnerTeam(teams, 'nobody'), null)
 })
 
-test('runnerTeam: a fixed-order relay member counts their leg as their own lap', () => {
+test('runnerTeam: a fixed-order relay member gets their leg and its time', () => {
   const teams = computeTeamResults({
     mode: 'relay', results: [row('A', 1, { gun: 10 * MIN }), row('A', 2, { gun: 21 * MIN })],
   })
   const pid = teams[0].members[1].participantId
-  assert.deepEqual(runnerTeam(teams, pid), { teamId: 'A', name: teams[0].name, status: 'finished', position: 1, completed: 2, totalMs: 21 * MIN, ownLaps: 1 })
+  assert.deepEqual(runnerTeam(teams, pid), { teamId: 'A', name: teams[0].name, status: 'finished', position: 1, completed: 2, totalMs: 21 * MIN, legs: true, ownLaps: 1, ownMs: 11 * MIN })
+})
+
+test('runnerTeam: a relay_free team that gave up keeps its place and laps; a live team has a place too', () => {
+  const a = row('A', null, { status: 'dnf' }), b = row('B', null, { status: 'started' })
+  const laps = [...lapsOf('A', [[a.participantId, 10]]), ...lapsOf('B', [[b.participantId, 9], [b.participantId, 9]])]
+  const teams = computeTeamResults({ mode: 'relay_free', results: [a, b], laps, gunStartedAt: GUN })
+  const gaveUp = runnerTeam(teams, a.participantId)
+  assert.deepEqual([gaveUp.status, gaveUp.position, gaveUp.completed], ['dnf', 2, 1])
+  const live = runnerTeam(teams, b.participantId)
+  assert.deepEqual([live.status, live.position, live.completed], ['racing', 1, 2])
 })
