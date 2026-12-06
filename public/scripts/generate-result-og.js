@@ -2,6 +2,7 @@ import sharp from 'sharp'
 import { readFileSync } from 'fs'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import { ownPart } from '../src/lib/resultShare.js'
 import { escapeXml, formatPolishDate, truncate, PALETTE } from './generate-event-og.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -79,7 +80,7 @@ export async function renderResultOg(line, event, { format = 'link', footer = 'l
     parts.push(`<text x="${cx}" y="${y}" text-anchor="middle" ${DISPLAY} font-size="${heroSize}" letter-spacing="4" fill="${line.status === 'dns' ? TEXT_MUTED : RED}">${label}</text>`)
   }
 
-  // Who: a team's name is the main line and the runner the small one.
+  // Who: a team's name is the main line, then the runner's own result, big.
   const who = team ? (line.teamName || line.name) : line.name
   const whoText = truncate(who || '', 40)
   const whoSize = fitSize(whoText, textW, Math.round(56 * k), Math.round(30 * k))
@@ -87,10 +88,11 @@ export async function renderResultOg(line, event, { format = 'link', footer = 'l
   parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${whoSize}" letter-spacing="1" text-anchor="middle" fill="${TEXT_BRIGHT}">${escapeXml(whoText)}</text>`)
 
   if (team && line.teamName) {
-    const text = truncate(`w drużynie: ${line.name}`, 60)
-    const size = fitBody(text, textW, Math.round(26 * k), 0)
-    y += 8 * k + size
-    parts.push(`<text x="${cx}" y="${y}" ${BODY} font-weight="600" font-size="${size}" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(text)}</text>`)
+    const own = ownPart(line)
+    const text = truncate(own ? `${line.name}  ·  ${own}` : line.name, 44)
+    const size = fitSize(text, textW, Math.round(44 * k), Math.round(26 * k))
+    y += 14 * k + size
+    parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${size}" letter-spacing="1" text-anchor="middle" fill="${YELLOW}">${escapeXml(text)}</text>`)
   }
 
   const sub = truncate(line.categoryName || '', 56)

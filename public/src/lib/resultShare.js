@@ -40,10 +40,15 @@ export function resultShareLine(snapshot, bib) {
   if (t) {
     const status = teamShownStatus(t, raceOver)
     if (!status) return null
+    const own = {
+      legs: t.legs, ownLaps: t.legs ? 0 : t.ownLaps,
+      ownTime: t.legs && t.ownMs != null ? formatTeamMs(t.ownMs) : null,
+    }
     if (status === 'dns') return { ...base, kind: 'team', status, teamName: t.name, position: null, time: null }
     return {
-      ...base, kind: 'team', status, teamName: t.name, laps: t.completed, position: t.position ?? null,
-      time: status === 'final' && t.totalMs != null ? formatTeamMs(t.totalMs) : null,
+      ...base, kind: 'team', status, teamName: t.name, laps: t.completed, position: t.position ?? null, ...own,
+      // The team's time ranks a fixed-order relay only; in any order the laps do.
+      time: status === 'final' && t.legs && t.totalMs != null ? formatTeamMs(t.totalMs) : null,
     }
   }
 
@@ -63,20 +68,29 @@ export function resultShareLine(snapshot, bib) {
 
 const STATUS_LABEL = { dnf: 'DNF', dsq: 'DSQ', dns: 'DNS' }
 
+/** What the runner did in a relay: their laps, or their leg's time; null when there is nothing to say. */
+export function ownPart(line) {
+  if (line.legs) return line.ownTime ? `zmiana ${line.ownTime}` : null
+  return line.ownLaps > 0 ? `${line.ownLaps} okr.` : null
+}
+
 /** The headline of a result link preview: "<who> — <outcome> | <event>". */
 function resultTitle(line, eventName) {
-  const who = line.kind === 'team' ? line.teamName || line.name : line.name
+  if (line.kind === 'team') {
+    const own = ownPart(line)
+    let outcome = STATUS_LABEL[line.status]
+    if (line.status === 'final') {
+      outcome = [line.position != null ? `${line.position}. miejsce` : null,
+        line.legs ? line.time : (line.laps != null ? `${line.laps} okr.` : null)].filter(Boolean).join(', ')
+    } else if (line.position != null) {
+      outcome = `${outcome}, ${line.position}. miejsce${line.laps != null ? `, ${line.laps} okr.` : ''}`
+    }
+    const team = `drużyna ${line.teamName}${outcome ? `: ${outcome}` : ''}`
+    return `${line.name} — ${[own, team].filter(Boolean).join(' · ')} | ${eventName}`
+  }
   let outcome = STATUS_LABEL[line.status]
-  if (line.kind === 'team' && outcome && line.position != null) {
-    outcome = `${outcome}, ${line.position}. miejsce${line.laps != null ? `, ${line.laps} okr.` : ''}`
-  }
-  if (line.status === 'final') {
-    const tail = line.kind === 'team'
-      ? (line.laps != null ? `${line.laps} okr.` : null)
-      : line.time
-    outcome = [line.position != null ? `${line.position}. miejsce` : null, tail].filter(Boolean).join(', ')
-  }
-  return `${[who, outcome].filter(Boolean).join(' — ')} | ${eventName}`
+  if (line.status === 'final') outcome = [line.position != null ? `${line.position}. miejsce` : null, line.time].filter(Boolean).join(', ')
+  return `${[line.name, outcome].filter(Boolean).join(' — ')} | ${eventName}`
 }
 
 /**

@@ -96,7 +96,10 @@ describe('resultShareLine team', () => {
     assert.equal(l.laps, 2)
     assert.equal(l.status, 'final')
     assert.equal(l.categoryName, 'Sztafeta')
-    assert.ok(l.time)
+    assert.equal(l.time, null) // any order: laps rank, the team time does not count
+    assert.equal(l.legs, false)
+    assert.equal(l.ownLaps, 0) // member a1 ran none; a2 ran both
+    assert.equal(resultShareLine(t, '2').ownLaps, 2)
   })
   it('other team second', () => assert.equal(resultShareLine(t, '3').position, 2))
 })

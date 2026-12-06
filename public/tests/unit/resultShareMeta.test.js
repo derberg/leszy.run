@@ -58,10 +58,17 @@ describe('injectResultMeta', () => {
     const html = injectResultMeta(shell, { ...final, time: null }, event, 'wilczy')
     assert.equal(meta(html, 'property', 'og:title'), 'Ala N. — 3. miejsce | Wilczy Półmaraton 2026')
   })
-  it('teams show laps, or DNF', () => {
-    const team = { ...final, kind: 'team', teamName: 'Wilki', laps: 14, time: null }
-    assert.equal(meta(injectResultMeta(shell, team, event, 's-lug'), 'property', 'og:title'), 'Wilki — 3. miejsce, 14 okr. | Wilczy Półmaraton 2026')
-    const dnf = { ...team, status: 'dnf', position: null }
-    assert.equal(meta(injectResultMeta(shell, dnf, event, 's-lug'), 'property', 'og:title'), 'Wilki — DNF | Wilczy Półmaraton 2026')
+  it('a relay in any order shows own laps and the team place and laps', () => {
+    const team = { ...final, name: 'Ala N.', kind: 'team', teamName: 'Wilki', laps: 14, time: null, legs: false, ownLaps: 3 }
+    const title = t => meta(injectResultMeta(shell, t, event, 's-lug'), 'property', 'og:title')
+    assert.equal(title(team), 'Ala N. — 3 okr. · drużyna Wilki: 3. miejsce, 14 okr. | Wilczy Półmaraton 2026')
+    assert.equal(title({ ...team, ownLaps: 0 }), 'Ala N. — drużyna Wilki: 3. miejsce, 14 okr. | Wilczy Półmaraton 2026')
+    assert.equal(title({ ...team, status: 'dnf', position: null }), 'Ala N. — 3 okr. · drużyna Wilki: DNF | Wilczy Półmaraton 2026')
+    assert.equal(title({ ...team, status: 'dnf', position: 2 }), 'Ala N. — 3 okr. · drużyna Wilki: DNF, 2. miejsce, 14 okr. | Wilczy Półmaraton 2026')
+  })
+  it('a fixed-order relay shows the leg time and the team time', () => {
+    const team = { ...final, name: 'Ala N.', kind: 'team', teamName: 'Wilki', laps: 4, time: '1:02:03.4', legs: true, ownLaps: 0, ownTime: '15:10.2' }
+    assert.equal(meta(injectResultMeta(shell, team, event, 's-lug'), 'property', 'og:title'),
+      'Ala N. — zmiana 15:10.2 · drużyna Wilki: 3. miejsce, 1:02:03.4 | Wilczy Półmaraton 2026')
   })
 })
