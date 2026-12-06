@@ -5,7 +5,7 @@
 // minutes with a status line. Read-only. Run it again after handling the wake-up.
 import { existsSync, readFileSync, appendFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { parseArgs, uuid, num, connection, query, loadRace, readsByEpc, strongTimes, who, SSH_OPTS } from './lib/host.js'
+import { parseArgs, uuid, num, connection, query, loadRace, readsByEpc, strongTimes, who, sshArgs } from './lib/host.js'
 import { clock, clusters, median, missedLapSuspects } from './lib/relay.js'
 
 const usage = `Usage: node watch.js --race-run <id> --seen <file> [--ssh <host>] [--interval 45] [--periodic 10]
@@ -82,7 +82,7 @@ async function poll() {
 function netFailures() {
   const cmd = `journalctl -u leszyrun-backend --since '-1 min' --no-pager 2>/dev/null | grep -c 'fetch failed'`
   const r = args.ssh
-    ? spawnSync('ssh', [...SSH_OPTS, args.ssh, cmd], { encoding: 'utf8', timeout: 30_000 })
+    ? spawnSync('ssh', [...sshArgs(conn), cmd], { encoding: 'utf8', timeout: 30_000 })
     : spawnSync('sh', ['-c', cmd], { encoding: 'utf8' })
   return (r.stdout || '').trim() || '?'
 }

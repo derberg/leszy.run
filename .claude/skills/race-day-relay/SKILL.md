@@ -35,8 +35,10 @@ scratch directory (`<scratchpad>/race-day/<event-slug>/`): they hold names. Neve
 1. Tailscale first: `ssh leszyrun@<checkpoint1 tailscale address>`. Addresses and passwords are in
    `readme-internal.md` in the main checkout. Read it there; never copy a value into a tracked file
    or a commit. Put an alias in a scratch ssh config instead (`Host cp1 / HostName … / User leszyrun
-   / BatchMode yes / UserKnownHostsFile <scratch>/known_hosts`) and pass `-F <scratch>/ssh_config`
-   or `--ssh leszyrun@<address>` to the scripts.
+   / UserKnownHostsFile <scratch>/known_hosts / StrictHostKeyChecking accept-new`: the scripts run
+   ssh with `BatchMode=yes`, which refuses an unknown host key) and pass
+   `--ssh cp1 --ssh-config <scratch>/ssh_config` to the scripts (`ssh -F <scratch>/ssh_config cp1`
+   by hand).
 2. Tailscale down (a Pi without an RTC battery stays offline until its clock is set): find the Pi
    on the same network with `arp -a | grep -iE '2c:cf:67|d8:3a:dd|dc:a6:32|e4:5f:01|b8:27:eb'`
    (Raspberry Pi MAC prefixes) and ssh to that address with
@@ -136,7 +138,7 @@ from half the data was wrong on 2026-12-06; the post-race audit sees both handov
    reader heard them. 0 strong reads = did not come, or a dead chip (one runner on 2026-12-06 ran
    with a chip never read): ask the operator which. Every relay runner's own result is already
    `dns` (they never get a start or finish of their own), so DNS marks nothing: the confirmed
-   no-shows go to `results-email.js --skip-bibs`.
+   no-shows go to `results-email.js --skip-bibs` (`--skip-ids` for a runner with no bib).
 7. Consents still awaiting: the operator marks „Podpisany w biurze” in B3 for those who ran;
    until then they are missing from the public results.
 8. `public-check.js --race-run <id>`: public results equal the host. Wait a minute after the last
@@ -149,15 +151,18 @@ gender forms (Byłaś/Byłeś), the runner's emoji, team name, place out of N te
 laps × lap length, own laps and distance, fastest lap as the results page shows it (m:ss.t) with
 pace in min/km, the personal link `/events/<slug>/results?nr=<bib>`, the organizer's credit. A
 child's mail goes to the guardian; withdrawn runners („Nie startuje”), the confirmed no-shows
-(`--skip-bibs`), anyone without an address and an added adult whose consent is still `awaiting`
+(`--skip-bibs`, `--skip-ids`), anyone without an address and an added adult whose consent is still `awaiting`
 (hidden from the public results; `--include-awaiting` sends to them only after the operator says so)
 are skipped.
 
 1. Results final and `public-check.js` clean.
 2. Dry run, open three previews (a woman, a man, a runner with no lap). Show the operator.
-3. `--send --test-to <operator's address> --bib <n>`: one message, after the operator approves the text.
-4. `--send --sent-log <scratch>/sent.log` after a yes. Batches with pauses; a bib in the log is
-   never sent again, so a crash is resumed with the same command. Never delete or edit the log to
+   The dry run lists runners WITHOUT A BIB: they get the plain results link, never `?nr=`.
+3. `--send --test-to <operator's address> --bib <n> --sent-log <scratch>/sent.log`: one message,
+   after the operator approves the text; the log records the test.
+4. `--send --sent-log <scratch>/sent.log` after a yes (refused until the log records the test).
+   Batches with pauses; a runner in the log (by participant id) is never sent again, so a crash is
+   resumed with the same command. Never delete or edit the log to
    "resend".
 
 ## Mistakes already made

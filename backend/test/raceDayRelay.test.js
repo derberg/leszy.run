@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import {
   clock, lapTime, pace, km, lapsWord, clusters, teamNumbers, handovers, auditTeam, missedLapSuspects, widestGap, warsawTime,
 } from '../scripts/race-day/lib/relay.js'
-import { relayStandings, renderResultsMail, maskEmail } from '../scripts/race-day/lib/resultsMail.js'
+import { relayStandings, renderResultsMail, maskEmail, parseSentLog, sentLogLine, isSent, skipReason, sendAll } from '../scripts/race-day/lib/resultsMail.js'
+import { sshArgs, SSH_OPTS } from '../scripts/race-day/lib/host.js'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 const T0 = Date.parse('2026-12-06T09:00:00Z')   // 10:00:00 in Warsaw
 const s = (sec) => T0 + sec * 1000
@@ -122,4 +125,71 @@ test('standings and the results e-mail', () => {
     assert.match(renderResultsMail({ firstName: 'Jan', gender: 'M', bib: 8, team: 'Elfy', place: 1, teams, teamLaps: 2, laps: 0, bestMs: null }, cfg, ctx).html, new RegExp(`na ${teams} ${word}<`))
   }
   assert.equal(maskEmail('jan@example.org'), 'j***@example.org')
+})
+
+test('results mail: a null gender gets neutral wording, a null bib no personal link', () => {
+  const cfg = { subject: 'Wyniki', eventName: 'Sztafeta', where: 'w Szubinie', replyTo: 'x@example.org' }
+  const ctx = { lapMeters: 400, resultsUrl: 'https://www.leszy.run/events/s/results' }
+  const ran = renderResultsMail({ firstName: 'Kim', gender: null, bib: null, team: 'Elfy', place: 1, teams: 2, teamLaps: 2, laps: 1, bestMs: 70_000 }, cfg, ctx)
+  assert.doesNotMatch(ran.html, /Byłeś|Byłaś|pobiegłeś|pobiegłaś/)
+  assert.match(ran.html, /Dziękujemy za wspólny bieg w sztafecie w Szubinie/)
+  assert.doesNotMatch(ran.html, /nr=/)
+  assert.match(ran.html, /href="https:\/\/www\.leszy\.run\/events\/s\/results"/)
+  const none = renderResultsMail({ firstName: 'Kim', gender: null, bib: 3, team: 'Elfy', place: 1, teams: 2, teamLaps: 2, laps: 0, bestMs: null }, cfg, ctx)
+  assert.doesNotMatch(none.html, /biegłeś|biegłaś|Byłeś|Byłaś/)
+  assert.match(none.html, /results\?nr=3/)
+})
+
+test('results mail: sent log is keyed on participant id and records the test send', () => {
+  assert.equal(sentLogLine({ id: 'a1' }), 'a1\n')
+  const log = parseSentLog('test 2026-12-07T10:00:00Z\na1\n12\n')
+  assert.equal(log.testSent, true)
+  assert.equal(isSent(log, { id: 'a1', bib_number: null }), true)
+  assert.equal(isSent(log, { id: 'b2', bib_number: 12 }), true)    // a log from before ids: bib lines still count
+  assert.equal(isSent(log, { id: 'c3', bib_number: null }), false)
+  assert.equal(parseSentLog('a1\n').testSent, false)
+})
+
+test('results mail: skip by id and by bib, null bib never matches a bib skip', () => {
+  const base = { to: 'a@example.org', reg: null, hasPlace: true, includeAwaiting: false }
+  const opts = { skipBibs: new Set([12]), skipIds: new Set(['x9']) }
+  assert.equal(skipReason({ ...base, p: { id: 'x9', bib_number: 5 } }, opts), '--skip-ids')
+  assert.equal(skipReason({ ...base, p: { id: 'y1', bib_number: 12 } }, opts), '--skip-bibs')
+  assert.equal(skipReason({ ...base, p: { id: 'z1', bib_number: null } }, opts), null)
+  assert.equal(skipReason({ ...base, p: { id: 'x9', bib_number: null } }, opts), '--skip-ids')
+})
+
+test('results mail: a resumed send skips null-bib runners already sent, and no pause repeats after a failure', async () => {
+  const rows = [{ p: { id: 'n1', bib_number: null } }, { p: { id: 'a', bib_number: 1 } }, { p: { id: 'b', bib_number: 2 } }, { p: { id: 'c', bib_number: 3 } }]
+  let logText = 'test x\n'
+  const run = async (failOn) => {
+    const sent = [], pauses = []
+    const res = await sendAll(rows, {
+      log: parseSentLog(logText),
+      send: async (r) => { if (failOn.has(r.p.id)) throw new Error('SendGrid 500'); sent.push(r.p.id) },
+      record: (r) => { logText += sentLogLine(r.p) },
+      sleep: async (ms) => { pauses.push(ms) },
+      batch: 1, pause: 99, gap: 1,
+      say: () => {},
+    })
+    return { sent, pauses, res }
+  }
+  const first = await run(new Set(['b']))
+  assert.deepEqual(first.sent, ['n1', 'a', 'c'])
+  assert.equal(first.pauses.filter(ms => ms === 99).length, 3)   // one per success, none after the failure of b
+  const second = await run(new Set())
+  assert.deepEqual(second.sent, ['b'])                            // n1 (no bib) is not sent again
+  assert.equal(second.res.already, 3)
+})
+
+test('ssh: --ssh-config becomes ssh -F <file>, a missing file is refused', () => {
+  assert.deepEqual(sshArgs({ ssh: 'cp1', sshConfig: null }), [...SSH_OPTS, 'cp1'])
+  assert.deepEqual(sshArgs({ ssh: 'cp1', sshConfig: '/tmp/cfg' }), [...SSH_OPTS, '-F', '/tmp/cfg', 'cp1'])
+  const script = fileURLToPath(new URL('../scripts/race-day/preflight.js', import.meta.url))
+  const r = spawnSync(process.execPath, [script, '--ssh', 'cp1', '--ssh-config', '/nonexistent/ssh_config', '--event', '00000000-0000-0000-0000-000000000000'], { encoding: 'utf8' })
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /--ssh-config/)
+  const r2 = spawnSync(process.execPath, [script, '--ssh-config', script, '--event', '00000000-0000-0000-0000-000000000000'], { encoding: 'utf8' })
+  assert.equal(r2.status, 2)
+  assert.match(r2.stderr, /--ssh-config needs --ssh/)
 })

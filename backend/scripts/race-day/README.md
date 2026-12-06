@@ -10,7 +10,9 @@ with `psql` and write only through the backend API. Two ways to run them:
 - **From the Mac**, against a Pi: add `--ssh <host>` (an `~/.ssh/config` alias or `user@address`;
   addresses are in `readme-internal.md`, never in the repo). The SQL runs in the Pi's `psql` with
   the Pi's `DATABASE_URL` from `~/leszyrun/.env`; API calls run `curl` on the Pi against its own
-  `localhost:3001`. The Mac needs no `psql`.
+  `localhost:3001`. The Mac needs no `psql`. `--ssh-config <file>` makes every ssh call
+  `ssh -F <file>`: a scratch config holding the alias, so nothing goes into `~/.ssh/config` (see
+  the skill's „Connect”). The file must exist; it is passed as one argument, never through a shell.
 - **On the Pi itself**: `cd ~/leszyrun/backend/scripts/race-day && node <script> …` with no `--ssh`
   (`DATABASE_URL` from the environment, else the dev default `leszyrun@localhost:5432`).
 
@@ -107,10 +109,17 @@ gender-neutral):
 `lapMeters` defaults to the category's `team_lap_meters`. Who gets what: one e-mail per runner
 of the race run's category; a child's entry goes to the guardian's address; skipped are withdrawn
 or removed runners, `--skip-bibs` (the no-shows the operator confirmed), and anyone without an
-address. A relay runner's own result is always `dns`, so it is not used to find no-shows.
+address. A relay runner's own result is always `dns`, so it is not used to find no-shows. A runner
+without a bib is listed under „WITHOUT A BIB” in the dry run and as `NO BIB` in `recipients.csv`
+(with the participant id); their e-mail links the results page instead of a personal result, and
+`--skip-ids <id>,…` skips them (`--skip-bibs` cannot). A runner whose gender is unknown gets
+wording with no gendered verb.
 
 1. Dry run, open the previews (a woman, a man, a runner with no lap).
-2. `--send --test-to <your address> --bib <n>`: one message to you, nobody else.
-3. `--send --sent-log <dir>/sent.log`: everyone, 2 s apart, a 20 s pause every 10. A bib is
-   written to the log only after SendGrid accepted it, and a bib in the log is never sent again,
-   so an interrupted run is resumed by running the same command.
+2. `--send --test-to <your address> --bib <n> --sent-log <dir>/sent.log` (or `--id <participant
+   id>`): one message to you, nobody else; the log records a `test` line.
+3. `--send --sent-log <dir>/sent.log`: everyone, 2 s apart, a 20 s pause every 10 sent. Refused
+   until the log records a test send (`--test-done` overrides, when the test went out another way).
+   A runner's participant id is written to the log only after SendGrid accepted the message, and a
+   runner in the log is never sent again, so an interrupted run is resumed by running the same
+   command. A failed send is reported and retried by the next run.

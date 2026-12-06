@@ -5,6 +5,8 @@
 // Reads go through psql (read-only SELECTs). Every write goes through the backend API, never SQL:
 // the API applies the same checks as the admin panel and reloads the detector.
 import { spawnSync } from 'node:child_process'
+import { existsSync, statSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { teamNumbers } from './relay.js'
 
 const DEFAULT_DB = 'postgres://leszyrun:leszyrun@localhost:5432/leszyrun'   // backend/src/db/index.js
@@ -57,11 +59,27 @@ for (const ev of ['uncaughtException', 'unhandledRejection']) {
   process.on(ev, (err) => { console.error(`ERROR: ${err?.message ?? err}`); process.exit(1) })
 }
 
-/** The connection options every script takes: --ssh <host>, --db <url>, --api <url>. */
+/**
+ * The connection options every script takes: --ssh <host>, --ssh-config <file>, --db <url>, --api <url>.
+ * --ssh-config is passed to ssh as `-F <file>` (a scratch config with the host alias and its own
+ * known_hosts), so nothing has to go into ~/.ssh/config.
+ */
 export function connection(args) {
   // A value starting with '-' would reach ssh as an option (e.g. -oProxyCommand=…), not a host.
   if (args.ssh && String(args.ssh).startsWith('-')) die(`--ssh must be a host name (got ${args.ssh})`)
-  return { ssh: args.ssh || null, db: args.db || null, api: args.api || null }
+  let sshConfig = null
+  if (args['ssh-config'] !== undefined) {
+    if (!args.ssh) die('--ssh-config needs --ssh <host>')
+    // Absolute, so it can never start with '-'; a regular file, so a typo fails here, not in ssh.
+    sshConfig = resolve(String(args['ssh-config']))
+    if (!existsSync(sshConfig) || !statSync(sshConfig).isFile()) die(`--ssh-config: no such file ${sshConfig}`)
+  }
+  return { ssh: args.ssh || null, sshConfig, db: args.db || null, api: args.api || null }
+}
+
+/** ssh's arguments up to and including the host (no shell: each value is one argv entry). */
+export function sshArgs(conn) {
+  return [...SSH_OPTS, ...(conn.sshConfig ? ['-F', conn.sshConfig] : []), conn.ssh]
 }
 
 /** One shell word in single quotes, for a value that goes into a remote command line. */
@@ -88,7 +106,7 @@ export function query(conn, sql) {
     // The Pi's own DATABASE_URL from ~/leszyrun/.env, unless --db names one.
     const db = conn.db ? shellQuote(conn.db) : `"\${DATABASE_URL:-${DEFAULT_DB}}"`
     const remote = `set -a; [ -f ~/leszyrun/.env ] && . ~/leszyrun/.env; PGOPTIONS=${shellQuote(READ_ONLY)} psql ${db} -X -A -t -q -v ON_ERROR_STOP=1 -f -`
-    r = run('ssh', [...SSH_OPTS, conn.ssh, remote], wrapped)
+    r = run('ssh', [...sshArgs(conn), remote], wrapped)
   } else {
     r = run('psql', [conn.db || process.env.DATABASE_URL || DEFAULT_DB, '-X', '-A', '-t', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], wrapped, { PGOPTIONS: READ_ONLY })
   }
@@ -107,7 +125,7 @@ export async function api(conn, method, path, body) {
     const curl = ['curl', '-s', '-X', method, '-w', `'\\n%{http_code}'`, '-H', `'Content-Type: application/json'`]
     if (json !== undefined) curl.push('--data-binary', '@-')
     curl.push(`'http://localhost:3001/api${path}'`)
-    const r = run('ssh', [...SSH_OPTS, conn.ssh, curl.join(' ')], json)
+    const r = run('ssh', [...sshArgs(conn), curl.join(' ')], json)
     if (r.status !== 0) throw new Error(`ssh curl failed (${r.status}): ${r.stderr.trim()}`)
     const lines = r.stdout.trimEnd().split('\n')
     const status = Number(lines.pop())
