@@ -91,7 +91,12 @@ frontend) or `leszyrun-checkpoint` (checkpoint2, the agent: agent install, UI
 build, restart). The backend migrates itself on start.
 The timing host's systemd units and its panel server are in `deploy/pi/`
 (install steps in its README); nothing it runs lives outside the repository
-except `~/leszyrun/.env` and the Wi-Fi profiles.
+except `~/leszyrun/.env` and the Wi-Fi profiles. `deploy/pi/wifi-uplink.sh`
+(timer, every minute) leaves a Wi-Fi network that does not reach the internet
+and moves to a higher `autoconnect-priority` one in range, never while a race run
+is active; NetworkManager alone does neither. The Pi 5's clock has no battery and
+is hours behind after a night off until NTP answers: check `timedatectl` before
+the gun until the RTC battery is fitted (`deploy/pi/README.md`, "Clock").
 
 ## Hardware documentation
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=LeszyRun: keep Wi-Fi on a network that reaches the internet
+After=NetworkManager.service postgresql.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/leszyrun-wifi-uplink
+ExecStart=/home/leszyrun/leszyrun/deploy/pi/wifi-uplink.sh
+RuntimeDirectory=leszyrun-wifi-uplink
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=5min
