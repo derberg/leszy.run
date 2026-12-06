@@ -23,9 +23,9 @@ export async function categoriesRoutes(fastify) {
 
   // Create category
   fastify.post('/events/:eventId/categories', async (req, reply) => {
-    const { name, slug, untimed, teamMode, teamLapCount } = req.body
+    const { name, slug, untimed, teamMode, teamLapCount, teamLapMeters } = req.body
     if (!name || !slug) return reply.code(400).send({ error: 'name and slug are required' })
-    const teamError = teamFieldsError({ teamMode, teamLapCount })
+    const teamError = teamFieldsError({ teamMode, teamLapCount, teamLapMeters })
     if (teamError) return reply.code(400).send({ error: teamError })
 
     const [row] = await db.insert(categories).values({
@@ -35,6 +35,7 @@ export async function categoriesRoutes(fastify) {
       ...(untimed !== undefined ? { untimed: !!untimed } : {}),
       ...(teamMode !== undefined ? { teamMode } : {}),
       ...(teamLapCount !== undefined ? { teamLapCount } : {}),
+      ...(teamLapMeters !== undefined ? { teamLapMeters } : {}),
     }).returning()
 
     return reply.code(201).send({ data: row })
@@ -44,7 +45,7 @@ export async function categoriesRoutes(fastify) {
   fastify.patch('/categories/:id', async (req, reply) => {
     // Any other field is ignored, teamLapSource included (a relay in any order always counts
     // laps from the baton; the column stays only so sync keeps carrying it).
-    const allowed = ['name', 'slug', 'untimed', 'teamMode', 'teamLapCount', 'teamTimeLimitSeconds']
+    const allowed = ['name', 'slug', 'untimed', 'teamMode', 'teamLapCount', 'teamLapMeters', 'teamTimeLimitSeconds']
     const updates = {}
     for (const key of allowed) {
       if (req.body[key] !== undefined) updates[key] = req.body[key]
@@ -118,9 +119,10 @@ export async function categoriesRoutes(fastify) {
 
 const positiveIntOrNull = (v) => v == null || (Number.isInteger(v) && v >= 1)
 
-function teamFieldsError({ teamMode, teamLapCount, teamTimeLimitSeconds }) {
+function teamFieldsError({ teamMode, teamLapCount, teamLapMeters, teamTimeLimitSeconds }) {
   if (teamMode !== undefined && ![null, 'relay', 'relay_free'].includes(teamMode)) return "teamMode must be 'relay_free', 'relay' or null"
   if (!positiveIntOrNull(teamLapCount)) return 'teamLapCount must be a positive integer or null'
+  if (!positiveIntOrNull(teamLapMeters)) return 'teamLapMeters must be a positive integer or null'
   if (!positiveIntOrNull(teamTimeLimitSeconds)) return 'teamTimeLimitSeconds must be a positive integer or null'
   return null
 }
