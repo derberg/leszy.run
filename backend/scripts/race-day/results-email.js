@@ -70,7 +70,10 @@ for (let i = 0; i < regIds.length; i += 50) {
 }
 
 const st = relayStandings(laps, Date.parse(run.started_at))
-const skipBibs = new Set(String(args['skip-bibs'] || '').split(',').filter(Boolean).map(Number))
+const skipBibs = new Set(String(args['skip-bibs'] || '').split(',').map(v => v.trim()).filter(Boolean).map(v => {
+  if (!/^\d+$/.test(v)) die(`--skip-bibs: "${v}" is not a bib number`)
+  return Number(v)
+}))
 const skipIds = new Set(String(args['skip-ids'] || '').split(',').map(v => v.trim()).filter(Boolean).map(v => uuid(v, 'skip-ids')))
 const site = (process.env.PUBLIC_SITE_URL || 'https://www.leszy.run').replace(/\/$/, '')
 const ctx = { lapMeters, resultsUrl: `${site}/events/${ev.slug}/results` }
@@ -79,7 +82,8 @@ const ctx = { lapMeters, resultsUrl: `${site}/events/${ev.slug}/results` }
 const rows = people.filter(p => p.team_id).sort((a, b) => (a.bib_number ?? Infinity) - (b.bib_number ?? Infinity) || a.id.localeCompare(b.id)).map(p => {
   const reg = p.registration_id ? regs.get(p.registration_id) : null
   // A child's entry carries the guardian's address; the guardian gets the child's e-mail.
-  const to = reg?.guardian_email || p.email || reg?.email || null
+  // registrations.email first: an organizer's edit_email after closes_at updates it, not participants.email.
+  const to = reg?.guardian_email || reg?.email || p.email || null
   const me = st.runner.get(p.id) || { laps: 0, bestMs: null }
   const skip = skipReason({ p, to, reg, hasPlace: st.place.has(p.team_id), includeAwaiting: !!args['include-awaiting'] }, { skipBibs, skipIds })
   return {

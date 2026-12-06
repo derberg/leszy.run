@@ -64,7 +64,7 @@ scratch directory (`<scratchpad>/race-day/<event-slug>/`): they hold names. Neve
 4. `near-antenna.js --event <id> --seconds 20`: who the reader hears now. Runners never heard
    all morning (a dead chip) show up here, not later.
 5. Lap threshold („Próg okrążenia”, `lap_rssi_cdbm`): record the warm-up with
-   `near-antenna.js --save <scratch>/warmup.jsonl --seconds 300`, then `lap-threshold.js --reads
+   `near-antenna.js --event <id> --save <scratch>/warmup.jsonl --seconds 300`, then `lap-threshold.js --reads
    <scratch>/warmup.jsonl --event <id>`. Put it between the weakest real handover peak and the
    strongest baton read away from the line. Never copy last race's value: -7200 suited the 4.12
    loop and lost 8 laps on the stadium, where every handover was above -7600 and nothing away was
@@ -77,7 +77,7 @@ scratch directory (`<scratchpad>/race-day/<event-slug>/`): they hold names. Neve
 Start the watcher in the background (Bash `run_in_background`) and wait for it to exit:
 
 ```bash
-node watch.js --race-run <id> --ssh <host> --seen <scratch>/seen.txt
+node watch.js --race-run <id> --ssh <host> --ssh-config <scratch>/ssh_config --seen <scratch>/seen.txt
 ```
 
 When it exits, act on the first line, report in one line if needed, and start it again.
@@ -108,7 +108,7 @@ arrived (strongly heard when the baton left at the previous handover, away in be
 time of the weak baton read (the watcher prints it; else the arriving runner's first strong read), then:
 
 ```bash
-node fix-laps.js --race-run <id> --ssh <host> --add --team N --at HH:MM:SS --runner-bib B --apply
+node fix-laps.js --race-run <id> --ssh <host> --ssh-config <scratch>/ssh_config --add --team N --at HH:MM:SS --runner-bib B --apply
 ```
 
 Report: „Dodałem okrążenie: <nazwa> (pałka N), 10:25:37, #B — pałka niesłyszana, dwóch przy linii.”
