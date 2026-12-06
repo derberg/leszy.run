@@ -1,3 +1,4 @@
+import { escapeAttr, polishDate, setAttr, SITE, truncate } from './eventShareMeta.js'
 import { categoryView } from './resultsSnapshot.js'
 import { resultLine } from './myResults.js'
 import { formatDuration } from './formatDuration.js'
@@ -52,4 +53,50 @@ export function resultShareLine(snapshot, bib) {
     ...base, kind: 'individual', status: 'final', position: row.estimatedPosition,
     time: ms != null ? formatDuration(ms) : null,
   }
+}
+
+const STATUS_LABEL = { dnf: 'DNF', dsq: 'DSQ', dns: 'DNS' }
+
+/** The headline of a result link preview: "<who> — <outcome> | <event>". */
+function resultTitle(line, eventName) {
+  const who = line.kind === 'team' ? line.teamName || line.name : line.name
+  let outcome = STATUS_LABEL[line.status]
+  if (line.status === 'final') {
+    const tail = line.kind === 'team'
+      ? (line.laps != null ? `${line.laps} okr.` : null)
+      : line.time
+    outcome = [line.position != null ? `${line.position}. miejsce` : null, tail].filter(Boolean).join(', ')
+  }
+  return `${[who, outcome].filter(Boolean).join(' — ')} | ${eventName}`
+}
+
+/**
+ * The SPA shell with one runner's result in its link-preview tags, for
+ * /events/<slug>/results?nr=<bib>. The canonical stays the plain results page
+ * and the page is noindex: a personal result is for the link, not for search.
+ * @param {string} shell
+ * @param {NonNullable<ReturnType<typeof resultShareLine>>} line
+ * @param {{ name: string, date: string }} event - date ISO YYYY-MM-DD
+ */
+export function injectResultMeta(shell, line, event, slug) {
+  const title = escapeAttr(resultTitle(line, event.name))
+  const date = polishDate(event.date)
+  const description = escapeAttr(truncate(
+    `#${line.bib} · ${[line.categoryName, `${event.name}${date ? `, ${date}` : ''}`].filter(Boolean).join(' · ')}. Wyniki na leszy.run.`, 300))
+  const page = `${SITE}/events/${slug}/results`
+  const image = `${SITE}/api/result-og?slug=${slug}&amp;nr=${line.bib}`
+
+  let html = shell.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
+  html = setAttr(html, /(<meta name="description" content=")[^"]*"/, description)
+  html = setAttr(html, /(<meta name="robots" content=")[^"]*"/, 'noindex, follow')
+  html = setAttr(html, /(<link rel="canonical" href=")[^"]*"/, page)
+  html = setAttr(html, /(<meta property="og:title" content=")[^"]*"/, title)
+  html = setAttr(html, /(<meta property="og:description" content=")[^"]*"/, description)
+  html = setAttr(html, /(<meta property="og:url" content=")[^"]*"/, `${page}?nr=${line.bib}`)
+  html = setAttr(html, /(<meta property="og:image" content=")[^"]*"/, image)
+  html = setAttr(html, /(<meta property="og:image:alt" content=")[^"]*"/, title)
+  html = setAttr(html, /(<meta name="twitter:title" content=")[^"]*"/, title)
+  html = setAttr(html, /(<meta name="twitter:description" content=")[^"]*"/, description)
+  html = setAttr(html, /(<meta name="twitter:image" content=")[^"]*"/, image)
+  return html
 }
