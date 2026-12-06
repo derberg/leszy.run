@@ -93,6 +93,14 @@ export async function renderResultOg(line, event, { format = 'link', footer = 'l
     const size = fitSize(text, textW, Math.round(44 * k), Math.round(26 * k))
     y += 14 * k + size
     parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${size}" letter-spacing="1" text-anchor="middle" fill="${YELLOW}">${escapeXml(text)}</text>`)
+    // The fastest lap, a relay in any order only: small label, the time prominent.
+    if (line.bestLap && !line.legs) {
+      const big = Math.round(40 * k)
+      y += 6 * k + big * 0.8
+      parts.push(`<text x="${cx}" y="${y}" text-anchor="middle"><tspan ${BODY} font-weight="600" font-size="${Math.round(22 * k)}" letter-spacing="1" fill="${TEXT_MUTED}">najszybsze okrążenie</tspan>`
+        + `<tspan ${DISPLAY} dx="${Math.round(14 * k)}" font-size="${big}" letter-spacing="2" fill="${TEXT_BRIGHT}">${escapeXml(line.bestLap)}</tspan></text>`)
+      y += 8 * k
+    }
   }
 
   const sub = truncate(line.categoryName || '', 56)

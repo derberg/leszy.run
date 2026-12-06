@@ -62,6 +62,7 @@ describe('injectResultMeta', () => {
     const team = { ...final, name: 'Ala N.', kind: 'team', teamName: 'Wilki', laps: 14, time: null, legs: false, ownLaps: 3 }
     const title = t => meta(injectResultMeta(shell, t, event, 's-lug'), 'property', 'og:title')
     assert.equal(title(team), 'Ala N. — 3 okr. · drużyna Wilki: 3. miejsce, 14 okr. | Wilczy Półmaraton 2026')
+    assert.equal(title({ ...team, bestLap: '4:05.2' }), 'Ala N. — 3 okr., najszybsze 4:05.2 · drużyna Wilki: 3. miejsce, 14 okr. | Wilczy Półmaraton 2026')
     assert.equal(title({ ...team, ownLaps: 0 }), 'Ala N. — drużyna Wilki: 3. miejsce, 14 okr. | Wilczy Półmaraton 2026')
     assert.equal(title({ ...team, status: 'dnf', position: null }), 'Ala N. — 3 okr. · drużyna Wilki: DNF | Wilczy Półmaraton 2026')
     assert.equal(title({ ...team, status: 'dnf', position: 2 }), 'Ala N. — 3 okr. · drużyna Wilki: DNF, 2. miejsce, 14 okr. | Wilczy Półmaraton 2026')

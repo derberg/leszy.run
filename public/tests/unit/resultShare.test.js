@@ -100,6 +100,8 @@ describe('resultShareLine team', () => {
     assert.equal(l.legs, false)
     assert.equal(l.ownLaps, 0) // member a1 ran none; a2 ran both
     assert.equal(resultShareLine(t, '2').ownLaps, 2)
+    assert.equal(resultShareLine(t, '1').bestLap, null) // no laps
+    assert.match(resultShareLine(t, '2').bestLap, /^\d/) // from teamRunners(...).bestLapMs
   })
   it('other team second', () => assert.equal(resultShareLine(t, '3').position, 2))
 })

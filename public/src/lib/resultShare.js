@@ -5,7 +5,7 @@ import { formatDuration } from './formatDuration.js'
 // Straight from the shared package's lib files: ../ui/index.js also exports JSX components, which node:test cannot load.
 import { estimatePositions } from '../../../packages/ui/src/lib/positionEstimation.js'
 import { anonymizedName } from '../../../packages/ui/src/lib/anonymizedName.js'
-import { computeTeamResults, runnerTeam, formatTeamMs } from '../../../packages/ui/src/lib/teamResults.js'
+import { computeTeamResults, runnerTeam, teamRunners, formatTeamMs } from '../../../packages/ui/src/lib/teamResults.js'
 
 /**
  * What a shared link to /events/<slug>/results?nr=<bib> says about that runner: the same facts the
@@ -32,10 +32,11 @@ export function resultShareLine(snapshot, bib) {
   const cfg = view.team
   const raceOver = view.raceRun.status === 'finished'
   // The same inputs BibFinder's teamLine uses, so the image says what the card says.
-  const t = cfg ? runnerTeam(computeTeamResults({
+  const teams = cfg ? computeTeamResults({
     mode: cfg.mode, results: view.results, laps: cfg.laps, teamNames: cfg.names, lapCount: cfg.lapCount ?? undefined,
     gunStartedAt: view.raceRun.started_at, raceFinished: raceOver,
-  }), p.id) : null
+  }) : null
+  const t = teams ? runnerTeam(teams, p.id) : null
   // A runner with no team in a team category is shown as an individual, as the card does.
   if (t) {
     const status = teamShownStatus(t, raceOver)
@@ -43,6 +44,8 @@ export function resultShareLine(snapshot, bib) {
     const own = {
       legs: t.legs, ownLaps: t.legs ? 0 : t.ownLaps,
       ownTime: t.legs && t.ownMs != null ? formatTeamMs(t.ownMs) : null,
+      // The results page's „Najszybsze okrążenie” row for this runner (any order only).
+      bestLap: t.legs ? null : bestLapOf(teams, p.id),
     }
     if (status === 'dns') return { ...base, kind: 'team', status, teamName: t.name, position: null, time: null }
     return {
@@ -66,6 +69,11 @@ export function resultShareLine(snapshot, bib) {
   }
 }
 
+function bestLapOf(teams, participantId) {
+  const ms = teamRunners(teams, 'best').find(r => r.participantId === participantId)?.bestLapMs
+  return ms != null ? formatTeamMs(ms) : null
+}
+
 const STATUS_LABEL = { dnf: 'DNF', dsq: 'DSQ', dns: 'DNS' }
 
 /** What the runner did in a relay: their laps, or their leg's time; null when there is nothing to say. */
@@ -74,10 +82,16 @@ export function ownPart(line) {
   return line.ownLaps > 0 ? `${line.ownLaps} okr.` : null
 }
 
+/** The own part as the title words it: laps, with the fastest lap when there is one. */
+function ownTitlePart(line) {
+  const own = ownPart(line)
+  return line.bestLap && !line.legs ? [own, `najszybsze ${line.bestLap}`].filter(Boolean).join(', ') : own
+}
+
 /** The headline of a result link preview: "<who> — <outcome> | <event>". */
 function resultTitle(line, eventName) {
   if (line.kind === 'team') {
-    const own = ownPart(line)
+    const own = ownTitlePart(line)
     let outcome = STATUS_LABEL[line.status]
     if (line.status === 'final') {
       outcome = [line.position != null ? `${line.position}. miejsce` : null,
