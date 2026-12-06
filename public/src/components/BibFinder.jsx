@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useParams } from 'react-router-dom'
 import { useCategoryResults } from '../hooks/useCategoryResults.js'
 import { useResultsSnapshot } from '../hooks/useResultsSnapshot.js'
 import { formatDuration } from '../lib/formatDuration.js'
 import { RunnerResultCard, estimatePositions, findRunners, runnerSummary, anonymizedName, computeTeamResults, runnerTeam, formatTeamMs } from '../ui/index.js'
+import { hasResultImage, resultImageUrl, isResultImage } from '../lib/resultImage.js'
 
 /**
  * "Znajdź swój wynik": type a bib (or a name) and see that runner's result,
@@ -173,13 +174,17 @@ export default function BibFinder({ eventId, categories, raceRuns, isPastEvent }
 
 function FoundRunner({ eventId, participant, categoryName, raceOver }) {
   const { raceRun, results, checkpoints, observations, team, loaded } = useCategoryResults(eventId, participant.category_id)
+  const { slug } = useParams()
   const [shareLabel, setShareLabel] = useState('Udostępnij')
+  const [imageLabel, setImageLabel] = useState('Obrazek')
   const labelTimer = useRef(null)
+  const imageTimer = useRef(null)
   // The component stays mounted while another runner of the same category is
   // picked, so a "copied" label must not carry over to them.
   useEffect(() => {
     setShareLabel('Udostępnij')
-    return () => clearTimeout(labelTimer.current)
+    setImageLabel('Obrazek')
+    return () => { clearTimeout(labelTimer.current); clearTimeout(imageTimer.current) }
   }, [participant.id])
 
   const summary = useMemo(() => {
@@ -215,6 +220,39 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
     }
   }
 
+  const shareImage = async () => {
+    if (imageLabel === 'Przygotowuję…') return
+    const bib = participant.bibNumber
+    const fail = () => {
+      setImageLabel('Brak obrazka')
+      clearTimeout(imageTimer.current)
+      imageTimer.current = setTimeout(() => setImageLabel('Obrazek'), 2000)
+    }
+    setImageLabel('Przygotowuję…')
+    try {
+      const res = await fetch(resultImageUrl(slug, bib))
+      if (!isResultImage(res)) return fail()
+      const blob = await res.blob()
+      const file = new File([blob], `wynik-${bib}.png`, { type: 'image/png' })
+      setImageLabel('Obrazek')
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] })
+      } else {
+        const href = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = href
+        a.download = file.name
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(href), 1000)
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') setImageLabel('Obrazek')
+      else fail()
+    }
+  }
+
   return (
     <RunnerResultCard
       participant={participant}
@@ -227,6 +265,8 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
       // A link can only point at a runner through their bib.
       onShare={participant.bibNumber != null ? share : undefined}
       shareLabel={shareLabel}
+      onImage={slug && hasResultImage(summary, participant.bibNumber) ? shareImage : undefined}
+      imageLabel={imageLabel}
     />
   )
 }
