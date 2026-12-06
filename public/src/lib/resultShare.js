@@ -92,7 +92,7 @@ export function injectResultMeta(shell, line, event, slug) {
   const date = polishDate(event.date)
   const tail = ` Pomiar czasu i wyniki: LESZY.RUN`
   const where = [event.name, date, event.location].filter(Boolean).join(', ')
-  const head = [`#${line.bib}`, line.categoryName, where].filter(Boolean).join(' · ')
+  const head = [line.categoryName, where].filter(Boolean).join(' · ')
   const description = escapeAttr(`${truncate(`${head}.`, 300 - tail.length)}${tail}`)
   const page = `${SITE}/events/${slug}/results`
   const image = `${SITE}/api/result-og?slug=${slug}&amp;nr=${line.bib}`

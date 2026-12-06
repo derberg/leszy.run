@@ -93,8 +93,8 @@ export async function renderResultOg(line, event, { format = 'link', footer = 'l
     parts.push(`<text x="${cx}" y="${y}" ${BODY} font-weight="600" font-size="${size}" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(text)}</text>`)
   }
 
-  const sub = truncate([`#${line.bib}`, line.categoryName].filter(Boolean).join(' · '), 56)
-  {
+  const sub = truncate(line.categoryName || '', 56)
+  if (sub) {
     const size = fitBody(sub, textW, Math.round(28 * k), 2)
     y += 8 * k + size
     parts.push(`<text x="${cx}" y="${y}" ${BODY} font-weight="600" font-size="${size}" letter-spacing="2" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(sub)}</text>`)

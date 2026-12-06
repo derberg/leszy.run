@@ -15,7 +15,7 @@ function meta(html, attr, key) {
 describe('injectResultMeta description', () => {
   it('drops the empty parts', () => {
     const html = injectResultMeta(shell, { ...final, categoryName: null }, { name: 'Bieg', date: '', location: '' }, 'b')
-    assert.equal(meta(html, 'property', 'og:description'), '#12 · Bieg. Pomiar czasu i wyniki: LESZY.RUN')
+    assert.equal(meta(html, 'property', 'og:description'), 'Bieg. Pomiar czasu i wyniki: LESZY.RUN')
   })
   it('keeps the LESZY.RUN reference when the rest is long', () => {
     const html = injectResultMeta(shell, final, { ...event, name: 'X'.repeat(400) }, 'b')
@@ -32,11 +32,16 @@ describe('injectResultMeta', () => {
     assert.match(html, new RegExp(`<title>${title}</title>`))
     assert.equal(meta(html, 'property', 'og:title'), title)
     assert.equal(meta(html, 'twitter', 'twitter:title') ?? meta(html, 'name', 'twitter:title'), title)
-    assert.equal(meta(html, 'property', 'og:description'), '#12 · 21 km · Wilczy Półmaraton 2026, 17 października 2026, Zabrze. Pomiar czasu i wyniki: LESZY.RUN')
+    assert.equal(meta(html, 'property', 'og:description'), '21 km · Wilczy Półmaraton 2026, 17 października 2026, Zabrze. Pomiar czasu i wyniki: LESZY.RUN')
     assert.equal(meta(html, 'property', 'og:url'), 'https://www.leszy.run/events/wilczy/results?nr=12')
     assert.equal(meta(html, 'property', 'og:image'), 'https://www.leszy.run/api/result-og?slug=wilczy&amp;nr=12')
     assert.equal(meta(html, 'name', 'robots'), 'noindex, follow')
     assert.match(html, /<link rel="canonical" href="https:\/\/www\.leszy\.run\/events\/wilczy\/results"/)
+  })
+  it('carries no bib outside the URLs', () => {
+    const html = injectResultMeta(shell, { ...final, bib: 4711 }, event, 'wilczy')
+    for (const key of ['og:title', 'og:description']) assert.ok(!meta(html, 'property', key).includes('4711'))
+    assert.ok(!/<title>[^<]*4711/.test(html))
   })
   it('escapes the name', () => {
     const html = injectResultMeta(shell, { ...final, name: 'A"<b>&' }, event, 'wilczy')

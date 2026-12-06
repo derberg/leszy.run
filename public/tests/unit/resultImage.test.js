@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { hasResultImage, teamShownStatus, resultImageUrl, isResultImage } from '../../src/lib/resultImage.js'
+import { canShareResult, hasResultImage, teamShownStatus, resultImageUrl, isResultImage } from '../../src/lib/resultImage.js'
 
 describe('hasResultImage', () => {
   it('is true for a result or a status', () => {
@@ -30,6 +30,14 @@ describe('hasResultImage for a relay member', () => {
     assert.equal(teamShownStatus(null, true), null)
     assert.equal(teamShownStatus(team('finished'), true), null)
     assert.equal(teamShownStatus(team('finished', 1), false), 'final')
+  })
+})
+
+describe('canShareResult', () => {
+  it('needs a bib and a finished race', () => {
+    assert.equal(canShareResult(7, true), true)
+    assert.equal(canShareResult(7, false), false)
+    assert.equal(canShareResult(null, true), false)
   })
 })
 

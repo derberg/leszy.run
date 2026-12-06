@@ -4,7 +4,7 @@ import { useCategoryResults } from '../hooks/useCategoryResults.js'
 import { useResultsSnapshot } from '../hooks/useResultsSnapshot.js'
 import { formatDuration } from '../lib/formatDuration.js'
 import { RunnerResultCard, estimatePositions, findRunners, runnerSummary, anonymizedName, computeTeamResults, runnerTeam, formatTeamMs } from '../ui/index.js'
-import { hasResultImage, resultImageUrl, isResultImage } from '../lib/resultImage.js'
+import { canShareResult, hasResultImage, resultImageUrl, isResultImage } from '../lib/resultImage.js'
 
 /**
  * "Znajdź swój wynik": type a bib (or a name) and see that runner's result,
@@ -287,9 +287,9 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
       // A relay's laps last seconds: its times carry tenths.
       formatDuration={teamLine ? formatTeamMs : formatDuration}
       // A link can only point at a runner through their bib.
-      onShare={participant.bibNumber != null ? share : undefined}
+      onShare={canShareResult(participant.bibNumber, raceOver) ? share : undefined}
       shareLabel={shareLabel}
-      onImage={slug && hasResultImage(summary, participant.bibNumber, { team: teamLine, raceOver }) ? shareImage : undefined}
+      onImage={slug && canShareResult(participant.bibNumber, raceOver) && hasResultImage(summary, participant.bibNumber, { team: teamLine, raceOver }) ? shareImage : undefined}
       imageLabel={imageLabel}
     />
   )

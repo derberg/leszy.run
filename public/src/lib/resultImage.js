@@ -28,6 +28,11 @@ export function hasResultImage(summary, bibNumber, { team = null, raceOver = fal
   return SHOWN.has(summary?.positionType)
 }
 
+/** „Udostępnij” and „Obrazek” appear once the race is over, and only for a runner with a bib (the link needs it). */
+export function canShareResult(bibNumber, raceOver) {
+  return bibNumber != null && raceOver === true
+}
+
 export function resultImageUrl(slug, bibNumber) {
   return `/api/result-og?slug=${encodeURIComponent(slug)}&nr=${encodeURIComponent(bibNumber)}&v=story`
 }
