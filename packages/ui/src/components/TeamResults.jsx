@@ -316,8 +316,8 @@ export function TeamResultsTabs({ mode, teams, formatDuration, lapMeters = null 
       {view === 'teams' && <TeamStandings teams={teams} mode={mode} formatDuration={formatDuration} lapMeters={mode === 'relay_free' ? lapMeters : null} />}
       {view === 'sheet' && <RelayLegMatrix teams={teams} formatDuration={formatDuration} />}
       {individual && <GenderTabs value={gender} onChange={setGender} />}
-      {individual && runners.length === 0 && gender && (
-        <div className="text-center py-6 text-sm text-apex-muted">Brak wyników w tej kategorii.</div>
+      {individual && runners.length === 0 && (
+        <div className="text-center py-6 text-sm text-apex-muted">Brak wyników.</div>
       )}
       {view === 'best' && runners.length > 0 && <TeamRunnersList rows={runners} by="best" mode={mode} formatDuration={formatDuration} />}
       {view === 'laps' && runners.length > 0 && <TeamRunnersList rows={runners} by="laps" mode={mode} formatDuration={formatDuration} lapMeters={mode === 'relay_free' ? lapMeters : null} />}

@@ -164,6 +164,16 @@ test('teamRunners by gender: only that gender, ranked among themselves', () => {
   assert.deepEqual(teamRunners(teams, 'best', 'K').map(r => [r.participant.lastName, r.rank]), [['Wrona', 1], ['Lis', 2]])
   assert.deepEqual(teamRunners(teams, 'best', 'M').map(r => [r.participant.lastName, r.rank]), [['Nowak', 1]])
   assert.equal(teamRunners(teams, 'best').length, 3)
+  assert.deepEqual(teamRunners(teams, 'laps', 'K').map(r => [r.participant.lastName, r.rank]), [['Wrona', 1], ['Lis', 2]])
+})
+
+test('teamRunners by gender in a fixed-order relay; a runner with no gender only in the whole list', () => {
+  const a = row('A', 1, { gun: 10 * MIN, lastName: 'Nowak' }), b = row('A', 2, { gun: 19 * MIN, lastName: 'Lis' }), c = row('A', 3, { gun: 30 * MIN, lastName: 'Wrona' })
+  a.participant.gender = 'M'; b.participant.gender = 'K'
+  const teams = computeTeamResults({ mode: 'relay', results: [a, b, c] })
+  assert.deepEqual(teamRunners(teams, 'best', 'M').map(r => [r.participant.lastName, r.rank]), [['Nowak', 1]])
+  assert.deepEqual(teamRunners(teams, 'best', 'K').map(r => [r.participant.lastName, r.rank]), [['Lis', 1]])
+  assert.equal(teamRunners(teams, 'best').length, 3)
 })
 
 test('teamRunners in a fixed-order relay: every timed leg, fastest first', () => {
