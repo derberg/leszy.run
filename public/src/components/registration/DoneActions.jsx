@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { icsFor, googleCalendarUrl } from '../../lib/calendarFile.js'
 import { shareLinks, signedUpShareText, signedUpShareUrl, storyImagePath } from '../../lib/shareLinks.js'
 import { labelCls, linkCls } from './ui.js'
+import { imageViaShareSheet, INSTAGRAM_PHONE_NOTE } from '../../lib/shareEnv.js'
 
 // „Co dalej” on RA5, after a free registration (Zapisano) and a paid order
 // (Zamowienie): the calendar entry (a Google Calendar link, and the .ics file
@@ -68,13 +69,6 @@ export default function DoneActions({ model, raw, eventHref, first, teamHref = n
 
 const shareBtn = 'min-h-11 px-3 flex items-center justify-center border border-apex-border-bright text-apex-text-bright font-sans font-bold text-base whitespace-nowrap no-underline hover:border-apex-yellow-dim disabled:opacity-60'
 
-function canShareFiles() {
-  try {
-    return typeof navigator !== 'undefined' && !!navigator.canShare
-      && navigator.canShare({ files: [new File([''], 'x.png', { type: 'image/png' })] })
-  } catch { return false }
-}
-
 // Facebook and WhatsApp take the link, whose preview is the „JESTEM NA LIŚCIE
 // STARTOWEJ” card. Instagram takes no link from a web page, only an image: a
 // phone shares the story image through its own sheet (Instagram is in it), a
@@ -84,7 +78,7 @@ function ShareActions({ slug, title, date }) {
   const text = signedUpShareText(title, date)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
-  const files = canShareFiles()
+  const files = imageViaShareSheet()
   const sheet = typeof navigator !== 'undefined' && !!navigator.share
 
   const instagram = async () => {
@@ -123,12 +117,13 @@ function ShareActions({ slug, title, date }) {
           <a key={l.id} href={l.href} target="_blank" rel="noopener noreferrer" className={shareBtn} data-action>{l.label}</a>
         ))}
         <button type="button" onClick={instagram} disabled={busy} className={shareBtn} data-testid="share-instagram">
-          {files ? 'Instagram' : 'Obrazek na Instagram'}
+          {files ? 'Instagram' : 'Pobierz obrazek'}
         </button>
         <button type="button" onClick={more} className={shareBtn} data-testid="share-more">
           {sheet ? 'Więcej…' : copied ? 'Skopiowano' : 'Kopiuj link'}
         </button>
       </div>
+      {!files && <span className="text-xs text-apex-muted">{INSTAGRAM_PHONE_NOTE}</span>}
     </>
   )
 }

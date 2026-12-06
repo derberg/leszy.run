@@ -2,15 +2,9 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { resultImageUrl, isResultImage } from '../lib/resultImage.js'
 import { shareLinks, resultShareUrl, resultShareText } from '../lib/shareLinks.js'
 import { labelCls } from './registration/ui.js'
+import { imageViaShareSheet, INSTAGRAM_PHONE_NOTE } from '../lib/shareEnv.js'
 
 const shareBtn = 'min-h-11 px-3 flex items-center justify-center border border-apex-border-bright text-apex-text-bright font-sans font-bold text-base whitespace-nowrap no-underline hover:border-apex-yellow-dim disabled:opacity-60'
-
-function canShareFiles() {
-  try {
-    return typeof navigator !== 'undefined' && !!navigator.canShare
-      && navigator.canShare({ files: [new File([''], 'x.png', { type: 'image/png' })] })
-  } catch { return false }
-}
 
 /**
  * „Pochwal się” under a runner's result: Facebook and WhatsApp take the link
@@ -33,9 +27,9 @@ export default function ResultShareActions({ slug, participant, withImage }) {
   const busy = useRef(false)
   const fileCache = useRef(null)
   const currentId = useRef(participant.id)
-  const files = useMemo(canShareFiles, [])
+  const files = useMemo(imageViaShareSheet, [])
   const sheet = typeof navigator !== 'undefined' && !!navigator.share
-  const idleLabel = files ? 'Instagram' : 'Obrazek na Instagram'
+  const idleLabel = files ? 'Instagram' : 'Pobierz obrazek'
   const igLabel = imageLabel ?? idleLabel
 
   // The component stays mounted while another runner of the same category is
@@ -98,7 +92,7 @@ export default function ResultShareActions({ slug, participant, withImage }) {
         }
       }
       label(null)
-      if (!navigator.canShare?.({ files: [file] })) return download(file)
+      if (!files || !navigator.canShare?.({ files: [file] })) return download(file)
       try {
         await navigator.share({ files: [file] })
       } catch (err) {
@@ -123,7 +117,7 @@ export default function ResultShareActions({ slug, participant, withImage }) {
           <button key={l.id} type="button" onClick={() => window.open(l.href, '_blank', 'noopener,noreferrer')} className={shareBtn}>{l.label}</button>
         ))}
         {withImage && (
-          <button type="button" onClick={instagram} className={`${shareBtn} ${igLabel === 'Instagram' ? '' : 'px-1 text-sm'}`} data-testid="result-share-instagram">
+          <button type="button" onClick={instagram} className={`${shareBtn} ${igLabel === idleLabel ? '' : 'px-1 text-sm'}`} data-testid="result-share-instagram">
             {igLabel}
           </button>
         )}
@@ -131,6 +125,7 @@ export default function ResultShareActions({ slug, participant, withImage }) {
           {sheet ? 'Więcej…' : copied ? 'Skopiowano' : 'Kopiuj link'}
         </button>
       </div>
+      {withImage && !files && <span className="text-xs text-apex-muted">{INSTAGRAM_PHONE_NOTE}</span>}
     </div>
   )
 }
