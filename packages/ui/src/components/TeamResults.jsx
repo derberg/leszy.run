@@ -274,9 +274,33 @@ function RelayTotals({ teams, lapMeters }) {
   )
 }
 
+const GENDER_VIEWS = [
+  { key: null, label: 'Open' },
+  { key: 'M', label: 'Mężczyźni' },
+  { key: 'K', label: 'Kobiety' },
+]
+
+/** Open / men / women over the individual rankings, the same tabs an individual race has. */
+function GenderTabs({ value, onChange }) {
+  return (
+    <div className="flex justify-center gap-1 mb-4">
+      {GENDER_VIEWS.map(v => (
+        <button key={v.key ?? 'open'} type="button" onClick={() => onChange(v.key)} aria-pressed={value === v.key}
+          className={`px-3 py-1.5 text-[11px] font-bold tracking-widest uppercase transition-colors border whitespace-nowrap ${
+            value === v.key ? 'border-apex-yellow text-apex-yellow' : 'text-apex-muted border-apex-border hover:text-apex-text'}`}>
+          {v.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function TeamResultsTabs({ mode, teams, formatDuration, lapMeters = null }) {
   const views = TEAM_VIEWS[mode] ?? TEAM_VIEWS.relay_free
   const [view, setView] = useState(views[0].key)
+  const [gender, setGender] = useState(null)
+  const individual = view === 'best' || view === 'laps'
+  const runners = individual ? teamRunners(teams, view, gender) : []
   return (
     <div>
       {mode === 'relay_free' && <RelayTotals teams={teams} lapMeters={lapMeters} />}
@@ -291,8 +315,12 @@ export function TeamResultsTabs({ mode, teams, formatDuration, lapMeters = null 
       </div>
       {view === 'teams' && <TeamStandings teams={teams} mode={mode} formatDuration={formatDuration} lapMeters={mode === 'relay_free' ? lapMeters : null} />}
       {view === 'sheet' && <RelayLegMatrix teams={teams} formatDuration={formatDuration} />}
-      {view === 'best' && <TeamRunnersList rows={teamRunners(teams, 'best')} by="best" mode={mode} formatDuration={formatDuration} />}
-      {view === 'laps' && <TeamRunnersList rows={teamRunners(teams, 'laps')} by="laps" mode={mode} formatDuration={formatDuration} lapMeters={mode === 'relay_free' ? lapMeters : null} />}
+      {individual && <GenderTabs value={gender} onChange={setGender} />}
+      {individual && runners.length === 0 && (
+        <div className="text-center py-6 text-sm text-apex-muted">Brak wyników.</div>
+      )}
+      {view === 'best' && runners.length > 0 && <TeamRunnersList rows={runners} by="best" mode={mode} formatDuration={formatDuration} />}
+      {view === 'laps' && runners.length > 0 && <TeamRunnersList rows={runners} by="laps" mode={mode} formatDuration={formatDuration} lapMeters={mode === 'relay_free' ? lapMeters : null} />}
     </div>
   )
 }
