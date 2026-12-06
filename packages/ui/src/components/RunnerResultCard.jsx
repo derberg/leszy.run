@@ -6,6 +6,12 @@ const STATUS = {
   dsq: { label: 'DSQ', note: 'Zdyskwalifikowany(a).', tone: 'text-apex-red' },
 }
 
+const TEAM_STATUS = {
+  dns: { ...STATUS.dns, note: 'Drużyna nie wystartowała.' },
+  dnf: { ...STATUS.dnf, note: 'Drużyna nie ukończyła biegu.' },
+  dsq: { ...STATUS.dsq, note: 'Drużyna zdyskwalifikowana.' },
+}
+
 /**
  * The one runner a results-page search found: place and time once they have
  * finished, the last checkpoint passed while they are on course.
@@ -17,14 +23,18 @@ const STATUS = {
  * @param {Function} [onShare]
  * @param {string} [shareLabel] - button text, e.g. "Skopiowano link" after a copy
  * @param {boolean} [raceOver] - the run has ended: nothing more will arrive for this runner
+ * @param {object|null} [team] - from runnerTeam(): a relay member is shown with the team's result,
+ *   since their own row says nothing (DNS for every member of a relay in any order)
  */
-export function RunnerResultCard({ participant, categoryName, summary, formatDuration, onShare, shareLabel = 'Udostępnij', raceOver = false }) {
+export function RunnerResultCard({ participant, categoryName, summary, formatDuration, onShare, shareLabel = 'Udostępnij', raceOver = false, team = null }) {
   const { displayName, isAnonymized } = anonymizedName(participant)
   const type = summary?.positionType
-  const finished = type === 'final'
-  const status = STATUS[type]
-  const onCourse = !raceOver && (type === 'checkpoint' || type === 'started')
+  const status = team ? TEAM_STATUS[team.status] : STATUS[type]
+  // A relay team that gave up keeps its place and laps, like on the results page.
+  const finished = team ? team.position != null && (team.status === 'finished' || raceOver || !!status) : type === 'final'
+  const onCourse = team ? !raceOver && team.status === 'racing' && !finished : !raceOver && (type === 'checkpoint' || type === 'started')
   const noResult = !finished && !status && !onCourse
+  const position = team ? team.position : summary?.position
 
   const frame = finished
     ? 'border-apex-yellow bg-apex-yellow/10'
@@ -33,8 +43,8 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
   return (
     <div className={`border-2 ${frame} p-3.5 flex flex-col gap-2.5`}>
       <div className="flex items-center gap-3.5">
-        {finished && summary.position != null && (
-          <span className="font-display font-extrabold text-5xl leading-none text-apex-yellow">{summary.position}.</span>
+        {(finished || (team && onCourse)) && position != null && (
+          <span className={`font-display font-extrabold text-5xl leading-none ${finished ? 'text-apex-yellow' : 'text-apex-cyan'}`}>{position}.</span>
         )}
         <div className="flex-1 min-w-0 flex flex-col">
           <span className={`text-xl font-bold truncate ${isAnonymized ? 'italic text-apex-muted' : 'text-apex-text-bright'}`}>{displayName}</span>
@@ -51,7 +61,25 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
         )}
       </div>
 
-      {finished && (
+      {team && (
+        <div className="text-[15px] text-apex-text-bright">Drużyna <span className="font-semibold">„{team.name}”</span></div>
+      )}
+      {team && team.completed > 0 && (
+        <div className="flex items-baseline gap-3 flex-wrap">
+          {team.totalMs != null && (
+            <span className={`font-mono text-3xl font-bold ${finished ? 'text-apex-yellow' : 'text-apex-text-bright'}`}>{formatDuration(team.totalMs)}</span>
+          )}
+          <span className="font-mono text-sm text-apex-text">{team.completed} {team.legs ? 'zm.' : 'okr.'}</span>
+        </div>
+      )}
+      {team && !team.legs && team.ownLaps > 0 && (
+        <div className="text-sm text-apex-text">Własne okrążenia: <span className="font-mono font-bold text-apex-text-bright">{team.ownLaps}</span></div>
+      )}
+      {team && team.legs && team.ownMs != null && (
+        <div className="text-sm text-apex-text">Własna zmiana: <span className="font-mono font-bold text-apex-text-bright">{formatDuration(team.ownMs)}</span></div>
+      )}
+
+      {!team && finished && (
         <div className="flex items-baseline gap-3 flex-wrap">
           <span className="font-mono text-3xl font-bold text-apex-yellow">{formatDuration(summary.gunDurationMs ?? summary.durationMs)}</span>
           {summary.gunDurationMs != null && summary.durationMs != null && summary.durationMs !== summary.gunDurationMs && (
@@ -60,13 +88,13 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
         </div>
       )}
 
-      {onCourse && summary.lastCheckpoint?.splitMs != null && (
+      {!team && onCourse && summary.lastCheckpoint?.splitMs != null && (
         <div className="text-[15px] text-apex-text-bright">
           <span className="text-apex-cyan font-semibold">{summary.lastCheckpoint.name}</span>{' '}
           <span className="font-mono">{formatDuration(summary.lastCheckpoint.splitMs)}</span>
         </div>
       )}
-      {onCourse && <div className="text-sm text-apex-text">Czas pojawi się tu sam po przekroczeniu mety.</div>}
+      {!team && onCourse && <div className="text-sm text-apex-text">Czas pojawi się tu sam po przekroczeniu mety.</div>}
 
       {status && <div className="text-sm text-apex-text">{status.note}</div>}
       {noResult && (

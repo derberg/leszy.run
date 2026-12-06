@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useCategoryResults } from '../hooks/useCategoryResults.js'
 import { useResultsSnapshot } from '../hooks/useResultsSnapshot.js'
 import { formatDuration } from '../lib/formatDuration.js'
-import { RunnerResultCard, estimatePositions, findRunners, runnerSummary, anonymizedName } from '../ui/index.js'
+import { RunnerResultCard, estimatePositions, findRunners, runnerSummary, anonymizedName, computeTeamResults, runnerTeam, formatTeamMs } from '../ui/index.js'
 
 /**
  * "Znajdź swój wynik": type a bib (or a name) and see that runner's result,
@@ -172,7 +172,7 @@ export default function BibFinder({ eventId, categories, raceRuns, isPastEvent }
 }
 
 function FoundRunner({ eventId, participant, categoryName, raceOver }) {
-  const { raceRun, results, checkpoints, observations, loaded } = useCategoryResults(eventId, participant.category_id)
+  const { raceRun, results, checkpoints, observations, team, loaded } = useCategoryResults(eventId, participant.category_id)
   const [shareLabel, setShareLabel] = useState('Udostępnij')
   const labelTimer = useRef(null)
   // The component stays mounted while another runner of the same category is
@@ -186,6 +186,16 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
     if (!raceRun) return null
     return runnerSummary(estimatePositions(results, checkpoints, observations), participant.id, checkpoints, observations, raceRun.started_at)
   }, [raceRun, results, checkpoints, observations, participant.id])
+
+  // A relay member: the team's result, computed as the results page does.
+  const teamLine = useMemo(() => {
+    if (!team || !raceRun) return null
+    const teams = computeTeamResults({
+      mode: team.mode, results, laps: team.laps, teamNames: team.names, lapCount: team.lapCount ?? undefined,
+      gunStartedAt: raceRun.started_at, raceFinished: raceRun.status === 'finished',
+    })
+    return runnerTeam(teams, participant.id)
+  }, [team, raceRun, results, participant.id])
 
   if (!loaded) return <div className="h-24 bg-apex-surface-2 animate-pulse" />
 
@@ -211,7 +221,9 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
       categoryName={categoryName}
       summary={summary}
       raceOver={raceOver}
-      formatDuration={formatDuration}
+      team={teamLine}
+      // A relay's laps last seconds: its times carry tenths.
+      formatDuration={teamLine ? formatTeamMs : formatDuration}
       // A link can only point at a runner through their bib.
       onShare={participant.bibNumber != null ? share : undefined}
       shareLabel={shareLabel}
