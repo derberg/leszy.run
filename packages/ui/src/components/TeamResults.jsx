@@ -196,8 +196,8 @@ export function RelayLegMatrix({ teams, formatDuration }) {
 /** The badge an individual result row carries: which team, which leg. */
 export function TeamTag({ name, leg }) {
   return (
-    <span className="inline-flex items-center gap-1 border border-apex-border px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-apex-muted whitespace-nowrap">
-      <span className="text-apex-yellow">◆</span>{name}{leg ? ` · zm. ${leg}` : ''}
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 border border-apex-border px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-apex-muted whitespace-nowrap">
+      <span className="text-apex-yellow shrink-0">◆</span><span className="truncate">{name}{leg ? ` · zm. ${leg}` : ''}</span>
     </span>
   )
 }
@@ -212,7 +212,7 @@ export function TeamRunnersList({ rows, by = 'best', mode, formatDuration, lapMe
           <span className="font-mono text-xs text-apex-muted w-10 shrink-0">#{r.participant?.bibNumber}</span>
           <span className="flex-1 min-w-0 flex flex-col md:flex-row md:items-center gap-1 md:gap-3">
             <span className="truncate md:flex-1"><RunnerEmoji emoji={r.participant?.emoji} />{memberName(r)}</span>
-            <span><TeamTag name={r.teamName} /></span>
+            <span className="flex min-w-0 md:max-w-[50%]"><TeamTag name={r.teamName} /></span>
           </span>
           <span className="text-right w-24 shrink-0">
             {by === 'laps' ? (
