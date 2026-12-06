@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { anonymizedName } from '../lib/anonymizedName.js'
 import { formatDistance } from '../lib/distance.js'
-import { teamRunners, lapRunnerCells } from '../lib/teamResults.js'
+import { teamRunners, lapRunnerCells, relayTotalLaps } from '../lib/teamResults.js'
+import { plural } from '../lib/plural.js'
 
 // Team result views. Every one takes the output of computeTeamResults() and renders it;
 // none computes a time itself. Three layouts are here for comparison (EXPLORATION):
@@ -251,11 +252,34 @@ const TEAM_VIEWS = {
  * @param {'relay'|'relay_free'} mode
  * @param {Array} teams computeTeamResults() output
  */
+/** A relay in any order: every lap all teams ran, and the distance once the loop length is known. */
+function RelayTotals({ teams, lapMeters }) {
+  const laps = relayTotalLaps(teams)
+  if (!laps) return null
+  const stat = 'font-display font-extrabold text-4xl sm:text-5xl leading-none text-apex-yellow'
+  const label = 'mt-1 font-mono text-[11px] font-semibold tracking-[0.15em] uppercase text-apex-muted'
+  return (
+    <div className="flex justify-center gap-10 sm:gap-16 mb-6">
+      <div className="text-center">
+        <div className={stat}>{laps}</div>
+        <div className={label}>{plural(laps, 'okrążenie', 'okrążenia', 'okrążeń')} razem</div>
+      </div>
+      {lapMeters > 0 && (
+        <div className="text-center">
+          <div className={`${stat} whitespace-nowrap`}>{formatDistance(laps * lapMeters)}</div>
+          <div className={label}>przebiegli wszyscy</div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function TeamResultsTabs({ mode, teams, formatDuration, lapMeters = null }) {
   const views = TEAM_VIEWS[mode] ?? TEAM_VIEWS.relay_free
   const [view, setView] = useState(views[0].key)
   return (
     <div>
+      {mode === 'relay_free' && <RelayTotals teams={teams} lapMeters={lapMeters} />}
       <div className="flex flex-wrap justify-center gap-1 mb-6">
         {views.map(v => (
           <button key={v.key} type="button" onClick={() => setView(v.key)}
