@@ -1,6 +1,5 @@
-import { describe, it, after } from 'node:test'
+import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { renderResultOg } from '../../scripts/generate-result-og.js'
 import { createHandler } from '../../api/result-og.js'
@@ -23,7 +22,6 @@ describe('renderResultOg', () => {
         assert.equal(meta.format, 'png')
         assert.equal(meta.width, w)
         assert.equal(meta.height, h)
-        writeFileSync(`/tmp/result-og-${name}-${format}.png`, png)
       })
     }
   }

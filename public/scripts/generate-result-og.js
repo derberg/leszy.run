@@ -23,6 +23,12 @@ function fitSize(text, width, max, min) {
   return Math.max(min, Math.min(max, Math.floor(width / (Math.max(text.length, 1) * 0.62))))
 }
 
+/** Rajdhani (the body face) is wider than Barlow Condensed: about 0.5 of its size a character plus the letter spacing. */
+function fitBody(text, width, max, spacing) {
+  const min = Math.round(max * 0.6)
+  return Math.max(min, Math.min(max, Math.floor((width / Math.max(text.length, 1) - spacing) / 0.5)))
+}
+
 /**
  * The image of one runner's result: the link preview of
  * /events/<slug>/results?nr=<bib> and, as a story, the picture a runner saves
@@ -81,14 +87,15 @@ export async function renderResultOg(line, event, { format = 'link', footer = 'l
   parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${whoSize}" letter-spacing="1" text-anchor="middle" fill="${TEXT_BRIGHT}">${escapeXml(whoText)}</text>`)
 
   if (team && line.teamName) {
-    const size = Math.round(26 * k)
+    const text = truncate(`w drużynie: ${line.name}`, 60)
+    const size = fitBody(text, textW, Math.round(26 * k), 0)
     y += 8 * k + size
-    parts.push(`<text x="${cx}" y="${y}" ${BODY} font-weight="600" font-size="${size}" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(truncate(`w drużynie: ${line.name}`, 60))}</text>`)
+    parts.push(`<text x="${cx}" y="${y}" ${BODY} font-weight="600" font-size="${size}" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(text)}</text>`)
   }
 
   const sub = truncate([`#${line.bib}`, line.categoryName].filter(Boolean).join(' · '), 56)
   {
-    const size = Math.round(28 * k)
+    const size = fitBody(sub, textW, Math.round(28 * k), 2)
     y += 8 * k + size
     parts.push(`<text x="${cx}" y="${y}" ${BODY} font-weight="600" font-size="${size}" letter-spacing="2" text-anchor="middle" fill="${TEXT_MUTED}">${escapeXml(sub)}</text>`)
   }

@@ -35,6 +35,11 @@ const CACHED = {
   'Vercel-CDN-Cache-Control': 'max-age=300, stale-while-revalidate=86400',
   'Cache-Control': 'public, max-age=300',
 }
+// A runner on course has no result yet, but will: the fallback must not stick.
+const SHORT = {
+  'Vercel-CDN-Cache-Control': 'max-age=60',
+  'Cache-Control': 'public, max-age=60',
+}
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
 /** The handler with its reads and the renderer injectable, so tests need no network. */
@@ -56,7 +61,7 @@ export function createHandler({
     try {
       const event = await readEvent(slug)
       const line = event && shareLine(await readSnapshot(event, req), nr)
-      if (!line) return fallback(res, CACHED)
+      if (!line) return fallback(res, SHORT)
       const png = await draw(line, event, {
         format: v === 'story' ? 'story' : 'link',
         footer: `leszy.run/events/${slug}/results`,
