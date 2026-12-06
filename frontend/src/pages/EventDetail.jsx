@@ -162,7 +162,7 @@ export default function EventDetail() {
   }
 
   const [catDialog, setCatDialog] = useState(false)
-  const [catForm, setCatForm] = useState({ name: '', slug: '', untimed: false, teamMode: 'none', teamLapCount: '' })
+  const [catForm, setCatForm] = useState({ name: '', slug: '', untimed: false, teamMode: 'none', teamLapCount: '', teamLapMeters: '' })
   const [slugManuallyEdited, setSlugManuallyEdited] = useState(false)
   const [editingCat, setEditingCat] = useState(null)
   const [slugError, setSlugError] = useState('')
@@ -189,7 +189,7 @@ export default function EventDetail() {
 
   const closeCatDialog = () => {
     setCatDialog(false)
-    setCatForm({ name: '', slug: '', untimed: false, teamMode: 'none', teamLapCount: '' })
+    setCatForm({ name: '', slug: '', untimed: false, teamMode: 'none', teamLapCount: '', teamLapMeters: '' })
     setSlugManuallyEdited(false)
     setEditingCat(null)
     setSlugError('')
@@ -269,7 +269,7 @@ export default function EventDetail() {
                   <div className="flex items-center gap-1">
                   <Button variant="ghost" size="icon" className="text-apex-text hover:text-apex-text-bright" onClick={() => {
                     setEditingCat(cat)
-                    setCatForm({ name: cat.name, slug: cat.slug, untimed: !!cat.untimed, teamMode: cat.teamMode ?? 'none', teamLapCount: cat.teamLapCount ?? '' })
+                    setCatForm({ name: cat.name, slug: cat.slug, untimed: !!cat.untimed, teamMode: cat.teamMode ?? 'none', teamLapCount: cat.teamLapCount ?? '', teamLapMeters: cat.teamLapMeters ?? '' })
                     setSlugManuallyEdited(true)
                     setCatDialog(true)
                   }}>
@@ -758,17 +758,25 @@ export default function EventDetail() {
                   onChange={e => setCatForm(f => ({ ...f, teamLapCount: e.target.value }))} />
               </label>
             )}
+            {catForm.teamMode === 'relay_free' && (
+              <label className="block">
+                <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-1 block">Długość pętli (m)</span>
+                <Input type="number" min="1" step="1" value={catForm.teamLapMeters} placeholder="—"
+                  onChange={e => setCatForm(f => ({ ...f, teamLapMeters: e.target.value }))} />
+              </label>
+            )}
           </DialogBody>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCatDialog(false)}>Anuluj</Button>
             <Button
               disabled={!catForm.name || !catForm.slug || !!slugError || createCat.isPending || updateCat.isPending}
               onClick={() => {
-                const { teamMode, teamLapCount, ...rest } = catForm
+                const { teamMode, teamLapCount, teamLapMeters, ...rest } = catForm
                 const body = {
                   ...rest,
                   teamMode: teamMode === 'none' ? null : teamMode,
                   teamLapCount: teamMode === 'relay_free' && teamLapCount !== '' ? Number(teamLapCount) : null,
+                  teamLapMeters: teamMode === 'relay_free' && teamLapMeters !== '' ? Number(teamLapMeters) : null,
                 }
                 if (editingCat) {
                   updateCat.mutate({ id: editingCat.id, ...body })

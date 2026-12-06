@@ -52,6 +52,7 @@ export const categories = pgTable('categories', {
   teamMode: text('team_mode'),
   // 'relay_free' only: a fixed number of laps. NULL: as many as the team can.
   teamLapCount: integer('team_lap_count'),
+  teamLapMeters: integer('team_lap_meters'),
   // 'relay_free' only: laps closed later than this after the gun do not count. NULL: no limit
   // (the operator stops the race).
   teamTimeLimitSeconds: integer('team_time_limit_seconds'),

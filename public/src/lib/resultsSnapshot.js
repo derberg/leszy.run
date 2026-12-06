@@ -104,6 +104,11 @@ async function readTeams(supabase, eventId, categoryIds, shownRuns) {
   const teamCats = modes.filter(c => c.team_mode && categoryIds.includes(c.id))
   if (!teamCats.length) return null
   const teamCatIds = teamCats.map(c => c.id)
+  // Its own read: the column arrives with a migration that may run after this code deploys,
+  // and a missing column must cost the distance only, never the team data.
+  const meters = await optional(() => readAll(() => supabase.from('categories')
+    .select('id, team_lap_meters').eq('event_id', eventId).order('id')), [])
+  const metersById = Object.fromEntries(meters.map(c => [c.id, c.team_lap_meters ?? null]))
   const freeRunIds = shownRuns
     .filter(r => teamCats.some(c => c.id === r.category_id && c.team_mode === 'relay_free'))
     .map(r => r.id)
@@ -121,7 +126,7 @@ async function readTeams(supabase, eventId, categoryIds, shownRuns) {
     }, []),
   ])
   return {
-    categories: Object.fromEntries(teamCats.map(c => [c.id, { mode: c.team_mode, lapCount: c.team_lap_count ?? null }])),
+    categories: Object.fromEntries(teamCats.map(c => [c.id, { mode: c.team_mode, lapCount: c.team_lap_count ?? null, lapMeters: metersById[c.id] ?? null }])),
     members: Object.fromEntries(members.filter(m => m.team_id).map(m => [m.id, { teamId: m.team_id, teamLeg: m.team_leg ?? null }])),
     // A removed lap is the operator's correction, a candidate one is unconfirmed: the public sees neither.
     laps: laps.filter(l => !l.deleted_at && l.status !== 'candidate').map(l => ({
@@ -179,6 +184,7 @@ export function categoryView(snapshot, categoryId) {
   const team = teamCat && run ? {
     mode: teamCat.mode,
     lapCount: teamCat.lapCount,
+    lapMeters: teamCat.lapMeters ?? null,
     names: snapshot.teams.names,
     laps: snapshot.teams.laps.filter(l => l.raceRunId === run.id),
   } : null

@@ -284,6 +284,7 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
       summary={summary}
       raceOver={raceOver}
       team={teamLine}
+      lapMeters={team?.lapMeters ?? null}
       // A relay's laps last seconds: its times carry tenths.
       formatDuration={teamLine ? formatTeamMs : formatDuration}
       // A link can only point at a runner through their bib.

@@ -4,20 +4,22 @@ import { buildResultsSnapshot, categoryView, latestRun, nearFinishInputs, isLive
 
 // A Supabase client over in-memory tables that understands the calls the
 // builder makes. Every page read is logged as "<table> <from>".
-function fakeSupabase(tables, { failOn, rpc } = {}) {
+function fakeSupabase(tables, { failOn, rpc, missingColumn } = {}) {
   const reads = []
   return {
     reads,
     ...(rpc ? { rpc: async (name, args) => rpc(name, args) } : {}),
     from(table) {
       const filters = []
+      let selected = ''
       const builder = {
-        select: () => builder,
+        select: (cols = '') => { selected = cols; return builder },
         order: () => builder,
         eq: (col, v) => { filters.push(r => r[col] === v); return builder },
         in: (col, vs) => { filters.push(r => vs.includes(r[col])); return builder },
         range: async (from, to) => {
           reads.push(`${table} ${from}`)
+          if (missingColumn && selected.includes(missingColumn)) return { data: null, error: { message: `column ${missingColumn} does not exist` } }
           if (table === failOn) return { data: null, error: { message: 'boom' } }
           const rows = (tables[table] || []).filter(r => filters.every(f => f(r)))
           return { data: rows.slice(from, to + 1), error: null }
@@ -257,11 +259,24 @@ describe('buildResultsSnapshot teams', () => {
 
   it('carries the mode, the members, the live laps (never a removed one) and the names', async () => {
     const snap = await buildResultsSnapshot(fakeSupabase(relay, { rpc: names }), 'e1')
-    assert.deepEqual(snap.teams.categories, { sz: { mode: 'relay_free', lapCount: null } })
+    assert.deepEqual(snap.teams.categories, { sz: { mode: 'relay_free', lapCount: null, lapMeters: null } })
     assert.deepEqual(snap.teams.members, { s1: { teamId: 'T', teamLeg: null }, s2: { teamId: 'T', teamLeg: null } })
     assert.deepEqual(snap.teams.laps.map(l => l.id), ['l1'])
     assert.deepEqual(Object.keys(snap.teams.laps[0]).sort(), ['closedAt', 'id', 'participantId', 'raceRunId', 'teamId'])
     assert.deepEqual(snap.teams.names, { T: 'Zatyrani' })
+  })
+
+  it('carries the loop length when set, and passes it to the category view', async () => {
+    const withLoop = { ...relay, categories: relay.categories.map(c => c.id === 'sz' ? { ...c, team_lap_meters: 400 } : c) }
+    const snap = await buildResultsSnapshot(fakeSupabase(withLoop, { rpc: names }), 'e1')
+    assert.equal(snap.teams.categories.sz.lapMeters, 400)
+    assert.equal(categoryView(snap, 'sz').team.lapMeters, 400)
+  })
+
+  it('a database without the loop length column keeps the team data, with no meters', async () => {
+    const snap = await buildResultsSnapshot(fakeSupabase(relay, { rpc: names, missingColumn: 'team_lap_meters' }), 'e1')
+    assert.deepEqual(snap.teams.categories, { sz: { mode: 'relay_free', lapCount: null, lapMeters: null } })
+    assert.equal(snap.teams.laps.length, 1)
   })
 
   it('a failing team read leaves the rest of the page intact', async () => {

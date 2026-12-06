@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { anonymizedName } from '../lib/anonymizedName.js'
+import { formatDistance } from '../lib/distance.js'
 import { teamRunners, lapRunnerCells } from '../lib/teamResults.js'
 
 // Team result views. Every one takes the output of computeTeamResults() and renders it;
@@ -58,8 +59,9 @@ function LegRank({ rank }) {
  * @param {'relay'|'relay_free'} mode
  * @param {Function} formatDuration
  * @param {boolean} [defaultOpen] unfold every squad at first render
+ * @param {number|null} [lapMeters] loop length: a relay in any order shows each team's distance
  */
-export function TeamStandings({ teams, mode, formatDuration, defaultOpen = false }) {
+export function TeamStandings({ teams, mode, formatDuration, defaultOpen = false, lapMeters = null }) {
   const [open, setOpen] = useState(() => new Set(defaultOpen ? teams.map(t => t.teamId) : []))
   const toggle = (id) => setOpen(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
@@ -87,6 +89,7 @@ export function TeamStandings({ teams, mode, formatDuration, defaultOpen = false
               {mode === 'relay_free' ? (
                 <span className="text-right shrink-0">
                   <span className="block font-mono font-bold text-apex-yellow-bright">{t.completed} okr.</span>
+                  {lapMeters && t.completed > 0 && <span className="block font-mono text-[11px] text-apex-muted whitespace-nowrap">{formatDistance(t.completed * lapMeters)}</span>}
                   {t.totalMs != null && <span className="block font-mono text-[11px] text-apex-muted">{formatDuration(t.totalMs)}</span>}
                   {t.gapLaps > 0 && <span className="block font-mono text-[11px] text-apex-muted">−{t.gapLaps} okr.</span>}
                   {!t.gapLaps && t.gapMs > 0 && <span className="block font-mono text-[11px] text-apex-muted">+{formatDuration(t.gapMs)}</span>}
@@ -199,7 +202,7 @@ export function TeamTag({ name, leg }) {
 }
 
 /** Individual ranking of a relay: rows from teamRunners(), each with its team. */
-export function TeamRunnersList({ rows, by = 'best', mode, formatDuration }) {
+export function TeamRunnersList({ rows, by = 'best', mode, formatDuration, lapMeters = null }) {
   return (
     <div className="border border-apex-border bg-apex-surface divide-y divide-apex-border">
       {rows.map(r => (
@@ -214,6 +217,7 @@ export function TeamRunnersList({ rows, by = 'best', mode, formatDuration }) {
             {by === 'laps' ? (
               <>
                 <span className="block font-mono font-bold text-apex-yellow-bright">{r.laps} okr.</span>
+                {lapMeters && r.laps > 0 && <span className="block font-mono text-[11px] text-apex-muted whitespace-nowrap">{formatDistance(r.laps * lapMeters)}</span>}
                 {r.bestLapMs != null && <span className="block font-mono text-[11px] text-apex-muted">najl. {formatDuration(r.bestLapMs)}</span>}
               </>
             ) : (
@@ -247,7 +251,7 @@ const TEAM_VIEWS = {
  * @param {'relay'|'relay_free'} mode
  * @param {Array} teams computeTeamResults() output
  */
-export function TeamResultsTabs({ mode, teams, formatDuration }) {
+export function TeamResultsTabs({ mode, teams, formatDuration, lapMeters = null }) {
   const views = TEAM_VIEWS[mode] ?? TEAM_VIEWS.relay_free
   const [view, setView] = useState(views[0].key)
   return (
@@ -261,10 +265,10 @@ export function TeamResultsTabs({ mode, teams, formatDuration }) {
           </button>
         ))}
       </div>
-      {view === 'teams' && <TeamStandings teams={teams} mode={mode} formatDuration={formatDuration} />}
+      {view === 'teams' && <TeamStandings teams={teams} mode={mode} formatDuration={formatDuration} lapMeters={mode === 'relay_free' ? lapMeters : null} />}
       {view === 'sheet' && <RelayLegMatrix teams={teams} formatDuration={formatDuration} />}
       {view === 'best' && <TeamRunnersList rows={teamRunners(teams, 'best')} by="best" mode={mode} formatDuration={formatDuration} />}
-      {view === 'laps' && <TeamRunnersList rows={teamRunners(teams, 'laps')} by="laps" mode={mode} formatDuration={formatDuration} />}
+      {view === 'laps' && <TeamRunnersList rows={teamRunners(teams, 'laps')} by="laps" mode={mode} formatDuration={formatDuration} lapMeters={mode === 'relay_free' ? lapMeters : null} />}
     </div>
   )
 }

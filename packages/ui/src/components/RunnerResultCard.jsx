@@ -1,5 +1,6 @@
 import { anonymizedName } from '../lib/anonymizedName.js'
 import { plural } from '../lib/plural.js'
+import { formatDistance } from '../lib/distance.js'
 
 const STATUS = {
   dns: { label: 'DNS', note: 'Nie wystartował(a).', tone: 'text-apex-muted' },
@@ -28,10 +29,11 @@ const ACTION = 'h-10 px-3.5 whitespace-nowrap border border-apex-text-bright tex
  * @param {Function} [onImage] - shows the „Obrazek” button next to the share one
  * @param {string} [imageLabel]
  * @param {boolean} [raceOver] - the run has ended: nothing more will arrive for this runner
+ * @param {number|null} [lapMeters] - the loop length of a relay in any order: laps are shown with their distance
  * @param {object|null} [team] - from runnerTeam(): a relay member is shown with the team's result,
  *   since their own row says nothing (DNS for every member of a relay in any order)
  */
-export function RunnerResultCard({ participant, categoryName, summary, formatDuration, onShare, shareLabel = 'Udostępnij', onImage, imageLabel = 'Obrazek', raceOver = false, team = null }) {
+export function RunnerResultCard({ participant, categoryName, summary, formatDuration, onShare, shareLabel = 'Udostępnij', onImage, imageLabel = 'Obrazek', raceOver = false, team = null, lapMeters = null }) {
   const { displayName, isAnonymized } = anonymizedName(participant)
   const type = summary?.positionType
   const status = team ? TEAM_STATUS[team.status] : STATUS[type]
@@ -47,6 +49,8 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
 
   const label = 'font-mono text-[11px] font-semibold tracking-[0.15em] uppercase text-apex-yellow-dim'
   const lapsText = n => `${n} ${plural(n, 'okrążenie', 'okrążenia', 'okrążeń')}`
+  // Distance only for laps of a known loop (relay in any order).
+  const lapsDist = n => lapMeters && n > 0 ? `${lapsText(n)} · ${formatDistance(n * lapMeters)}` : lapsText(n)
   const legsText = n => `${n} ${plural(n, 'zmiana', 'zmiany', 'zmian')}`
 
   return (
@@ -73,8 +77,7 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
       {team && !(team.legs && team.ownMs == null) && (
         <div className="flex flex-col gap-1">
           <span className={label}>Twój wynik</span>
-          {/* room for the runner's distance line */}
-          {!team.legs && <span className="font-mono text-xl font-bold text-apex-text-bright">{lapsText(team.ownLaps)}</span>}
+          {!team.legs && <span className="font-mono text-xl font-bold text-apex-text-bright">{lapsDist(team.ownLaps)}</span>}
           {!team.legs && team.ownBestMs != null && (
             <span className="text-sm text-apex-text">najszybsze okrążenie <span className="font-mono font-bold text-apex-text-bright">{formatDuration(team.ownBestMs)}</span></span>
           )}
@@ -97,9 +100,8 @@ export function RunnerResultCard({ participant, categoryName, summary, formatDur
           {position != null && (
             <span className={`font-display font-extrabold text-4xl leading-none ${finished ? 'text-apex-yellow' : 'text-apex-cyan'}`}>{position}. miejsce</span>
           )}
-          {/* room for the team's distance line */}
           {team.completed > 0 && (
-            <span className="font-mono text-sm text-apex-text">{team.legs ? legsText(team.completed) : lapsText(team.completed)}</span>
+            <span className="font-mono text-sm text-apex-text">{team.legs ? legsText(team.completed) : lapsDist(team.completed)}</span>
           )}
         </div>
       )}

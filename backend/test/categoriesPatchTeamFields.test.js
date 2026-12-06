@@ -46,3 +46,16 @@ test('the other team fields are still validated', async () => {
   assert.equal(log.updated.length, 0)
   assert.equal((await patch(app, { teamMode: 'relay_free', teamLapCount: 5 })).statusCode, 200)
 })
+
+test('teamLapMeters: positive integer or null, 0 is refused', async () => {
+  const { app, log } = await appFor()
+  assert.equal((await patch(app, { teamLapMeters: 0 })).statusCode, 400)
+  assert.equal((await patch(app, { teamLapMeters: 1.5 })).statusCode, 400)
+  assert.equal(log.updated.length, 0)
+  const ok = await patch(app, { teamLapMeters: 400 })
+  assert.equal(ok.statusCode, 200)
+  assert.deepEqual(log.updated, [{ teamLapMeters: 400 }])
+  assert.equal(ok.json().data.teamLapMeters, 400)
+  assert.equal((await patch(app, { teamLapMeters: null })).statusCode, 200)
+  assert.deepEqual(log.updated[1], { teamLapMeters: null })
+})
