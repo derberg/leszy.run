@@ -53,7 +53,7 @@ export async function renderResultOg(line, event, { format = 'link', footer = 'l
   // Event and date, under the logo.
   y += LOGO + 30 * k
   const eventName = truncate((event.name || '').toUpperCase(), 52)
-  const eventSize = fitSize(eventName, textW, Math.round(32 * k), Math.round(20 * k))
+  const eventSize = fitSize(eventName, textW - 2 * eventName.length, Math.round(32 * k), Math.round(10 * k))
   y += eventSize
   parts.push(`<text x="${cx}" y="${y}" ${DISPLAY} font-size="${eventSize}" letter-spacing="2" text-anchor="middle" fill="${TEXT_BRIGHT}">${escapeXml(eventName)}</text>`)
   const date = formatPolishDate(event.date)

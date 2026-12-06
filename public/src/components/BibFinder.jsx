@@ -179,11 +179,16 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
   const [imageLabel, setImageLabel] = useState('Obrazek')
   const labelTimer = useRef(null)
   const imageTimer = useRef(null)
+  const busy = useRef(false)
+  const fileCache = useRef(null)
+  const currentId = useRef(participant.id)
   // The component stays mounted while another runner of the same category is
   // picked, so a "copied" label must not carry over to them.
   useEffect(() => {
     setShareLabel('Udostępnij')
     setImageLabel('Obrazek')
+    currentId.current = participant.id
+    clearTimeout(imageTimer.current)
     return () => { clearTimeout(labelTimer.current); clearTimeout(imageTimer.current) }
   }, [participant.id])
 
@@ -221,35 +226,54 @@ function FoundRunner({ eventId, participant, categoryName, raceOver }) {
   }
 
   const shareImage = async () => {
-    if (imageLabel === 'Przygotowuję…') return
+    if (busy.current) return
+    const id = participant.id
     const bib = participant.bibNumber
-    const fail = () => {
-      setImageLabel('Brak obrazka')
+    const current = () => currentId.current === id
+    const label = (text, ms) => {
+      if (!current()) return
+      setImageLabel(text)
       clearTimeout(imageTimer.current)
-      imageTimer.current = setTimeout(() => setImageLabel('Obrazek'), 2000)
+      if (ms) imageTimer.current = setTimeout(() => current() && setImageLabel('Obrazek'), ms)
     }
-    setImageLabel('Przygotowuję…')
+    const download = (file) => {
+      const href = URL.createObjectURL(file)
+      const a = document.createElement('a')
+      a.href = href
+      a.download = file.name
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(href), 1000)
+    }
+    busy.current = true
     try {
-      const res = await fetch(resultImageUrl(slug, bib))
-      if (!isResultImage(res)) return fail()
-      const blob = await res.blob()
-      const file = new File([blob], `wynik-${bib}.png`, { type: 'image/png' })
-      setImageLabel('Obrazek')
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file] })
-      } else {
-        const href = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = href
-        a.download = file.name
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        setTimeout(() => URL.revokeObjectURL(href), 1000)
+      let file = fileCache.current?.id === id ? fileCache.current.file : null
+      if (!file) {
+        label('Przygotowuję…')
+        try {
+          const res = await fetch(resultImageUrl(slug, bib))
+          if (!isResultImage(res)) return label('Brak obrazka', 2000)
+          const blob = await res.blob()
+          file = new File([blob], `wynik-${bib}.png`, { type: 'image/png' })
+          fileCache.current = { id, file }
+        } catch {
+          return label('Brak obrazka', 2000)
+        }
       }
-    } catch (err) {
-      if (err?.name === 'AbortError') setImageLabel('Obrazek')
-      else fail()
+      label('Obrazek')
+      if (!navigator.canShare?.({ files: [file] })) return download(file)
+      try {
+        await navigator.share({ files: [file] })
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        // Safari refuses a share that follows a fetch (the tap's activation
+        // is spent): the file is kept, so the next tap shares it at once.
+        if (err?.name === 'NotAllowedError') return label('Udostępnij obrazek')
+        download(file)
+      }
+    } finally {
+      busy.current = false
     }
   }
 
