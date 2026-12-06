@@ -62,7 +62,7 @@ ${cfg.banner ? `<p style="font-size:26px;text-align:center;margin:0">${cfg.banne
 <p>${g('Byłaś', 'Byłeś')} z nami ${esc(cfg.where || '')}${ran ? ` i ${g('pobiegłaś', 'pobiegłeś')} w sztafecie` : ''}. ${cfg.intro || ''}</p>
 <div style="background:#f3f8f1;border-left:4px solid #2d5a27;padding:12px 16px;margin:16px 0">
 <p style="margin:0 0 6px">👥 <b>Twoja drużyna: ${esc(r.team)}</b></p>
-<p style="margin:0">🏅 Miejsce: <b>${r.place}</b> na ${r.teams} drużyn<br>
+<p style="margin:0">🏅 Miejsce: <b>${r.place}</b> na ${r.teams} ${teamsWord(r.teams)}<br>
 🔁 Okrążenia: <b>${r.teamLaps}</b> × ${ctx.lapMeters} m = <b>${km(r.teamLaps * ctx.lapMeters)}</b></p>
 </div>
 ${personal}
@@ -74,6 +74,13 @@ ${cfg.organizer ? `<p>Wielkie podziękowania dla organizatora — ${cfg.organize
 ${cfg.ps ? `<hr style="border:none;border-top:1px solid #ddd;margin:24px 0"><p style="font-size:11px;line-height:1.4;color:#777">${cfg.ps}</p>` : ''}
 </div>`
   return { subject: cfg.subject, html: `<html><meta charset="utf-8"><body>${html}</body></html>`, text: htmlToText(html) }
+}
+
+/** Polish accusative plural of "drużyna" after "na N": 1 drużynę, 2–4 drużyny, 5+ drużyn. */
+export function teamsWord(n) {
+  if (n === 1) return 'drużynę'
+  const d = n % 10, h = n % 100
+  return d >= 2 && d <= 4 && !(h >= 12 && h <= 14) ? 'drużyny' : 'drużyn'
 }
 
 export function htmlToText(html) {

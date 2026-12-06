@@ -12,16 +12,18 @@ import { relayStandings, renderResultsMail, maskEmail } from './lib/resultsMail.
 import { lapTime } from './lib/relay.js'
 
 const usage = `Usage: node --env-file=../.env scripts/race-day/results-email.js --race-run <id> --config <mail.json> --out <dir>
-       [--preview 3] [--skip-bibs 12,40] [--send [--test-to <address> --bib <n>] [--sent-log <file>] [--batch 10] [--pause 20]]
+       [--preview 3] [--skip-bibs 12,40] [--include-awaiting] [--send [--test-to <address> --bib <n>] [--sent-log <file>] [--batch 10] [--pause 20]]
 
 Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY; for --send also SENDGRID_API_KEY, SENDGRID_FROM_EMAIL.
 Skips: removed or withdrawn („Nie startuje”) runners, --skip-bibs (the no-shows the operator
-confirmed: audit-attribution.js lists runners with no lap), anyone without an address. A relay
+confirmed: audit-attribution.js lists runners with no lap), anyone without an address, and an
+added adult whose registration consent is still 'awaiting' (they have not seen the runner data
+information and the public results hide them); --include-awaiting sends to them too. A relay
 runner's own result is always 'dns' (they never get a start or finish of their own), so that
 status says nothing and is not used. A child's entry goes to the guardian's address.
 See the README for mail.json.`
 
-const args = parseArgs(process.argv.slice(2), { usage, flags: ['send'] })
+const args = parseArgs(process.argv.slice(2), { usage, flags: ['send', 'include-awaiting'] })
 const rr = uuid(args['race-run'], 'race-run')
 if (!args.config || !args.out) die(usage)
 const cfg = JSON.parse(readFileSync(args.config, 'utf8'))
@@ -41,7 +43,9 @@ async function rest(path, { all = false } = {}) {
 }
 async function rpc(fn, body) {
   const res = await fetch(`${U}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: K, Authorization: `Bearer ${K}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-  return res.ok ? res.json() : []
+  // Fail loudly: an empty answer would send every runner „Twoja drużyna” instead of the team's name.
+  if (!res.ok) die(`Supabase rpc ${fn}: ${res.status} ${await res.text()}`)
+  return res.json()
 }
 
 const [run] = await rest(`race_runs?id=eq.${rr}&select=started_at,category_id`)
@@ -56,7 +60,7 @@ const names = Object.fromEntries((await rpc('results_team_names', { p_event_id: 
 const regIds = people.map(p => p.registration_id).filter(Boolean)
 const regs = new Map()
 for (let i = 0; i < regIds.length; i += 50) {
-  for (const r of await rest(`registrations?id=in.(${regIds.slice(i, i + 50).join(',')})&select=id,email,guardian_email`)) regs.set(r.id, r)
+  for (const r of await rest(`registrations?id=in.(${regIds.slice(i, i + 50).join(',')})&select=id,email,guardian_email,consent_state`)) regs.set(r.id, r)
 }
 
 const st = relayStandings(laps, Date.parse(run.started_at))
@@ -69,7 +73,7 @@ const rows = people.filter(p => p.team_id).sort((a, b) => a.bib_number - b.bib_n
   // A child's entry carries the guardian's address; the guardian gets the child's e-mail.
   const to = reg?.guardian_email || p.email || reg?.email || null
   const me = st.runner.get(p.id) || { laps: 0, bestMs: null }
-  const skip = p.withdrawn_at ? 'withdrawn' : skipBibs.has(p.bib_number) ? '--skip-bibs' : !to ? 'no address' : !st.place.has(p.team_id) ? 'team has no lap' : null
+  const skip = p.withdrawn_at ? 'withdrawn' : skipBibs.has(p.bib_number) ? '--skip-bibs' : !to ? 'no address' : reg?.consent_state === 'awaiting' && !args['include-awaiting'] ? 'consent awaiting' : !st.place.has(p.team_id) ? 'team has no lap' : null
   return {
     p, to, skip, guardian: !!reg?.guardian_email,
     view: { firstName: p.first_name, gender: p.gender, emoji: p.emoji, bib: p.bib_number, team: names[p.team_id] || 'Twoja drużyna', place: st.place.get(p.team_id), teams: st.teams, teamLaps: st.teamLaps.get(p.team_id) || 0, laps: me.laps, bestMs: me.bestMs },
@@ -104,7 +108,8 @@ async function sendOne(view, to) {
       tracking_settings: { click_tracking: { enable: false }, open_tracking: { enable: false } },
     }),
   })
-  if (res.status !== 202) throw new Error(`SendGrid ${res.status}: ${(await res.text()).slice(0, 200)}`)
+  // Status only: SendGrid's error body can quote the recipient's address.
+  if (res.status !== 202) throw new Error(`SendGrid ${res.status}`)
 }
 
 if (args['test-to']) {

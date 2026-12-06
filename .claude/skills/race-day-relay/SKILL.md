@@ -95,9 +95,13 @@ When it exits, act on the first line, report in one line if needed, and start it
 
 **Missed-lap rule (agreed by the operator on 2026-12-06): add the lap without asking, then
 report it.** All of these hold: two or more members strongly at the line together, the baton
-weak or not heard, no counted lap of the team near, and the time fits (the lap that contains it
-is about twice the team median, the moment splits it near the median). `watch.js` and
-`missed-laps.js` check exactly that. Confirm with `handovers.js --team N`, take the runner who
+weak or not heard, no counted lap of the team near, at least 0.6 × the team median since the
+previous lap (and before the next one, if there is one), and the lap that holds it is long:
+previous to next lap over 1.6 × the team median, or, with no next lap yet during the race, the
+current lap overdue (now − previous lap over 1.6 × the median). Two members at the line while the
+baton is out on a lap that is not overdue is the normal waiting changeover: never add a lap for it.
+`watch.js` and `missed-laps.js` check exactly that (after the race, a moment with no next lap needs
+no overdue check). Confirm with `handovers.js --team N`, take the runner who
 arrived (strongly heard when the baton left at the previous handover, away in between) and the
 time of the weak baton read (the watcher prints it; else the arriving runner's first strong read), then:
 
@@ -145,7 +149,9 @@ gender forms (Byłaś/Byłeś), the runner's emoji, team name, place out of N te
 laps × lap length, own laps and distance, fastest lap as the results page shows it (m:ss.t) with
 pace in min/km, the personal link `/events/<slug>/results?nr=<bib>`, the organizer's credit. A
 child's mail goes to the guardian; withdrawn runners („Nie startuje”), the confirmed no-shows
-(`--skip-bibs`) and anyone without an address are skipped.
+(`--skip-bibs`), anyone without an address and an added adult whose consent is still `awaiting`
+(hidden from the public results; `--include-awaiting` sends to them only after the operator says so)
+are skipped.
 
 1. Results final and `public-check.js` clean.
 2. Dry run, open three previews (a woman, a man, a runner with no lap). Show the operator.

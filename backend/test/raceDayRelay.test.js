@@ -69,6 +69,27 @@ test('missed lap: two members at the line, baton weak, a lap twice the median', 
   assert.equal(missedLapSuspects({ lapTimes, strong: new Map([['A', [s(398)]]]), batonClusters, lapThreshold: -7200, gun: T0 }).length, 0)
 })
 
+test('missed lap, live race: the waiting changeover after the last lap is not a suspect', () => {
+  // Laps every 100 s, the last at 500 s; two members at the line at 565/567 s, baton out on course.
+  const lapTimes = [s(100), s(200), s(300), s(400), s(500)]
+  const strong = new Map([['A', [s(565)]], ['B', [s(567)]]])
+  const live = { lapTimes, strong, batonClusters: [], lapThreshold: -7200, gun: T0 }
+  assert.equal(missedLapSuspects({ ...live, now: s(570) }).length, 0)
+  // The same moment once the current lap is overdue (now − previous lap > 1.6 × median): a suspect.
+  const overdue = missedLapSuspects({ ...live, strong: new Map([['A', [s(600)]], ['B', [s(602)]]]), now: s(680) })
+  assert.equal(overdue.length, 1)
+  assert.equal(overdue[0].at, s(600))
+  assert.equal(overdue[0].untilNext, null)
+  // Not yet overdue at 650 s (150 s since the previous lap, 1.6 × 100 = 160 s).
+  assert.equal(missedLapSuspects({ ...live, strong: new Map([['A', [s(600)]], ['B', [s(602)]]]), now: s(650) }).length, 0)
+})
+
+test('missed lap, post-race (no now): a handover after the last counted lap is still flagged', () => {
+  const lapTimes = [s(100), s(200), s(300), s(400), s(500)]
+  const strong = new Map([['A', [s(565)]], ['B', [s(567)]]])
+  assert.equal(missedLapSuspects({ lapTimes, strong, batonClusters: [], lapThreshold: -7200, gun: T0 }).length, 1)
+})
+
 test('widest gap between peaks', () => {
   assert.deepEqual(widestGap([-5000, -5500, -7900, -6000]), { gap: 1900, below: -7900, above: -6000, mid: -6950 })
 })
@@ -89,6 +110,7 @@ test('standings and the results e-mail', () => {
   const her = renderResultsMail({ firstName: 'Ala', gender: 'K', emoji: '🦊', bib: 7, team: 'Elfy <3', place: 1, teams: 2, teamLaps: 2, laps: 1, bestMs: 70_000 }, cfg, ctx)
   assert.match(her.html, /Byłaś z nami w Szubinie i pobiegłaś/)
   assert.match(her.html, /Elfy &lt;3/)
+  assert.match(her.html, /na 2 drużyny</)
   assert.match(her.html, /1:10\.0/)
   assert.match(her.html, /results\?nr=7/)
   assert.match(her.html, /0,8 km/)
@@ -96,5 +118,8 @@ test('standings and the results e-mail', () => {
   const him = renderResultsMail({ firstName: 'Jan', gender: 'M', bib: 8, team: 'Elfy', place: 1, teams: 2, teamLaps: 2, laps: 0, bestMs: null }, cfg, ctx)
   assert.match(him.html, /Byłeś z nami/)
   assert.match(him.html, /Jeśli biegłeś/)
+  for (const [teams, word] of [[1, 'drużynę'], [5, 'drużyn'], [12, 'drużyn'], [22, 'drużyny'], [25, 'drużyn']]) {
+    assert.match(renderResultsMail({ firstName: 'Jan', gender: 'M', bib: 8, team: 'Elfy', place: 1, teams, teamLaps: 2, laps: 0, bestMs: null }, cfg, ctx).html, new RegExp(`na ${teams} ${word}<`))
+  }
   assert.equal(maskEmail('jan@example.org'), 'j***@example.org')
 })

@@ -59,11 +59,19 @@ for (const ev of ['uncaughtException', 'unhandledRejection']) {
 
 /** The connection options every script takes: --ssh <host>, --db <url>, --api <url>. */
 export function connection(args) {
+  // A value starting with '-' would reach ssh as an option (e.g. -oProxyCommand=…), not a host.
+  if (args.ssh && String(args.ssh).startsWith('-')) die(`--ssh must be a host name (got ${args.ssh})`)
   return { ssh: args.ssh || null, db: args.db || null, api: args.api || null }
 }
 
-function run(cmd, argv, input) {
-  const r = spawnSync(cmd, argv, { input, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 180_000 })
+/** One shell word in single quotes, for a value that goes into a remote command line. */
+export const shellQuote = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`
+
+// Every psql session is read-only on the server side too, not only by the SELECT check below.
+const READ_ONLY = '-c default_transaction_read_only=on'
+
+function run(cmd, argv, input, env) {
+  const r = spawnSync(cmd, argv, { input, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 180_000, env: env ? { ...process.env, ...env } : undefined })
   if (r.error) throw r.error
   return r
 }
@@ -78,11 +86,11 @@ export function query(conn, sql) {
   let r
   if (conn.ssh) {
     // The Pi's own DATABASE_URL from ~/leszyrun/.env, unless --db names one.
-    const db = conn.db ? `'${conn.db.replace(/'/g, `'\\''`)}'` : `"\${DATABASE_URL:-${DEFAULT_DB}}"`
-    const remote = `set -a; [ -f ~/leszyrun/.env ] && . ~/leszyrun/.env; psql ${db} -X -A -t -q -v ON_ERROR_STOP=1 -f -`
+    const db = conn.db ? shellQuote(conn.db) : `"\${DATABASE_URL:-${DEFAULT_DB}}"`
+    const remote = `set -a; [ -f ~/leszyrun/.env ] && . ~/leszyrun/.env; PGOPTIONS=${shellQuote(READ_ONLY)} psql ${db} -X -A -t -q -v ON_ERROR_STOP=1 -f -`
     r = run('ssh', [...SSH_OPTS, conn.ssh, remote], wrapped)
   } else {
-    r = run('psql', [conn.db || process.env.DATABASE_URL || DEFAULT_DB, '-X', '-A', '-t', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], wrapped)
+    r = run('psql', [conn.db || process.env.DATABASE_URL || DEFAULT_DB, '-X', '-A', '-t', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], wrapped, { PGOPTIONS: READ_ONLY })
   }
   if (r.status !== 0) throw new Error(`psql failed (${r.status}): ${(r.stderr || r.stdout).trim()}`)
   return JSON.parse(r.stdout.trim() || '[]')

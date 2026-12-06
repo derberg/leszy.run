@@ -46,8 +46,12 @@ reports only new ones. `--once` prints the open issues and the status and exits.
 A lap the baton missed looks like this: two or more members of the team strongly at the line
 (at or above `--strong`, -7000 cdBm) within 6 s of each other, no counted lap of the team within
 25 s, the baton below the event's lap threshold there or not heard at all, at least 0.6 × the
-team's median lap after the previous lap and before the next one, and the lap that contains it
-longer than 1.6 × the median. Checked on 2026-12-06 (`--baton-only`): it flagged all 9 laps the
+team's median lap after the previous lap and before the next one, and the lap that holds it long:
+with a next counted lap, previous to next longer than 1.6 × the median; with no next lap yet, during
+the race (`watch.js`, and `missed-laps.js` while the run is active) only once the current lap is
+overdue, now − previous lap longer than 1.6 × the median, because two members at the line with the
+baton out on course is the ordinary waiting changeover; after the race (`missed-laps.js` on a
+stopped run) always. Both ignore baton reads in the first 40 s after the gun. Checked on 2026-12-06 (`--baton-only`): it flagged all 9 laps the
 operator added by hand and nothing else.
 
 ## The attribution rule (audit-attribution.js)
@@ -75,6 +79,11 @@ Supabase, which is what the public results show, so run it after the host has pu
 correction. Without `--send` it writes `preview-<bib>.html` (`--preview` of them) and
 `recipients.csv` (addresses masked) to `--out`. Keep `--out` and the sent log in your scratch
 directory: they hold names, never commit them.
+
+An added adult whose registration consent is still `awaiting` is skipped (`consent awaiting` in
+`recipients.csv`): they have not seen the runner data information yet and the public results hide
+them. `--include-awaiting` sends to them too; use it only after the operator says so (usually they
+are marked „Podpisany w biurze” instead, which takes them off the list).
 
 `mail.json` (event copy; the Polish forms that depend on gender are built in, so keep `intro`
 gender-neutral):

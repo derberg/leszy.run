@@ -9,8 +9,10 @@ const usage = `Usage: node missed-laps.js --race-run <id> [--team <baton number>
 Three lists:
   SUSPECTS    2+ members strongly (>= --strong) at the line together, no counted lap within 25 s,
               baton below the event's lap threshold or silent, and the time fits the team's
-              median (>= 0.6 x median after the previous lap and before the next one, and the
-              lap that contains it is long). This is the rule for adding a lap without asking.
+              median (>= 0.6 x median after the previous lap and before the next one), and the
+              lap that holds it is long: previous to next lap > 1.6 x median; with no next lap
+              yet, during the race only once now − previous lap > 1.6 x median (overdue), after
+              the race always. This is the rule for adding a lap without asking.
   BATON ONLY  baton passes peaking above --baton-floor with no counted lap within 25 s
               (a pass the lap threshold dropped, or a baton lying near the line).
   LONG LAPS   counted laps longer than --long-factor x the team median.
@@ -33,7 +35,9 @@ for (const t of race.teams) {
   if (only != null && t.number !== only) continue
   const lapTimes = t.counted.filter(l => !args['baton-only'] || l.source === 'baton').map(l => l.at)
   const bc = t.baton ? clusters((byEpc.get(t.baton) || []).filter(r => r.at > race.run.gun + 40000)) : []
-  for (const s of missedLapSuspects({ lapTimes, strong: strongTimes(t, byEpc, strong), batonClusters: bc, lapThreshold: race.run.lap_rssi_cdbm ?? -9000, gun: race.run.gun })) {
+  for (const s of missedLapSuspects({ lapTimes, strong: strongTimes(t, byEpc, strong), batonClusters: bc, lapThreshold: race.run.lap_rssi_cdbm ?? -9000, gun: race.run.gun,
+    // While the race runs, a handover after the last counted lap counts only once that lap is overdue.
+    now: race.run.status === 'active' ? Date.now() : null })) {
     sus.push({ team: t.label, at: clock(s.at), at_line: s.members.map(id => who(race, id)).join(' + '), baton: s.batonPeak == null ? 'silent' : `${s.batonPeak} @ ${clock(s.batonPeakAt)}`,
       after_prev_s: Math.round(s.sincePrev / 1000), before_next_s: s.untilNext == null ? '—' : Math.round(s.untilNext / 1000), median_s: Math.round(s.median / 1000) })
   }

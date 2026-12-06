@@ -57,12 +57,18 @@ async function poll() {
     const susp = missedLapSuspects({
       lapTimes: t.counted.map(l => l.at),
       strong: strongTimes(t, byEpc, strong),
-      batonClusters: t.baton ? clusters(byEpc.get(t.baton) || []) : [],
+      // The baton lying at the line before the gun and carried off at it is no lap (as missed-laps.js).
+      batonClusters: t.baton ? clusters((byEpc.get(t.baton) || []).filter(r => r.at > race.run.gun + 40000)) : [],
       lapThreshold: race.run.lap_rssi_cdbm ?? -9000,
       gun: race.run.gun,
+      now,   // live: with no lap after it, a handover is a suspect only once the current lap is overdue
     })
     for (const s of susp) {
-      issues.push({ key: `${t.id}|missed|${Math.round(s.at / 10000)}`, team: t.label, at: s.at, missed: true,
+      // One key per gap between counted laps, so a suspect whose moment shifts between polls is
+      // reported once: the team and the counted lap before it (or the gun).
+      const prevAt = s.at - s.sincePrev
+      const prevLap = t.counted.find(l => l.at === prevAt)
+      issues.push({ key: `${t.id}|missed|${prevLap ? prevLap.id : 'gun'}`, team: t.label, at: s.at, missed: true,
         what: `MISSED LAP? ${s.members.map(id => who(race, id)).join(' + ')} strongly at the line, baton ${s.batonPeak == null ? 'silent' : `${s.batonPeak} at ${clock(s.batonPeakAt)}`}, ${Math.round(s.sincePrev / 1000)} s after the previous lap, median ${Math.round(s.median / 1000)} s` })
     }
   }

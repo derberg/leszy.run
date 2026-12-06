@@ -4,7 +4,7 @@
 // the backend stores no reads (gate_events are written only during an active race).
 import { spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
-import { parseArgs, uuid, num, connection, query, table, SSH_OPTS } from './lib/host.js'
+import { parseArgs, uuid, num, connection, query, table, shellQuote, SSH_OPTS } from './lib/host.js'
 import { clock, teamNumbers } from './lib/relay.js'
 
 const usage = `Usage: node near-antenna.js --event <event id> [--seconds 20] [--topic '#'] [--save reads.jsonl]
@@ -29,7 +29,7 @@ const name = new Map()
 for (const p of people) if (p.rfid_epc) name.set(p.rfid_epc, `#${p.bib_number} ${p.last_name}${p.team_id ? ` (team ${numbers.get(p.team_id) ?? '?'})` : ''}`)
 for (const b of batons) name.set(b.epc, `BATON ${numbers.get(b.team_id) ?? '?'}`)
 
-const sub = ['mosquitto_sub', '-h', 'localhost', '-t', `'${topic}'`, '-W', String(seconds)]
+const sub = ['mosquitto_sub', '-h', 'localhost', '-t', shellQuote(topic), '-W', String(seconds)]
 const child = args.ssh
   ? spawn('ssh', [...SSH_OPTS, args.ssh, sub.join(' ')])
   : spawn('mosquitto_sub', ['-h', 'localhost', '-t', topic, '-W', String(seconds)])

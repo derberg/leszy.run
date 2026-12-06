@@ -142,7 +142,11 @@ export function auditTeam({ gun, laps, hand, strong, edgeMs = 8000, quietAfterMs
  * Moments that look like a lap the baton missed (the operator rule of 2026-12-06): two or more
  * members strongly at the line within a few seconds of each other (a handover), no counted lap
  * of the team near it, the baton weak or silent there, and the time fits: at least minGapShare
- * of the team's median lap since the previous counted lap and before the next one.
+ * of the team's median lap since the previous counted lap and before the next one, and the lap
+ * that holds it is long: with a next lap, next − previous > longFactor × median; with no next lap
+ * yet (live race, `now` given), only once the current lap is overdue, now − previous > longFactor
+ * × median, because two members at the line with the baton out on course is the ordinary waiting
+ * changeover. With no next lap and no `now` (after the race) the moment is flagged as before.
  * @param {object} p
  * @param {number[]} p.lapTimes counted laps of the team, sorted
  * @param {Map<string, number[]>} p.strong member id → sorted strong read times
@@ -152,8 +156,10 @@ export function auditTeam({ gun, laps, hand, strong, edgeMs = 8000, quietAfterMs
  * @param {number} [p.togetherMs] how close two members' reads must be to count as together
  * @param {number} [p.nearLapMs] a counted lap this close means the handover was counted
  * @param {number} [p.minGapShare] share of the team median that must separate it from both laps
+ * @param {number} [p.now] live race only: the current time (latest read or wall clock)
+ * @param {number} [p.longFactor] how many team medians make the holding lap long (or overdue)
  */
-export function missedLapSuspects({ lapTimes, strong, batonClusters, lapThreshold, gun, togetherMs = 6000, nearLapMs = 25000, minGapShare = 0.6 }) {
+export function missedLapSuspects({ lapTimes, strong, batonClusters, lapThreshold, gun, togetherMs = 6000, nearLapMs = 25000, minGapShare = 0.6, now = null, longFactor = 1.6 }) {
   const gaps = lapTimes.map((t, i) => t - (i ? lapTimes[i - 1] : gun))
   const med = median(gaps)
   if (!med) return []
@@ -175,8 +181,10 @@ export function missedLapSuspects({ lapTimes, strong, batonClusters, lapThreshol
       const batonPeak = best ? best.peak : null
       const weak = batonPeak == null || batonPeak < lapThreshold
       const fits = at - prev >= minGapShare * med && (next == null || next - at >= minGapShare * med)
-      const longLap = next != null && next - prev > 1.6 * med
-      if (weak && fits && (longLap || next == null) && !out.some(o => Math.abs(o.at - at) < nearLapMs)) {
+      const longLap = next != null
+        ? next - prev > longFactor * med
+        : now == null || now - prev > longFactor * med
+      if (weak && fits && longLap && !out.some(o => Math.abs(o.at - at) < nearLapMs)) {
         out.push({ at, members: [...who], batonPeak, batonPeakAt: best ? best.peakAt ?? best.start : null, sincePrev: at - prev, untilNext: next == null ? null : next - at, median: med })
       }
     }
