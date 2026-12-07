@@ -12,7 +12,12 @@ async function send(method, path, body, isFile = false) {
   const res = await fetch(`${BASE}/api${path}`, opts)
   if (res.status === 204) return null
   const json = await res.json()
-  if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
+  if (!res.ok) {
+    const err = new Error(json.error || `HTTP ${res.status}`)
+    err.status = res.status
+    if (json.code) err.code = json.code
+    throw err
+  }
   return json
 }
 
@@ -51,6 +56,9 @@ export const api = {
     list: (eventId) => request('GET', `/events/${eventId}/participants`),
     teamNames: (eventId) => request('GET', `/events/${eventId}/team-names`),
     teamCaptains: (eventId) => request('GET', `/events/${eventId}/team-captains`),
+    // { data: { [participantId]: { role } }, online }: the whole answer, online included.
+    consentPending: (eventId) => send('GET', `/events/${eventId}/consent-pending`),
+    consentOffice: (id) => request('POST', `/participants/${id}/consent-office`),
     setHostTeamName: (eventId, teamId, name) => request('PUT', `/events/${eventId}/host-teams/${teamId}`, { name }),
     create: (eventId, body) => request('POST', `/events/${eventId}/participants`, body),
     update: (id, body) => request('PATCH', `/participants/${id}`, body),

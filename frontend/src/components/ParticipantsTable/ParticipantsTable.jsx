@@ -13,6 +13,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescripti
 import RfidAssignDialog from './RfidAssignDialog.jsx'
 import { takenTags } from '../../lib/batons.js'
 import { tagHolders, nextByBib } from '../../lib/rfidAssign.js'
+import { useConsentPending, useConsentGate } from '../Checkin/ConsentCheckinDialog.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Trash2, Wifi, UserCheck, UserX, Plus, X, MessageSquare, Send, Check, RotateCcw, Ban, Users, Pencil, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { Tooltip } from '../ui/tooltip.jsx'
@@ -37,6 +38,10 @@ export default function ParticipantsTable({ eventId, categories }) {
     queryKey: ['participants', eventId],
     queryFn: () => api.participants.list(eventId),
   })
+
+  // Consent state lives in Supabase only; asked for an event with online registrations.
+  const consent = useConsentPending(eventId, participants.some(p => p.registrationId))
+  const { gate: consentGate, dialog: consentDialog } = useConsentGate(eventId, consent)
 
   // Only an event with team members asks for team names (a registration team's read from
   // Supabase and never stored; a host team's from host_teams).
@@ -173,7 +178,8 @@ export default function ParticipantsTable({ eventId, categories }) {
   const provideDocs = eventDocuments.filter(d => d.type === 'provide')
   const minorProvideDocs = provideDocs.filter(d => d.requiredFor === 'all' || d.requiredFor === 'minors')
 
-  const handleCheckinClick = (p) => {
+  // A runner who has not accepted the consents is asked about first (ConsentCheckinDialog).
+  const handleCheckinClick = (p) => consentGate([p], () => {
     const needsMinorDocs = isMinor(p) && minorProvideDocs.length > 0
     if (needsMinorDocs || p.tshirtSize) {
       setMinorCheckinTarget(p)
@@ -183,7 +189,7 @@ export default function ParticipantsTable({ eventId, categories }) {
     } else {
       checkinMutation.mutate({ participantId: p.id })
     }
-  }
+  })
 
   const handleSave = useCallback((participantId, field, value) => {
     update.mutate({ id: participantId, [field]: value === '' ? null : value })
@@ -693,6 +699,8 @@ export default function ParticipantsTable({ eventId, categories }) {
       </Dialog>
 
       {/* Check-in confirmation dialog — minor docs and/or t-shirt */}
+      {consentDialog}
+
       <Dialog open={!!minorCheckinTarget} onOpenChange={o => { if (!o) { setMinorCheckinTarget(null); setMinorDocChecks({}); setTshirtConfirmed(false) } }}>
         <DialogContent>
           <DialogHeader>
