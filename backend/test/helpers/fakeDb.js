@@ -16,7 +16,9 @@
 // `checkinRows` stands in for the checkins table: [{ participantId, checkedInAt }].
 // The stub does not evaluate the WHERE clause, so it returns only rows with a
 // checkedInAt, which is the one condition the detector cares about.
-export function createFakeDb({ resultsRows = [], checkinRows = [], lapRows = [] } = {}) {
+// `lapInsertDelayMs` commits a team_laps INSERT that long after it is issued (its promise resolves
+// then), as a pooled driver can: an UPDATE issued meanwhile on another connection finds no row.
+export function createFakeDb({ resultsRows = [], checkinRows = [], lapRows = [], lapInsertDelayMs = 0 } = {}) {
   const rows = resultsRows.map((r) => ({ ...r }))
   const checkins = checkinRows.filter((c) => c.checkedInAt)
   const inserts = { gate_crossings: [], gate_events: [], results: [] }
@@ -77,6 +79,12 @@ export function createFakeDb({ resultsRows = [], checkinRows = [], lapRows = [] 
         values: (vals) => {
           const list = Array.isArray(vals) ? vals : [vals]
           if (!inserts[name]) inserts[name] = []
+          if (name === 'team_laps' && lapInsertDelayMs > 0) {
+            const made = [{ id: list[0]?.id }]
+            const p = new Promise((resolve) => setTimeout(() => { inserts[name].push(...list); resolve(made) }, lapInsertDelayMs))
+            p.returning = () => p
+            return p
+          }
           inserts[name].push(...list)
           if (name === 'results') list.forEach((v) => upsertResult(v))
           const made = [{ id: `${name}-${inserts[name].length}` }]

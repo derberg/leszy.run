@@ -975,11 +975,14 @@ export class CrossingDetector {
       fr.lastCredited.set(teamId, runner)
       fr.lastRunner.set(teamId, runner)
       fr.handover.set(teamId, { firstReadMs: pass.firstReadMs, departMs: null, atMs: pass.peakTime.getTime() })
-      if (runner === null && tied.length > 1) fr.tiedLap.set(teamId, { id, tied })
-      else fr.tiedLap.delete(teamId)
       const counted = fr.presence.get(pass.epc)
       if (counted) counted.decides = true
-      return this.#recordLap({ id, raceRunId, teamId, lapNumber: team.laps, participantId: runner, closedAt: pass.peakTime, lapMs, peakRssi: pass.peakRssi, source: 'baton' })
+      const written = this.#recordLap({ id, raceRunId, teamId, lapNumber: team.laps, participantId: runner, closedAt: pass.peakTime, lapMs, peakRssi: pass.peakRssi, source: 'baton' })
+      // The tie fix waits for this INSERT: on a pooled driver its UPDATE could otherwise run
+      // first, on another connection, and match no row.
+      if (runner === null && tied.length > 1) fr.tiedLap.set(teamId, { id, tied, written })
+      else fr.tiedLap.delete(teamId)
+      return written
     }
 
     let pass = this.inRange.get(key)
@@ -1044,10 +1047,16 @@ export class CrossingDetector {
     const runner = narrowTie(tie.tied, nextRunner)
     if (runner === null) return
     fr.tiedLap.delete(teamId)
-    if (fr.handover.get(teamId) && fr.lastRunner.get(teamId) === null) fr.lastRunner.set(teamId, runner)
-    this.db.update(teamLaps).set({ participantId: runner })
-      .where(and(eq(teamLaps.id, tie.id), isNull(teamLaps.participantId), isNull(teamLaps.reviewedAt), isNull(teamLaps.deletedAt)))
-      .then(() => {
+    const handover = fr.handover.get(teamId)
+    Promise.resolve(tie.written)
+      .then(() => this.db.update(teamLaps).set({ participantId: runner })
+        .where(and(eq(teamLaps.id, tie.id), isNull(teamLaps.participantId), isNull(teamLaps.reviewedAt), isNull(teamLaps.deletedAt)))
+        .returning({ id: teamLaps.id }))
+      .then((changed) => {
+        // An operator assigned or reviewed it meanwhile, or the INSERT failed: nothing changed.
+        if (!changed?.length) return
+        // Still the team's last lap (no lap, candidate or correction since): its runner is known now.
+        if (handover && fr.handover.get(teamId) === handover && fr.lastRunner.get(teamId) === null) fr.lastRunner.set(teamId, runner)
         this.broadcast('team:lap', { id: tie.id, raceRunId, teamId, participantId: runner, corrected: true })
         console.log(`[Detector] Lap ${tie.id} of team ${teamId} in race ${raceRunId}: runner ${runner} (after the next handover)`)
       })

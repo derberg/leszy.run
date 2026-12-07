@@ -192,8 +192,8 @@ at the line. Teammates loitering a few metres off read weaker or flicker around 
    (in from the course): they **met at the line**. That meeting is a **candidate**
    (`team_laps.status = 'candidate'`, timed at the meeting, its runner by the attribution rule
    above) when no counted lap of the team (a baton lap, a lap added by hand, an approved
-   candidate) is within 30 s of it, and at least 0.6 of the team's median lap (before its first
-   lap: `min_finish_seconds`) has passed since its last counted lap or candidate. It is decided
+   candidate) is within 30 s of it, and at least the larger of `min_finish_seconds` and 0.6 of the
+   team's median lap (before its first lap: `min_finish_seconds`) has passed since its last counted lap or candidate. It is decided
    31 s after the meeting, or, when a baton pass of the team is still open then, when that pass
    closes; at race stop for a meeting not decided yet. One meeting per 30 s per team. The next
    lap is attributed from the meeting, as if it were a handover. **A candidate never counts** —

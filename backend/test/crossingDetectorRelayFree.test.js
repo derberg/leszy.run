@@ -74,14 +74,18 @@ test('a baton pass stays open while the baton is heard: a peak long after the fi
   // A slow approach. Gone window 0.3 s (above the 200 ms read dedup). The baton is heard weakly for
   // 0.7 s, past the 0.45 s attribution window and far past the finish pass's 40 ms quiet time,
   // then strongly, then it leaves.
+  // Mock timers (setTimeout and Date): on a loaded CI runner real 100 ms gaps stretched past the
+  // 0.3 s gone window and closed the pass before the peak (#570, #571).
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const step = async (ms) => { t.mock.timers.tick(ms); for (let i = 0; i < 5; i++) await Promise.resolve() }
   const { detector, db } = await makeRace(t, { cfg: config({ teamLapCount: null, goneWindowSeconds: 0.3 }) })
   detector.processEvent(read('E1', -7000))
-  for (let i = 0; i < 7; i++) { detector.processEvent(read('B', -7700)); await wait(100) }
+  for (let i = 0; i < 7; i++) { detector.processEvent(read('B', -7700)); await step(100) }
   const peak = read('B', -4700)
   detector.processEvent(peak)
-  await wait(100)
+  await step(100)
   detector.processEvent(read('B', -6000))
-  await wait(300 + 100)
+  await step(300 + 100)
   assert.deepEqual(laps(db).map(l => [l.participantId, l.peakRssiCdbm, l.closedAt.getTime()]),
     [['p1', -4700, new Date(peak.receivedAt).getTime()]])
 })

@@ -35,8 +35,8 @@ const TEAM = [
   { id: 'p2', rfidEpc: 'E2', teamId: 'T' },
 ]
 
-async function makeRace(t, { cfg = config(), lapRows = [], gunAgoMs = 60_000, participants = TEAM, windows = {} } = {}) {
-  const db = createFakeDb({ lapRows })
+async function makeRace(t, { cfg = config(), lapRows = [], gunAgoMs = 60_000, participants = TEAM, windows = {}, lapInsertDelayMs = 0 } = {}) {
+  const db = createFakeDb({ lapRows, lapInsertDelayMs })
   const broadcast = createFakeBroadcast()
   const detector = new CrossingDetector({
     db, broadcast, finishQuietMs: QUIET, finishMaxPassMs: 4 * QUIET, lapArrivalSilenceMs: ARRIVAL, batonWindows: { ...WINDOWS, ...windows },
@@ -466,13 +466,31 @@ test('a lap that closed tied gets its runner when the next handover shows who le
   assert.deepEqual(fix.map(s => [s.payload.id, s.payload.participantId]), [[counted(db)[0].id, 'p1']])
 })
 
+test('a tied lap whose INSERT commits after the next handover still gets its runner', async (t) => {
+  // The pooled driver can run the tie fix's UPDATE before the lap's own INSERT commits; the fix
+  // must wait for it, or it matches no row while the log and the broadcast say it was corrected.
+  const { detector, db, broadcast } = await makeRace(t, {
+    cfg: config({ minFinishSeconds: 1, goneWindowSeconds: 0.3 }), windows: { departureWindowMs: 250 }, lapInsertDelayMs: 1500,
+  })
+  await hold(detector, ['E1', 'E2', 'B1'], 300)
+  await hold(detector, ['E2', 'B1'], 700)
+  await wait(600)                                          // the baton has left: the fix is issued
+  assert.equal(counted(db).length, 0, 'the INSERT has not committed yet')
+  assert.equal(broadcast.sent.filter(s => s.payload.corrected).length, 0, 'nothing claimed before it lands')
+  await wait(1200)
+  assert.deepEqual(counted(db).map(l => l.participantId), ['p1'])
+  const fix = broadcast.sent.filter(s => s.event === 'team:lap' && s.payload.corrected)
+  assert.deepEqual(fix.map(s => [s.payload.id, s.payload.participantId]), [[counted(db)[0].id, 'p1']])
+})
+
 test('a tied lap the operator has already assigned is left alone', async (t) => {
-  const { detector, db } = await makeRace(t, { cfg: config({ minFinishSeconds: 1 }) })
+  const { detector, db, broadcast } = await makeRace(t, { cfg: config({ minFinishSeconds: 1 }) })
   await hold(detector, ['E1', 'E2', 'B1'], 300)
   await wait(CLOSE)
   counted(db)[0].participantId = 'p2'                      // the operator picked p2 meanwhile
   await wait(500)
   assert.deepEqual(counted(db).map(l => l.participantId), ['p2'])
+  assert.equal(broadcast.sent.filter(s => s.payload.corrected).length, 0, 'no row changed: no correction broadcast')
 })
 
 test('after Stop the race\'s reads are still written to gate_events for the audit window, and count nowhere', async (t) => {
