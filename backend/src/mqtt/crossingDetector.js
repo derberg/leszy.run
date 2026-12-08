@@ -1,9 +1,13 @@
-import { eq, and, isNotNull, sql, inArray } from 'drizzle-orm'
+import { randomUUID } from 'node:crypto'
+import { eq, and, isNull, isNotNull, sql, inArray } from 'drizzle-orm'
 import { checkins, gateCrossings, gateEvents, results, teamLaps } from '../db/schema.js'
 import { recalcPositions } from '../lib/positions.js'
 import {
-  BURST_GAP_MS, ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, ATTRIBUTION_TIE_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS,
-  CANDIDATE_WINDOW_MS, DEPARTURE_WINDOW_MS, noteRead, rememberBurst, attributeLap, departingCarrier, isCandidate, batonTeamMap,
+  ATTRIBUTION_BEFORE_MS, ATTRIBUTION_AFTER_MS, BATON_GONE_MIN_MS, BATON_PASS_MAX_MS, DEPARTURE_WINDOW_MS,
+  STRONG_READ_CDBM, STRONG_SEGMENT_GAP_MS, DEPARTURE_BEFORE_MS, DEPARTURE_AFTER_MS, LAP_QUIET_AFTER_MS, LAP_QUIET_BEFORE_MS,
+  MEETING_WINDOW_MS, MEETING_CLOSE_CDBM, MISSED_LAP_WINDOW_MS,
+  BURST_GAP_MS, ATTRIBUTION_TIE_MS, noteRead, rememberBurst, attributeLap,
+  FRESH_WITHIN_MS, noteStrongRead, lastStrongMs, arrivedFresh, lapRunner, narrowTie, isMissedLap, departingCarrier, batonTeamMap,
 } from './batonRelay.js'
 
 /**
@@ -143,10 +147,15 @@ const FINISH_MAX_PASS_MS = 6000
 // waiting at the gate is read continuously and so never does. Per event: `lap_arrival_silence_seconds`; this is the
 // fallback for a config without it. It was a fixed 60 s, which a 400 m loop beats.
 const LAP_ARRIVAL_SILENCE_MS = 15_000
+// After Stop, a race's reads keep landing in gate_events this long, counted nowhere: on 2026-12-06
+// a baton arrived about 1 s after Stop and nothing showed whether it had.
+const POST_STOP_AUDIT_MS = 120_000
+// A lap whose quiet stretch (#lapRunner) is shorter than this is attributed by the bursts.
+const SHORT_LAP_QUIET_MS = 10_000
 
 
 export class CrossingDetector {
-  constructor({ db, broadcast, finishQuietMs = FINISH_QUIET_MS, finishMaxPassMs = FINISH_MAX_PASS_MS, lapArrivalSilenceMs = LAP_ARRIVAL_SILENCE_MS, batonWindows = {} }) {
+  constructor({ db, broadcast, finishQuietMs = FINISH_QUIET_MS, finishMaxPassMs = FINISH_MAX_PASS_MS, lapArrivalSilenceMs = LAP_ARRIVAL_SILENCE_MS, batonWindows = {}, postStopAuditMs = POST_STOP_AUDIT_MS }) {
     this.db = db
     this.broadcast = broadcast
     this.finishQuietMs = finishQuietMs
@@ -154,16 +163,27 @@ export class CrossingDetector {
     this.lapArrivalSilenceMs = lapArrivalSilenceMs
     // Baton relay windows (batonRelay.js). Overridable only so tests can run in real time.
     this.batonWindows = {
-      burstGapMs: BURST_GAP_MS,
       attributionBeforeMs: ATTRIBUTION_BEFORE_MS,
       attributionAfterMs: ATTRIBUTION_AFTER_MS,
-      attributionTieMs: ATTRIBUTION_TIE_MS,
       batonGoneMinMs: BATON_GONE_MIN_MS,
       batonPassMaxMs: BATON_PASS_MAX_MS,
       departureWindowMs: DEPARTURE_WINDOW_MS,
-      candidateWindowMs: CANDIDATE_WINDOW_MS,
+      departureBeforeMs: DEPARTURE_BEFORE_MS,
+      departureAfterMs: DEPARTURE_AFTER_MS,
+      lapQuietAfterMs: LAP_QUIET_AFTER_MS,
+      lapQuietBeforeMs: LAP_QUIET_BEFORE_MS,
+      shortLapQuietMs: SHORT_LAP_QUIET_MS,
+      meetingWindowMs: MEETING_WINDOW_MS,
+      strongSegmentGapMs: STRONG_SEGMENT_GAP_MS,
+      burstGapMs: BURST_GAP_MS,
+      attributionTieMs: ATTRIBUTION_TIE_MS,
+      freshWithinMs: FRESH_WITHIN_MS,
+      missedLapWindowMs: MISSED_LAP_WINDOW_MS,
       ...batonWindows,
     }
+    // How long after the operator presses Stop the race's reads are still written to gate_events
+    // (nothing is counted from them). Overridable only so tests can run in real time.
+    this.postStopAuditMs = postStopAuditMs
 
     // Map<raceRunId, { config, epcToParticipant, startedParticipants, finishedParticipants }>
     this.activeRaces = new Map()
@@ -178,9 +198,15 @@ export class CrossingDetector {
 
     // Map<raceRunId, timerId> — gun-time backfill timers, cleared on stopRace
     this.backfillTimers = new Map()
+
+    // Map<raceRunId, { until, epcs, rssiThreshold }>: races stopped less than postStopAuditMs ago,
+    // whose tags' reads are still written to gate_events.
+    this.stoppedRaces = new Map()
   }
 
   async startRace(raceRun, eventConfig, participantList) {
+    clearTimeout(this.stoppedRaces.get(raceRun.id)?.timer)
+    this.stoppedRaces.delete(raceRun.id)
     const epcMap = new Map()
     for (const p of participantList) {
       if (p.rfidEpc) epcMap.set(p.rfidEpc, p.id)
@@ -262,20 +288,42 @@ export class CrossingDetector {
         if (!freeRelay.membersOf.has(teamId)) freeRelay.membersOf.set(teamId, [])
         freeRelay.membersOf.get(teamId).push(pid)
       }
+      // participantId -> strong-read segments (noteStrongRead): who was AT the line, and when.
+      freeRelay.strong = new Map()
+      // participantId -> { lastSeen }: the member's last read of any strength the lap logic sees.
+      freeRelay.lastHeard = new Map()
+      // participantId -> current burst, and recent bursts (noteRead, rememberBurst): the fallback
+      // attribution of a lap too short for the strong-read rule (#lapRunner).
       freeRelay.bursts = new Map()
-      // participantId -> recent bursts, for attribution (rememberBurst).
       freeRelay.burstHistory = new Map()
-      // teamId -> bursts whose candidate decision waits for the team's open baton pass to close.
-      freeRelay.deferredBursts = new Map()
-      // burst -> { timer, participantId, teamId }: the timer that decides that burst once it ends.
-      // Keyed by burst, so a runner's new burst never cancels the decision of the previous one.
-      freeRelay.candidateTimers = new Map()
+      // participantId -> [[atMs, rssi], ...] of the strong reads within the meeting window.
+      freeRelay.recentStrong = new Map()
+      // teamId -> the handover the team's current lap started from: the first read of the baton
+      // pass that counted the last lap (the gun at first) and when the baton then left the
+      // antenna (null until it has). At the gun the whole field stands at the line and many chips
+      // go unread, so who was heard there is no condition.
+      freeRelay.handover = new Map()
+      for (const teamId of freeRelay.teams.keys()) freeRelay.handover.set(teamId, { firstReadMs: gunStartTime.getTime(), departMs: null, atMs: gunStartTime.getTime(), atGun: true })
+      // teamId -> the runner of the team's last counted lap (null: not known).
+      freeRelay.lastRunner = new Map()
+      // teamId -> { id, tied } of the team's last baton lap when it closed tied: it gets its runner
+      // once the next handover shows who of the tied members left with the baton.
+      freeRelay.tiedLap = new Map()
+      // teamId -> callbacks waiting for the team's open baton pass to close.
+      freeRelay.deferred = new Map()
+      // teamId -> { atMs, rssi, timer }: two members met at the line, decided once the window
+      // after it has passed (possibly a missed lap); and when the team's last episode or candidate was.
+      freeRelay.meeting = new Map()
+      freeRelay.lastMeetingMs = new Map()
+      freeRelay.lastCandidateMs = new Map()
       // epc -> { lastMs, timer }: a baton heard at the antenna; the timer fires once it has left.
       freeRelay.presence = new Map()
       // teamId -> the member who left with the team's baton (null: not known), and the runner
       // credited with the team's last baton lap, who is left out of the next departure.
       freeRelay.expectedCarrier = new Map()
       freeRelay.lastCredited = new Map()
+      // After a restart, attribution starts from the last recorded lap.
+      followLaps(freeRelay, laps)
       const withBaton = new Set(freeRelay.batonTeamOf.values())
       const without = [...freeRelay.teams.keys()].filter(id => !withBaton.has(id))
       console.log(`[Detector] Baton relay race ${raceRun.id}: ${withBaton.size} team(s) with a baton${without.length ? `, without: ${without.join(', ')} (candidates only)` : ''}`)
@@ -333,17 +381,16 @@ export class CrossingDetector {
         this.inRange.delete(key)
       }
     }
-    // Baton relay: runner bursts not decided yet are decided now, after the open baton passes
-    // above closed. A stopped race gets no more baton laps, so the window after a burst holds
-    // nothing that is not already known.
-    const timers = race?.freeRelay?.candidateTimers
-    if (timers) {
-      for (const [burst, { timer, participantId, teamId }] of timers) {
-        clearTimeout(timer)
-        const write = this.#decideBurst({ raceRunId, race, participantId, teamId, burst })
+    // Baton relay: meetings at the line not decided yet are decided now, after the open baton
+    // passes above closed. A stopped race gets no more baton laps, so the window after a meeting
+    // holds nothing that is not already known.
+    const meetings = race?.freeRelay?.meeting
+    if (meetings) {
+      for (const [teamId, m] of [...meetings]) {
+        clearTimeout(m.timer)
+        const write = this.#decideMeeting({ raceRunId, race, teamId })
         if (write) pendingConfirms.push(write)
       }
-      timers.clear()
     }
     for (const p of race?.freeRelay?.presence?.values() ?? []) clearTimeout(p.timer)
     if (pendingConfirms.length) {
@@ -351,6 +398,14 @@ export class CrossingDetector {
       console.log(`[Detector] Flushed ${pendingConfirms.length} pending crossing(s) on race stop`)
     }
     this.activeRaces.delete(raceRunId)
+    // Reads that come in just after Stop (a baton a second late) are still written to gate_events
+    // for postStopAuditMs, so they can be checked afterwards. Nothing counts them.
+    if (race && this.postStopAuditMs > 0) {
+      const epcs = new Set([...race.epcToParticipant.keys(), ...(race.freeRelay?.batonTeamOf?.keys() ?? [])])
+      const timer = setTimeout(() => this.stoppedRaces.delete(raceRunId), this.postStopAuditMs)
+      timer.unref?.()
+      this.stoppedRaces.set(raceRunId, { until: Date.now() + this.postStopAuditMs, epcs, rssiThreshold: race.config.rssiThreshold ?? DEFAULT_RSSI_THRESHOLD, timer })
+    }
     const backfillTimer = this.backfillTimers.get(raceRunId)
     if (backfillTimer) {
       clearTimeout(backfillTimer)
@@ -440,6 +495,11 @@ export class CrossingDetector {
       topic: event.topic,
       receivedAt: event.receivedAt,
     })
+
+    for (const [raceRunId, stopped] of this.stoppedRaces) {
+      if (now >= stopped.until) { this.stoppedRaces.delete(raceRunId); continue }
+      if (stopped.epcs.has(event.epc) && event.rssiCdbm >= stopped.rssiThreshold) this.#persistGateEvent(raceRunId, event)
+    }
 
     for (const [raceRunId, race] of this.activeRaces) {
       const participantId = race.epcToParticipant.get(event.epc)
@@ -823,11 +883,12 @@ export class CrossingDetector {
   // baton comes in after the event's arrival silence (from the course, not lying at the gate). It
   // closes when the baton has been silent for the event's gone window (it has left the antenna's
   // range, like a start pass; at least batonGoneMinMs), never later than batonPassMaxMs after its
-  // first read, and never before attributionAfterMs after its first read (the attribution window
+  // first read, and never before attributionAfterMs after its first read (the arrival window
   // must be complete). The lap is timed at the pass's strongest read; min lap, time limit and lap
-  // count are decided on that time. It is credited to the member with a from-the-course burst that
-  // started in the attribution window around the pass's first read (attributeLap), or to nobody.
-  // Runner bursts whose candidate decision came due while the pass was open are decided when it
+  // count are decided on that time. Its runner is the member strongly heard when the baton left
+  // the previous handover and at this one, and not during the lap (lapRunner), preferring the
+  // member who left with the baton; a tie gets its runner once the next handover shows who left.
+  // Meetings at the line whose decision came due while the pass was open are decided when it
   // closes, against the lap it made.
   //
   // It used to close like a finish pass, 2 s after its last new peak: on 2026-11-22 a baton
@@ -840,14 +901,15 @@ export class CrossingDetector {
     const prevSeen = fr.lastSeen.get(event.epc)
     fr.lastSeen.set(event.epc, at.getTime())
     if (team.done) return
-    const { attributionBeforeMs, attributionAfterMs, attributionTieMs, batonGoneMinMs, batonPassMaxMs, departureWindowMs } = this.batonWindows
+    const { attributionBeforeMs, attributionAfterMs, batonGoneMinMs, batonPassMaxMs, departureWindowMs } = this.batonWindows
     const goneWindowMs = Math.max((race.config.goneWindowSeconds ?? 3) * 1000, batonGoneMinMs)
 
     // Who leaves with the baton: once it has been unheard for the gone window (and its open pass,
-    // if any, has closed), the member whose reads stopped with it. That member is expected to
-    // bring it back (attributeLap's `expected`). At the gun this is the runner who starts. Only a
-    // presence that began at the gun or counted a lap decides it: a baton heard for a moment out
-    // on the course, or back too soon to count, leaves with nobody new.
+    // if any, has closed), the member whose last strong read came with the baton's last read.
+    // That member is expected to bring it back (lapRunner's `expected`), and a lap that closed
+    // tied gets the other tied member as its runner (narrowTie). At the gun this is the runner who
+    // starts. Only a presence that began at the gun or counted a lap decides it: a baton heard for
+    // a moment out on the course, or back too soon to count, leaves with nobody new.
     const presence = fr.presence.get(event.epc)
       ?? { lastMs: 0, timer: null, decides: prevSeen === fr.gunStartTime.getTime() && at.getTime() - prevSeen < goneWindowMs }
     presence.lastMs = at.getTime()
@@ -862,11 +924,18 @@ export class CrossingDetector {
       if (open) open.closeLap()
       fr.presence.delete(event.epc)
       if (!presence.decides) return
-      const carrier = departingCarrier(fr.bursts, fr.membersOf.get(teamId) ?? [], presence.lastMs, {
-        arrivedId: fr.lastCredited.get(teamId) ?? null, windowMs: departureWindowMs,
-      })
+      const handover = fr.handover.get(teamId)
+      if (handover && handover.departMs === null) handover.departMs = presence.lastMs
+      const members = fr.membersOf.get(teamId) ?? []
+      const lastStrong = new Map(members.map(id => [id, { lastSeen: lastStrongMs(fr.strong, id) ?? -Infinity }]))
+      const opts = { arrivedId: fr.lastCredited.get(teamId) ?? null, windowMs: departureWindowMs }
+      // A runner leaving with the baton fades out of the strong reads first; on a short loop
+      // (2026-11-27) nobody's last strong read came with the baton's, and their last read did.
+      const carrier = departingCarrier(lastStrong, members, presence.lastMs, opts)
+        ?? departingCarrier(fr.lastHeard, members, presence.lastMs, opts)
       fr.lastCredited.delete(teamId)
       fr.expectedCarrier.set(teamId, carrier)
+      this.#resolveTie(raceRunId, race, teamId, carrier)
     }
     presence.timer = setTimeout(left, goneWindowMs)
     fr.presence.set(event.epc, presence)
@@ -877,11 +946,10 @@ export class CrossingDetector {
       clearTimeout(pass.goneTimer)
       this.inRange.delete(key)
       const lap = closeLap(pass)
-      const deferred = this.#hasOpenBatonPass(raceRunId, teamId) ? [] : (fr.deferredBursts.get(teamId) ?? [])
+      const deferred = this.#hasOpenBatonPass(raceRunId, teamId) ? [] : (fr.deferred.get(teamId) ?? [])
       if (!deferred.length) return lap
-      fr.deferredBursts.delete(teamId)
-      const writes = deferred.map(({ participantId, burst }) => this.#decideBurst({ raceRunId, race, participantId, teamId, burst }))
-      return Promise.all([lap, ...writes])
+      fr.deferred.delete(teamId)
+      return Promise.all([lap, ...deferred.map(fn => fn())])
     }
 
     const closeLap = (pass) => {
@@ -898,13 +966,23 @@ export class CrossingDetector {
       team.lastBoundary = pass.peakTime
       if (team.laps >= team.target) team.done = true
       team.lapTimes.push(pass.peakTime.getTime())
-      const participantId = attributeLap(fr.burstHistory, fr.membersOf.get(teamId) ?? [], pass.firstReadMs, {
-        beforeMs: attributionBeforeMs, afterMs: attributionAfterMs, tieMs: attributionTieMs, expected: fr.expectedCarrier.get(teamId) ?? null,
-      })
-      fr.lastCredited.set(teamId, participantId)
+      const { runner, tied } = this.#lapRunner(fr, teamId, {
+        fromMs: pass.firstReadMs - attributionBeforeMs, toMs: Math.max(Date.now(), pass.firstReadMs + attributionAfterMs),
+      }, pass.firstReadMs)
+      // The tied previous lap: its runner is not the one who ran this lap.
+      this.#resolveTie(raceRunId, race, teamId, runner)
+      const id = randomUUID()
+      fr.lastCredited.set(teamId, runner)
+      fr.lastRunner.set(teamId, runner)
+      fr.handover.set(teamId, { firstReadMs: pass.firstReadMs, departMs: null, atMs: pass.peakTime.getTime() })
       const counted = fr.presence.get(pass.epc)
       if (counted) counted.decides = true
-      return this.#recordLap({ raceRunId, teamId, lapNumber: team.laps, participantId, closedAt: pass.peakTime, lapMs, peakRssi: pass.peakRssi, source: 'baton' })
+      const written = this.#recordLap({ id, raceRunId, teamId, lapNumber: team.laps, participantId: runner, closedAt: pass.peakTime, lapMs, peakRssi: pass.peakRssi, source: 'baton' })
+      // The tie fix waits for this INSERT: on a pooled driver its UPDATE could otherwise run
+      // first, on another connection, and match no row.
+      if (runner === null && tied.length > 1) fr.tiedLap.set(teamId, { id, tied, written })
+      else fr.tiedLap.delete(teamId)
+      return written
     }
 
     let pass = this.inRange.get(key)
@@ -933,27 +1011,94 @@ export class CrossingDetector {
     pass.goneTimer = setTimeout(close, Math.max(0, pass.dueAt - now))
   }
 
-  // Baton relay: a runner's read never closes a lap. It extends the runner's burst (used to
-  // attribute baton laps). A burst that came from the course is decided once it has ended: every
-  // read of that burst re-arms its timer for the burst gap plus the candidate window, and when it
-  // fires with no baton lap of the team near the burst (isCandidate), the burst becomes a candidate
-  // lap, which counts nowhere until the operator approves it. A read that starts a new burst leaves
-  // the previous burst's timer running.
+  // The runner of the team's lap that arrived at `arrivalMs` (lapRunner): strongly heard at the
+  // handover the lap started from, strongly heard in `arrival`, not strongly heard in between.
+  #lapRunner(fr, teamId, arrival, arrivalMs) {
+    const { departureBeforeMs, departureAfterMs, lapQuietAfterMs, lapQuietBeforeMs, attributionBeforeMs, attributionAfterMs, attributionTieMs } = this.batonWindows
+    const handover = fr.handover.get(teamId)
+    const departMs = handover.departMs ?? handover.firstReadMs
+    const members = fr.membersOf.get(teamId) ?? []
+    const quiet = { fromMs: departMs + lapQuietAfterMs, toMs: arrivalMs - lapQuietBeforeMs }
+    const expected = fr.expectedCarrier.get(teamId) ?? null
+    const found = lapRunner(fr.strong, members, {
+      departure: handover.departMs === null || handover.atGun ? null : { fromMs: handover.firstReadMs - departureBeforeMs, toMs: handover.departMs + departureAfterMs },
+      arrival,
+      quiet,
+      previous: fr.lastRunner.get(teamId) ?? null,
+      expected,
+    })
+    // A lap too short to hold a quiet stretch (a loop of under half a minute: 2026-11-27) cannot
+    // tell the runner from a teammate who waited at the line. There the member whose burst from
+    // the course began closest to the baton's first read is the runner (attributeLap).
+    if (found.runner !== null || quiet.toMs - quiet.fromMs >= this.batonWindows.shortLapQuietMs) return found
+    const runner = attributeLap(fr.burstHistory, found.tied.length ? found.tied : members, arrivalMs, {
+      beforeMs: attributionBeforeMs, afterMs: attributionAfterMs, tieMs: attributionTieMs, expected,
+    })
+    return { runner, tied: found.tied }
+  }
+
+  // The team's last baton lap closed tied: `nextRunner` left with the baton after it (or ran the
+  // next lap), so the lap is the other tied member's when exactly one is left. The row is updated
+  // only while nobody has assigned or reviewed it; it syncs like any edit.
+  #resolveTie(raceRunId, race, teamId, nextRunner) {
+    const fr = race.freeRelay
+    const tie = fr.tiedLap.get(teamId)
+    if (!tie) return
+    const runner = narrowTie(tie.tied, nextRunner)
+    if (runner === null) return
+    fr.tiedLap.delete(teamId)
+    const handover = fr.handover.get(teamId)
+    Promise.resolve(tie.written)
+      .then(() => this.db.update(teamLaps).set({ participantId: runner })
+        .where(and(eq(teamLaps.id, tie.id), isNull(teamLaps.participantId), isNull(teamLaps.reviewedAt), isNull(teamLaps.deletedAt)))
+        .returning({ id: teamLaps.id }))
+      .then((changed) => {
+        // An operator assigned or reviewed it meanwhile, or the INSERT failed: nothing changed.
+        if (!changed?.length) return
+        // Still the team's last lap (no lap, candidate or correction since): its runner is known now.
+        if (handover && fr.handover.get(teamId) === handover && fr.lastRunner.get(teamId) === null) fr.lastRunner.set(teamId, runner)
+        this.broadcast('team:lap', { id: tie.id, raceRunId, teamId, participantId: runner, corrected: true })
+        console.log(`[Detector] Lap ${tie.id} of team ${teamId} in race ${raceRunId}: runner ${runner} (after the next handover)`)
+      })
+      .catch(err => console.error('[Detector] Failed to set the runner of a tied lap:', err))
+  }
+
+  // Baton relay: a runner's read never closes a lap. A strong read (STRONG_READ_CDBM) puts the
+  // runner at the line, which is what attribution reads. Two members strongly heard within the
+  // meeting window, one of them right under the antenna (MEETING_CLOSE_CDBM) and one of them just
+  // back from the course (arrivedFresh), met at the line: a handover, or a lap that came in
+  // without the baton. That meeting is decided once the missed-lap window after it has passed
+  // (#decideMeeting); while one is open, later meetings join it.
   #trackRunnerInBatonRace({ event, raceRunId, participantId, teamId, race }) {
     const fr = race.freeRelay
     const atMs = new Date(event.receivedAt).getTime()
+    fr.lastHeard.set(participantId, { lastSeen: Math.max(atMs, fr.lastHeard.get(participantId)?.lastSeen ?? -Infinity) })
     const burst = noteRead(fr.bursts, participantId, atMs, event.rssiCdbm, fr.arrivalSilenceMs, this.batonWindows.burstGapMs)
     rememberBurst(fr.burstHistory, participantId, burst, atMs)
-    clearTimeout(fr.candidateTimers.get(burst)?.timer)
-    fr.candidateTimers.delete(burst)
-    if (!burst.fromCourse || burst.candidateDone) return
-
+    if (event.rssiCdbm < STRONG_READ_CDBM) return
+    noteStrongRead(fr.strong, participantId, atMs, { gapMs: this.batonWindows.strongSegmentGapMs })
+    const { meetingWindowMs, missedLapWindowMs, freshWithinMs } = this.batonWindows
+    const recent = (fr.recentStrong.get(participantId) ?? []).filter(([t]) => t >= atMs - meetingWindowMs)
+    recent.push([atMs, event.rssiCdbm])
+    fr.recentStrong.set(participantId, recent)
+    if (fr.meeting.has(teamId)) return
+    // One meeting per window: two members standing at the line keep meeting.
+    if (atMs - (fr.lastMeetingMs.get(teamId) ?? -Infinity) <= missedLapWindowMs) return
+    const best = id => Math.max(-Infinity, ...(fr.recentStrong.get(id) ?? []).filter(([t]) => t >= atMs - meetingWindowMs).map(([, r]) => r))
+    const fresh = id => arrivedFresh(fr.strong, id, atMs, fr.arrivalSilenceMs, freshWithinMs)
+    const mine = best(participantId)
+    const met = (fr.membersOf.get(teamId) ?? []).some(id => {
+      if (id === participantId) return false
+      const theirs = best(id)
+      return theirs > -Infinity && Math.max(mine, theirs) >= MEETING_CLOSE_CDBM && (fresh(participantId) || fresh(id))
+    })
+    if (!met) return
+    fr.lastMeetingMs.set(teamId, atMs)
     const timer = setTimeout(() => {
-      if (fr.candidateTimers.get(burst)?.timer === timer) fr.candidateTimers.delete(burst)
       if (this.activeRaces.get(raceRunId) !== race) return
-      this.#decideBurst({ raceRunId, race, participantId, teamId, burst })
-    }, this.batonWindows.burstGapMs + this.batonWindows.candidateWindowMs)
-    fr.candidateTimers.set(burst, { timer, participantId, teamId })
+      this.#decideMeeting({ raceRunId, race, teamId })
+    }, missedLapWindowMs + 1000)
+    fr.meeting.set(teamId, { atMs, rssi: event.rssiCdbm, timer })
   }
 
   // Whether a baton pass of the team is open in this race.
@@ -964,38 +1109,55 @@ export class CrossingDetector {
     return false
   }
 
-  // Decides one runner burst: a candidate lap when no counted lap of the team is near it.
-  // While a baton pass of the team is open, the lap it will make is not known yet (a baton dropped
-  // by the antenna is read until the cap, long after its carrier left), so the decision waits for
-  // that pass to close. Returns the write's promise, or undefined when nothing is written.
-  #decideBurst({ raceRunId, race, participantId, teamId, burst }) {
+  // Decides the team's open meeting at the line: a candidate lap when no counted lap of the team
+  // is near it and the team has been out long enough (isMissedLap). While a baton pass of the team
+  // is open, the lap it will make is not known yet, so the decision waits for that pass to close.
+  // Returns the write's promise, or undefined when nothing is written.
+  #decideMeeting({ raceRunId, race, teamId }) {
     const fr = race.freeRelay
+    const m = fr.meeting.get(teamId)
+    if (!m) return
     const team = fr.teams.get(teamId)
-    if (!team || team.done || burst.candidateDone) return
     if (this.#hasOpenBatonPass(raceRunId, teamId)) {
-      if (!fr.deferredBursts.has(teamId)) fr.deferredBursts.set(teamId, [])
-      fr.deferredBursts.get(teamId).push({ participantId, burst })
+      if (!fr.deferred.has(teamId)) fr.deferred.set(teamId, [])
+      fr.deferred.get(teamId).push(() => this.#decideMeeting({ raceRunId, race, teamId }))
       return
     }
-    const candidate = isCandidate(burst, {
-      teamLastCountedMs: team.lastBoundary.getTime(),
-      minLapMs: fr.minLapMs,
+    fr.meeting.delete(teamId)
+    clearTimeout(m.timer)
+    if (!team || team.done) return
+    const lastCandidate = fr.lastCandidateMs.get(teamId)
+    const missed = isMissedLap({
+      atMs: m.atMs,
+      gunMs: fr.gunStartTime.getTime(),
       lapTimesMs: team.lapTimes,
-      windowMs: this.batonWindows.candidateWindowMs,
+      lastCandidateMs: lastCandidate ?? null,
+      minLapMs: fr.minLapMs,
+      windowMs: this.batonWindows.missedLapWindowMs,
     })
-    // Decided either way: a later read of this burst (none is expected) never re-raises it.
-    burst.candidateDone = true
-    if (!candidate) return
-    const closedAt = new Date(burst.peakAt)
+    if (!missed) return
+    fr.lastCandidateMs.set(teamId, m.atMs)
+    const { runner } = this.#lapRunner(fr, teamId, {
+      fromMs: m.atMs - this.batonWindows.attributionBeforeMs, toMs: m.atMs + this.batonWindows.attributionAfterMs,
+    }, m.atMs)
+    // The next lap most likely starts from this meeting, not from the baton's last pass: attribute
+    // it from here, with no known departure (a rejected candidate costs little: its runner is
+    // only left out of the next lap when somebody else qualifies).
+    const handover = fr.handover.get(teamId)
+    fr.handover.set(teamId, { firstReadMs: m.atMs, departMs: null, atMs: handover.atMs })
+    fr.lastRunner.set(teamId, runner)
+    fr.expectedCarrier.delete(teamId)
+    fr.tiedLap.delete(teamId)
+    const closedAt = new Date(m.atMs)
     return this.#recordLap({
-      raceRunId, teamId, lapNumber: null, participantId, closedAt,
-      lapMs: closedAt - team.lastBoundary, peakRssi: burst.peakRssi, source: 'chip', status: 'candidate',
+      raceRunId, teamId, lapNumber: null, participantId: runner, closedAt,
+      lapMs: closedAt - team.lastBoundary, peakRssi: m.rssi, source: 'chip', status: 'candidate',
     })
   }
 
-  async #recordLap({ raceRunId, teamId, lapNumber, participantId, closedAt, lapMs, peakRssi, source, status = 'counted' }) {
+  async #recordLap({ id = randomUUID(), raceRunId, teamId, lapNumber, participantId, closedAt, lapMs, peakRssi, source, status = 'counted' }) {
     try {
-      const row = { raceRunId, teamId, participantId, closedAt, peakRssiCdbm: peakRssi, source, status }
+      const row = { id, raceRunId, teamId, participantId, closedAt, peakRssiCdbm: peakRssi, source, status }
       await this.db.insert(teamLaps).values(row)
       this.broadcast('team:lap', { ...row, lapNumber, lapMs })
       const what = status === 'candidate' ? 'Candidate lap' : `Lap ${lapNumber}`
@@ -1035,6 +1197,7 @@ export class CrossingDetector {
     if (!race?.freeRelay) return
     const laps = await this.db.select().from(teamLaps).where(eq(teamLaps.raceRunId, raceRunId))
     applyLaps(race.freeRelay.teams, laps, race.freeRelay.gunStartTime)
+    if (race.freeRelay.handover) followLaps(race.freeRelay, laps)
   }
 
   // Relay: the finish of one leg is the start of the next. The next leg's start is the
@@ -1156,6 +1319,33 @@ export function buildFreeRelay(participantList, laps, { gunStartTime, lapCount, 
   return { teamOf, teams, lastSeen: new Map(), minLapMs, timeLimitMs, gunStartTime, arrivalSilenceMs }
 }
 
+// Baton relay: the operator's laps as attribution sees them. A counted lap later than the handover
+// the detector knows (added by hand, an approved candidate, or restored after a restart) becomes
+// the handover the next lap starts from, with its runner as the previous runner and no known
+// departure. A runner the operator set on the lap the detector knows replaces its own.
+function followLaps(fr, laps) {
+  const latest = new Map()
+  for (const lap of laps) {
+    if (lap.deletedAt || lap.status === 'candidate') continue
+    const prev = latest.get(lap.teamId)
+    if (!prev || new Date(lap.closedAt) > new Date(prev.closedAt)) latest.set(lap.teamId, lap)
+  }
+  for (const [teamId, lap] of latest) {
+    const handover = fr.handover.get(teamId)
+    if (!handover) continue
+    const atMs = new Date(lap.closedAt).getTime()
+    if (atMs > handover.atMs) {
+      fr.handover.set(teamId, { firstReadMs: atMs, departMs: null, atMs })
+      fr.lastRunner.set(teamId, lap.participantId ?? null)
+      fr.tiedLap.delete(teamId)
+      fr.expectedCarrier.delete(teamId)
+    } else if (atMs === handover.atMs && lap.participantId) {
+      fr.lastRunner.set(teamId, lap.participantId)
+      if (fr.tiedLap.get(teamId)?.id === lap.id) fr.tiedLap.delete(teamId)
+    }
+  }
+}
+
 // Each team's lap count, last lap and lap times from its counted laps (not deleted, not a
 // candidate waiting for the operator).
 function applyLaps(teams, laps, gunStartTime) {
@@ -1167,8 +1357,8 @@ function applyLaps(teams, laps, gunStartTime) {
     t.laps += 1
     const at = new Date(lap.closedAt)
     if (at > t.lastBoundary) t.lastBoundary = at
-    // Baton relay: a runner burst near any counted lap (baton, added by hand, an approved
-    // candidate) is no candidate (isCandidate).
+    // Baton relay: a meeting at the line near any counted lap (baton, added by hand, an approved
+    // candidate) is no candidate (isMissedLap).
     t.lapTimes.push(at.getTime())
   }
   for (const t of teams.values()) t.done = t.laps >= t.target

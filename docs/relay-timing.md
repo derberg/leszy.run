@@ -92,6 +92,32 @@ would have credited #6. So the detector now remembers **who left with the baton*
 lap to them when they come back (below). With it the 12-04 replay credits all 8 laps right, and
 the 11-27 replay 36 right, 1 to the operator and none wrong.
 
+### What the race of 2026-12-06 changed
+
+II Sztafeta Mikołajów in Szubin: 30 teams of 5 on a stadium loop of about 2 minutes, one hour,
+1017 laps after the operator's corrections (race run `2626bcd0…` on checkpoint1, lap threshold
+-7200, arrival silence 30 s, min lap 35 s). The replay of every read is
+`backend/test/crossingDetectorBatonReplay1206.test.js` (fixture gzipped: 136,000 reads); the
+operator's corrected laps are its ground truth.
+
+- **Attribution.** Live, 190 laps had no runner and 21 went to the wrong member: the speaker,
+  who stood at the gate all race, got 5 of #18's laps, #129 got the 7 laps of #128 (whose chip
+  was never read), and the waiting changeover got others. A changeover walking up after half a
+  minute away looked like a runner from the course. Attribution now reads **strong reads**
+  (-70 dBm or stronger: the runner is at the line) and asks who was at the line when the baton
+  left, who is at the line now, and who was **not** at the line in between (below). Replayed:
+  985 laps right, 22 with no runner (7 of them #128's), none wrong; 993 / 21 / 0 with the lap
+  threshold at -7800. 16 laps closed tied and got their runner at the next handover.
+- **Candidates.** Live, 258 candidates, 249 of them noise. A candidate is now two members
+  meeting at the line with no baton near (below). Replayed, it raises exactly the 9 laps the
+  baton missed, each with the right runner, and nothing else.
+- **The lap threshold.** No baton read was ever heard away from a handover at this stadium,
+  while 7 handovers with a hand over the tag peaked at -7250 to -7600 and were lost under the
+  -7200 threshold carried over from the 2026-11-27 loop. At -7800 the replay counts them and adds
+  no false lap. The threshold is a property of the venue: measure it there (checklist 2).
+- **After Stop.** A baton came in about 1 s after Stop and its reads were never stored. A
+  stopped race's reads are now written to `gate_events` for 2 minutes more (nothing counts them).
+
 ## The rules
 
 **One baton, one team, one tag.** A team has at most one baton with one tag (`team_batons`, the
@@ -124,52 +150,63 @@ Stopping the race closes a pass still open as a lap, timed and attributed by the
 race stopped less than 5 s after a baton's first read may miss its carrier: a runner first heard
 after the stop is never seen, so that lap can come out with no runner.
 
-**Runner tags never close a lap.** Their reads at or above `lap_rssi_cdbm` (when set) are
-grouped into bursts (a new burst after 5 s without a read). A burst "came from the course" when that tag had been silent for the arrival
-silence before it. Runner bursts do two things:
+**Runner tags never close a lap.** Their reads at or above `lap_rssi_cdbm` (when set) do two
+things. A read of -70 dBm or stronger (`STRONG_READ_CDBM`) is a **strong read**: the runner is
+at the line. Teammates loitering a few metres off read weaker or flicker around -70 dBm.
 
-1. **Attribution — who ran the lap.** The runner carrying the baton enters the antenna's range
-   together with it, so the team members with a from-the-course burst that started between 7 s
-   before and 5 s after the baton pass's **first** read qualify. Every recent burst of a member
-   counts, so a carrier who stepped out and was heard again before the pass closed still does. Exactly one → the lap is credited to
-   them. Two or more → the one whose burst started closest to the baton's first read, unless the
-   next one started less than 1 s further from it (the antenna can time two tags half a second
-   apart). None, or such a tie → the lap counts for the team with **no runner** („bez biegacza”)
-   and the operator picks one. A teammate who walked up to wait qualifies only if they arrived
-   less than 7 s before the baton was first heard; one already standing at the line was read
-   continuously and never qualifies. The window is anchored on the first read, not the peak,
-   because a slow approach can peak 10 s after the baton is first heard, while the runner's own
-   tag is first heard within a few seconds of the baton's.
+1. **Attribution — who ran the lap** (`lapRunner`). The runner of a lap is the member who was
+   - strongly heard at the handover the lap started from: from 8 s before that baton pass's
+     first read until 4 s after the baton left the antenna's range (at the gun this is no
+     condition: the whole field stands at the line and many chips go unread);
+   - strongly heard at this handover: from 7 s before the baton pass's first read until the pass
+     closes (at least 5 s after it);
+   - **not** strongly heard during the lap: from 12 s after the baton left until 9 s before it
+     came back. A teammate who waited at the line, or anybody standing at the gate, was, so they
+     never get the lap.
 
-   **The runner who left with the baton comes first.** When a baton leaves the antenna's range
-   (unheard for the gone window, its pass closed), the member whose last read came within 4 s of
-   the baton's last read left with it (`departingCarrier`, `DEPARTURE_WINDOW_MS`), if exactly one
-   did: teammates who walk away together leave it unknown. The runner just credited with the lap is left out when somebody else
-   qualifies (they brought the baton and often stop being heard about when the next one leaves);
-   alone, they ran again. At the gun this is the runner who starts. If that member is among those
-   who qualify at the baton's next pass, the lap is theirs, however close the others came. Only
-   the baton leaving after the gun or after a counted lap decides it, so a baton heard for a moment
-   out on the course changes nothing. Not known (a tie, nobody, a host restarted mid-race) → the
-   closest-burst rule above.
-2. **Candidates — a possible lap without the baton.** A from-the-course burst becomes a
-   **candidate** (`team_laps.status = 'candidate'`) when no counted lap of the team (a baton lap,
-   a lap added by hand, an approved candidate) falls between
-   10 s before the burst started and 10 s after its last read, and at least `min_finish_seconds`
-   have passed since the team's last counted lap. It is decided 15 s after the runner's last read
-   (5 s burst gap + 10 s window), or, when a baton pass of the team is still open then (a baton
-   dropped by the antenna is read long after its carrier left), when that pass closes, against
-   the lap it made. It is timed at the runner's strongest read, and decided at race stop for
-   bursts not yet decided. **A candidate never
-   counts** — not in standings, lap numbers or public results — until the operator presses
-   „Zalicz”.
+   The runner of the previous lap is left out when somebody else qualifies (they brought the
+   baton to that handover; alone, they ran again). **The member who left with the baton** wins
+   when among them: when a baton leaves the antenna's range (its pass closed), the member whose
+   last strong read came within 4 s of the baton's last read left with it (`departingCarrier`,
+   `DEPARTURE_WINDOW_MS`), if exactly one did; with nobody, the same test on reads of any
+   strength. The runner just credited is left out of that test when somebody else qualifies.
+   Only the baton leaving after the gun or after a counted lap decides it.
 
-The window values live in `backend/src/mqtt/batonRelay.js` (burst gap 5 s, attribution 7 s
-before to 5 s after with a 1 s tie margin, departure 4 s, baton gone window at least 5 s, pass cap 30 s, candidate window 10 s); the pass closing on the gone window and the attribution
-window were set from the desk tests above. Runner reads ignore `confirm_rssi_cdbm` (the tracking
-floor and the lap threshold apply), so a far read can start a burst early: a runner first heard more than
-7 s before the baton gets no credit. After `team_time_limit_seconds` a candidate can still
-be raised until the team's first baton pass after the limit; do not „Zalicz” one that falls
-after the limit.
+   One member → the lap is theirs. Two or more (a tie) → the lap counts with **no runner**, and
+   when the baton next leaves, the tied member who did **not** leave with it gets the lap
+   (`narrowTie`; also when the next lap is credited): the detector sets `participant_id` on the
+   row, which syncs like any edit, unless the operator has already assigned or reviewed it.
+   Nobody → no runner, for the operator.
+
+   **A lap too short for that test** (a loop of under half a minute, where 12 s after the
+   departure and 9 s before the arrival leave less than 10 s between them) falls back to bursts:
+   runner reads are grouped into bursts (a new burst after 5 s without a read), a burst "came
+   from the course" when the tag had been silent for the arrival silence before it, and the
+   member whose from-the-course burst started closest to the baton's first read, between 7 s
+   before and 5 s after it, is the runner (the member who left with the baton first; two within
+   1 s of each other → no runner). That is what the 2026-11-27 loop needs, where everybody stood
+   at the gate.
+2. **Candidates — a lap that came in without the baton** (`isMissedLap`). Two members of the team
+   are strongly heard within 3 s of each other, one of them at -65 dBm or stronger (right under
+   the antenna) and one of them back at the line after the arrival silence without a strong read
+   (in from the course): they **met at the line**. That meeting is a **candidate**
+   (`team_laps.status = 'candidate'`, timed at the meeting, its runner by the attribution rule
+   above) when no counted lap of the team (a baton lap, a lap added by hand, an approved
+   candidate) is within 30 s of it, and at least the larger of `min_finish_seconds` and 0.6 of the
+   team's median lap (before its first lap: `min_finish_seconds`) has passed since its last counted lap or candidate. It is decided
+   31 s after the meeting, or, when a baton pass of the team is still open then, when that pass
+   closes; at race stop for a meeting not decided yet. One meeting per 30 s per team. The next
+   lap is attributed from the meeting, as if it were a handover. **A candidate never counts** —
+   not in standings, lap numbers or public results — until the operator presses „Zalicz”.
+
+The values live in `backend/src/mqtt/batonRelay.js`; they were set from the tests and the race
+above. Runner reads ignore `confirm_rssi_cdbm` (the tracking floor and the lap threshold apply).
+After `team_time_limit_seconds` a candidate can still be raised until the team's first baton pass
+after the limit; do not „Zalicz” one that falls after the limit.
+
+**After Stop** the race's reads (its runners' and batons' tags, above the tracking floor) are
+still written to `gate_events` for 2 minutes, so a baton that came in just after Stop can be
+checked later. Nothing counts them; add such a lap by hand.
 
 **Baton changes during a race.** Assigning or changing a baton reloads the running race at once on
 this host, and on another host when its next sync pull brings the change (up to about a minute). A newly mapped tag counts as just
@@ -183,15 +220,16 @@ approves. The Zespoły tab shows „brak pałki” for it, and Sterowanie „Bra
 
 | Situation | What happens | What the operator does |
 |---|---|---|
-| The baton's read is missed and the runner leaves the zone | the runner's burst becomes a candidate; often the teammate who walked up also does, so one lap raises two candidates marked „to samo okrążenie?” | „Zalicz” one; the panel offers to reject the other |
-| The baton's read is missed and the runner who brought it **stays in the exchange zone while a teammate runs the next lap** | no candidate (their reads run into the next baton lap); the missed lap is folded into the next one, which is about twice as long | the lap is marked „możliwe pominięte okrążenie” (longer than 1.7× the team's median, from 3 counted laps); add the missing lap with „+ Okrążenie” |
-| A teammate steps into range less than 7 s before the baton is first heard | two members qualify; the one closer to the baton gets the lap, or nobody when both are within 1 s of each other | check the runner; pick one in „Do decyzji” |
-| A teammate who is not running walks out of range and back near the gate | they come back „from the course” and can arrive with the baton: on 2026-11-27 this credited 1 of 37 laps to the wrong runner and left 3 without one | only the waiting runner and the arriving runner stand at the line (checklist 6) |
+| The baton's read is missed (a hand over the tag, below the lap threshold) | the runner meets the waiting changeover at the line: one candidate, with its runner | „Zalicz” it |
+| The baton's read is missed and the runner's chip, or the changeover's, is not read strongly either | no meeting, no candidate; the missed lap is folded into the next one, which is about twice as long | the lap is marked „możliwe pominięte okrążenie” (longer than 1.7× the team's median, from 3 counted laps); add the missing lap with „+ Okrążenie” |
+| A runner's chip is never read (2026-12-06: #128) | their laps have no runner (never a teammate's) | pick the runner in „Do decyzji”; check before the race that every chip is heard |
+| The runner's chip is read only after the baton has gone (a tag shielded by the body) | nobody qualifies, the lap has no runner | pick the runner in „Do decyzji” |
+| Two members are at the line at both handovers and not during the lap (they walked off together and came back together) | a tie: no runner until the baton next leaves, then the one who did not leave with it | check the runner after the race |
 | With „Próg okrążenia” set, a baton lies a few metres from the antenna, heard only below the threshold (a team that stopped, a runner waiting for a missing teammate) | it counts as away, and an occasional stronger read opens a lap about every `min_finish_seconds` | baton well out of range (checklist 6); remove the lap „bez biegacza” in „Do decyzji” |
 | A runner leaving with the baton is read weakly for a few metres | with no lap threshold the reads break the baton's silence and its next pass closes no lap (7 of 37 laps lost on 2026-11-27) | set „Próg okrążenia” (checklist 2) |
-| The carrier's tag is first heard more than 7 s before or 5 s after the baton (a tag shielded by the body, a baton carried low) | nobody qualifies, the lap has no runner | pick the runner in „Do decyzji” |
 | A family team with very different paces | a child's lap can trip the 1.7× flag | „Zatwierdź” |
-| The host restarts mid-race | burst history is lost: runners at the line count as just arrived (laps with no runner, extra candidates), bursts that ended in the 15 s before the restart are never decided, and a baton lying at the antenna can count one extra lap | check „Do decyzji” and remove extras |
+| The host restarts mid-race | the strong-read history is lost: the next lap of each team has no known departure (laps with no runner, a candidate for two members at the line), a meeting in the 31 s before the restart is never decided, and a baton lying at the antenna can count one extra lap | check „Do decyzji” and remove extras |
+| A baton comes in just after Stop | no lap; its reads are in `gate_events` for 2 minutes after Stop | add the lap by hand if it counts |
 | A host still on code from before baton mode | it counts every runner pass as a lap, counts candidates as laps and cannot pull laps with no runner | update every host that holds the event before the race |
 | A host on code with the old lap-source switch | a category still holding `team_lap_source = 'runner'` counts runner passes as laps there | update every host that holds the event before the race |
 | A host updated mid-race from code that counted runner passes | the restarted detector counts the race in progress from the baton only: teams without a baton stop getting laps, runner passes become candidates | do not update a host during a race |
@@ -236,8 +274,14 @@ Before the day:
    no lap faster than 5 min counts until you lower it) below the fastest possible lap (about 45 s
    for 400 m); „Cisza przed okrążeniem (sekundy)” (`lap_arrival_silence_seconds`, default 15)
    below the time a runner spends out of range on one lap; „Próg okrążenia (cdBm)”
-   (`lap_rssi_cdbm`, off by default) around -7200, so a baton leaving the gate is not heard for
-   metres. Check it in the test at real pace (4): with it set, the baton comes back as a lap every
+   (`lap_rssi_cdbm`, off by default) **measured at the venue during the warm-up**: note the
+   weakest baton peak at a handover (a hand over the tag reads weakest) and the strongest baton
+   read away from the line (a runner leaving with it, a baton lying a few metres off), and set
+   the threshold between the two. It is a property of the venue, not of the event: -7200 was
+   right for the 2026-11-27 loop, where a baton leaving the gate was read to -81 dBm, and wrong
+   for the Szubin stadium on 2026-12-06, where no baton was ever heard away from a handover and 7
+   handovers peaked at -7250 to -7600 and were lost (-7800 would have counted them and nothing
+   false). Check it in the test at real pace (4): with it set, the baton comes back as a lap every
    time. Set every one of these before the gun: the detector reads them when the race starts, and
    a change made during the race applies only after a restart.
 3. One tag per baton, fixed at the top end of the baton (a hand around the tag absorbs the
@@ -284,7 +328,7 @@ After the race:
 | Part | File |
 |---|---|
 | Baton pass rules, runner reads | `backend/src/mqtt/crossingDetector.js` |
-| Bursts, attribution, candidates | `backend/src/mqtt/batonRelay.js` |
+| Strong reads, attribution, ties, candidates, bursts | `backend/src/mqtt/batonRelay.js` |
 | Batons per race, reload after restart | `backend/src/lib/batonConfig.js`, `backend/src/lib/reloadActiveRaces.js` |
 | Baton sync and reload on pull | `backend/src/sync/configSync.js`, `backend/src/sync/supabase.js` |
 | Missing-baton and clash helpers | `frontend/src/lib/batons.js` |
@@ -294,4 +338,4 @@ After the race:
 | Zespoły tab | `frontend/src/components/Teams/TeamsTab.jsx` |
 | Lap panel and review rules | `frontend/src/components/TeamLaps/TeamLapsPanel.jsx`, `frontend/src/lib/teamLapReview.js` |
 | Migrations | `backend/src/db/migrations/0045_relay_baton.sql`, `supabase/migrations/20261121150000_relay_baton.sql`, `backend/src/db/migrations/0046_lap_rssi.sql`, `supabase/migrations/20261129150000_lap_rssi.sql` |
-| Replays of the desk tests | `backend/test/crossingDetectorBatonReplay.test.js` (2026-11-22), `backend/test/crossingDetectorBatonReplay1127.test.js` (2026-11-27), `backend/test/helpers/batonReplay.js` |
+| Replays of the tests and the race | `backend/test/crossingDetectorBatonReplay.test.js` (2026-11-22), `…Replay1127.test.js` (2026-11-27), `…Replay1204.test.js` (2026-12-04), `…Replay1206.test.js` (the race of 2026-12-06), `backend/test/helpers/batonReplay.js` |
