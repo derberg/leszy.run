@@ -103,6 +103,20 @@ function titledRegulamin(text) {
   return head.some((w) => w.startsWith('regulamin'))
 }
 
+// An institution's own statute: "STATUT SZKOŁY PODSTAWOWEJ NR 4 im. Henryka
+// Sienkiewicza w Grajewie" has postanowienia ogólne, organy, uczestnicy and a
+// dozen more sections, so it scores as a full regulamin. On 2026-12-08 it became
+// the regulamin of the run the school's page announced. Naming the race is no
+// defence here: fifty pages of a school's rules say "integracyjny" and
+// "świąteczny" on their own. A race's own rules titled "Statut Biegu …" are not
+// matched, nor "Statut Gminnego Biegu …": the word after "statut" must be an
+// institution's noun, never an adjective a race name uses.
+const INSTITUTION_STATUTE = /^statut\w* (szkoly|stowarzyszenia|klubu|fundacji|gminy|miasta|powiatu|przedszkola|spoldzielni|zwiazku|towarzystwa|uczelni|osrodka|zespolu|parafii|(ludowego|uczniowskiego|miedzyszkolnego) klubu)\b/
+
+function institutionStatute(text) {
+  return INSTITUTION_STATUTE.test(fold(String(text).trim().slice(0, 200)).trim())
+}
+
 /**
  * @param {string} text  extracted document text
  * @param {object} [opts]
@@ -145,6 +159,15 @@ export function looksLikeRegulamin(text, { eventName } = {}) {
   const short = t.replace(/\s+/g, ' ').length <= SHORT_DOC_CHARS
   const shortButOwn = namesEvent && declarations < 2 &&
     ((short && sections >= 3) || (titled && sections >= 2))
+
+  if (institutionStatute(t)) {
+    return {
+      verdict: 'not-regulamin',
+      sections,
+      declarations,
+      reason: "an institution's statute, not a race's rules",
+    }
+  }
 
   // A regulamin covers many sections. Below this it is some other document —
   // a consent form, a map legend, a GDPR clause, a results list.

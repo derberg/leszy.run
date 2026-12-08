@@ -130,3 +130,22 @@ test('a long web page with the race in its news column is not the race regulamin
   ].join('\n')
   assert.equal(looksLikeRegulamin(page, { eventName: 'Rozbiegani w Gminie Kluki' }).verdict, 'not-regulamin')
 })
+
+test("an institution's statute is not a race regulamin, whatever it mentions", () => {
+  // The opening of sp4.grajewo.com's STATUT (2026-12-08), padded with the
+  // sections a statute shares with a regulamin.
+  const statute = `STATUT SZKOŁY PODSTAWOWEJ NR 4
+im. Henryka Sienkiewicza w Grajewie
+1. POSTANOWIENIA OGÓLNE. Organizator zajęć. Uczestnictwo uczniów w zajęciach.
+Klasyfikacja śródroczna i roczna. Nagrody i kary. Zgłoszenia na zajęcia.
+Opłaty za obiady. Limit miejsc w świetlicy. Trasa wycieczki. Kategorie uczniów.
+Oddziały integracyjne. Przerwa świąteczna. ` + 'Treść statutu. '.repeat(60)
+  const r = looksLikeRegulamin(statute, { eventName: 'XX Integracyjny Biegu Świąteczno–Sylwestrowy' })
+  assert.equal(r.verdict, 'not-regulamin')
+  const race = 'STATUT BIEGU NIEPODLEGŁOŚCI w Grajewie. ' + statute.split('\n').slice(2).join('\n')
+  assert.equal(looksLikeRegulamin(race).verdict, 'regulamin')
+  const gminny = 'STATUT GMINNEGO BIEGU NIEPODLEGŁOŚCI. ' + statute.split('\n').slice(2).join('\n')
+  assert.equal(looksLikeRegulamin(gminny).verdict, 'regulamin')
+  const uks = 'STATUT UCZNIOWSKIEGO KLUBU SPORTOWEGO. ' + statute.split('\n').slice(2).join('\n')
+  assert.equal(looksLikeRegulamin(uks).verdict, 'not-regulamin')
+})

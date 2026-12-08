@@ -63,6 +63,15 @@ AGGREGATOR_HOSTS = (
     "finishers.com", "ahotu.com", "biegowe.pl", "runnersworld.pl",
 )
 
+# Search engines. An events directory links "Zapisy" to a Google search for the
+# race (trainerday.com, 2026-12-08: google.com/search?q=Strzelinski%20Rogaining
+# %20registration), and that address names the race and says registration, so
+# it passed as the sign-up link of three Strzeliński Rogaining editions.
+SEARCH_HOSTS = (
+    "google.com", "google.pl", "bing.com", "duckduckgo.com", "search.brave.com",
+    "yahoo.com", "yandex.com", "yandex.ru", "ecosia.org", "startpage.com",
+)
+
 # Site-wide documents and pages every portal links from its footer or menu.
 _SITE_WIDE = re.compile(
     r"serwis|portal|parking|reklam|sklep|cookie|prywatn|privacy|newsletter|"
@@ -211,8 +220,16 @@ def _organizer_slug(href: str, page_url: Optional[str]) -> bool:
     return len(site) >= 4 and site in segments
 
 
+def _is_search(href: str) -> bool:
+    # docs.google.com forms stay allowed: only a search engine's own host is out.
+    return _host(href) in SEARCH_HOSTS or (
+        _host_in(href, SEARCH_HOSTS) and _host(href) != "docs.google.com"
+        and urlparse(href).path.startswith("/search")
+    )
+
+
 def is_registration_link(href: str, label: str, event: dict, page_url: Optional[str] = None) -> bool:
-    if _DOC_EXT.search(href) or _SITE_WIDE.search(_fold(f"{href} {label}")):
+    if _is_search(href) or _DOC_EXT.search(href) or _SITE_WIDE.search(_fold(f"{href} {label}")):
         return False
     if is_other_edition(event, href, label):
         return False
@@ -235,6 +252,8 @@ def is_registration_link(href: str, label: str, event: dict, page_url: Optional[
 
 
 def is_regulamin_link(href: str, label: str, event: dict) -> bool:
+    if _is_search(href):
+        return False
     name = _fold(urlparse(href).path.rsplit("/", 1)[-1])
     if _SITE_WIDE.search(_fold(f"{href} {label}")) or is_other_edition(event, href, label):
         return False

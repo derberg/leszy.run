@@ -70,6 +70,24 @@ export async function sendDataQualityEmail({ stepName, report, logPath }) {
   return send({ subject, html });
 }
 
+export async function sendStaleImageEmail({ stale, command }) {
+  const subject = `[WARN] LeszyRun pipeline runs stale images`;
+  const rows = stale.map((s) =>
+    `<li><code>${escapeHtml(s.image)}</code> built ${escapeHtml(s.builtAt)}, newest commit to its code on main ${escapeHtml(s.newestCommitAt)}</li>`
+  ).join('');
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 720px; margin: 0 auto;">
+      <h2 style="color: #d97706;">Stale pipeline images</h2>
+      <p>Today's pipeline ran on images built before the newest changes on <code>main</code>, so those fixes did not run:</p>
+      <ul>${rows}</ul>
+      <p>Rebuild on the host, from an up-to-date checkout of <code>main</code>:</p>
+      <pre style="background:#f5f5f5; padding:12px;">${escapeHtml(command)}</pre>
+      <p style="color:#666; font-size:12px;">LeszyRun daily pipeline · sent ${new Date().toISOString()}</p>
+    </div>
+  `;
+  return send({ subject, html });
+}
+
 export async function sendNoOutputEmail({ rowsCreated, rowsUpdated, durationMs, logPath }) {
   const subject = `[WARN] LeszyRun pipeline ran clean but 0 scraper_all rows changed`;
   const html = `

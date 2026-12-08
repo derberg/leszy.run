@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseDetailName, isTruncatedName } from '../src/scrapers/sources/maratonypolskie.js'
+import { parseDetailName, isTruncatedName, wantsEvent } from '../src/scrapers/sources/maratonypolskie.js'
 
 // The listing cuts a long name at 40 characters and adds "...", with no title
 // attribute or other copy of the full name. "VII Charytatywny ZwariOWany Trip
@@ -21,4 +21,16 @@ test('a page without the heading gives no name', () => {
 test('only a name the listing cut is looked up', () => {
   assert.equal(isTruncatedName('VII Charytatywny ZwariOWany Trip Nocny d...'), true)
   assert.equal(isTruncatedName('XVIII Bieg Uliczny o Łaziskie Liście'), false)
+})
+
+test('a known row whose stored name is still cut is read again', () => {
+  // 91549 was stored cut on 2026-12-07 and never re-read: known ids are skipped.
+  const known = new Set(['91549', '91545'])
+  const rows = new Map([
+    ['91549', { source_id: '91549', name: 'XX Integracyjny Biegu Świąteczno–S...' }],
+    ['91545', { source_id: '91545', name: 'Poznań Maraton' }],
+  ])
+  assert.equal(wantsEvent({ source_id: '91549' }, known, rows), true)
+  assert.equal(wantsEvent({ source_id: '91545' }, known, rows), false)
+  assert.equal(wantsEvent({ source_id: '99999' }, known, rows), true)
 })

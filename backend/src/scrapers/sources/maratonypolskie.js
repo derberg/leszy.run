@@ -122,6 +122,16 @@ function isTruncatedName(name) {
   return /\.\.\.$/.test(name || '')
 }
 
+// A known row is skipped, except one whose stored name is still cut: its detail
+// read failed, or ran on code from before the read existed (the stale pipeline
+// image kept "XX Integracyjny Biegu Świąteczno–S..." from 2026-12-07 on). It is
+// listed again so the detail page is read again; once the full name is stored,
+// the row is skipped like any other, so this stays at a few reads a month.
+function wantsEvent(event, knownIds, knownRows) {
+  if (!knownIds.has(event.source_id)) return true
+  return isTruncatedName(knownRows.get(event.source_id)?.name)
+}
+
 function parseDetailName(html) {
   const $ = cheerio.load(html)
   const heading = $('font[size="6"][color="orange"]').first()
@@ -134,7 +144,7 @@ function detailUrl(sourceId) {
   return `${BASE_URL}/mp_index.php?dzial=3&action=5&code=${sourceId}&bieganie`
 }
 
-async function scrape({ knownIds = new Set() } = {}) {
+async function scrape({ knownIds = new Set(), knownRows = new Map() } = {}) {
   const allEvents = []
   const allSeen = new Set()
   const now = new Date()
@@ -181,7 +191,7 @@ async function scrape({ knownIds = new Set() } = {}) {
           let added = 0
           for (const event of events) {
             const key = `${event.name}-${event.date}`
-            if (!allSeen.has(key) && !knownIds.has(event.source_id)) {
+            if (!allSeen.has(key) && wantsEvent(event, knownIds, knownRows)) {
               allSeen.add(key)
               allEvents.push(event)
               added++
@@ -229,4 +239,4 @@ async function scrape({ knownIds = new Set() } = {}) {
   return allEvents
 }
 
-export { scrape, parseSearchResults, parseDetailName, isTruncatedName }
+export { scrape, parseSearchResults, parseDetailName, isTruncatedName, wantsEvent }
