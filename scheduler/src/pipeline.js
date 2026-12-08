@@ -3,7 +3,8 @@ import { createWriteStream, existsSync } from 'node:fs';
 import path from 'node:path';
 import { backendArgv } from './backendArgv.js';
 import { runCommand } from './exec.js';
-import { sendFailureEmail, sendNoOutputEmail, sendDataQualityEmail } from './mailer.js';
+import { sendFailureEmail, sendNoOutputEmail, sendDataQualityEmail, sendStaleImageEmail } from './mailer.js';
+import { checkImageFreshness, rebuildCommand } from './imageFreshness.js';
 
 const LOG_DIR = process.env.LOG_DIR || '/app/logs';
 const HEARTBEAT_PATH = path.join(LOG_DIR, 'last-pipeline-ok.json');
@@ -110,6 +111,20 @@ export async function runPipeline() {
 
   const startedAt = Date.now();
   const stepResults = [];
+
+  // Warn, never stop: a stale image still runs yesterday's code correctly.
+  const stale = await checkImageFreshness({ cwd: COMPOSE_DIR });
+  if (stale === null) {
+    logHeader(`[images] freshness check could not run\n`);
+  } else if (stale.length) {
+    const command = rebuildCommand(stale);
+    logHeader(`[WARN] stale images: ${stale.map((s) => `${s.image} built ${s.builtAt} < commit ${s.newestCommitAt}`).join('; ')}. Rebuild: ${command}\n`);
+    try {
+      await sendStaleImageEmail({ stale, command });
+    } catch (err) {
+      process.stdout.write(`[mail] stale-image email FAILED to send: ${err.message}\n`);
+    }
+  }
 
   for (let i = 0; i < STEPS.length; i++) {
     const step = STEPS[i];

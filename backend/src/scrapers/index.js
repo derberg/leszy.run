@@ -49,6 +49,8 @@ import { wakesSnoozed } from '../lib/calendarSnooze.js'
 import { looksNonPolish } from '../lib/polishLocation.js'
 import { sameAtest } from '../lib/atestMatch.js'
 import { looksVirtual } from '../lib/virtualEvent.js'
+import { looksPlaceholder } from '../lib/placeholderEvent.js'
+import { eventUrl } from '../lib/notEventUrl.js'
 import { looksMultisport } from '../lib/multisportEvent.js'
 import { looksNonRunningSport } from '../lib/nonRunningSport.js'
 import { looksWalkingRally, looksUnracedRajd } from '../lib/walkingRally.js'
@@ -64,6 +66,8 @@ const sources = [
     name: 'maratonypolskie',
     scrape: scrapeMaratonypolskie,
     table: 'scraper_maratonypolskie',
+    // name: a recovered full name (wantsEvent in the source) must re-queue the merge.
+    knownColumns: 'source_id, name',
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
@@ -1427,6 +1431,8 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
           // "Wtorki Biegowe - Maraton na Raty" recurring weekly run series (seen on
           // maratonypolskie, and on biegiwpolsce before it was dropped) — repeatedly rejected, block by name for any source.
           const isWtorkiJunk = raw.name && /wtorkibiegowe/i.test(raw.name.replace(/\s+/g, ''))
+          // A platform's demo event (lib/placeholderEvent.js).
+          const isPlaceholder = looksPlaceholder(raw)
 
           // "Run & Bike" (bieg + rower relay) keeps a running leg — exempt it from
           // the `bike` keyword so it isn't wrongly dropped as a cycling event.
@@ -1459,13 +1465,13 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
           const isWalkingRally = looksWalkingRally(raw)
 
           // Skip non-running events and past events — mark merged so they don't re-appear
-          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk) {
+          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) {
             stats.skipped++
             if ((raw.name && SKIP_KEYWORDS.test(raw.name)) || isMultisport || isOtherSport || isWalkingRally) stats.skippedReasons.non_running++
             else if (raw.date && raw.date < today) stats.skippedReasons.past_date++
             else if (isForeign) stats.skippedReasons.foreign++
             else if (isVirtual) stats.skippedReasons.virtual++
-            else if (isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk) stats.skippedReasons.junk++
+            else if (isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) stats.skippedReasons.junk++
             if (!dryRun) {
               await supabase.from(source.table).update({ merged_at: new Date().toISOString() }).eq('id', raw.id)
             }
@@ -1504,10 +1510,11 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
             distances: raw.distances || null,
             event_type: raw.event_type || null,
             event_types: raw.event_types || null,
-            registration_url: raw.registration_url || null,
-            regulamin_url: raw.regulamin_url || (raw.regulamin_urls && raw.regulamin_urls[0]) || null,
+            // A search or map link is never the event's (lib/notEventUrl.js).
+            registration_url: eventUrl(raw.registration_url),
+            regulamin_url: eventUrl(raw.regulamin_url || (raw.regulamin_urls && raw.regulamin_urls[0])),
             regulamin_urls: raw.regulamin_urls || null,
-            website: raw.website || raw.external_website || null,
+            website: eventUrl(raw.website) || eventUrl(raw.external_website),
             is_kids: raw.is_kids || false,
             price_from: toIntPrice(raw.price_from),
             price_to: toIntPrice(raw.price_to),

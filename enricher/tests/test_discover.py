@@ -121,3 +121,14 @@ def test_platform_link_under_the_organizer_slug_is_the_signup():
     assert out["registration_url"] == reg
     assert not is_registration_link("https://online.datasport.pl/v2/innybieg/", "Zapisz się", ev, page)
     assert not is_registration_link(reg, "Wyniki", ev, page)
+
+
+def test_search_engine_link_is_never_a_candidate():
+    """trainerday.com linked "Zapisy" to a Google search (2026-12-08)."""
+    ev = {"name": "48. Strzeliński Rogaining", "date": "2027-09-25", "location": "Strzelin"}
+    q = "https://www.google.com/search?q=Strzelinski%20Rogaining%20registration"
+    assert not is_registration_link(q, "Zapisy", ev)
+    assert not is_regulamin_link("https://www.google.pl/search?q=regulamin+strzelinski+rogaining", "Regulamin", ev)
+    assert not is_registration_link("https://duckduckgo.com/?q=strzelinski+rogaining+zapisy", "Zapisy", ev)
+    # A Google Form is still a form.
+    assert is_registration_link("https://docs.google.com/forms/d/e/abc/viewform", "Zapisy", ev)
