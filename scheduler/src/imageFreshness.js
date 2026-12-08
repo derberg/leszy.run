@@ -9,9 +9,13 @@ import { runCommand } from './exec.js';
 // queue twelve days after it merged. The scheduler cannot build (it sees only
 // the compose file), so it says so instead: an image built before the newest
 // commit on main that touches its code is stale.
+//
+// paths are what each Dockerfile copies, no wider: a commit to a path the image
+// does not hold (enricher/tests/) changes no layer, so a rebuild keeps the old
+// build time and the warning would come back every day until a real change.
 export const IMAGES = [
-  { service: 'backend', image: 'leszyrun-backend', paths: ['backend', 'packages'] },
-  { service: 'enricher', image: 'leszyrun-enricher', paths: ['enricher'] },
+  { service: 'backend', image: 'leszyrun-backend', paths: ['backend', 'packages/ui/src', 'packages/ui/package.json'] },
+  { service: 'enricher', image: 'leszyrun-enricher', paths: ['enricher/enricher', 'enricher/pyproject.toml'] },
 ];
 
 const REPO = process.env.PIPELINE_REPO || 'derberg/leszy.run';
@@ -48,7 +52,9 @@ async function imageCreated(image, cwd) {
 
 async function lastCommitAt(path) {
   const url = `https://api.github.com/repos/${REPO}/commits?sha=main&path=${encodeURIComponent(path)}&per_page=1`;
-  const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'leszyrun-scheduler' } });
+  const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'leszyrun-scheduler' },
+    signal: AbortSignal.timeout(15000),
+  });
   if (!res.ok) throw new Error(`GitHub ${res.status} for ${path}`);
   const [c] = await res.json();
   return c?.commit?.committer?.date || null;
