@@ -109,8 +109,9 @@ function titledRegulamin(text) {
 // the regulamin of the run the school's page announced. Naming the race is no
 // defence here: fifty pages of a school's rules say "integracyjny" and
 // "świąteczny" on their own. A race's own rules titled "Statut Biegu …" are not
-// matched: the word after "statut" must name an institution.
-const INSTITUTION_STATUTE = /^statut\w* (szkol|stowarzysz|klub|fundacj|gmin|miast|powiat|przedszkol|spoldziel|zwiazk|towarzystw|uczelni|osrodk|zespol|parafi|ludow|uczniowsk)/
+// matched, nor "Statut Gminnego Biegu …": the word after "statut" must be an
+// institution's noun, never an adjective a race name uses.
+const INSTITUTION_STATUTE = /^statut\w* (szkoly|stowarzyszenia|klubu|fundacji|gminy|miasta|powiatu|przedszkola|spoldzielni|zwiazku|towarzystwa|uczelni|osrodka|zespolu|parafii|(ludowego|uczniowskiego|miedzyszkolnego) klubu)\b/
 
 function institutionStatute(text) {
   return INSTITUTION_STATUTE.test(fold(String(text).trim().slice(0, 200)).trim())
