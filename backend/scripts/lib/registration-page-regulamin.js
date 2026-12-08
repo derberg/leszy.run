@@ -116,7 +116,8 @@ function readSection($, a) {
   // (sp4.grajewo.com) puts the town in every file it hosts, so the city tier
   // reads this one: on 2026-12-08 the school's STATUT pdf became the regulamin of
   // the Grajewo run it hosted a poster for.
-  const hostless = own.with(0, decoded.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]+/i, ''))
+  // Protocol-relative hrefs (//host/x.pdf) carry the host without a scheme.
+  const hostless = own.with(0, decoded.replace(/^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/]+/i, ''))
   return {
     own: citySlug(text),
     ownPath: citySlug(hostless.join(' ')),
