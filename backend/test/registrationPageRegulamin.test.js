@@ -377,3 +377,19 @@ test('a page title stacked above our own heading is not a rival', async () => {
     'https://example.pl/d/reg-gdansk.pdf',
   )
 })
+
+// sp4.grajewo.com on 2026-12-08: a school page with the run's poster links only
+// the school's own documents, each on a host that carries the town's name.
+test('a town in the host name does not attribute a school document to the race', async () => {
+  const { collectRegulaminDocLinks, attributableCandidates } = await import('../scripts/lib/registration-page-regulamin.js')
+  const html = `<html><body><nav><h3>Dokumenty</h3>
+<ul><li><a href="https://sp4.grajewo.com/wp-content/uploads/2026/09/STATUT-aktualizacja-15.09.2026r.pdf">STATUT</a></li></ul></nav>
+<main><h1>XX Integracyjny Bieg Świąteczno–Noworoczny</h1><p>plakat</p></main></body></html>`
+  const links = collectRegulaminDocLinks(html, 'https://sp4.grajewo.com/xx-integracyjny-bieg-swiateczno-noworoczny/')
+  assert.equal(links.length, 1)
+  const row = { name: 'XX Integracyjny Biegu Świąteczno–S...', date: '2026-12-27', location: 'Grajewo' }
+  assert.deepEqual(attributableCandidates(links, row), [])
+  // A file named after the town still counts.
+  const named = collectRegulaminDocLinks('<a href="/files/regulamin-grajewo-2026.pdf">Regulamin</a>', 'https://sp4.grajewo.com/x/')
+  assert.equal(attributableCandidates(named, row).length, 1)
+})

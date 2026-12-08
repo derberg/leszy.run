@@ -112,8 +112,14 @@ function readSection($, a) {
     if (!branch.length || branch[0].tagName === 'body') break
   }
   const text = own.join(' ')
+  // The same without the link's host. A site named after its town
+  // (sp4.grajewo.com) puts the town in every file it hosts, so the city tier
+  // reads this one: on 2026-12-08 the school's STATUT pdf became the regulamin of
+  // the Grajewo run it hosted a poster for.
+  const hostless = own.with(0, decoded.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]+/i, ''))
   return {
     own: citySlug(text),
+    ownPath: citySlug(hostless.join(' ')),
     // Editions of one race most often differ by nothing but the year, which
     // nameTokens() drops on purpose (a bare number tells two races apart about
     // as often as it confuses them). Kept separately so it can be checked
@@ -241,7 +247,7 @@ export function attributableCandidates(candidates, row) {
   const city = citySlug(row?.location)
   if (city.length >= 3) {
     const placed = dated.filter(c =>
-      c.own.includes(city) && !c.rivals.some(r => r.includes(city)))
+      (c.ownPath ?? c.own).includes(city) && !c.rivals.some(r => r.includes(city)))
     if (placed.length > 0) return placed
   }
 

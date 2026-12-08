@@ -143,3 +143,11 @@ test('the kids race keeps its own card', () => {
   const links = siteLinks(OKONEK, OKONEK_URL, { name: 'Bieg Noworoczny dla dzieci i młodzieży', date: '2027-01-10' })
   assert.equal(links.registrationUrl, 'https://b4sportonline.pl/Gmina_Okonek/zapisy_na_10012027__bieg_noworoczny__biegi_dzieci_i_mlodziezy')
 })
+
+test('a youth race named with Polish letters keeps its own card', () => {
+  const html = `
+<a href="/Gmina_Okonek/zapisy_na_10012027__bieg_noworoczny__5km_i_10km">Zapisy</a>
+<a href="/Gmina_Okonek/zapisy_na_10012027__bieg_noworoczny__bieg_mlodziezowy_i_dzieci">Zapisy</a>`
+  const links = siteLinks(html, OKONEK_URL, { name: 'Bieg Młodzieżowy Noworoczny', date: '2027-01-10' })
+  assert.notEqual(links.registrationUrl, 'https://b4sportonline.pl/Gmina_Okonek/zapisy_na_10012027__bieg_noworoczny__5km_i_10km')
+})

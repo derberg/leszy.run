@@ -154,7 +154,7 @@ export function siteLinks(html, baseUrl, { name, date }) {
     // card carries the race date, and must share two words with the name.
     registrationUrl: cards.size
       ? uniqueBest([...cards.values()], 'score', 1)
-        ?? uniqueBest([...cards.values()].filter((c) => !c.kids || KIDS_SLUG.test(name)), 'score', 1)
+        ?? uniqueBest([...cards.values()].filter((c) => !c.kids || KIDS_SLUG.test([...nameWords].join(' '))), 'score', 1)
       : uniqueBest([...undated.values()], 'score', 2),
     regulaminUrl: uniqueBest([...titled.values()], 'overlap', 0.6)
       ?? (titled.size === 0 && plain.size === 1 ? absolute([...plain][0], baseUrl) : null),
