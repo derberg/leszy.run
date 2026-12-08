@@ -131,6 +131,10 @@ new.
 | An enricher locked out by a scraper value | A scraper-written `0` price blocked the regulamin from correcting it | the scalar merge treats `0` as provisional |
 | A regulamin only a script can reach | raceresult shows it in a "Regulamin" tab loaded from `/<id>/<key>/config`, so ZIMOWY ULTRA TURNICKI published without one | `scripts/lib/raceresult-regulamin.js` in step 8 |
 | An API that swapped which field is bare | dostartu moved the bare `statute_files/<id>_pl.pdf` from `statuteFilePl` to `statuteLinkPl`; 81 rows kept unfetchable links after #181 | `statuteUrl()` in `sources/dostartu.js` absolutises both |
+| A fix that never ran nightly | The scheduler runs `leszyrun-backend` / `leszyrun-enricher` images nobody rebuilt; on 2026-12-08 they were 2 and 4 weeks old, so #532 had never run. Check `docker image inspect` dates before blaming code | `scheduler/src/imageFreshness.js` warns |
+| A search or map link as an event URL | A directory's "Zapisy" pointed at `google.com/search?q=…registration`; descriptions link the venue on Google Maps | `lib/notEventUrl.js` in the merge, `SEARCH_HOSTS` in `discover.py` |
+| An institution's statute as the regulamin | A school page with a race poster: its STATUT pdf matched the town via the host and scored as a full regulamin | city tier reads `ownPath`; `INSTITUTION_STATUTE` in `looksLikeRegulamin.js` |
+| A platform demo event | etiming's "Marathon Przykładowy" in "Przykładowo" | `lib/placeholderEvent.js` |
 
 ## Traps
 
