@@ -90,6 +90,13 @@ function absolute(href, baseUrl) {
   try { return new URL(href, baseUrl).href } catch { return null }
 }
 
+// A kids' card beside the main race's on one date: Okonek lists
+// "bieg_noworoczny__biegi_dzieci_i_mlodziezy" and "bieg_noworoczny__5km_i_10km"
+// for 2027-01-10, both sharing "bieg noworoczny" with the race, so the tie gave
+// nothing. A tie is settled for the card that is not the kids' one, unless the
+// race itself is the kids' race.
+const KIDS_SLUG = /dzieci|mlodziez|maluch|przedszkol|kids/i
+
 // The sign-up card and the regulamin of one race, read from its b4sport site.
 export function siteLinks(html, baseUrl, { name, date }) {
   const $ = cheerio.load(html)
@@ -110,7 +117,8 @@ export function siteLinks(html, baseUrl, { name, date }) {
     if (i >= 0) {
       // b4sportonline.pl and the white-label host serve the same card; key by path.
       const key = path.replace(/\/\d+$/, '')
-      if (!cards.has(key)) cards.set(key, { url: absolute(key, baseUrl), score: shared(nameWords, words(path.slice(i + stamp.length))) })
+      const slug = path.slice(i + stamp.length)
+      if (!cards.has(key)) cards.set(key, { url: absolute(key, baseUrl), score: shared(nameWords, words(slug)), kids: KIDS_SLUG.test(slug) })
       return
     }
     const bare = path.match(/\/zapisy_na_(?!\d{8}__)([^/]+)/)
@@ -146,6 +154,7 @@ export function siteLinks(html, baseUrl, { name, date }) {
     // card carries the race date, and must share two words with the name.
     registrationUrl: cards.size
       ? uniqueBest([...cards.values()], 'score', 1)
+        ?? uniqueBest([...cards.values()].filter((c) => !c.kids || KIDS_SLUG.test(name)), 'score', 1)
       : uniqueBest([...undated.values()], 'score', 2),
     regulaminUrl: uniqueBest([...titled.values()], 'overlap', 0.6)
       ?? (titled.size === 0 && plain.size === 1 ? absolute([...plain][0], baseUrl) : null),
