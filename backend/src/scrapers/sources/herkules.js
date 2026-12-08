@@ -27,7 +27,8 @@ import * as cheerio from 'cheerio'
 //     "Zapisy na 10.04.2027 - XVIII KOSZALIŃSKI BIEG GÓRSKI" and the form;
 //     b4sportonline.pl/biegi_kolobrzeg/zapisy_na_20032027__kolobrzeska_15stka_zaslubin
 //     is the same page type for Kołobrzeska 15-stka.
-//   - regulamin_url: a menu entry "Regulamin - <race>" naming the race, else the
+//   - regulamin_url: a menu entry "Regulamin - <race>" or "Regulamin <race>"
+//     naming the race (b4sportonline.pl/Gmina_Okonek/regbiegpokolen), else the
 //     one plain "Regulamin" button when the site has exactly one target. These are
 //     HTML regulamin pages (biegikoszalin.eu/Biegi_Koszalin_2016/regbg2027 holds
 //     the 2027 rules: 5 km, 60/70/100 zł).
@@ -80,6 +81,11 @@ function shared(a, b) {
   return n
 }
 
+// Polish case endings change only the tail: noworoczny / noworocznego.
+function stems(set) {
+  return new Set([...set].map((w) => w.slice(0, 6)))
+}
+
 function absolute(href, baseUrl) {
   try { return new URL(href, baseUrl).href } catch { return null }
 }
@@ -116,10 +122,19 @@ export function siteLinks(html, baseUrl, { name, date }) {
     if (/\/zapisy_na_/.test(path)) return
     const text = $(el).text().replace(/\s+/g, ' ').trim()
     const titledMatch = text.match(/^Regulamin\s*[-–]\s*(.+)$/i)
+    // "Regulamin Biegu Pokoleń - Biegu Noworocznego" names the race in the
+    // genitive, so its words are compared by stem. Unlike the dashed form it
+    // counts only when it names this race, so "Regulamin serwisu" never hides
+    // the one plain button.
+    const namedMatch = !titledMatch && text.match(/^Regulamin\s+(.*\S.*)$/i)
     if (titledMatch) {
       const t = words(titledMatch[1])
       const overlap = shared(nameWords, t) / Math.max(1, Math.min(nameWords.size, t.size))
       if (!titled.has(path)) titled.set(path, { url: absolute(path, baseUrl), overlap })
+    } else if (namedMatch && words(namedMatch[1]).size > 0) {
+      const t = stems(words(namedMatch[1]))
+      const overlap = shared(stems(nameWords), t) / Math.max(1, Math.min(nameWords.size, t.size))
+      if (overlap >= 0.6 && !titled.has(path)) titled.set(path, { url: absolute(path, baseUrl), overlap })
     } else if (/^Regulamin$/i.test(text)) {
       plain.add(new URL(url).pathname)
     }

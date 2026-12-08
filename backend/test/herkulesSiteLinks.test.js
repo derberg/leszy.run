@@ -107,3 +107,27 @@ test('a card dated for another day is never taken as undated', () => {
   })
   assert.equal(links.registrationUrl, null)
 })
+
+// b4sportonline.pl/Gmina_Okonek/ on 2026-12-08: the menu names the race between
+// "Regulamin" and the dash, in the genitive case. Herkules calls it
+// "Bieg Noworoczny – Bieg Pokoleń" (herkules:4368).
+const OKONEK = `
+<a  title="/Gmina_Okonek/regbiegpokolen" href = "/Gmina_Okonek/regbiegpokolen" >Regulamin Biegu Pokoleń - Biegu Noworocznego</a>
+<a  title="/Gmina_Okonek/zapisy_na_10012027__bieg_noworoczny__biegi_dzieci_i_mlodziezy" href = "/Gmina_Okonek/zapisy_na_10012027__bieg_noworoczny__biegi_dzieci_i_mlodziezy" >Zapisy</a>
+<a  title="/Gmina_Okonek/zapisy_na_10012027__bieg_noworoczny__5km_i_10km" href = "/Gmina_Okonek/zapisy_na_10012027__bieg_noworoczny__5km_i_10km" >Zapisy</a>
+<a  title="/Gmina_Okonek/zapisy_na_10012027__rajd_nordic_walking__5km" href = "/Gmina_Okonek/zapisy_na_10012027__rajd_nordic_walking__5km" >Zapisy</a>
+`
+
+test('a regulamin entry naming the race before the dash, in another case, is found', () => {
+  const links = siteLinks(OKONEK, 'https://b4sportonline.pl/Gmina_Okonek/', {
+    name: 'Bieg Noworoczny – Bieg Pokoleń', date: '2027-01-10',
+  })
+  assert.equal(links.regulaminUrl, 'https://b4sportonline.pl/Gmina_Okonek/regbiegpokolen')
+})
+
+test('a regulamin entry naming another race is not taken', () => {
+  const links = siteLinks(OKONEK, 'https://b4sportonline.pl/Gmina_Okonek/', {
+    name: 'Bieg Sylwestrowy', date: '2027-01-10',
+  })
+  assert.equal(links.regulaminUrl, null)
+})
