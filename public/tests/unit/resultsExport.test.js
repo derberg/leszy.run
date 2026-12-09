@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PDFDocument } from 'pdf-lib'
-import { resultsSections, resultsCsv, resultsFilename } from '../../src/lib/resultsExport.js'
+import { resultsSections, resultsCsv, resultsFilename, eventCompleted } from '../../src/lib/resultsExport.js'
 import { buildResultsPdf } from '../../src/lib/resultsPdf.js'
 
 const GUN = '2026-12-06T09:00:00Z'
@@ -125,5 +125,31 @@ describe('buildResultsPdf', () => {
   it('no sections still builds one page', async () => {
     const doc = await PDFDocument.load(await buildResultsPdf({ sections: [], event, generatedAt, fonts }))
     assert.equal(doc.getPageCount(), 1)
+  })
+})
+
+describe('eventCompleted', () => {
+  const run = (cat, status) => ({ id: `r-${cat}`, category_id: cat, status, started_at: GUN, created_at: GUN })
+  const snap = (...runs) => ({ raceRuns: runs })
+
+  it('no while any category still runs', () => {
+    assert.equal(eventCompleted(snap(run('a', 'finished'), run('b', 'active')), ['a', 'b'], false), false)
+  })
+  it('no while a listed category has not started', () => {
+    assert.equal(eventCompleted(snap(run('a', 'finished')), ['a', 'b'], false), false)
+  })
+  it('yes once every category is finished', () => {
+    assert.equal(eventCompleted(snap(run('a', 'finished'), run('b', 'finished')), ['a', 'b'], false), true)
+  })
+  it('a cancelled run does not count as finished', () => {
+    assert.equal(eventCompleted(snap(run('a', 'cancelled')), ['a'], false), false)
+  })
+  it('after the event day a run left active does not block it', () => {
+    assert.equal(eventCompleted(snap(run('a', 'active')), ['a'], true), true)
+  })
+  it('no snapshot or no categories: no', () => {
+    assert.equal(eventCompleted(null, ['a'], true), false)
+    assert.equal(eventCompleted(snap(), [], true), false)
+    assert.equal(eventCompleted(snap(), ['a'], true), false)
   })
 })

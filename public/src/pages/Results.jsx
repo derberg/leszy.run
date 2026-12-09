@@ -160,7 +160,7 @@ export default function Results() {
         </div>
 
         {!loading && hasActiveRaces && activeView !== 'live' && exportCategories.length > 0 && (
-          <ResultsExportButtons snapshot={snapshot} event={event} slug={slug} categories={exportCategories} single={activeView === 'category'} />
+          <ResultsExportButtons snapshot={snapshot} event={event} slug={slug} categories={exportCategories} eventCategories={visibleCategories} isPastEvent={isPastEvent} single={activeView === 'category'} />
         )}
 
         {/* Pre-race countdown or event day message */}

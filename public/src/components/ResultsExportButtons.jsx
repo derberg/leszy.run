@@ -1,22 +1,23 @@
 import { useState } from 'react'
-import { resultsSections, resultsCsv, resultsFilename } from '../lib/resultsExport.js'
+import { resultsSections, resultsCsv, resultsFilename, eventCompleted } from '../lib/resultsExport.js'
 import { downloadCsv } from '../lib/csvDownload.js'
-import { latestRun } from '../lib/resultsSnapshot.js'
 
 const BTN = 'inline-flex items-center gap-1.5 px-3 py-1.5 border border-apex-border text-[11px] font-bold tracking-widest uppercase whitespace-nowrap text-apex-muted hover:text-apex-text hover:border-apex-yellow-dim transition-colors disabled:opacity-50'
 
 /**
  * „Pobierz PDF” / „Pobierz CSV” on the public results page: the categories the page shows
- * (one when a category tab is open), from the snapshot already on screen.
- * @param {{ snapshot: object, event: object, slug: string, categories: Array<{ id, name }>, single: boolean }} p
+ * (one when a category tab is open), from the snapshot already on screen. Shown only once the
+ * event is over (eventCompleted).
+ * @param {{ snapshot: object, event: object, slug: string, categories: Array<{ id, name }>,
+ *   eventCategories: Array<{ id }>, isPastEvent: boolean, single: boolean }} p
  */
-export default function ResultsExportButtons({ snapshot, event, slug, categories, single }) {
+export default function ResultsExportButtons({ snapshot, event, slug, categories, eventCategories, isPastEvent, single }) {
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
   const filename = (ext) => resultsFilename(slug, single ? categories[0]?.name : null, ext)
-  // A tab with no started run (or only a cancelled one) shows „Oczekiwanie”: nothing to save.
-  // The tables themselves are built only on a click, not on every snapshot during a race.
-  const ready = categories.some(c => latestRun(snapshot?.raceRuns ?? [], c.id))
+  // Only once the whole event is over: results exported mid-race would circulate as final.
+  // The tables themselves are built only on a click.
+  const ready = eventCompleted(snapshot, eventCategories.map(c => c.id), isPastEvent)
   const sections = () => resultsSections(snapshot, categories.map(c => c.id))
   const meta = { name: event?.name, date: event?.date, location: event?.location }
 

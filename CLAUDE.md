@@ -1170,7 +1170,7 @@ The results page (`/events/:slug/results`), "Blisko Mety" and the bib search rea
   team category's mode, who is in which team, the live (not removed) laps, and the names from
   `results_team_names()`. Each of those reads is optional, so a failing one, or a database without
   the team migration, shows the runners as individuals instead of failing the page.
-- „Pobierz PDF” / „Pobierz CSV” on the results page (`ResultsExportButtons.jsx`) build the file in the browser from the same snapshot (`resultsSections()` in `public/src/lib/resultsExport.js`, PDF in `resultsPdf.js`), with the page's own ranking code: no endpoint, no extra Supabase read, and nothing the page does not show.
+- „Pobierz PDF” / „Pobierz CSV” on the results page (`ResultsExportButtons.jsx`) build the file in the browser from the same snapshot (`resultsSections()` in `public/src/lib/resultsExport.js`, PDF in `resultsPdf.js`), with the page's own ranking code: no endpoint, no extra Supabase read, and nothing the page does not show. No checkpoint splits. The buttons appear only once the event is over (`eventCompleted()`: every listed category's latest run finished, or any run once the event's day has passed), so no mid-race file circulates as final.
 - The endpoint answers 400 to anything but one lowercase `event` id, because the CDN keys its cache on the whole query string.
 - The function runs in `dub1` (`regions` in `public/vercel.json`), next to the Supabase project in `eu-west-1`.
 - `vite dev` serves the same handler through the `vercelApi` plugin in `public/vite.config.js`.

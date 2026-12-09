@@ -2,7 +2,7 @@
 // snapshot the page renders (`/api/results`). Every table holds only what the page shows: the
 // same places (estimatePositions / computeTeamResults from @leszyrun/ui), the same anonymised
 // names, no times for a DNS. Nothing is fetched or counted anew here.
-import { categoryView } from './resultsSnapshot.js'
+import { categoryView, latestRun } from './resultsSnapshot.js'
 import { formatDuration } from './formatDuration.js'
 // Straight from the shared package's lib files: ../ui/index.js also exports JSX components, which node:test cannot load.
 import { estimatePositions } from '../../../packages/ui/src/lib/positionEstimation.js'
@@ -135,6 +135,21 @@ function teamSections(view) {
     { title: `${name} — drużyny`, columns: teamColumns, rows: teamRows },
     { title: `${name} — zawodnicy`, columns: runnerColumns, rows: runnerRows },
   ]
+}
+
+/**
+ * Whether the event is over, which is when the results may be exported: every category the
+ * page lists has a run and that run is finished. Once the event's day has passed, any run
+ * counts, so a run the operator forgot to stop does not hold the export back for ever.
+ * @param {object|null} snapshot `/api/results` document
+ * @param {string[]} categoryIds every category the results page lists for the event
+ * @param {boolean} isPastEvent the event's date is before today
+ */
+export function eventCompleted(snapshot, categoryIds, isPastEvent) {
+  if (!snapshot || !categoryIds.length) return false
+  const runs = categoryIds.map(id => latestRun(snapshot.raceRuns ?? [], id))
+  if (isPastEvent) return runs.some(Boolean)
+  return runs.every(r => r?.status === 'finished')
 }
 
 /**
