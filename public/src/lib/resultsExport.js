@@ -153,11 +153,13 @@ export function resultsSections(snapshot, categoryIds) {
   return out
 }
 
-// A cell starting with = + - @ is read as a formula by a spreadsheet: a quote defuses it.
-// A time gap („−1 okr.”, „+0:12.3”) is defused too, which a spreadsheet still shows as typed.
+// A cell starting with = + - @ (after spaces) is read as a formula by a spreadsheet: a quote
+// defuses it, the same rule as the organizer's CSV (entriesCsv.js). A relay's time gap
+// („+0:12.3”) is defused too, so Excel shows it with the quote in front.
+const FORMULA = /^\s*[=+\-@]|^[\t\r]/
 const csvCell = (v) => {
   let s = v == null ? '' : String(v)
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  if (FORMULA.test(s)) s = `'${s}`
   return `"${s.replace(/"/g, '""')}"`
 }
 

@@ -94,6 +94,7 @@ describe('resultsCsv', () => {
     assert.match(out, /"'\+x"/)
     assert.match(out, /"'-y"/)
     assert.match(out, /"'@z"/)
+    assert.match(resultsCsv({ name: '  =1+1' }, []), /"'  =1\+1"/)
   })
 })
 

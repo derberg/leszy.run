@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { resultsSections, resultsCsv, resultsFilename } from '../lib/resultsExport.js'
 import { downloadCsv } from '../lib/csvDownload.js'
+import { latestRun } from '../lib/resultsSnapshot.js'
 
 const BTN = 'inline-flex items-center gap-1.5 px-3 py-1.5 border border-apex-border text-[11px] font-bold tracking-widest uppercase whitespace-nowrap text-apex-muted hover:text-apex-text hover:border-apex-yellow-dim transition-colors disabled:opacity-50'
 
@@ -14,10 +15,9 @@ export default function ResultsExportButtons({ snapshot, event, slug, categories
   const [error, setError] = useState(null)
   const filename = (ext) => resultsFilename(slug, single ? categories[0]?.name : null, ext)
   // A tab with no started run (or only a cancelled one) shows „Oczekiwanie”: nothing to save.
-  // Keyed on the ids: the page hands a new array on every render.
-  const ids = categories.map(c => c.id).join(',')
-  const ready = useMemo(() => resultsSections(snapshot, ids ? ids.split(',') : []), [snapshot, ids])
-  const sections = () => ready
+  // The tables themselves are built only on a click, not on every snapshot during a race.
+  const ready = categories.some(c => latestRun(snapshot?.raceRuns ?? [], c.id))
+  const sections = () => resultsSections(snapshot, categories.map(c => c.id))
   const meta = { name: event?.name, date: event?.date, location: event?.location }
 
   const csv = () => {
@@ -38,7 +38,7 @@ export default function ResultsExportButtons({ snapshot, event, slug, categories
     }
   }
 
-  if (!ready.length) return null
+  if (!ready) return null
   return (
     <div className="flex flex-wrap items-center justify-start md:justify-center gap-2 mb-6">
       <button type="button" onClick={pdf} disabled={busy === 'pdf'} className={BTN}>
