@@ -229,6 +229,9 @@ def _is_search(href: str) -> bool:
 
 
 def is_registration_link(href: str, label: str, event: dict, page_url: Optional[str] = None) -> bool:
+    from enricher.steps.verify import race_kind_conflict
+    if race_kind_conflict(event, href):
+        return False
     if _is_search(href) or _DOC_EXT.search(href) or _SITE_WIDE.search(_fold(f"{href} {label}")):
         return False
     if is_other_edition(event, href, label):
@@ -277,6 +280,19 @@ def _names_event(event: dict, href: str, label: str) -> bool:
     hay = _fold(f"{label} {urlparse(href).path}")
     # Every distinctive word: a news site links a dozen stories that share one.
     return all(t[:6] in hay for t in toks)
+
+
+def _address_names_event(event: dict, url: str) -> bool:
+    """A distinctive word of the race (its first 5 letters, so Zawojski finds
+    zawojabieg.pl) in the page's host or path. A series portal's home page
+    (zlotaseria.pl) names none; an organizer's page about the race names one."""
+    from enricher.steps.navigate import _distinctive_tokens
+    toks = _distinctive_tokens(_fold(event.get("name") or ""))
+    if not toks:
+        return False
+    parts = urlparse(url)
+    hay = _fold(f"{parts.hostname or ''} {parts.path}")
+    return any(t[:5] in hay for t in toks)
 
 
 def _fetch(url: str, timeout: int) -> Optional[tuple[str, str]]:
@@ -336,7 +352,10 @@ def discover_from_pages(event: dict, seeds: list[str], fetch=None, timeout: int 
                 registration = page_reg
             if page_regulamin and (regulamin is None or organizer_page):
                 regulamin = page_regulamin
-            if organizer_page and website is None:
+            # The website must name the race in its own address: a series
+            # portal's home page (zlotaseria.pl, Złota Seria, for Poznań Maraton,
+            # 2026-12-09) names the race and links its own series regulamin.
+            if organizer_page and website is None and _address_names_event(event, final):
                 website = final
             if page_reg or page_regulamin:
                 source_pages.append(final)
