@@ -64,3 +64,30 @@ def test_platforms_and_social_sites_are_never_the_races_site():
     page = "13. Cracovia Półmaraton Królewski Kraków"
     assert race_site_root(CRACOVIA, "https://dostartu.pl/cracovia-polmaraton-v1", page, config) is None
     assert race_site_root(CRACOVIA, "https://www.facebook.com/cracoviapolmaraton", page, config) is None
+
+
+def test_news_portals_and_city_halls_are_not_the_races_site():
+    # Probes from the review of #576: each page names the race and its town.
+    ev = {"name": "Kaszuby Biegają", "location": "Kartuzy"}
+    page = "Kaszuby Biegają 2027: kolejny bieg cyklu w Kartuzach"
+    assert race_site_root(ev, "https://kaszuby24.pl/wiadomosci/kaszuby-biegaja-2025", page, config) is None
+    assert race_site_root(ev, "https://kaszuby.pl/kaszuby-biegaja", page, config) is None
+    ev = {"name": "Łódzki Bieg Niepodległości", "location": "Łódź"}
+    page = "Łódzki Bieg Niepodległości w Łodzi, 11 listopada"
+    assert race_site_root(ev, "https://uml.lodz.pl/aktualnosci/bieg", page, config) is None
+    ev = {"name": "Bieg Mazury", "location": "Ełk"}
+    assert race_site_root(ev, "https://mazury24.eu/x", "Bieg Mazury w Ełku", config) is None
+
+
+def test_the_town_must_be_named_as_words():
+    ev = {"name": "Bieg Gorczański", "location": "Nowy Targ"}
+    url = "https://biegorczanski.pl/regulamin"
+    assert race_site_root(ev, url, "Bieg Gorczański, nowy termin zapisów", config) is None
+    assert race_site_root(ev, url, "Bieg Gorczański w Nowym Targu", config) == "https://biegorczanski.pl/"
+    ev = {"name": "Bieg Pojezierza Ełckiego", "location": "Ełk"}
+    assert race_site_root(ev, "https://biegpojezierza.pl/", "Bieg Pojezierza, wielki finał", config) is None
+
+
+def test_a_subdomain_gives_the_registrable_domain():
+    page = "13. Cracovia Półmaraton Królewski, Kraków"
+    assert race_site_root(CRACOVIA, "https://zapisy.cracoviapolmaraton.pl/x", page, config) == "https://cracoviapolmaraton.pl/"
