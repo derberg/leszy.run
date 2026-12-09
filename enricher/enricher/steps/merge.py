@@ -453,6 +453,81 @@ def _merge_website(event, search_candidates, updates, config):
     updates["website"] = url
 
 
+def _fold(text: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", (text or "").lower().replace("ł", "l"))
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+def _stem(word: str) -> str:
+    # Polish declines a name in a domain too: zadyszka.org.pl for "Zadyszki".
+    return word[: max(4, len(word) - 2)]
+
+
+# Race words a domain is built from besides the race's own name.
+_DOMAIN_WORDS = ("bieg", "biegi", "biegow", "maraton", "marathon", "polmaraton", "run", "trail", "ultra")
+
+
+def race_site_root(event: dict, url: str, content: Optional[str], config) -> Optional[str]:
+    """The site root of a rejected search hit when that site is the race's own.
+
+    The verify gate drops a page about the previous edition, and rightly so for
+    registration_url: cracoviapolmaraton.pl/faq (the 12th edition) for the 13.
+    Cracovia Półmaraton Królewski, zadyszka.org.pl/event/x-zimowe-... (the
+    10th) for the XI Zimowe Grand Prix Zadyszki (2026-12-08). The site itself
+    does not change between editions, so its root is the race's website, and
+    the place sign-ups appear once they open. Three tests, all required:
+
+    - the domain is made of the race's name: a distinctive word of the name
+      (not the town or its adjective) is in it, and little else remains once
+      the name's words are removed. warta.pl for "Warta Challenge" passes this,
+      kamienskie.info for "Kamieński Bieg Niepodległości" does not;
+    - the page names every distinctive word of the race: warta.pl never says
+      "Challenge", biegniepodleglosci.pl (Warsaw) never says "Żuławski";
+    - the page names the race's town: biegmikolajow.pl is Toruń's race.
+    """
+    from enricher.steps.navigate import _distinctive_tokens, _TOKEN_RE, _token_in_text, is_social_host
+
+    if not url or not content:
+        return None
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    if not host or is_social_host(url):
+        return None
+    blocked = set(_PLATFORM_HOSTS) | set(getattr(config, "aggregator_domains", []) or []) | {
+        "google.com", "google.pl", "bing.com", "duckduckgo.com",
+    }
+    if any(host == d or host.endswith("." + d) for d in blocked):
+        return None
+    parts = host.split(".")
+    if len(parts) < 2:
+        return None
+    second_level = parts[-3] if len(parts) >= 3 and parts[-2] in ("com", "org", "net", "edu", "waw", "info") else parts[-2]
+    label = _re_module.sub(r"[^a-z0-9]", "", _fold(second_level))
+
+    town = _re_module.sub(r"[^a-z]", "", _fold(event.get("location") or ""))
+    if len(town) < 3:
+        return None
+    distinct = [_fold(t) for t in _distinctive_tokens(event.get("name", ""))]
+    distinct = [t for t in distinct if len(t) >= 5 and t[:5] != town[:5]]
+    if not distinct or not any(_stem(t) in label for t in distinct):
+        return None
+    rest = label
+    words = [_fold(w) for w in _TOKEN_RE.findall(event.get("name") or "")]
+    for w in sorted({w for w in words if len(w) >= 3 and not w.isdigit()} | set(_DOMAIN_WORDS), key=len, reverse=True):
+        rest = rest.replace(w, "") if w in rest else rest.replace(_stem(w), "")
+    if len(rest) > 3:
+        return None
+
+    text = _fold(content)
+    text_words = set(_TOKEN_RE.findall(text))
+    if not all(_token_in_text(t, text, text_words, True) or _stem(t) in text for t in distinct):
+        return None
+    if town[:5] not in _re_module.sub(r"[^a-z ]", "", text).replace(" ", ""):
+        return None
+    return f"{parsed.scheme or 'https'}://{parsed.hostname}/"
+
+
 # Course certification. The regulamin's own word on THIS edition's course; the
 # backend's run-atest.js publishes an atest only where the PZLA register backs
 # it. Same evidence rule as hasAtestEvidence() in

@@ -21,7 +21,7 @@ from enricher.steps.docs import extract_regulamin_doc
 _NON_CRAWL_KINDS = ("pdf", "docx", "drive_folder", "drive_file")
 _DOC_KINDS = ("docx", "drive_folder", "drive_file")
 from enricher.steps.llm import call_ollama, build_prompt
-from enricher.steps.merge import build_updates, atest_claim_from
+from enricher.steps.merge import build_updates, atest_claim_from, race_site_root
 from enricher.steps.navigate import (
     pick_followup_urls, is_stub_host, is_social_host, strip_foreign_event_lines,
     pdf_belongs_to_event,
@@ -431,6 +431,7 @@ async def process_event(event: dict, config: Config) -> dict:
 
     dropped_irrelevant = []
     dropped_hosts = set()
+    rejected_sites = []
     verify_log = []
     for field, url in list(search_candidates.items()):
         if not url or candidate_origin.get(field) != "search":
@@ -448,6 +449,7 @@ async def process_event(event: dict, config: Config) -> dict:
         working_urls.pop(field, None)
         crawled_content.pop(field, None)
         dropped_irrelevant.append(url)
+        rejected_sites.append((url, content))
         if _host(url):
             dropped_hosts.add(_host(url))
         # A rejected document must not reach extraction either, or its
@@ -601,6 +603,14 @@ async def process_event(event: dict, config: Config) -> dict:
     )
     if discovered_website and not event.get("website") and "website" not in updates:
         updates["website"] = discovered_website
+    # A rejected hit on the race's own site (an older edition's page) still
+    # gives the site itself (race_site_root in merge.py).
+    if not event.get("website") and "website" not in updates:
+        for url, content in rejected_sites:
+            site = race_site_root(event, url, content, config)
+            if site:
+                updates["website"] = site
+                break
 
     # The course atest, from the regulamin only (never the registration-page
     # fallback): backend/scripts/run-atest.js checks it against the PZLA register.
