@@ -8,6 +8,7 @@ import NearFinish from './NearFinish.jsx'
 import { nearFinishTabVisible } from '../lib/nearFinish.js'
 import PartnerLogos from '../components/PartnerLogos.jsx'
 import BibFinder from '../components/BibFinder.jsx'
+import ResultsExportButtons from '../components/ResultsExportButtons.jsx'
 import Navbar from '../components/Navbar.jsx'
 import { isUnlistedEvent } from '../lib/eventListing.js'
 
@@ -131,6 +132,10 @@ export default function Results() {
   // they filled the whole first screen of a phone. A view with no podium
   // (Blisko Mety, no categories) shows them at the end instead.
   const partners = event ? <PartnerLogos partners={snapshot?.partners ?? []} /> : null
+  // What the export buttons save: the open category tab, else every category the page lists.
+  const exportCategories = activeView === 'category'
+    ? visibleCategories.filter(c => c.id === activeCategoryId)
+    : visibleCategories
   const partnersUnderPodium = !loading && (activeView === 'category' || (activeView === 'all' && visibleCategories.length > 0))
 
   return (
@@ -153,6 +158,10 @@ export default function Results() {
             <div className="text-apex-muted text-sm">{event.date}{event.location ? ` · ${event.location}` : ''}</div>
           )}
         </div>
+
+        {!loading && hasActiveRaces && activeView !== 'live' && exportCategories.length > 0 && (
+          <ResultsExportButtons snapshot={snapshot} event={event} slug={slug} categories={exportCategories} eventCategories={visibleCategories} isPastEvent={isPastEvent} single={activeView === 'category'} />
+        )}
 
         {/* Pre-race countdown or event day message */}
         {preRaceState === 'countdown' && (
