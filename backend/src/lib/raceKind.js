@@ -1,3 +1,5 @@
+import { domainToUnicode } from 'node:url'
+
 // A marathon's candidate whose address is a half marathon's, or the reverse.
 // Same rule as race_kind_conflict() in enricher/enricher/steps/verify.py; keep
 // the two equal. Poznań runs a half marathon in April and a marathon in October
@@ -22,7 +24,11 @@ export function raceKindConflict(event, url) {
   let address = ''
   try {
     const u = new URL(url)
-    address = fold(u.hostname + u.pathname)
+    // URL percent-encodes the path and punycodes the host; Python's urlparse
+    // keeps the letters (/półmaraton/), so decode both to judge the same text.
+    let path = u.pathname
+    try { path = decodeURIComponent(path) } catch { /* keep it encoded */ }
+    address = fold(domainToUnicode(u.hostname) + path)
   } catch {
     return false
   }

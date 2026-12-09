@@ -33,3 +33,8 @@ test('what must not be judged', () => {
   assert.equal(raceKindConflict({ name: 'Tarnopol Maraton' }, 'https://marathon.tarnopol.pl/'), false)
   assert.equal(raceKindConflict(MARATON, 'not a url'), false)
 })
+
+test('an address with Polish letters is judged like the Python copy', () => {
+  assert.equal(raceKindConflict(MARATON, 'https://x.pl/półmaraton/zapisy'), true)
+  assert.equal(raceKindConflict(MARATON, 'https://półmaraton.pl/zapisy'), true)
+})
