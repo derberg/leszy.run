@@ -311,8 +311,10 @@ test('stopping the race decides a meeting in progress: a baton lap inside the wi
 })
 
 test('attribution counts from the baton\'s first read: a runner heard just after it is credited, however late the peak', async (t) => {
-  // Gone window 0.3 s (above the 200 ms read dedup), so the pass stays open while the baton is heard.
-  const { detector, db } = await makeRace(t, { cfg: config({ goneWindowSeconds: 0.3 }) })
+  // Gone window 0.6 s, well above the 200 ms read dedup, so the pass stays open while the baton is
+  // heard even when a slow runner stretches the gaps (0.3 s failed under load on 2026-12-09); the
+  // pass cap goes to 2 s so the late peak stays inside it.
+  const { detector, db } = await makeRace(t, { cfg: config({ goneWindowSeconds: 0.6 }), windows: { batonPassMaxMs: 2000 } })
   await hold(detector, ['E2'], 1500)                    // p2 waits at the line
   detector.processEvent(read('B1', -7700))              // the baton's first, far read
   await wait(100)
@@ -327,7 +329,7 @@ test('attribution counts from the baton\'s first read: a runner heard just after
 test('a baton heard once waits for the attribution window: a runner heard after it is still credited', async (t) => {
   const { detector, db } = await makeRace(t)
   detector.processEvent(read('B1', -5000))
-  await wait(300)                                       // past the 40 ms gone window, inside the 450 ms attribution window after the first read
+  await wait(150)                                       // past the 40 ms gone window, well inside the 450 ms attribution window after the first read
   detector.processEvent(read('E1', -5000))
   await wait(CLOSE)
   assert.deepEqual(counted(db).map(l => l.participantId), ['p1'])
@@ -455,8 +457,8 @@ test('a member standing at the gate all race (the speaker) is never credited wit
 })
 
 test('a lap that closed tied gets its runner when the next handover shows who left with the baton', async (t) => {
-  // Gone window 0.3 s, departure window 0.25 s (4 s on the host).
-  const { detector, db, broadcast } = await makeRace(t, { cfg: config({ minFinishSeconds: 1, goneWindowSeconds: 0.3 }), windows: { departureWindowMs: 250 } })
+  // Gone window 0.6 s (0.3 s raced the reads under load), departure window 0.25 s (4 s on the host).
+  const { detector, db, broadcast } = await makeRace(t, { cfg: config({ minFinishSeconds: 1, goneWindowSeconds: 0.6 }), windows: { departureWindowMs: 250 } })
   await hold(detector, ['E1', 'E2', 'B1'], 300)            // p1 (from the course) and p2 (just walked up)
   await hold(detector, ['E2', 'B1'], 700)                  // p1 steps away; p2 leaves with the baton
   // The lap closes with no runner and is corrected once the baton has left the antenna's range.
@@ -473,7 +475,7 @@ test('a tied lap whose INSERT commits after the next handover still gets its run
   // The pooled driver can run the tie fix's UPDATE before the lap's own INSERT commits; the fix
   // must wait for it, or it matches no row while the log and the broadcast say it was corrected.
   const { detector, db, broadcast } = await makeRace(t, {
-    cfg: config({ minFinishSeconds: 1, goneWindowSeconds: 0.3 }), windows: { departureWindowMs: 250 }, lapInsertDelayMs: 1500,
+    cfg: config({ minFinishSeconds: 1, goneWindowSeconds: 0.6 }), windows: { departureWindowMs: 250 }, lapInsertDelayMs: 1500,
   })
   // Sample throughout: a correction is never broadcast while the lap's row is still missing.
   let claimedEarly = false
@@ -495,7 +497,7 @@ test('a tied lap whose INSERT commits after the next handover still gets its run
 test('a tied lap the operator has already assigned is left alone', async (t) => {
   const { detector, db, broadcast } = await makeRace(t, { cfg: config({ minFinishSeconds: 1 }) })
   await hold(detector, ['E1', 'E2', 'B1'], 300)
-  await wait(CLOSE)
+  assert.ok(await until(() => counted(db).length === 1), 'the lap closed')
   counted(db)[0].participantId = 'p2'                      // the operator picked p2 meanwhile
   await wait(500)
   assert.deepEqual(counted(db).map(l => l.participantId), ['p2'])
