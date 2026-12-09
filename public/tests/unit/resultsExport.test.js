@@ -54,19 +54,18 @@ describe('resultsSections', () => {
     assert.deepEqual(sections.map(s => s.title), ['10 km', 'Sztafeta — drużyny', 'Sztafeta — zawodnicy'])
   })
 
-  it('individual rows: places, splits, anonymised names, no DNS times', () => {
+  it('individual rows: places, anonymised names, no DNS times, no splits', () => {
     const [ind] = sections
-    assert.deepEqual(ind.columns.map(c => c.title), ['Poz.', 'Nr', 'Zawodnik', 'Płeć', '5 km (5 km)', 'Brutto', 'Netto', 'Status'])
+    assert.deepEqual(ind.columns.map(c => c.title), ['Poz.', 'Nr', 'Zawodnik', 'Płeć', 'Brutto', 'Netto', 'Status'])
     const [first, second, dns] = ind.rows
     assert.equal(first.pos, '1')
     assert.equal(first.name, 'p1 Żółć')
     assert.equal(first.gun, '0:40:01')
-    assert.equal(first['cp:k5'], '0:20:00')
+    assert.ok(!Object.keys(first).some(k => k.startsWith('cp:')))
     assert.equal(second.name, 'Uczestnik anonimowy')
     assert.equal(dns.status, 'DNS')
     assert.equal(dns.pos, '')
     assert.equal(dns.gun, '')
-    assert.equal(dns['cp:k5'], '')
   })
 
   it('relay teams ranked by laps with distance and squad', () => {

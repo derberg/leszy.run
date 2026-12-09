@@ -8,7 +8,6 @@ import { formatDuration } from './formatDuration.js'
 import { estimatePositions } from '../../../packages/ui/src/lib/positionEstimation.js'
 import { computeTeamResults, teamRunners, formatTeamMs } from '../../../packages/ui/src/lib/teamResults.js'
 import { anonymizedName } from '../../../packages/ui/src/lib/anonymizedName.js'
-import { checkpointSplitMs } from '../../../packages/ui/src/lib/checkpointSplit.js'
 import { formatDistance } from '../../../packages/ui/src/lib/distance.js'
 
 const RUNNER_STATUS = {
@@ -36,35 +35,24 @@ const genderOf = (p) => (p?.gender === 'M' || p?.gender === 'K' ? p.gender : '')
  * `weight` is the column's share of the PDF page width.
  */
 function individualSection(view) {
-  const { category, raceRun, results, checkpoints, observations } = view
+  const { category, results, checkpoints, observations } = view
+  // Checkpoint observations still order the runners still on course, as on the page; the
+  // export itself carries no split times, only the result.
   const ranked = estimatePositions(results, checkpoints, observations)
-  const byPid = {}
-  const byBib = {}
-  for (const o of observations) {
-    if (o.participantId) byPid[`${o.participantId}:${o.checkpointId}`] = o.observedAt
-    if (o.bibNumber != null) byBib[`${o.bibNumber}:${o.checkpointId}`] = o.observedAt
-  }
-  const gun = raceRun?.started_at ?? null
   const columns = [
-    { key: 'pos', title: 'Poz.', weight: 4, right: true },
-    { key: 'bib', title: 'Nr', weight: 5, right: true },
-    { key: 'name', title: 'Zawodnik', weight: 22 },
-    { key: 'gender', title: 'Płeć', weight: 4 },
-    ...checkpoints.map(cp => ({
-      key: `cp:${cp.id}`,
-      title: cp.km_marker != null ? `${cp.name} (${cp.km_marker} km)` : cp.name,
-      weight: 9,
-      right: true,
-    })),
-    { key: 'gun', title: 'Brutto', weight: 9, right: true },
-    { key: 'net', title: 'Netto', weight: 9, right: true },
-    { key: 'status', title: 'Status', weight: 8 },
+    { key: 'pos', title: 'Poz.', weight: 5, right: true },
+    { key: 'bib', title: 'Nr', weight: 6, right: true },
+    { key: 'name', title: 'Zawodnik', weight: 30 },
+    { key: 'gender', title: 'Płeć', weight: 5 },
+    { key: 'gun', title: 'Brutto', weight: 10, right: true },
+    { key: 'net', title: 'Netto', weight: 10, right: true },
+    { key: 'status', title: 'Status', weight: 10 },
   ]
   const rows = ranked.map(r => {
     const p = r.participant
-    // A DNS never left the start line: no split, no chip or gun time, as on the page.
+    // A DNS never left the start line: no chip or gun time, as on the page.
     const dns = r.positionType === 'dns'
-    const row = {
+    return {
       pos: r.estimatedPosition != null ? String(r.estimatedPosition) : '',
       bib: bibOf(p),
       name: nameOf(p),
@@ -73,12 +61,6 @@ function individualSection(view) {
       net: !dns && r.durationMs ? formatDuration(r.durationMs) : '',
       status: RUNNER_STATUS[r.positionType] ?? 'Na trasie',
     }
-    for (const cp of checkpoints) {
-      const at = dns ? null : (byPid[`${r.participantId}:${cp.id}`] || byBib[`${p?.bibNumber}:${cp.id}`])
-      const split = checkpointSplitMs(at, gun)
-      row[`cp:${cp.id}`] = split != null ? formatDuration(split) : ''
-    }
-    return row
   })
   return [{ title: category?.name ?? '', columns, rows }]
 }

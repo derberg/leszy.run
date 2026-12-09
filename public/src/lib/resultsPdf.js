@@ -1,5 +1,5 @@
 // The public results as a printable PDF, drawn in the browser with pdf-lib from resultsSections()
-// (resultsExport.js). A4, landscape when a table is wide (checkpoints, a relay squad). pdf-lib,
+// (resultsExport.js). A4, landscape when a table carries a relay squad. pdf-lib,
 // fontkit and the Rajdhani fonts are loaded on demand, so the results page carries none of them
 // until somebody exports.
 
@@ -47,7 +47,7 @@ function wrap(text, font, size, max, maxLines = MAX_LINES) {
   return out.length ? out : ['']
 }
 
-const wide = (s) => s.columns.length > 8 || s.columns.some(c => c.key === 'squad')
+const wide = (s) => s.columns.some(c => c.key === 'squad')
 
 /**
  * @param {{ sections: Array, event: { name?: string, date?: string|null, location?: string|null },
