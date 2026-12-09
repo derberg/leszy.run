@@ -1376,7 +1376,7 @@ Ollama returns match / mismatch / uncertain, an `uncertain` gets one rescue via
 `url_slug_matches_event()`, and only a `match` survives. A drop leaves the field
 empty for a later run and is recorded in `steps.verify` of the run log.
 
-Before the model, `race_kind_conflict` refuses a marathon's candidate whose address is a half marathon's (halfmarathon.poznan.pl for Poznań Maraton, confirmed by the model on 2026-12-09) and the reverse; a name over both kinds is not judged. The token check rejects but never approves. Measured 2026-09-05: a regulamin for
+Before the model, `race_kind_conflict` refuses a marathon's candidate whose address is a half marathon's (halfmarathon.poznan.pl for Poznań Maraton, confirmed by the model on 2026-12-09) and the reverse; a name over both kinds is not judged. Step 8's verifier applies the same rule before Claude (`raceKindConflict` in `backend/src/lib/raceKind.js`; keep the two equal). The token check rejects but never approves. Measured 2026-09-05: a regulamin for
 the same race in the wrong year passes `page_matches_event()` and is rejected by
 the model at 0.95 confidence. A wrong edition is the most common bad URL, so the
 model tier is what catches it.

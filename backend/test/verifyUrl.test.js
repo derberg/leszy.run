@@ -204,3 +204,37 @@ test('verifySearchUrls still asks the verifier about the other field', async () 
   assert.equal(r.kept.registration_url, 'https://plus-timing.pl/zgloszenia/recordowa-dziesiatka-2027/')
   assert.equal(r.kept.regulamin_url, undefined)
 })
+
+// Poznań Maraton, 2026-12-09: the April half marathon's sign-up page is refused
+// by its address, before the model is asked (lib/raceKind.js).
+test('the other race of a half/full pair is dropped without asking the model', async () => {
+  let calls = 0
+  const runClaude = async (prompt) => {
+    calls++
+    assert.ok(!prompt.includes('halfmarathon.poznan.pl'), 'the half marathon URL never reaches the model')
+    return { text: JSON.stringify({ regulamin_url: { verdict: 'match', confidence: 0.9, reasoning: 'ok' } }) }
+  }
+  const out = await verifySearchUrls(
+    { name: 'Poznań Maraton', date: '2027-10-24', location: 'Poznań' },
+    {
+      registration_url: 'https://halfmarathon.poznan.pl/strefa-zawodnika/zgloszenia/',
+      regulamin_url: 'https://marathon.poznan.pl/strefa-zawodnika/regulamin/',
+    },
+    { runClaude },
+  )
+  assert.equal(calls, 1)
+  assert.deepEqual(Object.keys(out.kept), ['regulamin_url'])
+  assert.deepEqual(out.dropped.map(d => [d.field, d.verdict]), [['registration_url', 'mismatch']])
+})
+
+test('only the other race of a pair: no model call at all', async () => {
+  let calls = 0
+  const out = await verifySearchUrls(
+    { name: 'Poznań Maraton', date: '2027-10-24' },
+    { registration_url: 'https://halfmarathon.poznan.pl/strefa-zawodnika/zgloszenia/' },
+    { runClaude: async () => { calls++; return { text: '{}' } } },
+  )
+  assert.equal(calls, 0)
+  assert.deepEqual(out.kept, {})
+  assert.equal(out.dropped.length, 1)
+})
