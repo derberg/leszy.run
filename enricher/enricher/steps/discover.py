@@ -229,6 +229,9 @@ def _is_search(href: str) -> bool:
 
 
 def is_registration_link(href: str, label: str, event: dict, page_url: Optional[str] = None) -> bool:
+    from enricher.steps.verify import race_kind_conflict
+    if race_kind_conflict(event, href):
+        return False
     if _is_search(href) or _DOC_EXT.search(href) or _SITE_WIDE.search(_fold(f"{href} {label}")):
         return False
     if is_other_edition(event, href, label):

@@ -43,3 +43,25 @@ PAGES = {
 def test_a_series_portal_is_not_the_races_website():
     out = discover_from_pages(MARATON, [SERIES], fetch=lambda u: (u, PAGES[u]) if u in PAGES else None)
     assert out["website"] is None
+
+
+def test_review_probes_of_578():
+    # dated WordPress paths are not "1/2"
+    assert not race_kind_conflict(MARATON, "https://poznanmaraton.pl/2026/11/24/zapisy-ruszyly/")
+    assert not race_kind_conflict(MARATON, "https://example.pl/news/2021/2/maraton")
+    # "half" inside another word
+    assert not race_kind_conflict({"name": "Maraton Warszawski"}, "https://maratonwarszawski.com/on-behalf-of/")
+    # a half marathon on a domain that merely contains "maraton"
+    half = {"name": "Półmaraton Warszawski"}
+    assert not race_kind_conflict(half, "https://maratonczykpomiarczasu.pl/zapisy/123")
+    assert not race_kind_conflict(half, "https://zapisy.maratonwarszawski.com/")
+    assert not race_kind_conflict({"name": "1/2 Maratonu Ślężańskiego"}, "https://maratonslezanski.pl/zapisy")
+    # "Pół Maraton" with a space is a half marathon
+    assert not race_kind_conflict({"name": "Pół Maraton Sobótka"}, "https://polmaratonsobotka.pl/")
+    assert race_kind_conflict({"name": "Pół Maraton Sobótka"}, "https://marathon.sobotka.pl/zapisy")
+
+
+def test_discovery_refuses_the_other_races_sign_up():
+    from enricher.steps.discover import is_registration_link
+    href = "https://dostartu.pl/poznan-polmaraton-2027-v123"
+    assert not is_registration_link(href, "Zapisy Poznań", MARATON)
