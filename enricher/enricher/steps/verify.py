@@ -121,6 +121,42 @@ def is_plus_timing_form_for_event_year(url: str, event: dict) -> bool:
     return re.search(rf"(?<!\d){year}(?!\d)", segs[1]) is not None
 
 
+def _fold_ascii(text: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", (text or "").lower().replace("ł", "l"))
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+_HALF = re.compile(r"half|pol-?maraton|polmaraton|1/2")
+_FULL = re.compile(r"maraton|marathon")
+_HALF_PHRASE = re.compile(r"half[\s-]*marathon|pol-?maraton\w*|1/2\s*maraton\w*")
+
+
+def race_kind_conflict(event: dict, url: str) -> bool:
+    """A marathon's candidate whose address is a half marathon's, or the reverse.
+
+    Poznań runs a half marathon in April and a marathon in October on sister
+    sites; on 2026-12-09 the model confirmed
+    halfmarathon.poznan.pl/strefa-zawodnika/zgloszenia/ as Poznań Maraton's
+    sign-up page ("the official domain, the Poznań Maraton logo"). The address
+    says which race it serves, so it decides before the model is asked.
+    """
+    name = _fold_ascii(event.get("name") or "")
+    parsed = urlparse(url or "")
+    address = _fold_ascii(f"{parsed.hostname or ''} {parsed.path}")
+    # A name that holds both (Silesia Ultramarathon, Marathon, Half Marathon)
+    # is one event over both kinds, and either site serves it.
+    name_half = bool(_HALF.search(name))
+    name_full = bool(_FULL.search(_HALF_PHRASE.sub(" ", name)))
+    if name_half and name_full:
+        return False
+    if name_full and _HALF.search(address):
+        return True
+    if name_half and _FULL.search(address) and not _HALF.search(address):
+        return True
+    return False
+
+
 @dataclass
 class VerifyResult:
     """Outcome of one gate run. `ok` is the only field callers must honour."""
@@ -153,6 +189,12 @@ def verify_search_candidate(
         return VerifyResult(
             ok=True, verdict="match", confidence=0.8,
             reasoning="plus-timing form behind a bot challenge; its slug carries the event year.",
+        )
+
+    if race_kind_conflict(event, url):
+        return VerifyResult(
+            ok=False, verdict="mismatch", confidence=1.0,
+            reasoning="The address is for a half marathon and the race is a marathon, or the reverse.",
         )
 
     if not content or not content.strip():
