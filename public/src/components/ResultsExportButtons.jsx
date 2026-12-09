@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { resultsSections, resultsCsv, resultsFilename } from '../lib/resultsExport.js'
 import { downloadCsv } from '../lib/csvDownload.js'
 
@@ -13,7 +13,9 @@ export default function ResultsExportButtons({ snapshot, event, slug, categories
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
   const filename = (ext) => resultsFilename(slug, single ? categories[0]?.name : null, ext)
-  const sections = () => resultsSections(snapshot, categories.map(c => c.id))
+  // A tab with no started run (or only a cancelled one) shows „Oczekiwanie”: nothing to save.
+  const ready = useMemo(() => resultsSections(snapshot, categories.map(c => c.id)), [snapshot, categories])
+  const sections = () => ready
   const meta = { name: event?.name, date: event?.date, location: event?.location }
 
   const csv = () => {
@@ -26,13 +28,15 @@ export default function ResultsExportButtons({ snapshot, event, slug, categories
     try {
       const { downloadResultsPdf } = await import('../lib/resultsPdf.js')
       await downloadResultsPdf({ sections: sections(), event: meta, filename: filename('pdf') })
-    } catch {
+    } catch (err) {
+      console.error('[results pdf]', err)
       setError('Nie udało się przygotować PDF.')
     } finally {
       setBusy(null)
     }
   }
 
+  if (!ready.length) return null
   return (
     <div className="flex flex-wrap items-center justify-start md:justify-center gap-2 mb-6">
       <button type="button" onClick={pdf} disabled={busy === 'pdf'} className={BTN}>

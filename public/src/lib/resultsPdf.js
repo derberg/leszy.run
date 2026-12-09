@@ -10,7 +10,8 @@ const BODY = 9
 const LINE = 11
 const PAD = 3
 const FOOTER = 22
-const MAX_LINES = 4
+// A relay squad of 10 with bibs runs to about 250 characters: room for it whole.
+const MAX_LINES = 8
 
 const clean = (v) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim())
 
