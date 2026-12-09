@@ -484,7 +484,7 @@ def _names_town(text: str, town_words: list) -> bool:
     if not town_words:
         return False
     stems = [re.escape(tw[: max(3, min(5, len(tw) - 1))]) for tw in town_words]
-    return re.search(r"\b" + r"\w*\s+".join(stems) + r"\w*", text) is not None
+    return re.search(r"\b" + r"\w*[\s-]+".join(stems) + r"\w*", text) is not None
 
 
 # Regions, never one race's own: a single-word domain like kaszuby.pl or
@@ -553,8 +553,21 @@ def race_site_root(event: dict, url: str, content: Optional[str], config) -> Opt
     if len(rest) > 3 or any(ch.isdigit() for ch in rest):
         return None
     has_race_word = any(w in label for w in _DOMAIN_WORDS)
-    if len(matched) == 1 and not has_race_word and matched[0].startswith(_REGION_STEMS):
+    single = len(matched) == 1 and not has_race_word
+    if single and matched[0].startswith(_REGION_STEMS):
         return None
+    # A title sponsor or a namesake club leads the name (ORLEN Warsaw Marathon,
+    # Tauron Bieg Hutnika, KS Cracovia for the Cracovia Półmaraton): orlen.pl,
+    # tauron.pl and cracovia.pl are theirs, not the race's. A one-word domain
+    # counts only for a later word (zadyszka.org.pl, "…Grand Prix Zadyszki"),
+    # and only when the page's first heading names the race.
+    if single:
+        if matched[0] == distinct[0]:
+            return None
+        heading = next((ln for ln in (content or "").splitlines() if ln.strip()), "")
+        hf = _fold(heading)
+        if not all(_stem(t) in hf for t in distinct):
+            return None
 
     text = _fold(content)
     text_words = set(_TOKEN_RE.findall(text))
@@ -562,7 +575,8 @@ def race_site_root(event: dict, url: str, content: Optional[str], config) -> Opt
         return None
     if not _names_town(text, town_words):
         return None
-    return f"{parsed.scheme or 'https'}://{registrable}/"
+    www = "www." if (parsed.hostname or "").lower().startswith("www.") else ""
+    return f"{parsed.scheme or 'https'}://{www}{registrable}/"
 
 
 # Course certification. The regulamin's own word on THIS edition's course; the

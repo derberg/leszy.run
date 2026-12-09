@@ -91,3 +91,25 @@ def test_the_town_must_be_named_as_words():
 def test_a_subdomain_gives_the_registrable_domain():
     page = "13. Cracovia Półmaraton Królewski, Kraków"
     assert race_site_root(CRACOVIA, "https://zapisy.cracoviapolmaraton.pl/x", page, config) == "https://cracoviapolmaraton.pl/"
+
+
+def test_a_sponsor_or_namesake_club_is_not_the_races_site():
+    # Probes from the second review of #576.
+    ev = {"name": "ORLEN Warsaw Marathon", "location": "Warszawa"}
+    page = "# Komunikat prasowy\nORLEN Warsaw Marathon w Warszawie, zapisy ruszają"
+    assert race_site_root(ev, "https://orlen.pl/pl/o-firmie/media/komunikaty-prasowe/x", page, config) is None
+    ev = {"name": "Tauron Bieg Hutnika", "location": "Katowice"}
+    assert race_site_root(ev, "https://tauron.pl/media/bieg", "# Tauron Bieg Hutnika\nKatowice", config) is None
+    page = "# Aktualności\n13. Cracovia Półmaraton Królewski w Krakowie"
+    assert race_site_root(CRACOVIA, "https://cracovia.pl/aktualnosci/x", page, config) is None
+
+
+def test_a_one_word_site_needs_a_heading_naming_the_race():
+    page = "# Aktualności klubu\nXI Zimowe Grand Prix Zadyszki w Oświęcimiu"
+    assert race_site_root(ZADYSZKA, "https://zadyszka.org.pl/news/x", page, config) is None
+
+
+def test_hyphenated_town_and_www_are_kept():
+    ev = {"name": "Bieg Szyndzielni", "location": "Bielsko-Biała"}
+    page = "# Bieg Szyndzielni 2026\nStart w Bielsku-Białej"
+    assert race_site_root(ev, "https://www.biegszyndzielni.pl/regulamin", page, config) == "https://www.biegszyndzielni.pl/"
