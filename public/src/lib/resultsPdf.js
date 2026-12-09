@@ -85,7 +85,7 @@ export async function buildResultsPdf({ sections, event, generatedAt = new Date(
   }
 
   const rowLayout = (cols, ws, cells, font, header) => cols.map((c, i) =>
-    wrap(header ? c.title : cells[c.key], font, BODY, ws[i] - 2 * PAD, header ? 2 : MAX_LINES))
+    wrap(header ? c.title : cells[c.key], font, BODY, ws[i] - (i > 0 && cols[i - 1].right ? 4 : 2) * PAD, header ? 2 : MAX_LINES))
 
   const drawRow = (cols, ws, cells, { header = false } = {}) => {
     const font = header ? bold : regular
@@ -96,7 +96,10 @@ export async function buildResultsPdf({ sections, event, generatedAt = new Date(
     cols.forEach((c, i) => {
       layout[i].forEach((t, k) => {
         const w = font.widthOfTextAtSize(t, BODY)
-        const tx = c.right ? x + ws[i] - PAD - w : x + PAD
+        // A left-aligned cell right after a right-aligned one (Netto → Status, Nr → Zawodnik)
+        // would touch it: it gets a gap of its own.
+        const gap = i > 0 && cols[i - 1].right ? 3 * PAD : PAD
+        const tx = c.right ? x + ws[i] - PAD - w : x + gap
         page.drawText(t, { x: tx, y: y - PAD - (k + 1) * LINE + 2.5, size: BODY, font, color: black })
       })
       x += ws[i]
