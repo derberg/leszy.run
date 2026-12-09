@@ -1,4 +1,5 @@
 import re as _re_module
+import re
 from urllib.parse import urlparse
 
 from typing import Optional
@@ -451,6 +452,133 @@ def _merge_website(event, search_candidates, updates, config):
     if any(host == d or host.endswith("." + d) for d in blocked):
         return
     updates["website"] = url
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", (text or "").lower().replace("ł", "l"))
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+def _stem(word: str) -> str:
+    # Polish declines a name in a domain too: zadyszka.org.pl for "Zadyszki".
+    return word[: max(4, len(word) - 2)]
+
+
+# Race words a domain is built from besides the race's own name.
+_DOMAIN_WORDS = ("bieg", "biegi", "biegow", "maraton", "marathon", "polmaraton", "run", "trail", "ultra")
+
+
+def _town_excluded(token: str, town_words: list) -> bool:
+    """The town or its adjective: Kraków/krakowski, Łódź/łódzki, Ełk/ełcki."""
+    for tw in town_words:
+        n = max(2, min(4, len(tw) - 1))
+        if token[:n] == tw[:n]:
+            return True
+    return False
+
+
+def _names_town(text: str, town_words: list) -> bool:
+    """The town's words, in order, each the start of a word: "w Nowym Targu"
+    names Nowy Targ, "nowy termin" does not; "Ełku" names Ełk, "wielki" does not."""
+    if not town_words:
+        return False
+    stems = [re.escape(tw[: max(3, min(5, len(tw) - 1))]) for tw in town_words]
+    return re.search(r"\b" + r"\w*[\s-]+".join(stems) + r"\w*", text) is not None
+
+
+# Regions, never one race's own: a single-word domain like kaszuby.pl or
+# mazury.pl is a regional portal even when the race carries the region's name.
+_REGION_STEMS = (
+    "kaszub", "mazur", "podhal", "beskid", "bieszcz", "kurpi", "warmi", "podlas",
+    "slask", "silesi", "pomorz", "kujaw", "mazow", "wielkop", "malopol", "podkarp",
+    "jura", "jurajs", "sudet", "tatr", "karkono", "roztoc", "polesi", "zulaw",
+    "kociew", "krajn", "lubus", "opols", "swietokrz", "lubel", "zachodn",
+)
+
+
+def race_site_root(event: dict, url: str, content: Optional[str], config) -> Optional[str]:
+    """The site root of a rejected search hit when that site is the race's own.
+
+    The verify gate drops a page about the previous edition, and rightly so for
+    registration_url: cracoviapolmaraton.pl/faq (the 12th edition) for the 13.
+    Cracovia Półmaraton Królewski, zadyszka.org.pl/event/x-zimowe-... (the
+    10th) for the XI Zimowe Grand Prix Zadyszki (2026-12-08). The site itself
+    does not change between editions, so its root is the race's website, and
+    the place sign-ups appear once they open. Every test is required:
+
+    - the registrable domain is made of the race's name: a distinctive word of
+      the name (never the town or its adjective) is in it, and once the name's
+      words and race words (bieg, maraton, run…) are removed at most 3 letters
+      and no digit remain (kaszuby24.pl is a news portal). A domain matched by
+      one word and no race word must not be a region (kaszuby.pl, mazury.pl);
+    - the page names every distinctive word of the race: warta.pl never says
+      "Challenge", biegniepodleglosci.pl (Warsaw) never says "Żuławski";
+    - the page names the race's town as words: biegmikolajow.pl is Toruń's race.
+
+    The website returned is the registrable domain (zapisy.race.pl → race.pl).
+    """
+    from enricher.steps.navigate import _distinctive_tokens, _TOKEN_RE, _token_in_text, is_social_host
+
+    if not url or not content:
+        return None
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    if not host or is_social_host(url):
+        return None
+    blocked = set(_PLATFORM_HOSTS) | set(getattr(config, "aggregator_domains", []) or []) | {
+        "google.com", "google.pl", "bing.com", "duckduckgo.com",
+    }
+    if any(host == d or host.endswith("." + d) for d in blocked):
+        return None
+    parts = host.split(".")
+    if len(parts) < 2:
+        return None
+    n = 3 if len(parts) >= 3 and parts[-2] in ("com", "org", "net", "edu", "waw", "info") else 2
+    registrable = ".".join(parts[-n:])
+    label = _re_module.sub(r"[^a-z0-9]", "", _fold(parts[-n]))
+
+    town_words = [w for w in _re_module.findall(r"[a-z]+", _fold(event.get("location") or "")) if len(w) >= 3]
+    if not town_words:
+        return None
+    distinct = [_fold(t) for t in _distinctive_tokens(event.get("name", ""))]
+    distinct = [t for t in distinct if len(t) >= 5 and not _town_excluded(t, town_words)]
+    matched = [t for t in distinct if _stem(t) in label]
+    if not matched:
+        return None
+    rest = label
+    words = [_fold(w) for w in _TOKEN_RE.findall(event.get("name") or "")]
+    for w in sorted({w for w in words if len(w) >= 3 and not w.isdigit()} | set(_DOMAIN_WORDS), key=len, reverse=True):
+        rest = rest.replace(w, "") if w in rest else rest.replace(_stem(w), "")
+    if len(rest) > 3 or any(ch.isdigit() for ch in rest):
+        return None
+    has_race_word = any(w in label for w in _DOMAIN_WORDS)
+    single = len(matched) == 1 and not has_race_word
+    if single and matched[0].startswith(_REGION_STEMS):
+        return None
+    # A title sponsor or a namesake club leads the name (ORLEN Warsaw Marathon,
+    # Tauron Bieg Hutnika, KS Cracovia for the Cracovia Półmaraton): orlen.pl,
+    # tauron.pl and cracovia.pl are theirs, not the race's. A one-word domain
+    # counts only for a later word (zadyszka.org.pl, "…Grand Prix Zadyszki"),
+    # and only when the page's first heading names the race.
+    if single:
+        if matched[0] == distinct[0]:
+            return None
+        # The first markdown heading: a crawl often opens with "[Przejdź do treści]".
+        lines = [ln for ln in (content or "").splitlines() if ln.strip()]
+        heading = next((ln for ln in lines if ln.lstrip().startswith("#")), lines[0] if lines else "")
+        hf = _fold(heading)
+        if not all(_stem(t) in hf for t in distinct):
+            return None
+
+    text = _fold(content)
+    text_words = set(_TOKEN_RE.findall(text))
+    if not all(_token_in_text(t, text, text_words, True) or _stem(t) in text for t in distinct):
+        return None
+    if not _names_town(text, town_words):
+        return None
+    www = "www." if (parsed.hostname or "").lower().startswith("www.") else ""
+    return f"{parsed.scheme or 'https'}://{www}{registrable}/"
 
 
 # Course certification. The regulamin's own word on THIS edition's course; the

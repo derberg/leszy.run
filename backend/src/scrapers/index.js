@@ -51,6 +51,7 @@ import { sameAtest } from '../lib/atestMatch.js'
 import { looksVirtual } from '../lib/virtualEvent.js'
 import { looksPlaceholder } from '../lib/placeholderEvent.js'
 import { eventUrl } from '../lib/notEventUrl.js'
+import { fullNameForCut } from '../lib/cutName.js'
 import { looksMultisport } from '../lib/multisportEvent.js'
 import { looksNonRunningSport } from '../lib/nonRunningSport.js'
 import { looksWalkingRally, looksUnracedRajd } from '../lib/walkingRally.js'
@@ -1837,6 +1838,13 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
       upd[field] = newVal
     }
 
+    // A name the listing cut with "..." takes the full one (lib/cutName.js).
+    const fullName = fullNameForCut(ce.name, raw.name)
+    if (fullName) {
+      const communityLocked = Array.isArray(ce.community_locked_fields) && ce.community_locked_fields.includes('name')
+      if (locked.has('name') || communityLocked) skipped.push({ field: 'name', reason: 'locked', ce_value: ce.name, sa_value: fullName })
+      else upd.name = fullName
+    }
     fillIfEmpty('location', raw.location || null)
     fillIfEmpty('voivodeship', raw.voivodeship || null)
     fillIfEmpty('lat', raw.lat ?? null)
