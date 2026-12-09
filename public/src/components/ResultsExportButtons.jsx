@@ -14,7 +14,9 @@ export default function ResultsExportButtons({ snapshot, event, slug, categories
   const [error, setError] = useState(null)
   const filename = (ext) => resultsFilename(slug, single ? categories[0]?.name : null, ext)
   // A tab with no started run (or only a cancelled one) shows „Oczekiwanie”: nothing to save.
-  const ready = useMemo(() => resultsSections(snapshot, categories.map(c => c.id)), [snapshot, categories])
+  // Keyed on the ids: the page hands a new array on every render.
+  const ids = categories.map(c => c.id).join(',')
+  const ready = useMemo(() => resultsSections(snapshot, ids ? ids.split(',') : []), [snapshot, ids])
   const sections = () => ready
   const meta = { name: event?.name, date: event?.date, location: event?.location }
 
