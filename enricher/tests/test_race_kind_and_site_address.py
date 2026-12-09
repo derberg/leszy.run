@@ -65,3 +65,8 @@ def test_discovery_refuses_the_other_races_sign_up():
     from enricher.steps.discover import is_registration_link
     href = "https://dostartu.pl/poznan-polmaraton-2027-v123"
     assert not is_registration_link(href, "Zapisy Poznań", MARATON)
+
+
+def test_second_review_probes_of_578():
+    assert race_kind_conflict(MARATON, "https://poznanhalfmarathon.pl/zapisy")
+    assert not race_kind_conflict({"name": "Tarnopol Maraton"}, "https://marathon.tarnopol.pl/")

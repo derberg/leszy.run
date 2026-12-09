@@ -128,11 +128,11 @@ def _fold_ascii(text: str) -> str:
 
 
 # In a name: "Półmaraton", "Pół Maraton", "Half Marathon", "1/2 Maratonu".
-_HALF = re.compile(r"\bhalf|pol[\s-]?maraton|1/2")
+_HALF = re.compile(r"\bhalf|\bpol[\s-]?maraton|1/2")
 _FULL = re.compile(r"maraton|marathon")
-_HALF_PHRASE = re.compile(r"\bhalf[\s-]*marathon|pol[\s-]?maraton\w*|1/2\s*maraton\w*")
+_HALF_PHRASE = re.compile(r"\bhalf[\s-]*marathon|\bpol[\s-]?maraton\w*|1/2\s*maraton\w*")
 # In an address: never "1/2", which every dated path holds (/2026/11/24/).
-_ADDR_HALF = re.compile(r"(?<![a-z])half|pol-?maraton")
+_ADDR_HALF = re.compile(r"(?<![a-z])half|half-?marathon|pol-?maraton")
 # A marathon of its own: a host label or path segment that is exactly the word
 # (marathon.poznan.pl), never a name that merely contains it
 # (maratonczykpomiarczasu.pl, a timing company that hosts every distance).
