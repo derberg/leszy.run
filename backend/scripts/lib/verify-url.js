@@ -2,6 +2,7 @@ import { execSync } from 'child_process'
 import { writeFileSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { raceKindConflict } from '../../src/lib/raceKind.js'
 
 // Second opinion on a URL that a web search produced. Only search-derived
 // candidates come here: a scraper column is the organizer's own declaration,
@@ -175,14 +176,22 @@ export async function verifySearchUrls(event, urls, deps = {}) {
   const runClaude = deps.runClaude || runClaudeVerify
   const preKept = {}
   const preVerdicts = {}
+  const preDropped = []
   for (const f of Object.keys(urls || {})) {
+    // The other race of a pair (lib/raceKind.js): decided by the address, before the model.
+    if (urls[f] && raceKindConflict(event, urls[f])) {
+      const v = { verdict: 'mismatch', confidence: 1, reasoning: 'The address is for a half marathon and the race is a marathon, or the reverse.' }
+      preVerdicts[f] = v
+      preDropped.push({ field: f, url: urls[f], ...v })
+      continue
+    }
     if (f === 'registration_url' && isPlusTimingFormForEventYear(urls[f], event)) {
       preKept[f] = urls[f]
       preVerdicts[f] = { verdict: 'match', confidence: 0.8, reasoning: 'plus-timing form behind a bot challenge; its slug carries the event year.' }
     }
   }
-  const fields = Object.keys(urls || {}).filter(f => urls[f] && !preKept[f])
-  const empty = { verdicts: { ...preVerdicts }, kept: { ...preKept }, dropped: [], costUsd: 0, inputTokens: 0, outputTokens: 0 }
+  const fields = Object.keys(urls || {}).filter(f => urls[f] && !preKept[f] && !preVerdicts[f])
+  const empty = { verdicts: { ...preVerdicts }, kept: { ...preKept }, dropped: [...preDropped], costUsd: 0, inputTokens: 0, outputTokens: 0 }
   if (fields.length === 0) return empty
 
   const scoped = {}
@@ -196,17 +205,17 @@ export async function verifySearchUrls(event, urls, deps = {}) {
     return {
       verdicts: { ...preVerdicts },
       kept: { ...preKept },
-      dropped: fields.map(f => ({
+      dropped: [...preDropped, ...fields.map(f => ({
         field: f, url: scoped[f], verdict: 'mismatch', confidence: 0,
         reasoning: `Verifier failed: ${String(err?.message || err).slice(0, 200)}`,
-      })),
+      }))],
       costUsd: 0, inputTokens: 0, outputTokens: 0,
     }
   }
 
   const verdicts = { ...preVerdicts, ...parseVerdicts(result?.text, fields) }
   const kept = { ...preKept }
-  const dropped = []
+  const dropped = [...preDropped]
   for (const f of fields) {
     const v = verdicts[f]
     if (v.verdict === 'match') {
