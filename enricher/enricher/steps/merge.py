@@ -564,7 +564,9 @@ def race_site_root(event: dict, url: str, content: Optional[str], config) -> Opt
     if single:
         if matched[0] == distinct[0]:
             return None
-        heading = next((ln for ln in (content or "").splitlines() if ln.strip()), "")
+        # The first markdown heading: a crawl often opens with "[Przejdź do treści]".
+        lines = [ln for ln in (content or "").splitlines() if ln.strip()]
+        heading = next((ln for ln in lines if ln.lstrip().startswith("#")), lines[0] if lines else "")
         hf = _fold(heading)
         if not all(_stem(t) in hf for t in distinct):
             return None

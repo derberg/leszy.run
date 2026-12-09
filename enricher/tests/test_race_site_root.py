@@ -113,3 +113,8 @@ def test_hyphenated_town_and_www_are_kept():
     ev = {"name": "Bieg Szyndzielni", "location": "Bielsko-Biała"}
     page = "# Bieg Szyndzielni 2026\nStart w Bielsku-Białej"
     assert race_site_root(ev, "https://www.biegszyndzielni.pl/regulamin", page, config) == "https://www.biegszyndzielni.pl/"
+
+
+def test_the_heading_is_the_first_markdown_heading_not_the_skip_link():
+    page = "[Przejdź do treści](#main)\nMenu\n# X Zimowe Grand Prix Zadyszki 2025 / 2026\nBiegi w Oświęcimiu."
+    assert race_site_root(ZADYSZKA, "https://zadyszka.org.pl/event/x/", page, config) == "https://zadyszka.org.pl/"
