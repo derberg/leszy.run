@@ -173,3 +173,16 @@ export function createFakeBroadcast() {
 }
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// Poll until `check()` is true, at most `timeoutMs`. A detector test that waits
+// a fixed time for a timer to fire fails on a slow CI runner (the baton tie
+// tests, 2026-12-09: three failures on GitHub, none locally); waiting for the
+// outcome itself tests the same behaviour without betting on the runner.
+export async function until(check, timeoutMs = 5000, every = 20) {
+  const deadline = Date.now() + timeoutMs
+  while (!check()) {
+    if (Date.now() > deadline) return false
+    await wait(every)
+  }
+  return true
+}
