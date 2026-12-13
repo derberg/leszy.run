@@ -3,11 +3,10 @@
 <!--
   Nightly pre-publish review.
 
-  The scheduler container starts the scrape and enrich pipeline at 08:00
-  Europe/Warsaw, and the Python enricher alone can take four hours. 14:00 leaves
-  room for that and still lands before anyone would publish. The wrapper checks
-  the pipeline heartbeat and exits without spending anything when the night's
-  run has not finished.
+  An Orca automation starts the scrape at 08:00 Europe/Warsaw. 14:00 leaves room
+  for it, and for the Python enricher (up to four hours) when that runs too, and
+  still lands before anyone would publish. The wrapper checks for a scrape log
+  from today and exits without spending anything when no scrape has finished.
 
   Install:
     cp scripts/launchd/run.leszy.prepublish-review.plist ~/Library/LaunchAgents/

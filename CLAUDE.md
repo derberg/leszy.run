@@ -131,7 +131,7 @@ LeszyRun/
   frontend/     React + Vite (admin UI)
   public/       React + Vite (public-facing: live results, volunteer bib entry, self-service check-in)
   packages/ui/  Shared UI components (@leszyrun/ui)
-  scheduler/    Node.js + node-cron daemon, runs the daily scrape→enrich→publish pipeline at 08:00 Europe/Warsaw, deadline notifications at 08:30, a watchdog at 10:00, and the weekly digest Monday 09:00. Sends SendGrid alerts on failure.
+  scheduler/    Node.js + node-cron daemon, runs the purges and the weekly digest Monday 09:00 Europe/Warsaw. Its daily pipeline (08:00) and watchdog (10:00) are off by default (`PIPELINE_CRON` / `WATCHDOG_CRON` = `off` in docker-compose), because Orca automations on the host run the scrape and the data audit. Sends SendGrid alerts on failure.
   enricher/     Python (Crawl4AI + pypdf + local Ollama) for LLM enrichment, run-once container in compose
   mosquitto/    native macOS, NOT dockerized (hardware constraint)
   checkpoint-agent/  Node/Fastify agent for a Raspberry Pi + Impinj R700 at a trail checkpoint: records tag passes, uploads checkpoint_observations to Supabase (see checkpoint-agent/README.md)
@@ -1295,7 +1295,7 @@ Fastify backend and the Python enricher) use `SUPABASE_SERVICE_ROLE_KEY`, which 
 
 ### Running the full pipeline
 
-The unattended daily pipeline runs automatically via the `scheduler` container at 08:00 Europe/Warsaw. To trigger ad-hoc:
+The daily scrape (steps 1–4.5) and the data audit run as Orca automations on the host. The `scheduler` container's own 08:00 run is off unless `PIPELINE_CRON` is set. To trigger the container pipeline ad hoc:
 
 ```bash
 # Trigger inside the running scheduler container
@@ -1799,10 +1799,11 @@ Run it by hand the way you run every other step:
 `scripts/prepublish-review.sh` is the adapter for the scheduled run, and nothing
 else needs it. It supplies a working directory, a log file, and an exit code
 launchd does not read as a failure. It also skips the run unless a scrape
-finished today. A host run leaves `backend/logs/scrapers-<timestamp>.json`, and a
-scheduler-container run leaves `logs/last-pipeline-ok.json`. The adapter accepts
-either, since the container writes no file under `backend/logs` that the host can
-read. Pass `--force` to review anyway.
+finished today. The daily scrape runs on the host as an Orca automation and
+leaves `backend/logs/scrapers-<timestamp>.json`. A scheduler-container run, which
+is off unless `PIPELINE_CRON` is set, leaves `logs/last-pipeline-ok.json`
+instead, since the container writes no file under `backend/logs` that the host
+can read. The adapter accepts either. Pass `--force` to review anyway.
 `scripts/launchd/run.leszy.prepublish-review.plist` schedules the adapter at
 14:00 with `--apply`. Drop that argument from the plist to make the scheduled run
 report-only. launchd also needs Full Disk Access to reach a repository under

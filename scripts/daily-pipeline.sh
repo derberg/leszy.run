@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Manual trigger for the daily pipeline.
 #
-# The 08:00 cron lives inside the scheduler container — this script is for
-# ad-hoc runs. We launch it DETACHED (`exec -d`) so closing your terminal,
+# The scheduler container's 08:00 cron is off by default (PIPELINE_CRON=off),
+# so this script is for ad-hoc runs. We launch it DETACHED (`exec -d`) so closing your terminal,
 # losing your network, or laptop sleep can't kill the orchestrator. Without
 # this, the npm process gets SIGHUP'd when the docker-compose-exec channel
 # breaks; meanwhile sibling containers (enricher) keep running daemon-owned,
