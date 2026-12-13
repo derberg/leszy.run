@@ -225,7 +225,7 @@ You should immediately see messages arriving in `mosquitto/log/mosquitto.log` an
 
 ## Daily scrape→enrich→publish scheduler
 
-The `scheduler` container runs `node-cron` jobs at 08:00 (full pipeline) and 10:00 (watchdog) Europe/Warsaw. On any failure it sends an email via SendGrid to `PIPELINE_ALERT_EMAIL`.
+The `scheduler` container can run the full pipeline (`PIPELINE_CRON`, 08:00 when set) and its watchdog (`WATCHDOG_CRON`, 10:00 when set) with `node-cron`, Europe/Warsaw. `docker-compose.yml` sets both to `off`, because Orca automations on the host run the daily scrape and the data audit. The purges and the weekly digest still run in the container. On any failure it sends an email via SendGrid to `PIPELINE_ALERT_EMAIL`.
 
 Check it's loaded and pick up the latest banner:
 

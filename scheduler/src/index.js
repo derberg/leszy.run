@@ -13,11 +13,16 @@ const DIGEST_CRON = process.env.DIGEST_CRON || '0 9 * * 1';       // Monday 09:0
 const PURGE_AUTH_CRON = process.env.PURGE_AUTH_CRON || '40 3 * * *';   // daily 03:40, after the RFID purge
 const PURGE_VISION_CRON = process.env.PURGE_VISION_CRON || '20 3 * * *'; // daily 03:20, between the RFID and auth purges
 
+// PIPELINE_CRON / WATCHDOG_CRON set to "off" skip the job. docker-compose sets
+// both to "off" by default: Orca automations on the host run the scrape and the
+// data audit now, and a watchdog with no container pipeline would alert daily.
+const isOff = (v) => v.trim().toLowerCase() === 'off';
+
 let pipelineRunning = false;
 let watchdogRunning = false;
 let digestRunning = false;
 
-cron.schedule(
+if (!isOff(PIPELINE_CRON)) cron.schedule(
   PIPELINE_CRON,
   async () => {
     if (pipelineRunning) {
@@ -38,7 +43,7 @@ cron.schedule(
   { timezone: TZ }
 );
 
-cron.schedule(
+if (!isOff(WATCHDOG_CRON)) cron.schedule(
   WATCHDOG_CRON,
   async () => {
     if (watchdogRunning) return;

@@ -87,6 +87,10 @@ services:
       dockerfile: scheduler/Dockerfile
     environment:
       TZ: Europe/Warsaw
+      # The daily scrape and its watchdog are off: Orca automations on the host
+      # run the scrape and the data audit. Set a cron expression to turn one back on.
+      PIPELINE_CRON: ${PIPELINE_CRON:-off}
+      WATCHDOG_CRON: ${WATCHDOG_CRON:-off}
       SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
       SENDGRID_FROM_EMAIL: ${SENDGRID_FROM_EMAIL:-biuro@zatyrani.pl}
       PIPELINE_ALERT_EMAIL: ${PIPELINE_ALERT_EMAIL:-}
