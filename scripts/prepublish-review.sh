@@ -36,10 +36,11 @@ done
 # scheduled run needs evidence that a scrape finished today.
 #
 # Both ways of running the pipeline count, and each writes a different file. A
-# host run writes backend/logs/scrapers-<timestamp>.json. A scheduler-container
-# run writes logs/last-pipeline-ok.json and nothing else the host can read,
-# because the container has no mount for backend/logs. Check both, or the gate
-# never opens for whichever way is actually in use.
+# host run, such as the daily Orca automation, writes
+# backend/logs/scrapers-<timestamp>.json. A scheduler-container run (off unless
+# PIPELINE_CRON is set) writes logs/last-pipeline-ok.json and nothing else the
+# host can read, because the container has no mount for backend/logs. Check
+# both, or the gate never opens for whichever way is actually in use.
 if [ "$FORCE" -eq 0 ]; then
   TODAY=$(date +%Y%m%d)
   SCRAPED_TODAY=0

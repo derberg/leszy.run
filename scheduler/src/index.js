@@ -18,13 +18,25 @@ const PURGE_VISION_CRON = process.env.PURGE_VISION_CRON || '20 3 * * *'; // dail
 // data audit now, and a watchdog with no container pipeline would alert daily.
 const isOff = (v) => v.trim().toLowerCase() === 'off';
 
+// A bad expression must not crash the process: node-cron throws on it, and the
+// restart loop would take the purges and the digest down with the one bad job.
+function schedule(name, expr, task) {
+  if (isOff(expr)) {
+    console.log(`[scheduler] ${name} is off`);
+    return;
+  }
+  if (!cron.validate(expr)) {
+    console.error(`[scheduler] ${name}: invalid cron expression "${expr}", job not scheduled`);
+    return;
+  }
+  cron.schedule(expr, task, { timezone: TZ });
+}
+
 let pipelineRunning = false;
 let watchdogRunning = false;
 let digestRunning = false;
 
-if (!isOff(PIPELINE_CRON)) cron.schedule(
-  PIPELINE_CRON,
-  async () => {
+schedule('pipeline', PIPELINE_CRON, async () => {
     if (pipelineRunning) {
       console.log(`[cron] pipeline already running, skipping ${new Date().toISOString()}`);
       return;
@@ -39,13 +51,9 @@ if (!isOff(PIPELINE_CRON)) cron.schedule(
     } finally {
       pipelineRunning = false;
     }
-  },
-  { timezone: TZ }
-);
+  });
 
-if (!isOff(WATCHDOG_CRON)) cron.schedule(
-  WATCHDOG_CRON,
-  async () => {
+schedule('watchdog', WATCHDOG_CRON, async () => {
     if (watchdogRunning) return;
     watchdogRunning = true;
     console.log(`[cron] watchdog trigger at ${new Date().toISOString()}`);
@@ -57,13 +65,9 @@ if (!isOff(WATCHDOG_CRON)) cron.schedule(
     } finally {
       watchdogRunning = false;
     }
-  },
-  { timezone: TZ }
-);
+  });
 
-cron.schedule(
-  PURGE_RFID_CRON,
-  async () => {
+schedule('purge-rfid-logs', PURGE_RFID_CRON, async () => {
     console.log(`[cron] purge-rfid-logs trigger at ${new Date().toISOString()}`);
     try {
       await purgeRfidLogs();
@@ -71,9 +75,7 @@ cron.schedule(
     } catch (err) {
       console.error(`[cron] purge-rfid-logs threw:`, err);
     }
-  },
-  { timezone: TZ }
-);
+  });
 
 // The 08:30 deadline-notifications job is retired. "Registration closes soon"
 // is derived when a notification list is read (supabase/functions/_shared/
@@ -89,9 +91,7 @@ cron.schedule(
 // reads — a photograph of a person is more sensitive than an EPC, and its
 // usefulness ends once the results are final). The frames never left the
 // capture machine, so this is the only thing that ever removes them.
-cron.schedule(
-  PURGE_VISION_CRON,
-  async () => {
+schedule('purge-vision-evidence', PURGE_VISION_CRON, async () => {
     console.log(`[cron] purge-vision-evidence trigger at ${new Date().toISOString()}`);
     try {
       await purgeVisionEvidence();
@@ -99,13 +99,9 @@ cron.schedule(
     } catch (err) {
       console.error(`[cron] purge-vision-evidence threw:`, err);
     }
-  },
-  { timezone: TZ }
-);
+  });
 
-cron.schedule(
-  PURGE_AUTH_CRON,
-  async () => {
+schedule('purge-auth-tables', PURGE_AUTH_CRON, async () => {
     console.log(`[cron] purge-auth-tables trigger at ${new Date().toISOString()}`);
     try {
       const result = await runPurgeAuthTables();
@@ -113,13 +109,9 @@ cron.schedule(
     } catch (err) {
       console.error(`[cron] purge-auth-tables threw:`, err);
     }
-  },
-  { timezone: TZ }
-);
+  });
 
-cron.schedule(
-  DIGEST_CRON,
-  async () => {
+schedule('weekly-digest', DIGEST_CRON, async () => {
     if (digestRunning) {
       console.log(`[cron] weekly-digest already running, skipping ${new Date().toISOString()}`);
       return;
@@ -134,9 +126,7 @@ cron.schedule(
     } finally {
       digestRunning = false;
     }
-  },
-  { timezone: TZ }
-);
+  });
 
 console.log(
   `[scheduler] up. pipeline="${PIPELINE_CRON}" watchdog="${WATCHDOG_CRON}" purge="${PURGE_RFID_CRON}" ` +

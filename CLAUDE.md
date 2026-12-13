@@ -1799,10 +1799,11 @@ Run it by hand the way you run every other step:
 `scripts/prepublish-review.sh` is the adapter for the scheduled run, and nothing
 else needs it. It supplies a working directory, a log file, and an exit code
 launchd does not read as a failure. It also skips the run unless a scrape
-finished today. A host run leaves `backend/logs/scrapers-<timestamp>.json`, and a
-scheduler-container run leaves `logs/last-pipeline-ok.json`. The adapter accepts
-either, since the container writes no file under `backend/logs` that the host can
-read. Pass `--force` to review anyway.
+finished today. The daily scrape runs on the host as an Orca automation and
+leaves `backend/logs/scrapers-<timestamp>.json`. A scheduler-container run, which
+is off unless `PIPELINE_CRON` is set, leaves `logs/last-pipeline-ok.json`
+instead, since the container writes no file under `backend/logs` that the host
+can read. The adapter accepts either. Pass `--force` to review anyway.
 `scripts/launchd/run.leszy.prepublish-review.plist` schedules the adapter at
 14:00 with `--apply`. Drop that argument from the plist to make the scheduled run
 report-only. launchd also needs Full Disk Access to reach a repository under
