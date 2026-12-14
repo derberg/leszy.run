@@ -105,9 +105,7 @@ test('a row a content filter would have dropped is not approved, with the filter
   }
 })
 
-// TODO(#588): looksNonRunningSport does not yet match the adjective swimming
-// forms ("PŁYWACKIE"). Unskip once #588 is merged.
-test('the Mogilno children\'s swimming contest is not approved', { skip: 'needs #588' }, () => {
+test('the Mogilno children\'s swimming contest is not approved', () => {
   const d = decideAutoApprove(complete({ name: 'II AMATORSKIE ZAWODY PŁYWACKIE DLA DZIECI I MŁODZIEŻY' }), TODAY)
   assert.equal(d.approve, false)
   assert.equal(d.reason, 'non_running_sport')
