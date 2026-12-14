@@ -183,6 +183,15 @@ ATEST (course certification, atest PZLA / certyfikat AIMS / World Athletics):
 - distances_km: the distances (numbers, km) the atest covers when the document names them, else []"""
 
 
+class LLMTimeout(Exception):
+    """Ollama did not answer within the request timeout.
+
+    The run loop stops on this one exception only: a stuck Ollama would make
+    every later event wait the full timeout too. Every other timeout (a
+    Supabase write, a crawl, a search) fails one event and the run goes on.
+    """
+
+
 def call_ollama(prompt: str, config) -> Optional[dict]:
     """Call Ollama API and return parsed JSON response."""
     start = time.time()
@@ -218,7 +227,7 @@ def call_ollama(prompt: str, config) -> Optional[dict]:
     except httpx.TimeoutException as e:
         import click
         click.echo(f"    llm error: {e}")
-        raise
+        raise LLMTimeout(f"Ollama ({config.ollama_url}) did not answer in 600 s: {e}") from e
     except Exception as e:
         import click
         click.echo(f"    llm error: {e}")
