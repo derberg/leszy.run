@@ -64,7 +64,7 @@ async function main() {
     { label: 'calendar_events active' },
   )
   const dismissedRows = await fetchAllRows(
-    () => supabase.from('dismissed_duplicates').select('event_id_1, event_id_2').order('event_id_1'),
+    () => supabase.from('dismissed_duplicates').select('event_id_1, event_id_2').order('event_id_1').order('event_id_2'),
     { label: 'dismissed_duplicates' },
   )
   const dismissed = new Set(dismissedRows.flatMap((d) => [
