@@ -1753,7 +1753,8 @@ without seeing the fixer's reasoning, and only an approval reaches
 (`REVIEW_MODEL` = fable, `FIX_MODEL` = opus, in `reviewAgents.js`), and it
 approves a diff that is correct, a general rule, tested and breaks no other case
 even when it fixes only part of the reported defect, naming the rest in
-`concerns` (#584 was held back for a place name that needed a migration). See `.claude/skills/auditing-event-data/SKILL.md` for the method
+`concerns` (#584 was held back for a place name that needed a migration).
+See `.claude/skills/auditing-event-data/SKILL.md` for the method
 itself.
 
 **A reviewer asking for changes gets one revision round.** The concerns go back

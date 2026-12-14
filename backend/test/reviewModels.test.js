@@ -26,6 +26,7 @@ test('the reviewer is told to approve a correct partial fix', () => {
     prNumber: 1,
   })
   assert.match(prompt, /A partial fix is approved/)
+  assert.match(prompt, /being sure it is correct but incomplete is not/)
   assert.match(prompt, /every test passed/)
   assert.match(prompt, /"verdict": "approve" \| "request-changes" \| "reject"/)
 })

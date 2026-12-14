@@ -240,7 +240,7 @@ ${diff}
 
 The orchestrator ran \`npm test --workspace=backend\` on this branch before you
 were called, and every test passed. It also checked that the diff only touches
-the allowed directories and adds a test under backend/test/. You cannot run
+the allowed directories and changes a file under backend/test/. You cannot run
 commands: read the code and the tests instead of trying.
 
 ## What to check
@@ -264,9 +264,7 @@ inside the allowed paths at all (a new column needs a migration). Approve a
 diff that is correct, a general rule, tested, and breaks no other case, even
 when it fixes only part of the reported defect: it makes the data better and
 breaks nothing. Name what it leaves unfixed in \`concerns\`, and keep
-\`verdict\` at "approve". On 2026-12-14 #584 (raatiming) was held back only
-because the place name needed a schema change; it was correct, and a person
-had to merge it by hand.
+\`verdict\` at "approve".
 
 Request changes only for one of these: wrong behaviour, a regression in
 another case, a value hardcoded for one event, a missing test or one that
