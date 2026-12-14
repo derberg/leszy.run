@@ -96,8 +96,13 @@ async function fetchFormDetails(formUrl) {
     $('a[href]').each((_, el) => {
       const href = $(el).attr('href') || ''
       let text = $(el).text().trim().toLowerCase()
-      // Bare-URL anchors carry their label in the parent: "Regulamin: <a>https://…</a>"
-      if (/^(https?:|www\.)/.test(text)) text = $(el).parent().text().trim().toLowerCase()
+      // Bare-URL anchors carry their label just before them: "Regulamin: <a>https://…</a>".
+      // Only a "Label:" text node directly before the anchor counts, not the whole paragraph.
+      if (/^(https?:|www\.)/.test(text)) {
+        const prev = el.prev?.type === 'text' ? el.prev.data : ''
+        const label = prev.split(/[.,;!?\n]/).pop().trim().toLowerCase()
+        text = label.endsWith(':') ? label : ''
+      }
 
       if (!href.startsWith('http')) return
 
@@ -147,7 +152,11 @@ async function fetchEventDetails(eventUrl, slug) {
     // Category cards live in ul.portfolio-list — this skips nav links like
     // polityka.html, regulamin.html, kontakt.html. Card filenames do not always
     // contain the slug ("biegbeskidnika-zima" → "biegbeskidnika-21km-beskidnik.html").
-    $('ul.portfolio-list a[href$=".html"]').each((_, el) => {
+    // Fallback if the markup changes: absolute zapisy.raatiming.pl .html links
+    // (nav links are relative).
+    let cards = $('ul.portfolio-list a[href$=".html"]')
+    if (cards.length === 0) cards = $('a[href^="https://zapisy.raatiming.pl/"][href$=".html"]')
+    cards.each((_, el) => {
       const href = $(el).attr('href') || ''
 
       const text = $(el).text().trim()
