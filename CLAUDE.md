@@ -672,6 +672,7 @@ the database.
 
 - Scraped events default to `pending` (Supabase column default)
 - Manual events created via admin UI are set to `active` immediately
+- Complete pending events dated today or later (`isReadyToAccept`, not snoozed, never a community submission, never a row a content filter such as `looksNonRunningSport` would drop) are approved automatically by `backend/scripts/run-auto-approve.js` after `run-publish` (rule in `backend/src/lib/autoApprove.js`, logged to `admin_actions` with `payload.auto`); incomplete ones stay for "Do przeglądu"
 - Public kalendarz only shows `active` events
 - Admin "Do przeglądu" tab shows `pending` events with OK/NIE/PÓŹNIEJ actions. PÓŹNIEJ (`PATCH /api/calendar-events/:id/snooze`) sets `snoozed_at`: the row stays `pending` and leaves the queue until `run-publish` or `enricher sync` fills a tracked field it lacked (`wakesSnoozed` in `backend/src/lib/calendarSnooze.js`, `wakes_snoozed` in `enricher/enricher/sync.py`; keep the two equal). „Odłożone” (`?status=pending&snoozed=1`) lists them, WRÓĆ (`PATCH …/:id/unsnooze`) puts one back. X in the other tabs is a reject too (`DELETE` sets `rejected`), never a delete
 - Dedup finds rejected events by `source + source_id` but skips updating them
@@ -1346,6 +1347,11 @@ cd backend && node --env-file=../.env scripts/run-prepublish-review.js          
 # it too, but run it again after 8.1, which is where the regulamin's own claim comes from.
 cd backend && node --env-file=../.env scripts/run-atest.js --apply                       # 10.2
 cd backend && node --env-file=../.env scripts/run-publish.js --apply                     # 11
+# Step 11.5 approves every complete pending event (isReadyToAccept, the admin's green badge:
+# all required fields filled or locked "brak") dated today or later and not snoozed: status
+# 'active' plus one admin_actions row each (payload { auto: true }). Incomplete rows stay in
+# "Do przeglądu". Dry run by default; --apply writes.
+cd backend && node --env-file=../.env scripts/run-auto-approve.js --apply                # 11.5
 cd backend && node --env-file=../.env scripts/publish-event-pages.js --apply             # post (manifest + OG images to Storage; commit public/data-version.json)
 cd backend && node --env-file=../.env scripts/run-data-audit.js                          # post (read-only report; exit 2 = findings)
 ```
