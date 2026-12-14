@@ -128,3 +128,12 @@ test('with readPage injected and no renderPage, nothing is rendered', async () =
   const res = await verifySearchUrls(EVENT, { registration_url: URL_REAL }, { runClaude, readPage: shellRead })
   assert.equal(res.unread.length, 1)
 })
+
+test('a render answering an HTTP error stays unread', async () => {
+  const runClaude = runner({ registration_url: { verdict: 'uncertain', confidence: 0.3, reasoning: 'x' } })
+  const res = await verifySearchUrls(EVENT, { registration_url: URL_REAL }, {
+    runClaude, readPage: shellRead, renderPage: async () => ({ ...REAL, status: 404 }),
+  })
+  assert.equal(res.unread.length, 1)
+  assert.doesNotMatch(runClaude.calls[0], /read for you/)
+})

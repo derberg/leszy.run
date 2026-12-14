@@ -471,7 +471,8 @@ async function renderRead(url, render) {
   if (rendersThisRun >= RENDER_CAP) return null
   rendersThisRun++
   const r = await render(url)
-  if (!r || r.error) return null
+  // An HTTP error page (a dead link, a bot block) stays unread, as before rendering.
+  if (!r || r.error || (r.status && r.status >= 400)) return null
   if (looksNotFound(r)) return { ok: true, kind: 'rendered', notFound: true, text: r.text || '', html: r.html }
   const text = [r.title ? `Title: ${r.title}` : '', (r.h1 || []).length ? `H1: ${r.h1.join(' | ')}` : '', r.text || '']
     .filter(Boolean).join('\n')
