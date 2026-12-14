@@ -15,7 +15,11 @@
 //     every field came from one user, so a person reads it first;
 //   - a content filter would have dropped it. The filters run when a scraped
 //     row is merged or published, never on a row already in calendar_events,
-//     so a row that got in before a filter learned its words is still here.
+//     so a row that got in before a filter learned its words is still here;
+//   - it duplicates a live event, or another row approved in the same run, by
+//     the rule of the admin "Duplikaty" tab (isDuplicatePair: same date, close
+//     name, no clashing town). Approving it would show the race twice; a
+//     person decides which row stays. A pair dismissed there is not held.
 
 import { isReadyToAccept, missingRequiredFields } from '@leszyrun/ui/eventCompleteness'
 import { looksNonRunningSport } from './nonRunningSport.js'
@@ -24,6 +28,7 @@ import { looksWalkingRally, looksUnracedRajd } from './walkingRally.js'
 import { looksVirtual } from './virtualEvent.js'
 import { looksPlaceholder } from './placeholderEvent.js'
 import { looksNonPolish } from './polishLocation.js'
+import { isDuplicatePair } from './duplicateGroups.js'
 
 // The first filter that matches names the reason. calendar_events calls the
 // style column event_type; looksUnracedRajd reads scraper_all's event_types.
@@ -66,20 +71,40 @@ export function decideAutoApprove(row, today) {
 
 /**
  * Rows to approve, the incomplete future rows that stay for review, and the
- * rows held back for any other reason (community, a content filter, ...).
- * Snoozed, past and non-pending rows are in none of the lists.
+ * rows held back for any other reason (community, a content filter, a
+ * duplicate, ...). Snoozed, past and non-pending rows are in none of the lists.
+ *
+ * @param {object[]} rows  pending calendar_events rows
+ * @param {string} today  YYYY-MM-DD in Europe/Warsaw
+ * @param {{ active?: Array<{id, name, date, location}>, dismissed?: Set<string> }} [opts]
+ *   active: the live (status 'active') future events; dismissed: `${id1}:${id2}`
+ *   keys of pairs dismissed in the Duplikaty tab, both orders
  */
 const IGNORED = new Set(['not_pending', 'snoozed', 'past'])
 
-export function splitForAutoApprove(rows, today) {
-  const approve = []
+const dayOf = (d) => String(d).slice(0, 10)
+
+export function splitForAutoApprove(rows, today, { active = [], dismissed = new Set() } = {}) {
+  const ready = []
   const review = []
   const held = []
   for (const row of rows) {
     const d = decideAutoApprove(row, today)
-    if (d.approve) approve.push(row)
+    if (d.approve) ready.push(row)
     else if (d.reason === 'incomplete') review.push({ row, missing: d.missing })
     else if (!IGNORED.has(d.reason)) held.push({ row, reason: d.reason })
+  }
+
+  const twins = (row, candidates) => candidates.filter((other) => other.id !== row.id
+    && dayOf(other.date) === dayOf(row.date)
+    && !dismissed.has(`${row.id}:${other.id}`)
+    && isDuplicatePair(row, other))
+
+  const approve = []
+  for (const row of ready) {
+    const duplicateOf = [...twins(row, active), ...twins(row, ready)]
+    if (duplicateOf.length) held.push({ row, reason: 'duplicate', duplicateOf })
+    else approve.push(row)
   }
   return { approve, review, held }
 }

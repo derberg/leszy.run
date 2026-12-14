@@ -110,3 +110,52 @@ test('the Mogilno children\'s swimming contest is not approved', () => {
   assert.equal(d.approve, false)
   assert.equal(d.reason, 'non_running_sport')
 })
+
+// Duplicates: a complete pending row that the "Duplikaty" tab would pair with a
+// live event, or with another row approved in the same run, stays for a person.
+
+test('a complete row that duplicates an active event is held with the twin named', () => {
+  const pending = complete({ id: 'p1', name: 'Bieg Wilka 10 km', location: 'Zabrze' })
+  const active = [{ id: 'act1', name: 'Bieg Wilka', date: '2027-01-10', location: 'Zabrze' }]
+  const { approve, held } = splitForAutoApprove([pending], TODAY, { active })
+  assert.equal(approve.length, 0)
+  assert.equal(held.length, 1)
+  assert.equal(held[0].reason, 'duplicate')
+  assert.deepEqual(held[0].duplicateOf.map((e) => e.id), ['act1'])
+})
+
+test('a same-name race on another date or in another town is not a duplicate', () => {
+  const pending = complete({ id: 'p1', name: 'Bieg Niepodległości', location: 'Zabrze' })
+  const active = [
+    { id: 'x', name: 'Bieg Niepodległości', date: '2027-01-11', location: 'Zabrze' },
+    { id: 'y', name: 'Bieg Niepodległości', date: '2027-01-10', location: 'Gdynia' },
+  ]
+  const { approve, held } = splitForAutoApprove([pending], TODAY, { active })
+  assert.equal(approve.length, 1)
+  assert.equal(held.length, 0)
+})
+
+test('a pair dismissed in the Duplikaty tab is not held', () => {
+  const pending = complete({ id: 'p1', name: 'Bieg Wilka 10 km' })
+  const active = [{ id: 'act1', name: 'Bieg Wilka', date: '2027-01-10', location: 'Zabrze' }]
+  const dismissed = new Set(['p1:act1', 'act1:p1'])
+  const { approve } = splitForAutoApprove([pending], TODAY, { active, dismissed })
+  assert.equal(approve.length, 1)
+})
+
+test('two complete pending rows of one race are both held, not both approved', () => {
+  const a = complete({ id: 'p1', name: 'Bieg Wilka' })
+  const b = complete({ id: 'p2', name: 'Bieg Wilka 10 km' })
+  const c = complete({ id: 'p3', name: 'Maraton Odrzański', location: 'Opole' })
+  const { approve, held } = splitForAutoApprove([a, b, c], TODAY, { active: [] })
+  assert.deepEqual(approve.map((r) => r.id), ['p3'])
+  assert.deepEqual(held.map((h) => [h.row.id, h.reason]), [['p1', 'duplicate'], ['p2', 'duplicate']])
+})
+
+test('an incomplete row is never compared for duplicates', () => {
+  const pending = complete({ id: 'p1', name: 'Bieg Wilka', price_from: null })
+  const active = [{ id: 'act1', name: 'Bieg Wilka', date: '2027-01-10', location: 'Zabrze' }]
+  const { review, held } = splitForAutoApprove([pending], TODAY, { active })
+  assert.equal(review.length, 1)
+  assert.equal(held.length, 0)
+})
