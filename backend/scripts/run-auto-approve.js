@@ -14,8 +14,10 @@
 // payload { auto: true, via: 'run-auto-approve' }). A failed update or audit
 // insert is in the run log and makes the exit code 1.
 //
-// Never approved: community submissions, and rows a content filter (other
-// sport, multisport, walking rally, virtual, placeholder, foreign) would drop.
+// Never approved: community submissions, rows a content filter (other sport,
+// multisport, walking rally, virtual, placeholder, foreign) would drop, and
+// rows the "Duplikaty" tab would pair with a live event or with another row of
+// this run (pairs dismissed there excepted). Those stay in "Do przeglądu".
 //
 // Usage: cd backend && node --env-file=../.env scripts/run-auto-approve.js [--apply]
 
@@ -52,7 +54,23 @@ async function main() {
       .order('id'),
     { label: 'calendar_events pending' },
   )
-  const { approve, review, held } = splitForAutoApprove(rows, today)
+  // Live future events and dismissed pairs, for the duplicate hold. A failed
+  // read throws: approving without the check could publish a race twice.
+  const active = await fetchAllRows(
+    () => supabase.from('calendar_events').select('id, name, date, location')
+      .eq('status', 'active')
+      .gte('date', today)
+      .order('id'),
+    { label: 'calendar_events active' },
+  )
+  const dismissedRows = await fetchAllRows(
+    () => supabase.from('dismissed_duplicates').select('event_id_1, event_id_2').order('event_id_1').order('event_id_2'),
+    { label: 'dismissed_duplicates' },
+  )
+  const dismissed = new Set(dismissedRows.flatMap((d) => [
+    `${d.event_id_1}:${d.event_id_2}`, `${d.event_id_2}:${d.event_id_1}`,
+  ]))
+  const { approve, review, held } = splitForAutoApprove(rows, today, { active, dismissed })
 
   console.log(`${APPLY ? '' : '=== DRY RUN === '}${rows.length} pending future row(s), `
     + `${approve.length} complete, ${review.length} stay for review, ${held.length} held back`)
@@ -67,8 +85,9 @@ async function main() {
     console.log(`\nLeft for "Do przeglądu": ${review.length}  (missing: ${summary})`)
   }
 
-  for (const { row, reason } of held) {
+  for (const { row, reason, duplicateOf } of held) {
     console.log(`  HOLD (${reason})  ${row.date}  ${row.name}  | ${row.location || '?'} | ${row.source || '?'}`)
+    for (const twin of duplicateOf || []) console.log(`      twin: ${twin.name} | ${twin.location || '?'} (${twin.id})`)
   }
 
   let approved = []
@@ -89,7 +108,10 @@ async function main() {
     complete: approve.map((r) => ({ id: r.id, name: r.name, date: r.date, source: r.source })),
     approved,
     skipped,
-    held: held.map(({ row, reason }) => ({ id: row.id, name: row.name, date: row.date, reason })),
+    held: held.map(({ row, reason, duplicateOf }) => ({
+      id: row.id, name: row.name, date: row.date, reason,
+      ...(duplicateOf ? { duplicate_of: duplicateOf.map((t) => ({ id: t.id, name: t.name })) } : {}),
+    })),
     review: review.map(({ row, missing }) => ({ id: row.id, name: row.name, date: row.date, missing })),
     missing_field_counts: fieldCounts,
     failures,
