@@ -183,6 +183,9 @@ ATEST (course certification, atest PZLA / certyfikat AIMS / World Athletics):
 - distances_km: the distances (numbers, km) the atest covers when the document names them, else []"""
 
 
+LLM_TIMEOUT_S = 600
+
+
 class LLMTimeout(Exception):
     """Ollama did not answer within the request timeout.
 
@@ -196,7 +199,7 @@ def call_ollama(prompt: str, config) -> Optional[dict]:
     """Call Ollama API and return parsed JSON response."""
     start = time.time()
     try:
-        with httpx.Client(timeout=600) as client:
+        with httpx.Client(timeout=LLM_TIMEOUT_S) as client:
             resp = client.post(
                 f"{config.ollama_url}/api/generate",
                 json={
@@ -227,7 +230,7 @@ def call_ollama(prompt: str, config) -> Optional[dict]:
     except httpx.TimeoutException as e:
         import click
         click.echo(f"    llm error: {e}")
-        raise LLMTimeout(f"Ollama ({config.ollama_url}) did not answer in 600 s: {e}") from e
+        raise LLMTimeout(f"Ollama ({config.ollama_url}) did not answer in {LLM_TIMEOUT_S} s: {e}") from e
     except Exception as e:
         import click
         click.echo(f"    llm error: {e}")

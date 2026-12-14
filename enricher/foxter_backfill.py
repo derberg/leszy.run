@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 import click
 import httpx
+from enricher.steps.llm import LLMTimeout
 from supabase import create_client
 
 from enricher.config import load_config
@@ -71,8 +72,8 @@ async def main(dry_run: bool, limit):
         click.echo(f"[{i+1}/{len(events)}] {ev['name']} | {ev.get('date')}")
         try:
             result = await process_event(ev, config)
-        except httpx.TimeoutException:
-            click.echo("    LLM timed out — aborting"); break
+        except LLMTimeout as e:
+            click.echo(f"    {e} — aborting"); break
         except Exception as e:
             click.echo(f"    ERROR: {str(e)[:160]}"); continue
         updates = result["updates"]

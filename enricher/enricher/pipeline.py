@@ -1093,6 +1093,14 @@ async def run_pipeline(
     click.echo(f"  crawled: {crawl_successes}/{crawl_attempts} pages")
     click.echo(f"  log: {logger.log_path}")
 
+    # Exit codes: see EXIT_EVENTS_FAILED above. The run used to exit 0 after
+    # stopping at event 9 of 46, so the automation went on as if it had finished.
+    if aborted:
+        reached, cause = aborted
+        raise click.ClickException(
+            f"Run stopped at event {reached} of {total}: {cause}. "
+            f"{total - reached} event(s) not processed. Run log: {logger.log_path}"
+        )
     # A run where nothing at all could be crawled is a broken crawler that the
     # preflight did not catch: the browser stopped mid-run, DNS stopped
     # resolving, egress got blocked. Individual sites fail all the time, so only a total shutout
@@ -1104,14 +1112,6 @@ async def run_pipeline(
             f"Check the network and the browser install. Run log: {logger.log_path}"
         )
 
-    # Exit codes: see EXIT_EVENTS_FAILED above. The run used to exit 0 after
-    # stopping at event 9 of 46, so the automation went on as if it had finished.
-    if aborted:
-        reached, cause = aborted
-        raise click.ClickException(
-            f"Run stopped at event {reached} of {total}: {cause}. "
-            f"{total - reached} event(s) not processed. Run log: {logger.log_path}"
-        )
     if failed_count:
         err = click.ClickException(
             f"{failed_count} of {total} events failed (left un-enriched for the next run). "

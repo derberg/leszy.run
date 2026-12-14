@@ -177,6 +177,8 @@ Exit codes of `enricher run`:
 | 1 | the run stopped: Ollama timed out, the browser or the warm-up failed, or no crawl succeeded |
 | 3 | the run finished, but some events failed; they keep `enriched_at` NULL, so the next run retries them, and the rest were written |
 
+The scheduler container's pipeline treats exit 3 as a warning (`warnExitCodes` in `scheduler/src/pipeline.js`): it mails the report and runs the later steps. Exit 1 stops the pipeline.
+
 The nightly pipeline runs `enricher run` in the scheduler container, so any of these exits sends the SendGrid `[FAIL]` mail.
 
 ### Verification gate
