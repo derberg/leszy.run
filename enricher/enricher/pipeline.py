@@ -1,5 +1,6 @@
 import asyncio
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import urlparse
@@ -20,7 +21,7 @@ from enricher.steps.docs import extract_regulamin_doc
 # extract_regulamin_doc. Anything not in here is crawled as an HTML page.
 _NON_CRAWL_KINDS = ("pdf", "docx", "drive_folder", "drive_file")
 _DOC_KINDS = ("docx", "drive_folder", "drive_file")
-from enricher.steps.llm import call_ollama, build_prompt
+from enricher.steps.llm import call_ollama, build_prompt, LLMTimeout
 from enricher.steps.merge import build_updates, atest_claim_from, race_site_root
 from enricher.steps.navigate import (
     pick_followup_urls, is_stub_host, is_social_host, strip_foreign_event_lines,
@@ -922,6 +923,33 @@ def fetch_events(
     return rows
 
 
+# Exit codes of `python -m enricher run`, for the automation that runs it:
+#   0  every event processed
+#   1  the run stopped (Ollama timed out, the browser or the LLM warm-up failed,
+#      or no crawl succeeded); events after the stop were not processed
+#   3  the run finished, but EVENTS_FAILED events failed (their enriched_at
+#      stays NULL, so the next run picks them up); the rest were written
+EXIT_EVENTS_FAILED = 3
+
+# Seconds to wait before each retry of a Supabase write that timed out. One
+# write timing out used to end the whole run (2026-12-14, event 9 of 46).
+_WRITE_RETRY_DELAYS = (2, 5)
+
+
+def _write_with_retry(fn, *args):
+    """Run a Supabase write, retrying a timeout len(_WRITE_RETRY_DELAYS) times."""
+    import httpx
+    for delay in (*_WRITE_RETRY_DELAYS, None):
+        try:
+            return fn(*args)
+        except httpx.TimeoutException as e:
+            if delay is None:
+                raise
+            import click
+            click.echo(f"    supabase write timed out ({e}); retrying in {delay}s")
+            time.sleep(delay)
+
+
 def write_updates(config: Config, event_id: str, updates: dict):
     """Write enrichment updates to scraper_all in Supabase."""
     sb = create_client(config.supabase_url, config.supabase_key)
@@ -1001,6 +1029,7 @@ async def run_pipeline(
     failed_count = 0
     crawl_attempts = 0
     crawl_successes = 0
+    aborted = None  # (events reached, cause) when Ollama timed out
 
     for i, event in enumerate(events):
         click.echo(f"\n[{i + 1}/{total}] {event['name']} | {event.get('date', '?')} | {event.get('location', '?')}")
@@ -1029,11 +1058,11 @@ async def run_pipeline(
                     click.echo(f"    {prefix} {field}: {old_str} → {new_str}")
 
                 if not dry_run:
-                    write_updates(config, event["id"], updates)
+                    _write_with_retry(write_updates, config, event["id"], updates)
                 enriched_count += 1
             else:
                 if not dry_run:
-                    stamp_enriched(config, event["id"])
+                    _write_with_retry(stamp_enriched, config, event["id"])
                 click.echo("    — no changes")
                 skipped_count += 1
 
@@ -1043,12 +1072,17 @@ async def run_pipeline(
                 "dry_run": dry_run,
             })
 
+        except LLMTimeout as e:
+            # Only Ollama stops the run: a stuck model would hold every next
+            # event for the full timeout too.
+            click.echo(f"    {e} — aborting run")
+            logger.log(event["id"], event["name"], "error", {"message": str(e)[:500]})
+            aborted = (i + 1, str(e))
+            break
         except Exception as e:
-            import httpx
-            if isinstance(e, httpx.TimeoutException):
-                click.echo("    LLM timed out — aborting run")
-                break
-            click.echo(f"    ERROR: {str(e)[:200]}")
+            # Any other failure, a timeout included (a Supabase write after its
+            # retries, a crawl, a search), fails this event only.
+            click.echo(f"    ERROR: {type(e).__name__}: {str(e)[:200]}")
             logger.log(event["id"], event["name"], "error", {"message": str(e)[:500]})
             failed_count += 1
 
@@ -1059,6 +1093,14 @@ async def run_pipeline(
     click.echo(f"  crawled: {crawl_successes}/{crawl_attempts} pages")
     click.echo(f"  log: {logger.log_path}")
 
+    # Exit codes: see EXIT_EVENTS_FAILED above. The run used to exit 0 after
+    # stopping at event 9 of 46, so the automation went on as if it had finished.
+    if aborted:
+        reached, cause = aborted
+        raise click.ClickException(
+            f"Run stopped at event {reached} of {total}: {cause}. "
+            f"{total - reached} event(s) not processed. Run log: {logger.log_path}"
+        )
     # A run where nothing at all could be crawled is a broken crawler that the
     # preflight did not catch: the browser stopped mid-run, DNS stopped
     # resolving, egress got blocked. Individual sites fail all the time, so only a total shutout
@@ -1069,6 +1111,14 @@ async def run_pipeline(
             f"That is a broken crawler, not {total} unlucky sites. "
             f"Check the network and the browser install. Run log: {logger.log_path}"
         )
+
+    if failed_count:
+        err = click.ClickException(
+            f"{failed_count} of {total} events failed (left un-enriched for the next run). "
+            f"Run log: {logger.log_path}"
+        )
+        err.exit_code = EXIT_EVENTS_FAILED
+        raise err
 
 
 def _print_step(name, data):

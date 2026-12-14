@@ -167,7 +167,19 @@ crawled: 3/3 pages
 
 A failed Ollama warm-up aborts the same way. It used to print a message and exit 0.
 
-The nightly pipeline runs `enricher run` in the scheduler container, so any of these exits sends the SendGrid `[FAIL]` mail.
+Only an Ollama timeout stops the run part-way: a stuck model would hold every next event for the full 600 s too. Any other failure fails one event and the run goes on; a Supabase write that times out is retried twice first. On 2026-12-14 a timed-out Supabase write after event 9 of 46 was read as an LLM timeout, the run stopped and exited 0, and 37 events were left un-enriched while the automation ran the later stages.
+
+Exit codes of `enricher run`:
+
+| Code | Meaning |
+|---|---|
+| 0 | every event processed |
+| 1 | the run stopped: Ollama timed out, the browser or the warm-up failed, or no crawl succeeded |
+| 3 | the run finished, but some events failed; they keep `enriched_at` NULL, so the next run retries them, and the rest were written |
+
+The scheduler container's pipeline treats exit 3 as a warning (`warnExitCodes` in `scheduler/src/pipeline.js`): it mails the report and runs the later steps. Exit 1 stops the pipeline.
+
+When the scheduler container runs `enricher run`, exit 1 sends the SendGrid `[FAIL]` mail and stops the pipeline; exit 3 sends a `[WARN]` mail and the pipeline goes on.
 
 ### Verification gate
 

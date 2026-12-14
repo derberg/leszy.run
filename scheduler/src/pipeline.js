@@ -5,6 +5,7 @@ import { backendArgv } from './backendArgv.js';
 import { runCommand } from './exec.js';
 import { sendFailureEmail, sendNoOutputEmail, sendDataQualityEmail, sendStaleImageEmail } from './mailer.js';
 import { checkImageFreshness, rebuildCommand } from './imageFreshness.js';
+import { isWarnExit } from './stepExit.js';
 
 const LOG_DIR = process.env.LOG_DIR || '/app/logs';
 const HEARTBEAT_PATH = path.join(LOG_DIR, 'last-pipeline-ok.json');
@@ -23,7 +24,7 @@ const STEPS = [
   { name: 'run-geocode',       type: 'backend',  cmd: ['node', 'scripts/run-geocode.js', '--apply'] },
   { name: 'run-enrich-flags',  type: 'backend',  cmd: ['node', 'scripts/run-enrich-flags.js', '--apply'] },
   { name: 'run-normalize-1',   type: 'backend',  cmd: ['node', 'scripts/run-normalize.js', '--apply'] },
-  { name: 'enricher',          type: 'enricher', cmd: ['python', '-m', 'enricher', 'run'], timeoutMs: 4 * 60 * 60 * 1000 },
+  { name: 'enricher',          type: 'enricher', cmd: ['python', '-m', 'enricher', 'run'], timeoutMs: 4 * 60 * 60 * 1000, warnExitCodes: [3] },
   { name: 'run-dedup-2',       type: 'backend',  cmd: ['node', 'scripts/run-dedup.js', '--apply'] },
   { name: 'run-normalize-2',   type: 'backend',  cmd: ['node', 'scripts/run-normalize.js', '--apply'] },
   // PZLA course certification from the taddziek.pl register. A failed fetch
@@ -145,13 +146,14 @@ export async function runPipeline() {
       durationMs: result.durationMs,
     });
 
-    if (result.exitCode !== 0 && step.warnOnly) {
-      // A reporting step: findings, not a failure. Mail the report and carry on.
+    if (isWarnExit(step, result.exitCode)) {
+      // Findings or a partial run, not a failure. Mail the report and carry on.
       logHeader(`[WARN] step ${stepIndex}/${STEPS.length} ${step.name} reported findings (exit ${result.exitCode})\n`);
       try {
         await sendDataQualityEmail({
           stepName: step.name,
-          report: result.stdoutTail,
+          // The enricher states its failed-event count on stderr.
+          report: [result.stdoutTail, result.stderrTail].filter(Boolean).join('\n'),
           logPath: hostLogPath,
         });
         process.stdout.write(`[mail] data-quality warning email sent\n`);
