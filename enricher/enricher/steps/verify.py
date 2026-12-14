@@ -206,14 +206,16 @@ def offers_registration(url: str, content: str, links: Optional[list] = None) ->
     miastosuwalki.pl article (/artykul/…) Suwałki got as its registration_url on
     2026-12-14 describes the race and links nothing to sign up with.
     """
-    from enricher.steps.discover import FORM_HOSTS, PLATFORM_HOSTS, _host_in
-    hosts = FORM_HOSTS + PLATFORM_HOSTS
+    from enricher.steps.discover import PLATFORM_HOSTS, _host_in, is_form_url
+
+    def on_signup_host(u):
+        return is_form_url(u) or _host_in(u, PLATFORM_HOSTS)
     # A sign-up that is a JavaScript widget leaves nothing in the page to find:
     # an app shell (<div id="app"></div><script src=…>) or a page with almost no
     # text. Not refused here; the model judges it (reviewer, 2026-12-14).
     if _looks_like_app_shell(content or "") or len(_visible_text(content or "")) < _SHORT_PAGE:
         return True
-    if _host_in(url, hosts):
+    if on_signup_host(url):
         return True
     parsed = urlparse(url or "")
     if _REG_WORD.search(f"{parsed.hostname or ''} {parsed.path} {parsed.query}"):
@@ -223,20 +225,36 @@ def offers_registration(url: str, content: str, links: Optional[list] = None) ->
     for label, href in pairs:
         if _REG_WORD.search(label or "") or _REG_WORD.search(urlparse(href or "").path or ""):
             return True
-        if href and _host_in(href, hosts):
+        if href and on_signup_host(href):
             return True
     return bool(_REG_BUTTON.search(content or ""))
 
 
+_ROMAN_VALUES = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
+
+
+def _roman_to_int(numeral: str) -> int:
+    total = 0
+    for i, ch in enumerate(numeral):
+        v = _ROMAN_VALUES[ch]
+        nxt = _ROMAN_VALUES.get(numeral[i + 1], 0) if i + 1 < len(numeral) else 0
+        total += -v if v < nxt else v
+    return total
+
+
 def page_names_other_edition(event: dict, text: str) -> bool:
-    """The page puts another edition's numeral before the race's name and never its own.
+    """The page puts another edition's numeral before the race's name and names
+    neither this edition nor the race's year.
 
     IX Półmaraton Świebody i Sulecha (2027-03-21) got the page of the VIII edition
     ("VIII Półmaraton Świebody i Sulecha … 29.03.2026") on 2026-12-14, and the
     model confirmed it. navigate.names_another_edition reads a document's first
-    lines only; a web page starts with its menu, so here the whole text counts,
-    and this edition's own numeral anywhere on it keeps the page (a results link
-    to last year's edition is common).
+    lines only; a web page starts with its menu, so here the whole text counts.
+    This edition in Roman or Arabic ("24. Maraton Komandosa", "24-ty …") or the
+    event's year anywhere on the page keeps it: a race's own page often links
+    last year's results ("Wyniki: XXIII Maraton Komandosa") and writes its own
+    numeral in digits or not at all (reviewer, 2026-12-14). Same rule as
+    pageNamesOtherEdition() in backend/scripts/lib/verify-url.js.
     """
     edition = _edition_numeral(event.get("name"))
     if not edition or not text:
@@ -247,7 +265,15 @@ def page_names_other_edition(event: dict, text: str) -> bool:
         doc_words = m.group(2).lower().split()
         if len(doc_words) >= len(words) and all(d.startswith(w) for d, w in zip(doc_words, words)):
             found.add(m.group(1).upper())
-    return bool(found) and numeral not in found
+    if not found or numeral in found:
+        return False
+    arabic = re.compile(rf"(?<!\d){_roman_to_int(numeral)}(?:\.|-?[^\W\d_]{{1,3}})?\s+{re.escape(words[0])}", re.I)
+    if arabic.search(text):
+        return False
+    year = str(event.get("date") or "")[:4]
+    if year.isdigit() and int(year) in page_years(text):
+        return False
+    return True
 
 
 _URLISH = re.compile(r"\]\([^)]*\)|https?://\S+")

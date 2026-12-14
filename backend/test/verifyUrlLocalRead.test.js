@@ -185,3 +185,13 @@ test('dateMentions reads the formats race pages use (same cases as test_date_for
   assert.ok(!has('10 i 11 stycznia', 10, 1, 2027))
   assert.ok(has('13 maja 2027', 13, 5, 2027) && has('13 maj 2027', 13, 5, 2027))
 })
+
+test('another edition linked from this edition\'s page written in Arabic or with the year keeps the page', () => {
+  const KOMANDOS = { name: 'XXIV Maraton Komandosa', date: '2027-04-10', location: 'Lubliniec' }
+  assert.equal(pageNamesOtherEdition(KOMANDOS, '24. Maraton Komandosa 10 kwietnia. Wyniki: XXIII Maraton Komandosa'), false)
+  assert.equal(pageNamesOtherEdition(KOMANDOS, '24 Maraton Komandosa. Wyniki: XXIII Maraton Komandosa'), false)
+  assert.equal(pageNamesOtherEdition(KOMANDOS, 'Maraton Komandosa 2027. Wyniki: XXIII Maraton Komandosa'), false)
+  assert.equal(pageNamesOtherEdition(KOMANDOS, 'XXIII Maraton Komandosa 11.04.2026'), true)
+  assert.equal(pageNamesOtherEdition(KOMANDOS, '23. Maraton Komandosa. Wyniki: XXIII Maraton Komandosa 2026'), true)
+  assert.equal(pageNamesOtherEdition(SWIEBODA, 'VIII Półmaraton Świebody i Sulecha … 29.03.2026'), true)
+})

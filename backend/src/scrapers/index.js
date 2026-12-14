@@ -1223,6 +1223,17 @@ const RAW_MERGE_FIELDS = [
  * nothing themselves, and elektronicznezapisy, lumisport and others have handed
  * over the previous edition's deadline or the day registration opened.
  */
+/**
+ * A volunteer sign-up form, not a race. b4sport's "Wolontariat - Turbacz
+ * Winter Trail 2025" was published as an event (2026-12-14). Only a name that
+ * STARTS with the volunteer word: "Bieg Wolontariatu" and "Bieg Wolontariuszy"
+ * are races, and the form's name carries a race word too ("Trail"), so a
+ * race-word exemption would not work (reviewer, 2026-12-14).
+ */
+export function looksVolunteerForm(name) {
+  return /^\s*wolontar/i.test(name || '')
+}
+
 export function rowDeadline(raw) {
   return plausibleDeadline(raw?.end_date || raw?.registration_deadline || null, raw?.date)
 }
@@ -1378,10 +1389,8 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
   // cyclo matches anywhere inside a word (\w*cyclo\w*), so CYCLOCROSS and a glued
   // prefix like PROTOURCYCLOCROSS are both caught. maratonczykpomiarczasu filed
   // the ten PROTOUR CYCLOCROSS CUP 2026/27 rounds as running events.
-  // wolontariat/wolontariusz: a volunteer sign-up form, not a race. b4sport's
-  // "Wolontariat - Turbacz Winter Trail 2025" was published as an event
-  // (2026-12-14); the b4sport scraper now drops it too, this covers any source.
-  const SKIP_KEYWORDS = /\b(\w*cyclo\w*|mtb|rowerow[aey]?|kolarsk[aie]?|kolarski|rajd rowerowy|bike|kręceni[ae]|kreceni[ae]|gravel|gravelow[aey]?|enduro|sup race|swim\w*|open water|morsowani\w*|wrotkars[a-z]*|jumping zoo|skill lab|turniej|3v3|wolontariat\w*|wolontariusz\w*)\b/i
+  // Volunteer sign-up forms are not here: see looksVolunteerForm().
+  const SKIP_KEYWORDS = /\b(\w*cyclo\w*|mtb|rowerow[aey]?|kolarsk[aie]?|kolarski|rajd rowerowy|bike|kręceni[ae]|kreceni[ae]|gravel|gravelow[aey]?|enduro|sup race|swim\w*|open water|morsowani\w*|wrotkars[a-z]*|jumping zoo|skill lab|turniej|3v3)\b/i
 
   const today = new Date().toISOString().split('T')[0]
 
@@ -1467,11 +1476,12 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
           // A rajd pieszy: walked, not raced. A name that also carries a run or
           // a nordic walking race keeps its exemption inside looksWalkingRally().
           const isWalkingRally = looksWalkingRally(raw)
+          const isVolunteerForm = looksVolunteerForm(raw.name)
 
           // Skip non-running events and past events — mark merged so they don't re-appear
-          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) {
+          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) {
             stats.skipped++
-            if ((raw.name && SKIP_KEYWORDS.test(raw.name)) || isMultisport || isOtherSport || isWalkingRally) stats.skippedReasons.non_running++
+            if ((raw.name && SKIP_KEYWORDS.test(raw.name)) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm) stats.skippedReasons.non_running++
             else if (raw.date && raw.date < today) stats.skippedReasons.past_date++
             else if (isForeign) stats.skippedReasons.foreign++
             else if (isVirtual) stats.skippedReasons.virtual++

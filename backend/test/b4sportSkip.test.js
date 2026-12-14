@@ -119,3 +119,10 @@ test('a hiking rally organizer and a volunteer form are dropped (2026-12-14)', (
   assert.equal(isNonRunningEvent('Bieg Wiosenny', `${B}/bike_team_krakow/zapisy_na_bieg_wiosenny/999`), false)
   assert.equal(isNonRunningEvent('Turbacz Winter Trail 2026', `${B}/turbacz_trail/zapisy_na_turbacz_winter_trail_2026/13460`), false)
 })
+
+test('a race named for its volunteers is kept (reviewer, 2026-12-14)', () => {
+  assert.equal(isNonRunningEvent('Bieg Wolontariatu', `${B}/mosir/zapisy_na_bieg_wolontariatu/1`), false)
+  assert.equal(isNonRunningEvent('Bieg Wolontariuszy', `${B}/mosir/zapisy_na_bieg_wolontariuszy_2026/2`), false)
+  // A volunteer form whose title does not say so, found by its slug.
+  assert.equal(isNonRunningEvent('Turbacz Winter Trail', `${B}/gorce/zapisy_na_wolontariat__turbacz/3`), true)
+})

@@ -228,8 +228,10 @@ export async function readPageLocally(url) {
   }
 }
 
-// Mirrors FORM_HOSTS + PLATFORM_HOSTS in enricher/enricher/steps/discover.py.
-const SIGNUP_HOSTS = [
+// Mirrors FORM_HOSTS + PLATFORM_HOSTS in enricher/enricher/steps/discover.py;
+// test/signupHostsParity.test.js keeps them equal. docs.google.com is only a
+// form under /forms/, checked in onSignupHost().
+export const SIGNUP_HOSTS = [
   'forms.cloud.microsoft', 'forms.office.com', 'forms.gle', 'form.jotform.com', 'jotform.com',
   'tally.so', 'typeform.com',
   'dostartu.pl', 'plus-timing.pl', 'b4sportonline.pl', 'elektronicznezapisy.pl', 'datasport.pl',
@@ -308,10 +310,27 @@ const L = '\\p{L}'
 const ROMAN_ON_PAGE = new RegExp(`(?<![${L}])([IVXLC]+)\\.?\\s+((?:[${L}]+\\s+){0,1}[${L}]+)`, 'gu')
 const ROMAN_IN_NAME = new RegExp(`(?<![${L}])([IVXLC]+)\\.?\\s+([${L}]+)(?:\\s+([${L}]+))?`, 'u')
 
+const ROMAN_VALUES = { I: 1, V: 5, X: 10, L: 50, C: 100 }
+function romanToInt(numeral) {
+  let total = 0
+  for (let i = 0; i < numeral.length; i++) {
+    const v = ROMAN_VALUES[numeral[i]]
+    const next = ROMAN_VALUES[numeral[i + 1]] || 0
+    total += v < next ? -v : v
+  }
+  return total
+}
+
 /**
- * The page puts another edition's roman numeral before the race's name and never
- * its own. IX Półmaraton Świebody i Sulecha (2027) got the VIII edition's page on
- * 2026-12-14. Upper-case numerals only, so the conjunction "i" is never one. Same
+ * The page puts another edition's roman numeral before the race's name and
+ * names neither this edition nor the race's year. IX Półmaraton Świebody i
+ * Sulecha (2027) got the VIII edition's page on 2026-12-14. Upper-case numerals
+ * only, so the conjunction "i" is never one.
+ *
+ * This edition counts in Roman or Arabic ("24. Maraton Komandosa", "24-ty
+ * Maraton…"), and so does the event's year anywhere on the page: a race's own
+ * page often links last year's results ("Wyniki: XXIII Maraton Komandosa") and
+ * writes its own numeral in digits or not at all (reviewer, 2026-12-14). Same
  * rule as page_names_other_edition() in enricher/enricher/steps/verify.py.
  */
 export function pageNamesOtherEdition(event, text) {
@@ -326,7 +345,12 @@ export function pageNamesOtherEdition(event, text) {
       found.add(hit[1].toUpperCase())
     }
   }
-  return found.size > 0 && !found.has(numeral)
+  if (found.size === 0 || found.has(numeral)) return false
+  const arabic = new RegExp(`(?<!\\d)${romanToInt(numeral)}(?:\\.|-?[${L}]{1,3})?\\s+${words[0]}`, 'iu')
+  if (arabic.test(text)) return false
+  const year = Number(String(event?.date || '').slice(0, 4))
+  if (year && pageYears(text).has(year)) return false
+  return true
 }
 
 // Years that say nothing about the edition: link targets, laws cited by date,

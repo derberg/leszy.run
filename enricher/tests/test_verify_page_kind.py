@@ -274,3 +274,24 @@ def test_prompt_leaves_an_undated_page_to_the_other_evidence():
     p = build_full_prompt(SWIEBODA, "registration_url", "https://x.pl/a", "tekst", 6000)
     assert "states no year at all, judge by the other evidence" in p
     assert 'never answer "match"' not in p
+
+
+def test_other_edition_linked_from_this_editions_page_keeps_it():
+    m = verify.page_names_other_edition
+    komandos = {"name": "XXIV Maraton Komandosa", "date": "2027-04-10", "location": "Lubliniec"}
+    assert m(komandos, "24. Maraton Komandosa 10 kwietnia. Wyniki: XXIII Maraton Komandosa") is False
+    assert m(komandos, "24 Maraton Komandosa. Wyniki: XXIII Maraton Komandosa") is False
+    assert m(komandos, "Maraton Komandosa 2027. Wyniki: XXIII Maraton Komandosa") is False
+    assert m(komandos, "XXIII Maraton Komandosa 11.04.2026") is True
+    assert m(komandos, "23. Maraton Komandosa. Wyniki: XXIII Maraton Komandosa 2026") is True
+    assert m(SWIEBODA, "VIII Półmaraton Świebody i Sulecha … 29.03.2026") is True
+
+
+def test_signup_hosts_match_the_js_list():
+    # Reviewer, 2026-12-14: raceresult.com was only in the JS list and any
+    # docs.google.com page counted as a form here. backend/test/
+    # signupHostsParity.test.js checks the two lists are equal.
+    text = "Opis trasy biegu. " * 40
+    assert verify.offers_registration("https://docs.google.com/document/d/abc/edit", text) is False
+    assert verify.offers_registration("https://docs.google.com/forms/d/e/abc/viewform", text) is True
+    assert verify.offers_registration("https://my.raceresult.com/123/", text) is True

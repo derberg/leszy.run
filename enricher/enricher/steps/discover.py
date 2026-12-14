@@ -39,8 +39,11 @@ MAX_PAGES = 12
 MAX_DEPTH = 2
 
 # Online forms that a browser fills in and an automated client cannot read.
+# Equal to SIGNUP_HOSTS in backend/scripts/lib/verify-url.js together with
+# PLATFORM_HOSTS (backend/test/signupHostsParity.test.js). A Google Docs page is
+# a form only under /forms/: see is_form_url().
 FORM_HOSTS = (
-    "forms.cloud.microsoft", "forms.office.com", "forms.gle", "docs.google.com",
+    "forms.cloud.microsoft", "forms.office.com", "forms.gle",
     "form.jotform.com", "jotform.com", "tally.so", "typeform.com",
 )
 
@@ -54,6 +57,7 @@ PLATFORM_HOSTS = (
     "pomiaryczasu.pl", "wbtiming.pl", "bgtimesport.pl", "protiming24.pl",
     "sport-time.com.pl", "time4run.com.pl", "ecityup.pl", "maratonczykpomiarczasu.pl",
     "raatiming.pl", "catchtime.pl", "czasomierzyk.pl", "kepasport.pl", "etiming.pl",
+    "raceresult.com",
 )
 
 # Calendars and portals that list other people's races.
@@ -98,6 +102,11 @@ def _host(url: str) -> str:
 def _host_in(url: str, hosts) -> bool:
     h = _host(url)
     return any(h == d or h.endswith("." + d) for d in hosts)
+
+
+def is_form_url(url: str) -> bool:
+    """A link to an online form: a form host, or a Google Docs form (/forms/)."""
+    return _host_in(url, FORM_HOSTS) or (_host(url) == "docs.google.com" and "/forms/" in (url or ""))
 
 
 def _fold(text: str) -> str:
@@ -236,11 +245,9 @@ def is_registration_link(href: str, label: str, event: dict, page_url: Optional[
         return False
     if is_other_edition(event, href, label):
         return False
-    if _host_in(href, FORM_HOSTS):
+    if is_form_url(href):
         # A form's address is an opaque id. Its link must be shown as the
         # address itself (how articles paste it), name the race, or say zapisy.
-        if _host(href) == "docs.google.com" and "/forms/" not in href:
-            return False
         bare = (label or "").strip().rstrip("/") == href.rstrip("/")
         return bare or _names_event_any(event, href, label) or bool(_REG_WORDS.search(label or ""))
     if _host_in(href, PLATFORM_HOSTS):
@@ -365,7 +372,7 @@ def discover_from_pages(event: dict, seeds: list[str], fetch=None, timeout: int 
         for href, label in links:
             if href in seen or not href.startswith("http"):
                 continue
-            if _host_in(href, FORM_HOSTS + PLATFORM_HOSTS + AGGREGATOR_HOSTS) or is_social_host(href):
+            if _host_in(href, FORM_HOSTS + PLATFORM_HOSTS + AGGREGATOR_HOSTS + ("docs.google.com",)) or is_social_host(href):
                 continue
             if _DOC_EXT.search(href):
                 continue
