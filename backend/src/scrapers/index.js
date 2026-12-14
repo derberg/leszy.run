@@ -1,4 +1,5 @@
 import { plausibleDeadline } from '../lib/registrationDeadline.js'
+import { previousEditionFill, sourceDistancesUpdate } from '../lib/previousEditionDistances.js'
 import { scrape as scrapeMaratonypolskie } from './sources/maratonypolskie.js'
 import { scrape as scrapeDatasport } from './sources/datasport.js'
 import { scrape as scrapeElektronicznezapisy } from './sources/elektronicznezapisy.js'
@@ -1742,17 +1743,24 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
   // Rejected events are tracked separately so we never resurrect their data.
   const existingByLink = new Map()  // 'source:source_id' → ce row (non-rejected: active/pending/cancelled)
   const rejectedKeys = new Set()    // 'source:source_id' from rejected events
+  // Every calendar_events row, searched for the previous edition of a race
+  // that has no distances (lib/previousEditionDistances.js).
+  const editionPool = []
   from = 0
   while (true) {
     const { data, error } = await supabase
       .from('calendar_events')
-      .select('id, name, date, status, source, source_id, source_links, locked_fields, community_locked_fields, location, voivodeship, lat, lng, distances, event_type, registration_url, regulamin_url, website, price_from, price_to, registration_deadline, atest, snoozed_at')
+      .select('id, name, date, status, source, source_id, source_links, locked_fields, community_locked_fields, location, voivodeship, lat, lng, distances, distances_copied_from, event_type, registration_url, regulamin_url, website, price_from, price_to, registration_deadline, atest, snoozed_at')
       .order('id')
       .range(from, from + pageSize - 1)
 
-    if (error) break
+    // Never go on without the existing rows: every scraper_all row would then
+    // look new and be inserted again (a missing column, e.g. code that runs
+    // before its migration, used to end the read here silently).
+    if (error) return { created: 0, updated: 0, unchanged: 0, rejectedSkipped: 0, fuzzySkipped: 0, errors: [{ message: `calendar_events read failed: ${error.message}` }] }
     if (!data || data.length === 0) break
     for (const r of data) {
+      editionPool.push(r)
       const keys = []
       if (r.source && r.source_id) keys.push(`${r.source}:${r.source_id}`)
       const links = Array.isArray(r.source_links) ? r.source_links : []
@@ -1817,6 +1825,8 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
   //   - distances (text[] in CE, comma string in scraper_all):
   //       FILL IF EMPTY, or UPGRADE if scraper has strictly more distances
   //       than CE (catches scrapers seeing newly-added race categories).
+  //       Distances copied from a previous edition count as empty
+  //       (sourceDistancesUpdate in lib/previousEditionDistances.js).
   //
   //   - event_type (text[]):
   //       ADDITIVE MERGE — never drop existing tags; add scraper's new ones
@@ -1896,31 +1906,9 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
     }
 
     // distances: scraper_all stores comma string, ce stores text[]
-    if (locked.has('distances')) {
-      const saRaw = raw.distances
-      if (saRaw && (Array.isArray(saRaw) ? saRaw.length : String(saRaw).trim())) {
-        skipped.push({ field: 'distances', reason: 'locked', ce_value: ce.distances, sa_value: saRaw })
-      }
-    } else {
-      let saDistances = raw.distances || []
-      if (!Array.isArray(saDistances)) {
-        saDistances = String(saDistances).split(',').map(d => d.trim()).filter(Boolean)
-      }
-      const ceDistances = Array.isArray(ce.distances) ? ce.distances : []
-      if (saDistances.length > 0) {
-        if (ceDistances.length === 0 || saDistances.length > ceDistances.length) {
-          upd.distances = saDistances
-        } else if (saDistances.length === ceDistances.length) {
-          // Same count — current rule is "no upgrade" so values are dropped if
-          // CE already has same number, even when contents differ.
-          if (!saDistances.every(d => ceDistances.includes(d))) {
-            skipped.push({ field: 'distances', reason: 'same_count_different_values', ce_value: ceDistances, sa_value: saDistances })
-          }
-        } else {
-          skipped.push({ field: 'distances', reason: 'lower_count', ce_value: ceDistances, sa_value: saDistances })
-        }
-      }
-    }
+    const distancesStep = sourceDistancesUpdate(ce, raw.distances)
+    Object.assign(upd, distancesStep.upd)
+    skipped.push(...distancesStep.skipped)
 
     // event_type: additive merge (preserve curated tags), but never mix
     // conflicting terrain types — if CE says "trail", an incoming "uliczny"
@@ -1985,6 +1973,27 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
   const createdLog = []
   const updatedLog = []
   const dateMoveLog = []  // every date move made or refused, for the report
+  const editionCopyLog = []  // distances copied from a previous edition, and near misses
+
+  // A race left with no distances takes its previous edition's. Returns the
+  // fields to write (or null) and logs the copy and the near misses.
+  function copyPreviousEdition(row, { ceId = null, source = null, sourceId = null } = {}) {
+    const { write, match, nearMisses } = previousEditionFill(row, editionPool, today)
+    if (write || nearMisses.length) {
+      editionCopyLog.push({
+        name: row.name,
+        date: row.date,
+        location: row.location ?? null,
+        ce_id: ceId,
+        source,
+        source_id: sourceId,
+        copied: Boolean(write),
+        from: write ? match : null,
+        near_misses: nearMisses,
+      })
+    }
+    return write
+  }
   const now = new Date().toISOString()
   const today = warsawToday()
 
@@ -2037,6 +2046,12 @@ let existingCE = null
           })
         : null
       applyDateMove({ ce: existingCE, sa: raw, decision: dateMove, upd, skipped: skippedFields, log: dateMoveLog })
+      // What the source brought, before a copy is added: only that wakes a snoozed row.
+      const fromSource = { ...upd }
+      if (existingCE.id) {
+        const copy = copyPreviousEdition({ ...existingCE, ...upd }, { ceId: existingCE.id, source: raw.source, sourceId: raw.source_id })
+        if (copy) Object.assign(upd, copy)
+      }
       if (Object.keys(upd).length === 0) {
         unchanged++
         if (skippedFields.length > 0) {
@@ -2062,7 +2077,8 @@ let existingCE = null
       }
       upd.last_verified_at = now
       // A snoozed event (PÓŹNIEJ in the review queue) comes back once it gains data it lacked.
-      if (wakesSnoozed(existingCE, upd)) upd.snoozed_at = null
+      // Distances copied from the previous edition are no news from the organizer.
+      if (wakesSnoozed(existingCE, fromSource)) upd.snoozed_at = null
 
       // Per-field write detail: old (CE) value → new (scraper) value, so the
       // operator can see what actually changes and whether it overwrites an
@@ -2197,6 +2213,8 @@ let existingCE = null
       scraped_at: now,
       last_verified_at: now,
     }
+    const copy = copyPreviousEdition(row, { source: raw.source, sourceId: raw.source_id })
+    if (copy) Object.assign(row, copy)
 
     if (dryRun) {
       created++
@@ -2221,7 +2239,8 @@ let existingCE = null
           date: raw.date,
           location: raw.location || null,
           voivodeship: raw.voivodeship || null,
-          distances,
+          distances: row.distances,
+          distances_copied_from: row.distances_copied_from ?? null,
           event_type: eventType,
           registration_url: raw.registration_url || null,
           regulamin_url: raw.regulamin_url || null,
@@ -2256,7 +2275,7 @@ let existingCE = null
     }
   }
 
-  return { created, updated, unchanged, rejectedSkipped, rajdSkipped, fuzzySkipped, errors, fuzzyLog, createdLog, updatedLog, dateMoveLog }
+  return { created, updated, unchanged, rejectedSkipped, rajdSkipped, fuzzySkipped, errors, fuzzyLog, createdLog, updatedLog, dateMoveLog, editionCopyLog }
 }
 
 export { runPipeline, mergeIntoScraperAll, publishToCalendar, toIntPrice, sources }

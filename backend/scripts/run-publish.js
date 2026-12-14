@@ -8,6 +8,9 @@ import { writeRunLog } from './lib/run-log.js'
 //   - existing CE row, scraper_all has fresher data → UPDATE non-locked, fill-empty fields
 //   - existing CE row whose own source record moved the race → UPDATE date
 //     (guards in src/lib/publishDateMove.js; every move made or refused is listed)
+//   - a row left with no distances → its previous edition's, marked
+//     distances_copied_from (src/lib/previousEditionDistances.js; every copy and
+//     near miss is listed)
 //   - rejected CE row → never touched
 //   - fuzzy match (same date + similar name) → skipped, surfaced for admin
 // Dry run by default — use --apply to write to DB.
@@ -72,7 +75,7 @@ function fmtVal(v) {
 }
 
 publishToCalendar({ dryRun, sources })
-  .then(async ({ created, updated, unchanged, rejectedSkipped, fuzzySkipped, errors, createdLog, updatedLog, fuzzyLog, dateMoveLog }) => {
+  .then(async ({ created, updated, unchanged, rejectedSkipped, fuzzySkipped, errors, createdLog, updatedLog, fuzzyLog, dateMoveLog, editionCopyLog }) => {
     // ─── Created ─────────────────────────────────────────────────
     if (createdLog && createdLog.length > 0) {
       console.log(c.bold + HR_HEAVY + c.reset)
@@ -227,6 +230,39 @@ publishToCalendar({ dryRun, sources })
       }
     }
 
+    // ─── Distances from the previous edition ────────────────────
+    // Always shown, near misses too: a copy is a guess an admin may want to
+    // check, and a near miss is a race that may deserve one.
+    if (editionCopyLog && editionCopyLog.length > 0) {
+      const copies = editionCopyLog.filter(e => e.copied)
+      const misses = editionCopyLog.reduce((n, e) => n + e.near_misses.length, 0)
+      console.log()
+      console.log(c.bold + HR_HEAVY + c.reset)
+      console.log(c.bold + `  Distances from the previous edition: ${copies.length} ${dryRun ? 'would copy' : 'copied'}, ${misses} near miss(es)` + c.reset)
+      console.log(c.gray + HR_LIGHT + c.reset)
+      for (const e of editionCopyLog) {
+        const mark = e.copied ? c.green + '⇐' + c.reset : c.gray + '·' + c.reset
+        console.log(
+          `  ${mark} `
+          + c.cyan + `[${e.date}]` + c.reset
+          + ' ' + c.bold + `"${e.name}"` + c.reset
+          + c.dim + ` — ${locationToString(e.location)}` + c.reset
+          + c.gray + `  (${e.ce_id ? 'ce.id=' + e.ce_id : 'new'}, ${e.source}:${e.source_id})` + c.reset
+        )
+        if (e.from) {
+          console.log('      ' + c.green + 'from:    ' + c.reset
+            + c.cyan + `[${e.from.date}]` + c.reset + ` "${e.from.name}"`
+            + c.gray + `  (ce.id=${e.from.id}, similarity ${e.from.similarity})` + c.reset
+            + '  ' + fmtVal(e.from.distances))
+        }
+        for (const m of e.near_misses) {
+          console.log('      ' + c.yellow + 'near:    ' + c.reset
+            + c.cyan + `[${m.date}]` + c.reset + ` "${m.name}"`
+            + c.gray + `  (ce.id=${m.id}, similarity ${m.similarity}, ` + c.reset + c.yellow + m.reason + c.reset + c.gray + ')' + c.reset)
+        }
+      }
+    }
+
     // ─── Fuzzy-skipped ───────────────────────────────────────────
     if (fuzzyLog && fuzzyLog.length > 0) {
       console.log()
@@ -335,6 +371,7 @@ publishToCalendar({ dryRun, sources })
         })),
         fuzzy_log: fuzzyLog || [],
         date_moves: dateMoveLog || [],
+        previous_edition_distances: editionCopyLog || [],
       })
       console.log(c.dim + `\nRun log: ${logFile}` + c.reset)
     }

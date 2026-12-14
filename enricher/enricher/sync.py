@@ -77,6 +77,15 @@ def wakes_snoozed(ce: dict, updates: dict) -> bool:
     )
 
 
+def clear_copy_marker(ce: dict, updates: dict) -> dict:
+    """Distances from the source replace ones run-publish copied from the
+    race's previous edition (backend/src/lib/previousEditionDistances.js), and
+    the marker naming that edition goes with them."""
+    if "distances" in updates and ce.get("distances_copied_from"):
+        return {**updates, "distances_copied_from": None}
+    return updates
+
+
 def filter_locked_fields(updates: dict, locked) -> dict:
     """Remove keys present in `locked` from `updates`.
 
@@ -149,7 +158,7 @@ def sync_to_calendar(config: Config, since: Optional[str], dry_run: bool):
         ce_fields = (
             "id, event_type, distances, registration_url, regulamin_url, "
             "registration_deadline, price_from, price_to, location, voivodeship, website, enriched_at, locked_fields, "
-            "snoozed_at"
+            "snoozed_at, distances_copied_from"
         )
         match = sb.from_("calendar_events").select(ce_fields).eq(
             "source", row["source"]
@@ -211,6 +220,7 @@ def sync_to_calendar(config: Config, since: Optional[str], dry_run: bool):
         # Respect locked_fields — admin-corrected / audit-nulled fields must never be overwritten
         locked = ce.get("locked_fields") or []
         updates = filter_locked_fields(updates, locked)
+        updates = clear_copy_marker(ce, updates)
 
         if locked:
             click.echo(f"    (respecting locked_fields={locked})")

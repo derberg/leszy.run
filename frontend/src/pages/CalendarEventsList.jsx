@@ -338,6 +338,15 @@ function FieldVerdicts({ event }) {
   )
 }
 
+// Distances run-publish copied from the race's previous edition
+// (backend/src/lib/previousEditionDistances.js). An edit makes them real.
+function CopiedDistancesTag({ event }) {
+  if (!event.distances_copied_from) return null
+  return (
+    <div className="font-mono text-[9px] tracking-wide text-apex-muted whitespace-nowrap">z poprzedniej edycji</div>
+  )
+}
+
 function EventRow({ event, onSave, onDelete, showReviewActions, snoozedView, onApprove, onReject, onSnooze, onUnsnooze }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const confirmRef = useRef(null)
@@ -366,7 +375,7 @@ function EventRow({ event, onSave, onDelete, showReviewActions, snoozedView, onA
       <td className="py-2 px-2 text-xs max-w-[120px]"><div className="truncate"><InlineEdit event={event} field="location" onSave={onSave} /></div></td>
       <td className="py-2 px-2 text-xs max-w-[110px]"><div className="truncate"><InlineEdit event={event} field="voivodeship" onSave={onSave} /></div></td>
       <td className="py-2 px-2 text-xs max-w-[110px]"><div className="truncate"><InlineArrayEdit event={event} field="event_type" onSave={onSave} /></div></td>
-      <td className="py-2 px-2 text-xs max-w-[110px]"><div className="truncate"><InlineArrayEdit event={event} field="distances" onSave={onSave} /></div></td>
+      <td className="py-2 px-2 text-xs max-w-[110px]"><div className="truncate"><InlineArrayEdit event={event} field="distances" onSave={onSave} /></div><CopiedDistancesTag event={event} /></td>
       <td className="py-2 px-2 text-xs text-center"><UrlCell event={event} field="registration_url" onSave={onSave} /></td>
       <td className="py-2 px-2 text-xs text-center"><UrlCell event={event} field="regulamin_url" onSave={onSave} /></td>
       <td className="py-2 px-2 text-xs text-center"><UrlCell event={event} field="website" onSave={onSave} /></td>
@@ -551,7 +560,7 @@ function DuplicateEventCard({ event, onSave, onDelete }) {
         </div>
         <div className="flex gap-2 items-baseline">
           <span className="text-apex-muted w-24 shrink-0">Dystanse</span>
-          <span className="flex-1 min-w-0"><InlineArrayEdit event={event} field="distances" onSave={onSave} /></span>
+          <span className="flex-1 min-w-0"><InlineArrayEdit event={event} field="distances" onSave={onSave} /><CopiedDistancesTag event={event} /></span>
         </div>
         <div className="flex gap-2 items-baseline">
           <span className="text-apex-muted w-24 shrink-0">Deadline</span>

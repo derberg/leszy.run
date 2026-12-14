@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabaseClient.js'
 import { groupDuplicates } from '../lib/duplicateGroups.js'
 import { logAdminAction } from '../lib/adminAudit.js'
+import { withCopyMarkerCleared } from '../lib/previousEditionDistances.js'
 
 function capitalizeVoivodeship(s) {
   if (!s) return s
@@ -201,7 +202,7 @@ export async function calendarEventsRoutes(fastify) {
       'status', 'updated_at', 'locked_fields',
       'last_verified_at', 'scraped_at',
       'source', 'source_id', 'source_url', 'source_links',
-      'enriched_at',
+      'enriched_at', 'distances_copied_from',
     ])
 
     // Data fields the admin is changing in this request — all of these become sticky.
@@ -223,7 +224,7 @@ export async function calendarEventsRoutes(fastify) {
 
     const { data, error } = await supabase
       .from('calendar_events')
-      .update(updates)
+      .update(withCopyMarkerCleared(updates))
       .eq('id', id)
       .select()
       .single()

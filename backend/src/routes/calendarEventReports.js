@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient.js'
 import { logAdminAction } from '../lib/adminAudit.js'
+import { withCopyMarkerCleared } from '../lib/previousEditionDistances.js'
 
 export async function calendarEventReportsRoutes(fastify) {
   fastify.get('/calendar-event-reports', async (request, reply) => {
@@ -46,7 +47,7 @@ export async function calendarEventReportsRoutes(fastify) {
 
     const { error: updateErr } = await supabase
       .from('calendar_events')
-      .update(eventUpdate)
+      .update(withCopyMarkerCleared(eventUpdate))
       .eq('id', report.calendar_event_id)
 
     if (updateErr) return reply.status(500).send({ error: updateErr.message })
