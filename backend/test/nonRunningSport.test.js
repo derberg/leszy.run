@@ -45,3 +45,34 @@ test('any of the texts may carry the word', () => {
   assert.equal(looksNonRunningSport('ZŁOTY GROŃ 2026', 'Gigant - Puchar Polski w skialpinizmie'), true)
   assert.equal(looksNonRunningSport(null, undefined, ''), false)
 })
+
+// b4sport listed this children's swimming contest (Mogilno, 2027-02-06) and the
+// merge's `pływani\w*` never matched the adjective. b4sport also tests its
+// ASCII registration slug, hence the plywa- spellings.
+test('swimming contests are dropped in every inflection, adjective included', () => {
+  for (const name of [
+    'II AMATORSKIE ZAWODY PŁYWACKIE DLA DZIECI I MŁODZIEŻY',
+    'Zawody pływackie o Puchar Burmistrza',
+    'Mityng Pływacki Mogilno',
+    'Mistrzostwa Pływackie Szkół',
+    'Otwarte Mistrzostwa w Pływaniu',
+    'Zimowe Pływanie Morsów',
+    'Maraton Pływacki Jezioro Mogileńskie',
+    'Puchar Pływackich Talentów',
+    'Gala pływań',
+    'zawody plywackie dla dzieci',
+    'otwarte mistrzostwa w plywaniu',
+  ]) assert.equal(looksNonRunningSport(name), true, name)
+})
+
+test('runs that only mention water or a swimming pool are kept', () => {
+  for (const name of [
+    'Bieg Morsów',
+    'Bieg z Pływalni',
+    'Bieg wokół Pływalni Miejskiej',
+    'Bieg Pływalnia Run',
+    'Bieg po Wodzie',
+    'Bieg nad Jeziorem Pływającym',
+    'Mokra Piątka',
+  ]) assert.equal(looksNonRunningSport(name), false, name)
+})

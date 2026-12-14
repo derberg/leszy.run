@@ -19,6 +19,14 @@
 // "terenowa integracja" is the Zamość rally's own series name. Its name and
 // its slug carry no other word that says off-road (the 4x4 is in the organizer
 // segment, zamosc4x4, which b4sport deliberately does not read).
+//
+// Swimming: pływa- followed by n/ń (pływanie, pływaniu, w pływaniu, pływań) or
+// ck (pływacki, pływackie, pływackich, zawody pływackie). The merge's old
+// `\bpływani\w*\b` missed the adjective, and b4sport listed II AMATORSKIE
+// ZAWODY PŁYWACKIE DLA DZIECI I MŁODZIEŻY (Mogilno, 2027-02-06) as a run.
+// pływalnia (swimming pool) and pływający are deliberately not matched: a run
+// may start at the pool ("Bieg z Pływalni"). p[lł] also reads the ASCII
+// registration slug b4sport passes in (zawody_plywackie).
 const START = '(?<![a-ząćęłńóśźż0-9])'
 const END = '(?![a-ząćęłńóśźż0-9])'
 const NON_RUNNING = new RegExp(
@@ -35,6 +43,7 @@ const NON_RUNNING = new RegExp(
     '4x4' + END,
     'quad(?:y|ów|ach|om|ami)?' + END,
     'terenow[aey] integracj',
+    'p[lł]ywa(?:n|ń|ck)',
   ].join('|') + ')',
   'iu',
 )
