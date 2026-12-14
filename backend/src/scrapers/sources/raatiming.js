@@ -95,14 +95,17 @@ async function fetchFormDetails(formUrl) {
 
     $('a[href]').each((_, el) => {
       const href = $(el).attr('href') || ''
-      const text = $(el).text().trim().toLowerCase()
+      let text = $(el).text().trim().toLowerCase()
+      // Bare-URL anchors carry their label in the parent: "Regulamin: <a>https://…</a>"
+      if (/^(https?:|www\.)/.test(text)) text = $(el).parent().text().trim().toLowerCase()
 
       if (!href.startsWith('http')) return
 
       // "Strona zawodów i regulamin", "Strona biegu i regulamin", etc.
       if (text.includes('regulamin') || text.includes('strona zawod') || text.includes('strona bieg')) {
-        // Website: exclude social, payment, and google.* (Docs/Drive are not event websites)
-        if (!SKIP_DOMAINS.test(href)) {
+        // Website: exclude social, payment, and google.* (Docs/Drive are not event websites).
+        // A "Regulamin:"-only link must not overwrite an earlier "Strona biegu:" link.
+        if (!SKIP_DOMAINS.test(href) && (!website || !text.startsWith('regulamin'))) {
           website = href
         }
         // Regulamin: Google Docs / Drive are valid regulamin hosts — only exclude
@@ -141,11 +144,11 @@ async function fetchEventDetails(eventUrl, slug) {
     const distances = new Set()
     const registrationUrls = []
 
-    // Only match links whose href contains the event slug — filters out nav links
-    // like polityka.html, regulamin.html, kontakt.html
-    $('a[href$=".html"]').each((_, el) => {
+    // Category cards live in ul.portfolio-list — this skips nav links like
+    // polityka.html, regulamin.html, kontakt.html. Card filenames do not always
+    // contain the slug ("biegbeskidnika-zima" → "biegbeskidnika-21km-beskidnik.html").
+    $('ul.portfolio-list a[href$=".html"]').each((_, el) => {
       const href = $(el).attr('href') || ''
-      if (!href.includes(slug)) return
 
       const text = $(el).text().trim()
       if (!text) return
