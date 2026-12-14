@@ -179,7 +179,7 @@ Exit codes of `enricher run`:
 
 The scheduler container's pipeline treats exit 3 as a warning (`warnExitCodes` in `scheduler/src/pipeline.js`): it mails the report and runs the later steps. Exit 1 stops the pipeline.
 
-The nightly pipeline runs `enricher run` in the scheduler container, so any of these exits sends the SendGrid `[FAIL]` mail.
+When the scheduler container runs `enricher run`, exit 1 sends the SendGrid `[FAIL]` mail and stops the pipeline; exit 3 sends a `[WARN]` mail and the pipeline goes on.
 
 ### Verification gate
 

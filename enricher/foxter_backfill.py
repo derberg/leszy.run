@@ -16,10 +16,10 @@ from datetime import datetime, timezone
 
 import click
 import httpx
-from enricher.steps.llm import LLMTimeout
 from supabase import create_client
 
 from enricher.config import load_config
+from enricher.steps.llm import LLMTimeout
 from enricher.pipeline import process_event, write_updates, stamp_enriched, _is_incomplete
 
 _COLS = (

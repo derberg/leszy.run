@@ -152,7 +152,8 @@ export async function runPipeline() {
       try {
         await sendDataQualityEmail({
           stepName: step.name,
-          report: result.stdoutTail,
+          // The enricher states its failed-event count on stderr.
+          report: [result.stdoutTail, result.stderrTail].filter(Boolean).join('\n'),
           logPath: hostLogPath,
         });
         process.stdout.write(`[mail] data-quality warning email sent\n`);
