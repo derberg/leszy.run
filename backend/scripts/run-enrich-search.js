@@ -9,6 +9,7 @@ import { resolveDostartuRegulamin } from './lib/dostartu-regulamin.js'
 import { resolveRegistrationPageRegulamin } from './lib/registration-page-regulamin.js'
 import { resolveRaceresultRegulamin } from './lib/raceresult-regulamin.js'
 import { verifySearchUrls } from './lib/verify-url.js'
+import { closeBrowser } from './lib/renderedPage.js'
 
 // This script has ONE job: find the two source-of-truth URLs for an event —
 // its registration page and its regulamin (rules) PDF. It does NOT extract
@@ -453,4 +454,5 @@ async function main() {
   }
 }
 
-main().catch(console.error)
+// The verifier may have launched a headless browser for a JavaScript page.
+main().catch(console.error).finally(() => closeBrowser())
