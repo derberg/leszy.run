@@ -5,6 +5,7 @@ import { join } from 'path'
 import * as cheerio from 'cheerio'
 import { raceKindConflict } from '../../src/lib/raceKind.js'
 import { acquireRegulamin, fetchDoc, htmlToText } from './regulaminDocument.js'
+import { dateMentions } from './dateMentions.js'
 
 // Second opinion on a URL that a web search produced. Only search-derived
 // candidates come here: a scraper column is the organizer's own declaration,
@@ -84,9 +85,9 @@ METHOD
     - For a regulamin_url the page must BE the rules document of this race. A page that
       lists several regulamins (of different races or editions) without being one of
       them is a "mismatch".
-  If you cannot see the year ${year || 'of the event'} or the full event date on the page,
-  never "match": answer "uncertain", or "mismatch" when it shows another year or
-  another edition number.
+  A page that shows another year or another edition number and not ${year || 'the event\'s year'}
+  is a "mismatch". If the page states no year at all, judge by the other evidence
+  ("uncertain" if unclear).
 
   Return "uncertain" only when the page loads and you genuinely cannot tell.
 
@@ -241,6 +242,10 @@ const SIGNUP_HOSTS = [
 ]
 const REG_WORD = /zapis|rejestr|zgłosz|zglos|formularz|registration|register|sign.?up|entry/i
 const REG_BUTTON = /zapisz\s+si|zarejestruj|formularz\s+zg[lł]osz|wy[sś]lij\s+zg[lł]osz/i
+// Visible text shorter than this is too little to say a page offers no sign-up.
+const SHORT_PAGE = 300
+// The empty element a single-page app mounts into.
+const APP_MOUNT = '#app, #root, #__next, #__nuxt, [data-reactroot], [ng-app], [ng-version]'
 const MEDIA_HOSTS = /(^|\.)(youtube\.com|youtube-nocookie\.com|vimeo\.com|facebook\.com|instagram\.com|twitter\.com|x\.com|spotify\.com|openstreetmap\.org)$/i
 
 function hostOf(url) {
@@ -265,8 +270,14 @@ export function offersRegistration(url, page) {
   try { u = new URL(url) } catch {}
   if (u && REG_WORD.test(`${u.hostname} ${u.pathname} ${u.search}`)) return true
   const body = String(page || '')
-  if (!/<[a-z][\s\S]*>/i.test(body)) return REG_BUTTON.test(body)
+  if (!/<[a-z][\s\S]*>/i.test(body)) return body.trim().length < SHORT_PAGE || REG_BUTTON.test(body)
   const $ = cheerio.load(body)
+  // A sign-up that is a JavaScript widget leaves nothing in the HTML to find:
+  // an app shell (<div id="app"></div><script src=...>) or a page with almost
+  // no text. Not refused here; the model judges what the browser read
+  // (reviewer, 2026-12-14).
+  if (($('body').length ? $('body') : $.root()).text().replace(/\s+/g, ' ').trim().length < SHORT_PAGE) return true
+  if ($('script[src]').length > 0 && $(APP_MOUNT).filter((_, el) => !$(el).text().trim()).length > 0) return true
   let found = false
   $('form').each((_, el) => {
     const f = $(el)
@@ -338,16 +349,45 @@ export function pageYears(text) {
   return years
 }
 
+// How long before a race its page may date things in the previous year: a
+// January race opens registration in the autumn.
+const LEAD_DAYS = 183
+
 /**
- * Years near the event's (three before to one after) appear on the page and the
- * event's is not one. An undated page is left to the model; a winter season
- * ("2026/27") holds its year.
+ * The page is another edition's: years near the event's (three before to one
+ * after) appear on it and the event's is not one, and nothing ties it to this
+ * race's day.
+ *
+ * Reviewer, 2026-12-14: for Zimowy Bieg Zbója (2027-01-10) a page reading
+ * "Zimowy Bieg 10 stycznia. Zapisy od 1.12.2026", or "wyniki 2026, zapisy na
+ * 10 stycznia", was refused, which is how every January to March race's page
+ * looks in December. So:
+ *   - the race's day and month on the page, with no year (or the event's), keeps it;
+ *   - a full date in another year counts against it unless it falls in the
+ *     half year before the race (a sign-up window, "Zapisy od 1.12.2026");
+ *     IX Półmaraton Świebody i Sulecha (2027-03-21) got a page stating
+ *     29.03.2026, a year earlier, and that still refuses it;
+ *   - a race in January to March whose page names only the year before, with
+ *     no full date of another edition, is left to the model.
+ * Same rule as page_misses_event_year() in enricher/enricher/steps/verify.py.
  */
 export function pageMissesEventYear(event, text) {
-  const year = Number(String(event?.date || '').slice(0, 4))
-  if (!year) return false
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(event?.date || ''))
+  if (!m) return false
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
   const near = [...pageYears(text)].filter(y => y >= year - 3 && y <= year + 1)
-  return near.length > 0 && !near.includes(year)
+  if (near.length === 0 || near.includes(year)) return false
+  const mentions = dateMentions(String(text || '').replace(URLISH, ' ').replace(NOT_EDITION_YEAR, ' '))
+  if (mentions.some(d => d.year === null && d.month === month && d.from <= day && day <= d.to)) return false
+  const race = Date.UTC(year, month - 1, day)
+  const otherEdition = mentions.some((d) => {
+    if (d.year === null || d.year === year || d.year < year - 3 || d.year > year + 1) return false
+    const at = Date.UTC(d.year, d.month - 1, d.from)
+    return !(at < race && race - at <= LEAD_DAYS * 86400000)
+  })
+  if (otherEdition) return true
+  if (month <= 3 && near.every(y => y === year - 1)) return false
+  return true
 }
 
 const REGULAMIN_ENTRY = /regulamin\S*\s+([^\n\](|]{3,120})/gi

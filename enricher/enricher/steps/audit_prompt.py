@@ -50,9 +50,9 @@ def _field_rules(event: dict, field: str) -> str:
         lines.append(_FIELD_RULES[field])
     if year:
         lines.append(
-            f"The event is in {year}. If the page does not show {year} or the full event "
-            f"date, never answer \"match\": answer \"uncertain\", or \"mismatch\" when it "
-            "shows another year or another edition number."
+            f"The event is in {year}. A page that shows another year or another edition "
+            f"number and not {year} is a \"mismatch\". If the page states no year at all, "
+            "judge by the other evidence (\"uncertain\" if unclear)."
         )
     return ("\n".join(lines) + "\n\n") if lines else ""
 

@@ -10,6 +10,7 @@ import { dropsDistances } from './lib/distances.js'
 import { resolveRegulaminScope } from './lib/enrichScope.js'
 import { acquireRegulamin, fetchDoc, htmlToText } from './lib/regulaminDocument.js'
 import { huntRegulamin, statesDate } from './lib/regulaminHunt.js'
+import { dateMentions } from './lib/dateMentions.js'
 
 // Subset of AI_FILLABLE that's plausibly extractable from a regulamin PDF.
 // Excludes URLs (PDF doesn't contain its own URL or external pages reliably)
@@ -109,35 +110,8 @@ function mergeEventTypes(existing, incoming) {
 // year ("w sobotę 3 lipca") or inside a range ("3-4.07.2027", "2-3 lipca"),
 // so a regulamin that dates only its registration window is not thrown out.
 
-const MONTH_NAMES = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca',
-  'sierpnia', 'wrzesnia', 'pazdziernika', 'listopada', 'grudnia']
-const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii']
-
-function foldPl(s) {
-  return String(s || '').toLowerCase()
-    .replace(/[ąćęłńóśźż]/g, (ch) => ({ ą: 'a', ć: 'c', ę: 'e', ł: 'l', ń: 'n', ó: 'o', ś: 's', ź: 'z', ż: 'z' }[ch]))
-    .replace(/\s+/g, ' ')
-}
-
-function dateMentions(text) {
-  const t = foldPl(text)
-  const out = []
-  const push = (d1, d2, month, year) => {
-    const from = Number(d1)
-    const to = d2 ? Number(d2) : from
-    if (!(month >= 1 && month <= 12) || from < 1 || to > 31 || to < from) return
-    out.push({ from, to, month, year: year ? Number(year) : null })
-  }
-  const numeric = /(?<![0-9.,])(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?[./]\s?(\d{1,2}|[ivx]{1,4})(?:[./]\s?(\d{4}))?(?![0-9])/g
-  for (const m of t.matchAll(numeric)) {
-    const month = /^\d+$/.test(m[3]) ? Number(m[3]) : ROMAN.indexOf(m[3]) + 1
-    push(m[1], m[2], month, m[4])
-  }
-  const named = new RegExp(`(?<![0-9])(\\d{1,2})(?:\\s*[-–]\\s*(\\d{1,2}))?\\s*(${MONTH_NAMES.join('|')})(?:\\s*(\\d{4}))?`, 'g')
-  for (const m of t.matchAll(named)) push(m[1], m[2], MONTH_NAMES.indexOf(m[3]) + 1, m[4])
-  for (const m of t.matchAll(/(?<![0-9])(\d{4})-(\d{2})-(\d{2})(?![0-9])/g)) push(m[3], null, Number(m[2]), m[1])
-  return out
-}
+// The dates are read by dateMentions() (lib/dateMentions.js), shared with the
+// verify gate's year rule.
 
 /**
  * Does this document belong to the race on `isoDate`?
@@ -155,6 +129,26 @@ export function editionCheck(text, isoDate) {
     if (d.year !== null && Math.abs(d.year - year) <= 1) dated = true
   }
   return dated ? 'other' : 'unknown'
+}
+
+/**
+ * What step 8.1 does with the document it acquired.
+ *  - 'mine': extract the fields from it.
+ *  - 'hunt-or-clear': it is not a regulamin at all (looksLikeRegulamin); look
+ *    for the real one near it and clear the URL when none is found.
+ *  - 'hunt-or-keep': it is a regulamin that dates another edition or race
+ *    (editionCheck 'other'). Nothing is mined from it and the real one is
+ *    looked for, but the URL is kept when none is found and the row is listed
+ *    as edition_mismatch for a person. A date format dateMentions() cannot
+ *    read makes a correct regulamin look like another edition (reviewer,
+ *    2026-12-14: "10 I 2027", "10-go stycznia 2027"), so the date test alone
+ *    must never cost a row its regulamin_url.
+ * @returns {'mine'|'hunt-or-clear'|'hunt-or-keep'}
+ */
+export function regulaminAction(identityVerdict, edition) {
+  if (identityVerdict === 'not-regulamin') return 'hunt-or-clear'
+  if (edition === 'other') return 'hunt-or-keep'
+  return 'mine'
 }
 
 function checkClaudeCli() {
@@ -349,6 +343,7 @@ async function main() {
   console.log(`Found ${allRows.length} rows with regulamin URLs, ${needsEnrichment.length} need PDF verification`)
   let enriched = 0, skipped = 0, failed = 0, rejected = 0
   const rejectedRows = []
+  const editionMismatchRows = []
 
   let processed = 0
   for (const row of needsEnrichment) {
@@ -378,19 +373,22 @@ async function main() {
     // is worse than leaving the fields empty — asked for a fee in a document
     // that has none, it invents one (the 0–500 zł ranges in scraper_all).
     let identity = download.identity
-    // Edition gate (see editionCheck): another edition's or another race's
-    // regulamin goes down the same path as a document that is not one.
+    // Edition gate (see editionCheck and regulaminAction): another edition's or
+    // another race's regulamin is never mined, and the real one is looked for,
+    // but only a document that is not a regulamin at all costs the row its URL.
+    let edition = 'unknown'
     if (identity?.verdict !== 'not-regulamin') {
       const dateText = download.html ? htmlToText(download.html, { contentOnly: true }) : download.text
-      if (editionCheck(dateText, row.date) === 'other') {
-        identity = {
-          verdict: 'not-regulamin',
-          reason: `states dates, never the race date ${row.date}: another edition or another race`,
-        }
-      }
+      edition = editionCheck(dateText, row.date)
     }
-    if (identity?.verdict === 'not-regulamin') {
-      console.log(`    REJECT: not a regulamin — ${identity.reason}`)
+    const action = regulaminAction(identity?.verdict, edition)
+    if (action !== 'mine') {
+      const reason = action === 'hunt-or-keep'
+        ? `states dates, never the race date ${row.date}: another edition or another race`
+        : identity.reason
+      console.log(action === 'hunt-or-keep'
+        ? `    EDITION MISMATCH: ${reason}`
+        : `    REJECT: not a regulamin — ${reason}`)
       try { unlinkSync(filePath) } catch {}
       const found = await huntRegulamin({ row, fetchDoc, skip: [url, download.resolvedUrl].filter(Boolean) })
       const replacement = found ? await acquireRegulamin(found.url, row, { followWrapper: false }) : null
@@ -406,10 +404,16 @@ async function main() {
         download = { ...replacement, resolvedUrl: found.url }
         filePath = download.path
         identity = download.identity
+      } else if (action === 'hunt-or-keep') {
+        if (replacement?.path) { try { unlinkSync(replacement.path) } catch {} }
+        editionMismatchRows.push({ id: row.id, name: row.name, url, reason })
+        console.log('    edition_mismatch: regulamin_url kept, nothing mined from it (for review)')
+        skipped++
+        continue
       } else {
         if (replacement?.path) { try { unlinkSync(replacement.path) } catch {} }
         rejected++
-        rejectedRows.push({ id: row.id, name: row.name, url, reason: identity.reason })
+        rejectedRows.push({ id: row.id, name: row.name, url, reason })
         const { error: nullErr } = await supabase
           .from('scraper_all')
           .update({ regulamin_url: null })
@@ -546,6 +550,12 @@ async function main() {
   if (rejectedRows.length > 0) {
     console.log(`\n  Rejected and cleared — the linked document is not this race's regulamin, and none was found near it:`)
     for (const r of rejectedRows) {
+      console.log(`    ${r.name}\n      ${r.url}\n      ${r.reason}`)
+    }
+  }
+  if (editionMismatchRows.length > 0) {
+    console.log(`\n  edition_mismatch — kept, nothing mined: the regulamin dates another edition or race (or a date format we cannot read); check by hand:`)
+    for (const r of editionMismatchRows) {
       console.log(`    ${r.name}\n      ${r.url}\n      ${r.reason}`)
     }
   }

@@ -81,3 +81,40 @@ test('editionCheck: a document stating no dates is unknown, never rejected', () 
   // Dates far from the race year (a law cited by date) say nothing.
   assert.equal(editionCheck('zgodnie z ustawą z dnia 29.08.1997 r.', '2027-07-03'), 'unknown')
 })
+
+// Reviewer, 2026-12-14: a correct regulamin written in a format dateMentions()
+// did not read came out 'other' and was cleared.
+test('editionCheck: other ways Polish (and English) regulamins write the race day', () => {
+  const D = '2027-01-10'
+  for (const text of [
+    '10-go stycznia 2027 r. Zapisy do 5.01.2027',
+    '10-tego stycznia 2027 r. Zapisy do 5.01.2027',
+    'Termin 10 I 2027 r. Zapisy do 5.01.2027',
+    'Termin 10.I.2027 r. Zapisy do 5.01.2027',
+    '10 styczeń 2027. Zapisy do 5.01.2027',
+    'Data: 2027.01.10. Zapisy do 5.01.2027',
+    'Data: 2027-01-10. Zapisy do 5.01.2027',
+    'Date: 10th January 2027. Entries close 5.01.2027',
+    'Date: January 10, 2027. Entries close 5.01.2027',
+  ]) assert.equal(editionCheck(text, D), 'match', text)
+})
+
+test('statesDate reads the same formats', async () => {
+  const { statesDate } = await import('../scripts/lib/regulaminHunt.js')
+  assert.equal(statesDate('Termin 10 I 2027 r.', '2027-01-10'), true)
+  assert.equal(statesDate('10-go stycznia 2027', '2027-01-10'), true)
+  assert.equal(statesDate('Data: 2027.01.10', '2027-01-10'), true)
+  assert.equal(statesDate('13.12.2026', '2026-12-13'), true)
+  assert.equal(statesDate('10 i 11 stycznia', '2027-01-10'), false)
+  assert.equal(statesDate('Termin 10 I 2026 r.', '2027-01-10'), false)
+})
+
+test('regulaminAction: another edition is hunted for, never cleared on its own', async () => {
+  const { regulaminAction } = await import('../scripts/run-enrich-from-regulamin.js')
+  assert.equal(regulaminAction('not-regulamin', 'unknown'), 'hunt-or-clear')
+  assert.equal(regulaminAction('regulamin', 'other'), 'hunt-or-keep')
+  assert.equal(regulaminAction('unknown', 'other'), 'hunt-or-keep')
+  assert.equal(regulaminAction('not-regulamin', 'other'), 'hunt-or-clear')
+  assert.equal(regulaminAction('regulamin', 'match'), 'mine')
+  assert.equal(regulaminAction('unknown', 'unknown'), 'mine')
+})

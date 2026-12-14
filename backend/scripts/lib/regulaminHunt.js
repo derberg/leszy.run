@@ -34,6 +34,7 @@ import * as cheerio from 'cheerio'
 import { scoreRegulaminCandidate } from '../../src/lib/pickRegulaminUrl.js'
 import { looksLikeRegulamin, eventNameHits } from '../../src/lib/looksLikeRegulamin.js'
 import { htmlToText } from './regulaminDocument.js'
+import { dateMentions, mentionsDay } from './dateMentions.js'
 
 const MONTHS = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca',
   'sierpnia', 'wrzesnia', 'pazdziernika', 'listopada', 'grudnia']
@@ -59,7 +60,10 @@ export function statesDate(text, isoDate) {
   const t = fold(text).replace(/\s+/g, ' ')
   const numeric = new RegExp(`(^|[^0-9])0?${day}[./-]\\s?${mo}[./-]\\s?${y}`)
   const named = new RegExp(`(^|[^0-9])0?${day}\\s*${MONTHS[Number(mo) - 1]}\\s*${y}`)
-  return numeric.test(t) || named.test(t) || t.includes(`${y}-${mo}-${d}`)
+  if (numeric.test(t) || named.test(t) || t.includes(`${y}-${mo}-${d}`)) return true
+  // "10-go stycznia 2027", "10 I 2027", "2027.01.10", "10th January 2027" and
+  // a range holding the day (see dateMentions.js, 2026-12-14).
+  return mentionsDay(dateMentions(text), { day: Number(d), month: Number(mo), year: Number(y) })
 }
 
 function hostOf(u) {

@@ -175,6 +175,28 @@ _REG_BUTTON = re.compile(r"zapisz\s+si|zarejestruj|formularz\s+zg[lł]osz|wy[sś
 _MD_LINK_FULL = re.compile(r"\[([^\]]*)\]\(([^)\s]*)[^)]*\)")
 
 
+# Visible text shorter than this is too little to say a page offers no sign-up.
+_SHORT_PAGE = 300
+_SCRIPT_BLOCK = re.compile(r"<(script|style)\b[^>]*>.*?</\1>", re.I | re.S)
+_TAG = re.compile(r"<[^>]+>")
+_SCRIPT_SRC = re.compile(r"<script\b[^>]*\bsrc\s*=", re.I)
+# The empty element a single-page app mounts into.
+_APP_MOUNT = re.compile(
+    r"<(\w+)\b[^>]*(?:\bid\s*=\s*[\"'](?:app|root|__next|__nuxt)[\"']|\bdata-reactroot\b|\bng-app\b|\bng-version\b)[^>]*>\s*</\1>",
+    re.I,
+)
+
+
+def _visible_text(content: str) -> str:
+    text = _TAG.sub(" ", _SCRIPT_BLOCK.sub(" ", content))
+    text = _MD_LINK_FULL.sub(lambda m: m.group(1), text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _looks_like_app_shell(content: str) -> bool:
+    return bool(_SCRIPT_SRC.search(content) and _APP_MOUNT.search(content))
+
+
 def offers_registration(url: str, content: str, links: Optional[list] = None) -> bool:
     """Whether anything on the page could be a way to sign up.
 
@@ -186,6 +208,11 @@ def offers_registration(url: str, content: str, links: Optional[list] = None) ->
     """
     from enricher.steps.discover import FORM_HOSTS, PLATFORM_HOSTS, _host_in
     hosts = FORM_HOSTS + PLATFORM_HOSTS
+    # A sign-up that is a JavaScript widget leaves nothing in the page to find:
+    # an app shell (<div id="app"></div><script src=…>) or a page with almost no
+    # text. Not refused here; the model judges it (reviewer, 2026-12-14).
+    if _looks_like_app_shell(content or "") or len(_visible_text(content or "")) < _SHORT_PAGE:
+        return True
     if _host_in(url, hosts):
         return True
     parsed = urlparse(url or "")
@@ -247,19 +274,59 @@ def page_years(text: str) -> set:
     return years
 
 
-def page_misses_event_year(event: dict, text: str) -> bool:
-    """Years near the event's appear on the page, and the event's is not one.
+# How long before a race its page may date things in the previous year: a
+# January race opens registration in the autumn.
+_LEAD_DAYS = 183
 
-    Only years from three before to one after count, so a course record from
-    2015 on a page with no date at all decides nothing; an undated page is left
-    to the model. A winter race's season page ("2026/27") holds its year.
+
+def page_misses_event_year(event: dict, text: str) -> bool:
+    """The page is another edition's.
+
+    Years near the event's (three before to one after) appear on it, the
+    event's is not one, and nothing ties it to this race's day. An undated page
+    is left to the model; a winter race's season page ("2026/27") holds its year.
+
+    Reviewer, 2026-12-14: for Zimowy Bieg Zbója (2027-01-10) a page reading
+    "Zimowy Bieg 10 stycznia. Zapisy od 1.12.2026", or "wyniki 2026, zapisy na
+    10 stycznia", was refused, which is how every January to March race's page
+    looks in December. So:
+      - the race's day and month with no year keeps the page;
+      - a full date in another year counts against it unless it falls in the
+        half year before the race (a sign-up window); IX Półmaraton Świebody i
+        Sulecha (2027-03-21) got a page stating 29.03.2026, which still refuses it;
+      - a race in January to March whose page names only the year before, with
+        no full date of another edition, is left to the model.
+    Same rule as pageMissesEventYear() in backend/scripts/lib/verify-url.js.
     """
+    from datetime import date as _date
+    from enricher.steps.date_mentions import date_mentions
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", str(event.get("date") or ""))
+    if not m:
+        return False
+    year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    near = {y for y in page_years(text) if year - 3 <= y <= year + 1}
+    if not near or year in near:
+        return False
+    mentions = date_mentions(_NOT_EDITION_YEAR.sub(" ", _URLISH.sub(" ", text or "")))
+    if any(d["year"] is None and d["month"] == month and d["from"] <= day <= d["to"] for d in mentions):
+        return False
     try:
-        year = int(str(event.get("date") or "")[:4])
+        race = _date(year, month, day)
     except ValueError:
         return False
-    near = {y for y in page_years(text) if year - 3 <= y <= year + 1}
-    return bool(near) and year not in near
+    for d in mentions:
+        y = d["year"]
+        if y is None or y == year or not (year - 3 <= y <= year + 1):
+            continue
+        try:
+            at = _date(y, d["month"], d["from"])
+        except ValueError:
+            continue
+        if not (at < race and (race - at).days <= _LEAD_DAYS):
+            return True
+    if month <= 3 and all(y == year - 1 for y in near):
+        return False
+    return True
 
 
 _REGULAMIN_ENTRY = re.compile(r"regulamin\w*\s+([^\n\]\(|]{3,120})", re.I)

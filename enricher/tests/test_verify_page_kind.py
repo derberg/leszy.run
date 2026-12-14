@@ -44,6 +44,10 @@ ARTICLE = (
     "Suwalska Dycha odbędzie się 14 lutego 2027 w Suwałkach. Bieg na 10 km "
     "wystartuje spod ratusza. Organizatorem jest MOSiR.\n"
     "[Sport](https://miastosuwalki.pl/sport) [Kultura](https://miastosuwalki.pl/kultura)\n"
+    # A news article is long: a page with almost no text is left to the model.
+    "Na starcie stanie kilkuset biegaczy z całego regionu. Trasa prowadzi ulicami miasta, "
+    "obok ratusza i wzdłuż rzeki, a meta znajduje się na stadionie miejskim. Organizatorzy "
+    "przypominają o utrudnieniach w ruchu w dniu zawodów i zachęcają kibiców do dopingowania.\n"
 )
 
 
@@ -207,10 +211,10 @@ def test_prompt_states_the_regulamin_list_test():
     assert "lists" in p and "several" in p
 
 
-def test_prompt_refuses_a_match_without_the_year():
+def test_prompt_states_the_year_rule():
     p = build_full_prompt(SWIEBODA, "registration_url", "https://x.pl/a", "tekst", 6000)
     assert "2027" in p
-    assert "never" in p.lower()
+    assert "another edition number" in p
 
 
 def test_model_sees_the_body_not_the_menu(monkeypatch):
@@ -221,3 +225,52 @@ def test_model_sees_the_body_not_the_menu(monkeypatch):
         SUWALKI, "registration_url", "https://x.pl/zapisy", menu + body, FakeConfig(),
     )
     assert "Opłata startowa 60 zł" in calls[0]
+
+
+# Reviewer, 2026-12-14: a January race's page in December states last year's
+# registration dates and results, and the race's day without its year. Same
+# cases as backend/test/verifyUrlLocalRead.test.js.
+ZBOJ = {"name": "Zimowy Bieg Zbója", "date": "2027-01-10", "location": "Szczyrk"}
+
+
+def test_january_race_page_from_december_is_left_to_the_model():
+    m = verify.page_misses_event_year
+    assert m(ZBOJ, "Zimowy Bieg 10 stycznia. Zapisy od 1.12.2026") is False
+    assert m(ZBOJ, "Zimowy Bieg Zbója, wyniki 2026, zapisy na 10 stycznia") is False
+    assert m(ZBOJ, "Zimowy Bieg Zbója. Wyniki 2026") is False
+    assert m(ZBOJ, "Zimowy Bieg Zbója. Zapisy od 1 grudnia 2026") is False
+
+
+def test_full_date_of_another_edition_still_rejects():
+    m = verify.page_misses_event_year
+    assert m(SWIEBODA, "VIII Półmaraton Świebody i Sulecha … 29.03.2026") is True
+    assert m(ZBOJ, "Zimowy Bieg Zbója odbył się 11.01.2026") is True
+    assert m(ZBOJ, "Zimowy Bieg Zbója 10 stycznia 2026") is True
+    assert m({"name": "Bieg", "date": "2027-07-03"}, "Wyniki 2025 i 2026") is True
+
+
+def test_date_formats_are_read():
+    from enricher.steps.date_mentions import date_mentions
+    def has(text, day, month, year):
+        return any(d["month"] == month and d["from"] <= day <= d["to"] and d["year"] == year
+                   for d in date_mentions(text))
+    for text in [
+        "10-go stycznia 2027 r.", "10-tego stycznia 2027", "Termin 10 I 2027 r.", "10.I.2027",
+        "10 styczeń 2027", "Data: 2027.01.10", "2027-01-10", "10th January 2027", "January 10, 2027",
+        "9-10.01.2027", "10/01/2027", "10-01-2027",
+    ]:
+        assert has(text, 10, 1, 2027), text
+    assert not has("10 i 11 stycznia", 10, 1, 2027)
+    assert has("13 maja 2027", 13, 5, 2027) and has("13 maj 2027", 13, 5, 2027)
+
+
+def test_app_shell_or_short_page_is_not_refused_before_the_model():
+    shell = '<div id="app"></div><script src="/app.js"></script>'
+    assert verify.offers_registration("https://bieg.pl/", shell) is True
+    assert verify.offers_registration("https://bieg.pl/", "# Bieg\nKrótko.") is True
+
+
+def test_prompt_leaves_an_undated_page_to_the_other_evidence():
+    p = build_full_prompt(SWIEBODA, "registration_url", "https://x.pl/a", "tekst", 6000)
+    assert "states no year at all, judge by the other evidence" in p
+    assert 'never answer "match"' not in p

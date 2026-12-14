@@ -110,8 +110,14 @@ test('a list of several races\' regulamins is not a regulamin', () => {
   assert.equal(isRegulaminListing(ZBOJ_TEXT + 'Regulamin Zimowy Bieg Zbója Kids\n§3 Nagrody\n'), false)
 })
 
+// A news article is long: a page with almost no text is left to the model.
+const ARTICLE_BODY = '<p>Na starcie stanie kilkuset biegaczy z całego regionu. Trasa prowadzi ulicami miasta, ' +
+  'obok ratusza i wzdłuż rzeki, a meta znajduje się na stadionie miejskim. Organizatorzy przypominają o ' +
+  'utrudnieniach w ruchu w dniu zawodów i zachęcają kibiców do dopingowania zawodników na całej trasie. ' +
+  'Po biegu odbędzie się dekoracja zwycięzców i losowanie nagród wśród uczestników.</p>'
+
 test('a news article offers no sign-up, a page with a form or platform link does', () => {
-  const article = '<html><body><h1>Suwalska Dycha</h1><p>Bieg 14 lutego 2027.</p><a href="/sport">Sport</a></body></html>'
+  const article = `<html><body><h1>Suwalska Dycha</h1><p>Bieg 14 lutego 2027.</p>${ARTICLE_BODY}<a href="/sport">Sport</a></body></html>`
   assert.equal(offersRegistration('https://miastosuwalki.pl/artykul/123', article), false)
   assert.equal(offersRegistration('https://miastosuwalki.pl/artykul/123', article.replace('</body>', '<form><input name="imie"><input name="nazwisko"></form></body>')), true)
   assert.equal(offersRegistration('https://miastosuwalki.pl/artykul/123', article.replace('</body>', '<a href="https://dostartu.pl/x-v1">tutaj</a></body>')), true)
@@ -121,7 +127,7 @@ test('a news article offers no sign-up, a page with a form or platform link does
 
 test('a registration candidate with no sign-up on the page is rejected before the model', async () => {
   const runClaude = runner({})
-  const html = '<html><body><h1>Suwalska Dycha 2027</h1><p>Bieg 14 lutego 2027 w Suwałkach.</p></body></html>'
+  const html = `<html><body><h1>Suwalska Dycha 2027</h1><p>Bieg 14 lutego 2027 w Suwałkach.</p>${ARTICLE_BODY}</body></html>`
   const res = await verifySearchUrls(
     { name: 'Suwalska Dycha', date: '2027-02-14', location: 'Suwałki' },
     { registration_url: 'https://miastosuwalki.pl/artykul/123' },
@@ -136,5 +142,46 @@ test('the prompt states the registration and regulamin tests and the year rule',
   assert.match(p, /sign up for THIS edition/)
   assert.match(p, /news article/)
   assert.match(p, /lists several regulamins/)
-  assert.match(p, /never "match"/)
+  assert.match(p, /another edition number/)
+})
+
+// Reviewer, 2026-12-14: a January race's page in December states last year's
+// registration dates and results, and the race's day without its year. Same
+// cases as enricher/tests/test_verify_page_kind.py.
+test('year rule: a January race page from December is left to the model', () => {
+  assert.equal(pageMissesEventYear(ZBOJ, 'Zimowy Bieg 10 stycznia. Zapisy od 1.12.2026'), false)
+  assert.equal(pageMissesEventYear(ZBOJ, 'Zimowy Bieg Zbója, wyniki 2026, zapisy na 10 stycznia'), false)
+  assert.equal(pageMissesEventYear(ZBOJ, 'Zimowy Bieg Zbója. Wyniki 2026'), false)
+  assert.equal(pageMissesEventYear(ZBOJ, 'Zimowy Bieg Zbója. Zapisy od 1 grudnia 2026'), false)
+})
+
+test('year rule: a full date of another edition still rejects', () => {
+  assert.equal(pageMissesEventYear(SWIEBODA, 'VIII Półmaraton Świebody i Sulecha … 29.03.2026'), true)
+  assert.equal(pageMissesEventYear(ZBOJ, 'Zimowy Bieg Zbója odbył się 11.01.2026'), true)
+  assert.equal(pageMissesEventYear(ZBOJ, 'Zimowy Bieg Zbója 10 stycznia 2026'), true)
+  // A summer race whose page only states earlier years is still another edition.
+  assert.equal(pageMissesEventYear({ name: 'Bieg', date: '2027-07-03' }, 'Wyniki 2025 i 2026'), true)
+})
+
+test('a sign-up widget or an app shell is not refused before the model', () => {
+  assert.equal(offersRegistration('https://bieg.pl/', '<html><body><div id="app"></div><script src="/app.js"></script></body></html>'), true)
+  assert.equal(offersRegistration('https://bieg.pl/', '<html><body><h1>Bieg</h1><p>Krótko.</p></body></html>'), true)
+})
+
+test('the prompt leaves an undated page to the other evidence', () => {
+  const p = buildVerifyPrompt(SWIEBODA, { registration_url: 'https://x.pl/a' })
+  assert.match(p, /states no year at all, judge by the other evidence/)
+  assert.doesNotMatch(p, /cannot see the year/)
+})
+
+test('dateMentions reads the formats race pages use (same cases as test_date_formats_are_read)', async () => {
+  const { dateMentions, mentionsDay } = await import('../scripts/lib/dateMentions.js')
+  const has = (text, day, month, year) => mentionsDay(dateMentions(text), { day, month, year })
+  for (const text of [
+    '10-go stycznia 2027 r.', '10-tego stycznia 2027', 'Termin 10 I 2027 r.', '10.I.2027',
+    '10 styczeń 2027', 'Data: 2027.01.10', '2027-01-10', '10th January 2027', 'January 10, 2027',
+    '9-10.01.2027', '10/01/2027', '10-01-2027',
+  ]) assert.ok(has(text, 10, 1, 2027), text)
+  assert.ok(!has('10 i 11 stycznia', 10, 1, 2027))
+  assert.ok(has('13 maja 2027', 13, 5, 2027) && has('13 maj 2027', 13, 5, 2027))
 })
