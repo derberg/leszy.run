@@ -120,6 +120,10 @@ function readSection($, a) {
   const hostless = own.with(0, decoded.replace(/^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/]+/i, ''))
   return {
     own: citySlug(text),
+    // The words the section's headings and the link's own text name, without
+    // the href (an upload path is no race's name). attributableCandidates reads
+    // them to tell another edition of a series apart.
+    labelWords: nameTokens(own.slice(1).join(' ')),
     ownPath: citySlug(hostless.join(' ')),
     // Editions of one race most often differ by nothing but the year, which
     // nameTokens() drops on purpose (a bare number tells two races apart about
@@ -226,6 +230,24 @@ export function collectRegulaminDocLinks(html, baseUrl) {
  * @param {object} row  needs name and date, and location for the city tier
  * @returns {Array} the subset this row can claim, possibly empty
  */
+// Words a section heading or link carries that name no race.
+const DOC_WORDS = new Set([
+  'regulamin', 'regulaminu', 'regulaminy', 'dokument', 'dokumenty', 'dokumentow',
+  'pobrania', 'pobierz', 'zapisy', 'zapisow', 'informacje', 'plik', 'pliki',
+  'lista', 'uczestnikow', 'wyniki', 'trasa', 'trasy', 'mapa', 'start',
+])
+
+// A section that misses one of the row's words AND names a word of its own is
+// another race of the same series. On 2026-12-14 Turbacz Summer Trail
+// (2027-07-03) took the "Turbacz Winter Trail 2027" regulamin: the section named
+// two of its three words, and "winter" was the word that said it was not ours.
+// A word sharing its first five letters with a row word is the same word
+// declined (Wiosenny / Wiosennego), not a rival.
+function namesAnotherRace(candidate, tokens) {
+  const ours = w => tokens.some(t => t === w || (t.length >= 5 && w.length >= 5 && t.slice(0, 5) === w.slice(0, 5)))
+  return (candidate.labelWords || []).some(w => !DOC_WORDS.has(w) && !ours(w))
+}
+
 export function attributableCandidates(candidates, row) {
   const year = String(row?.date || '').slice(0, 4)
   // A section that dates itself has to agree with the row. One that names no
@@ -238,6 +260,7 @@ export function attributableCandidates(candidates, row) {
     const hits = hay => tokens.filter(t => hay.includes(t)).length
     const named = dated.filter(c => {
       const own = hits(c.own)
+      if (own > 0 && own < tokens.length && namesAnotherRace(c, tokens)) return false
       return own > 0 && c.rivals.every(r => hits(r) <= own)
     })
     if (named.length > 0) return named

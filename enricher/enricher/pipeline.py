@@ -287,6 +287,9 @@ async def process_event(event: dict, config: Config) -> dict:
     # from the regulamin page as that regulamin's own document).
     followup_from_pdf_links: list[tuple[str, str, str]] = []
     followup_pdf_seen: set[str] = set()
+    # Which kind of page each followup was reached from, so a rejected search
+    # hit on the same host does not take the declared page's subpages with it.
+    followup_origin: dict[str, str] = {}
     for field, url in crawl_urls.items():
         crawl_result = crawled.get(field)
         if not crawl_result:
@@ -310,6 +313,7 @@ async def process_event(event: dict, config: Config) -> dict:
                     followup_from_pdf_links.append((u, parent_origin, field))
             elif u not in followup_urls and u not in crawl_urls.values():
                 followup_urls.append(u)
+                followup_origin[u] = parent_origin
 
     # Cap followups globally to keep runtime bounded
     followup_urls = followup_urls[:5]
@@ -438,7 +442,9 @@ async def process_event(event: dict, config: Config) -> dict:
         if not url or candidate_origin.get(field) != "search":
             continue
         content = _candidate_content(field, url)
-        res = verify_search_candidate(event, field, url, content, config)
+        page = crawled.get(field) if crawled.get(field) and crawled[field].url == url else None
+        links = (page.internal_links + page.external_links) if page else None
+        res = verify_search_candidate(event, field, url, content, config, links=links)
         verify_log.append({
             "field": field, "url": url, "verdict": res.verdict,
             "confidence": res.confidence, "reasoning": res.reasoning,
@@ -461,9 +467,28 @@ async def process_event(event: dict, config: Config) -> dict:
     # A rejected search page's own subpages were crawled as followups (e.g.
     # rundazubra.pl/trasa carries the wrong event's 21 km). Drop everything from a
     # rejected host so those distances don't leak in through the followups.
+    #
+    # Never the row's own declared pages, nor the pages reached from them: on
+    # 2026-12-14 a rejected regulamin .docx on biegzboja.pl took Zimowy Bieg
+    # Zbója's declared registration page and its /oplaty-startowe (169-219 zł)
+    # with it. The organizer's own site is not wrong because a search hit on it
+    # was the wrong document.
+    declared = {
+        u for u in (
+            event.get("registration_url"), event.get("regulamin_url"),
+            event.get("website"), event.get("source_url"),
+        ) if u
+    }
+    declared |= {
+        u for f, u in working_urls.items()
+        if u and candidate_origin.get(f) != "search" and u not in dropped_irrelevant
+    }
     if dropped_hosts:
         for key in list(crawled_content.keys()):
-            url = key.removeprefix("followup:") if key.startswith("followup:") else working_urls.get(key)
+            is_followup = key.startswith("followup:")
+            url = key.removeprefix("followup:") if is_followup else working_urls.get(key)
+            if url in declared or (is_followup and followup_origin.get(url) == "scraper"):
+                continue
             if url and _host(url) in dropped_hosts:
                 crawled_content.pop(key, None)
                 if url not in dropped_irrelevant:

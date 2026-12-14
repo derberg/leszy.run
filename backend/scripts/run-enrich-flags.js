@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import { writeRunLog } from './lib/run-log.js'
 
@@ -8,7 +9,8 @@ import { writeRunLog } from './lib/run-log.js'
 // - Sets is_kids=true if any distance is ≤ 1 km
 // - Extracts distances from event name when missing (półmaraton, maraton, dycha, N km, etc.)
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
+// Created in main(), so a test can import the classifiers without credentials.
+let supabase
 const dryRun = !process.argv.includes('--apply')
 
 // --- Event type classification from name keywords ---
@@ -36,10 +38,39 @@ const TYPE_KEYWORDS = {
   'uliczny': ['uliczn', 'dycha', 'dychy', 'dyszka', 'dyszki'],
 }
 
-function classifyTypeFromName(name) {
+// Style tags a kids-only race never gets from its name. Children's laps round
+// a sports centre are not a trail run: on 2026-12-14 "35. Żukowski Przełaj -
+// Kids Cup" carried górski (→ trail after run-normalize) for the word przełaj.
+const ADULT_ONLY_STYLES = new Set(['górski'])
+const KIDS_NAME_RE = /kids|dzieci|dziecię|dzieciec|\bmini\b|junior/
+
+/**
+ * A race only for children: every known distance is 1 km or less, or the name
+ * says kids and no distance over 1 km is known. A festival with a kids' lap
+ * beside a 10 km run is not kids-only.
+ */
+function isKidsOnly(name, distances) {
+  const km = parseDistancesKm(distances)
+  if (km.length > 0 && km.every((d) => d <= 1)) return true
+  return KIDS_NAME_RE.test((name || '').toLowerCase()) && !km.some((d) => d > 1)
+}
+
+function parseDistancesKm(distances) {
+  if (!distances) return []
+  const out = []
+  for (const m of String(distances).toLowerCase().matchAll(/(\d+(?:[.,]\d+)?)\s*(km|m)\b/g)) {
+    const n = parseFloat(m[1].replace(',', '.'))
+    if (n > 0) out.push(m[2] === 'm' ? n / 1000 : n)
+  }
+  return out
+}
+
+export function classifyTypeFromName(name, distances = null) {
   const lower = (name || '').toLowerCase()
+  const kidsOnly = isKidsOnly(name, distances)
   const types = []
   for (const [type, keywords] of Object.entries(TYPE_KEYWORDS)) {
+    if (kidsOnly && ADULT_ONLY_STYLES.has(type)) continue
     if (keywords.some(kw => lower.includes(kw))) {
       types.push(type)
     }
@@ -143,6 +174,7 @@ function hasKidsDistance(distances) {
 // --- Main ---
 
 async function main() {
+  supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
   const startedAt = new Date().toISOString()
   console.log(dryRun ? '=== DRY RUN (use --apply to write to DB) ===' : '=== APPLYING ===')
   const allFlag = process.argv.includes('--all')
@@ -175,14 +207,15 @@ async function main() {
 
     // Event type classification from name (only when no types exist yet)
     const currentTypes = row.event_types || []
+    const knownDistances = row.distances || extractDistancesFromName(row.name)
     if (currentTypes.length === 0) {
-      const detected = classifyTypeFromName(row.name)
+      const detected = classifyTypeFromName(row.name, knownDistances)
       if (detected.length > 0) {
         updates.event_types = detected
       }
     } else {
       // Still check for charytatywny even if types exist
-      const detected = classifyTypeFromName(row.name)
+      const detected = classifyTypeFromName(row.name, knownDistances)
       if (detected.includes('charytatywny') && !currentTypes.includes('charytatywny')) {
         updates.event_types = [...currentTypes, 'charytatywny']
       }
@@ -247,4 +280,6 @@ async function main() {
   }
 }
 
-main().catch(console.error)
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch(console.error)
+}

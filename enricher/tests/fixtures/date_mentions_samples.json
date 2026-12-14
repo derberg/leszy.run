@@ -1,0 +1,382 @@
+{
+  "_comment": "Shared by backend/test/dateMentionsParity.test.js and enricher/tests/test_date_mentions_parity.py: dateMentions() and date_mentions() must give these exact outputs. 'reads' lists texts that must state 10 January 2027.",
+  "reads": [
+    "10 / 01 / 2027",
+    "10 .01 .2027",
+    "10 sty 2027",
+    "10 sty. 2027",
+    "10 I 27",
+    "10 I 27 r.",
+    "10-11 I 2027",
+    "10 stycz-\nnia 2027"
+  ],
+  "exact": [
+    {
+      "text": "10 / 01 / 2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10 .01 .2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10 sty 2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10 sty. 2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10 I 27",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10 I 27 r.",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10-11 I 2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 11,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10 stycz-\nnia 2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10-go stycznia 2027 r.",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10-tego stycznia 2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "Termin 10 I 2027 r.",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10.I.2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10 styczeń 2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "Data: 2027.01.10",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "2027-01-10",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10th January 2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "January 10, 2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "9-10.01.2027",
+      "mentions": [
+        {
+          "from": 9,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10/01/2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10-01-2027",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10 i 11 stycznia",
+      "mentions": [
+        {
+          "from": 11,
+          "to": 11,
+          "month": 1,
+          "year": null
+        }
+      ]
+    },
+    {
+      "text": "13 maj 2027",
+      "mentions": [
+        {
+          "from": 13,
+          "to": 13,
+          "month": 5,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "13 maja 2027",
+      "mentions": [
+        {
+          "from": 13,
+          "to": 13,
+          "month": 5,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10.01 zł",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": null
+        }
+      ]
+    },
+    {
+      "text": "10 / 01",
+      "mentions": []
+    },
+    {
+      "text": "10 maja 25 km",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 5,
+          "year": null
+        }
+      ]
+    },
+    {
+      "text": "10 sie zakończą",
+      "mentions": []
+    },
+    {
+      "text": "Opłata 50 zł do 5 lut. 27, start 10 lut 2027",
+      "mentions": [
+        {
+          "from": 5,
+          "to": 5,
+          "month": 2,
+          "year": 2027
+        },
+        {
+          "from": 10,
+          "to": 10,
+          "month": 2,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "10 I 27 (sobota)",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "9 - 10 / 01 / 2027",
+      "mentions": [
+        {
+          "from": 9,
+          "to": 10,
+          "month": 1,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "5 V 26, 10 kwi 2027 r.",
+      "mentions": [
+        {
+          "from": 5,
+          "to": 5,
+          "month": 5,
+          "year": 2026
+        },
+        {
+          "from": 10,
+          "to": 10,
+          "month": 4,
+          "year": 2027
+        }
+      ]
+    },
+    {
+      "text": "Zapisy do 3.01.2027; 10 grudnia 25.",
+      "mentions": [
+        {
+          "from": 3,
+          "to": 3,
+          "month": 1,
+          "year": 2027
+        },
+        {
+          "from": 10,
+          "to": 10,
+          "month": 12,
+          "year": 2025
+        }
+      ]
+    },
+    {
+      "text": "10 Maja 2027 Zażółć",
+      "mentions": [
+        {
+          "from": 10,
+          "to": 10,
+          "month": 5,
+          "year": 2027
+        }
+      ]
+    }
+  ]
+}

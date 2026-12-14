@@ -50,7 +50,7 @@ import { looksNonPolish } from '../lib/polishLocation.js'
 import { sameAtest } from '../lib/atestMatch.js'
 import { looksVirtual } from '../lib/virtualEvent.js'
 import { looksPlaceholder } from '../lib/placeholderEvent.js'
-import { eventUrl } from '../lib/notEventUrl.js'
+import { eventUrl, registrationAndWebsite } from '../lib/notEventUrl.js'
 import { fullNameForCut } from '../lib/cutName.js'
 import { looksMultisport } from '../lib/multisportEvent.js'
 import { looksNonRunningSport } from '../lib/nonRunningSport.js'
@@ -111,7 +111,7 @@ const sources = [
     scrape: scrapeElektronicznezapisy,
     table: 'scraper_elektronicznezapisy',
     // The Cennik opens after the event page is published, so the scraper re-reads
-    // future-dated rows that still have no distances.
+    // future-dated rows that still have no distances or no price.
     knownColumns: 'source_id, date, distances, price_from',
     mapRow: (raw) => ({
       name: raw.name,
@@ -214,24 +214,21 @@ const sources = [
     // Registration opens after the event page is published, so the scraper re-reads
     // future-dated rows that still have no registration_url.
     knownColumns: 'source_id, date, registration_url',
-    // scrape() emits price_from/price_to off the /edit/ registration form, but
-    // scraper_zmierzymyczas has neither column (checked 2026-10-22), so they are
-    // dropped here, as for timekeeper below. Mapping them first would fail every
-    // insert. One migration opens it:
-    //
-    //   ALTER TABLE scraper_zmierzymyczas ADD COLUMN IF NOT EXISTS price_from numeric;
-    //   ALTER TABLE scraper_zmierzymyczas ADD COLUMN IF NOT EXISTS price_to   numeric;
-    //
-    // then add `price_from: raw.price_from ?? null` and `price_to: raw.price_to ?? null`
-    // below and re-scrape.
+    // Columns added in 20261214140000_scraper_zmierzymyczas_portal.sql.
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
       location: raw.location || null,
+      voivodeship: raw.voivodeship || null,
       distances: raw.distances || null,
       registration_url: raw.registration_url || null,
+      registration_deadline: raw.registration_deadline || null,
       regulamin_url: raw.regulamin_url || null,
       website: raw.website || null,
+      is_kids: raw.is_kids || false,
+      event_types: raw.event_types && raw.event_types.length > 0 ? raw.event_types : null,
+      price_from: raw.price_from ?? null,
+      price_to: raw.price_to ?? null,
       source_id: raw.source_id,
       source_url: raw.source_url || null,
     }),
@@ -1226,6 +1223,17 @@ const RAW_MERGE_FIELDS = [
  * nothing themselves, and elektronicznezapisy, lumisport and others have handed
  * over the previous edition's deadline or the day registration opened.
  */
+/**
+ * A volunteer sign-up form, not a race. b4sport's "Wolontariat - Turbacz
+ * Winter Trail 2025" was published as an event (2026-12-14). Only a name that
+ * STARTS with the volunteer word: "Bieg Wolontariatu" and "Bieg Wolontariuszy"
+ * are races, and the form's name carries a race word too ("Trail"), so a
+ * race-word exemption would not work (reviewer, 2026-12-14).
+ */
+export function looksVolunteerForm(name) {
+  return /^\s*wolontar/i.test(name || '')
+}
+
 export function rowDeadline(raw) {
   return plausibleDeadline(raw?.end_date || raw?.registration_deadline || null, raw?.date)
 }
@@ -1381,6 +1389,7 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
   // cyclo matches anywhere inside a word (\w*cyclo\w*), so CYCLOCROSS and a glued
   // prefix like PROTOURCYCLOCROSS are both caught. maratonczykpomiarczasu filed
   // the ten PROTOUR CYCLOCROSS CUP 2026/27 rounds as running events.
+  // Volunteer sign-up forms are not here: see looksVolunteerForm().
   const SKIP_KEYWORDS = /\b(\w*cyclo\w*|mtb|rowerow[aey]?|kolarsk[aie]?|kolarski|rajd rowerowy|bike|kręceni[ae]|kreceni[ae]|gravel|gravelow[aey]?|enduro|sup race|swim\w*|open water|morsowani\w*|wrotkars[a-z]*|jumping zoo|skill lab|turniej|3v3)\b/i
 
   const today = new Date().toISOString().split('T')[0]
@@ -1467,11 +1476,12 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
           // A rajd pieszy: walked, not raced. A name that also carries a run or
           // a nordic walking race keeps its exemption inside looksWalkingRally().
           const isWalkingRally = looksWalkingRally(raw)
+          const isVolunteerForm = looksVolunteerForm(raw.name)
 
           // Skip non-running events and past events — mark merged so they don't re-appear
-          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) {
+          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) {
             stats.skipped++
-            if ((raw.name && SKIP_KEYWORDS.test(raw.name)) || isMultisport || isOtherSport || isWalkingRally) stats.skippedReasons.non_running++
+            if ((raw.name && SKIP_KEYWORDS.test(raw.name)) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm) stats.skippedReasons.non_running++
             else if (raw.date && raw.date < today) stats.skippedReasons.past_date++
             else if (isForeign) stats.skippedReasons.foreign++
             else if (isVirtual) stats.skippedReasons.virtual++
@@ -1502,6 +1512,13 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
             source_id: raw.source_id,
           })
 
+          // A site root is never a sign-up form (lib/notEventUrl.js): it moves to
+          // website when that is empty, else it is dropped.
+          const urls = registrationAndWebsite(
+            eventUrl(raw.registration_url),
+            eventUrl(raw.website) || eventUrl(raw.external_website),
+          )
+
           // Build a unified row from raw data + source-specific field mappings
           const row = {
             name: raw.name,
@@ -1515,10 +1532,10 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
             event_type: raw.event_type || null,
             event_types: raw.event_types || null,
             // A search or map link is never the event's (lib/notEventUrl.js).
-            registration_url: eventUrl(raw.registration_url),
+            registration_url: urls.registration_url,
             regulamin_url: eventUrl(raw.regulamin_url || (raw.regulamin_urls && raw.regulamin_urls[0])),
             regulamin_urls: raw.regulamin_urls || null,
-            website: eventUrl(raw.website) || eventUrl(raw.external_website),
+            website: urls.website,
             is_kids: raw.is_kids || false,
             price_from: toIntPrice(raw.price_from),
             price_to: toIntPrice(raw.price_to),
@@ -1707,6 +1724,17 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
   }
 
   console.log(`[publish] ${allRows.length} rows in scraper_all`)
+
+  // A site root is never a sign-up form (lib/notEventUrl.js). scraper_all rows
+  // merged before that rule still carry one (Zimowy Bieg Zbója,
+  // https://www.biegzboja.pl/, 2026-12-14), and the merge never revisits them.
+  for (let i = 0; i < allRows.length; i++) {
+    const r = allRows[i]
+    const urls = registrationAndWebsite(r.registration_url, r.website)
+    if (urls.registration_url !== (r.registration_url || null) || urls.website !== (r.website || null)) {
+      allRows[i] = { ...r, ...urls }
+    }
+  }
 
   // Fetch existing calendar_events with fields needed for both dedup AND
   // diff-based updates. Index by every source+source_id pair (primary + every

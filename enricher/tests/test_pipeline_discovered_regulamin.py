@@ -116,8 +116,9 @@ async def test_regulamin_found_by_the_llm_is_read_in_the_same_pass(sample_event)
     assert updates["regulamin_url"] == REGULAMIN_URL
     assert updates["price_from"] == 230
     assert updates["registration_deadline"] == "2027-01-14"
-    # Pass 1's own findings survive the second pass.
-    assert updates["event_types"] == ["uliczny"]
+    # Pass 1 read only the registration page, so its event_types were a guess
+    # and are never written (2026-12-14: guessed ["uliczny"] on forest races).
+    assert "event_types" not in updates
 
 
 @pytest.mark.asyncio
@@ -274,7 +275,8 @@ async def test_a_failed_second_pass_leaves_the_first_pass_result_alone(sample_ev
     updates = result["updates"]
     # Pass 1's own findings are intact...
     assert updates["regulamin_url"] == REGULAMIN_URL
-    assert updates["event_types"] == ["trail"]
+    # Its event_types came from a registration page, not a regulamin: not written.
+    assert "event_types" not in updates
     # ...and a second pass that extracted nothing did not promote them.
     assert "distances" not in updates
     assert "is_kids" not in updates

@@ -201,6 +201,29 @@ _PRICE_NEGATIVE_TOKENS = [
 ]
 
 
+# Words on an amount's OWN LINE that make it a fee for something other than one
+# person's entry: a relay, a team, a family, a T-shirt, an optional package.
+# Line-scoped, not the ±50 char window above, because a price table puts the
+# individual fee on the line right above the relay's. On 2026-12-14 3 x Śnieżka
+# got price_from/price_to 100-1350 from "koszulka 120 zł" and a 1350 zł relay.
+_GROUP_FEE_TOKENS = ["sztafet", "rodzin", "drużyn", "druzyn"]
+# Merchandise and optional packages are dropped only when the line does not
+# itself call the amount the entry fee: "Opłata startowa 80 zł (w pakiecie
+# koszulka)" is the fee, "koszulka techniczna: 120 zł" is not. "pakiet" alone
+# is an optional package ("pakiet premium 250 zł"); "pakiet startowy" IS the fee.
+_MERCH_RE = re.compile(r"koszulk|pakiet(?!\w*\s+startow)")
+_ENTRY_LINE_RE = re.compile(r"startow|wpisow")
+
+
+def _line_is_not_entry_fee(text: str, pos: int) -> bool:
+    start = text.rfind("\n", 0, pos) + 1
+    end = text.find("\n", pos)
+    line = text[start:end if end >= 0 else len(text)].lower()
+    if any(tok in line for tok in _GROUP_FEE_TOKENS):
+        return True
+    return bool(_MERCH_RE.search(line)) and not _ENTRY_LINE_RE.search(line)
+
+
 def _extract_prices(text: str) -> list[int]:
     """Extract entry-fee amounts that appear near entry-fee context anchors.
 
@@ -248,6 +271,8 @@ def _extract_prices(text: str) -> list[int]:
             local_e = min(len(window), m.end() + 50)
             local = window[local_s:local_e].lower()
             if any(neg in local for neg in _PRICE_NEGATIVE_TOKENS):
+                continue
+            if _line_is_not_entry_fee(text, s + m.start()):
                 continue
             found.add(int(round(val)))
     return sorted(found)

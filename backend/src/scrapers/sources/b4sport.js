@@ -30,6 +30,22 @@ const POLISH_MONTHS = {
 // as a phrase: `rowerow[a-z]*` already covers it.
 const SKIP_KEYWORDS = /\b(mtb|rowerow[a-z]*|kolarsk[a-z]*|triathlon|duathlon|bike race|bike|aquathlon|gravel|gravelow[a-z]*|enduro|sup race|wrotkars[a-z]*|brevet[a-z]*|audax|jumping zoo|skill lab|turniej|3v3)\b/i
 
+// The organizer segment is read for these two words only. On 2026-12-14
+// "Letnie Gorce" (organizer rajdy_piesze, a hiking rally with no classification)
+// and "Wolontariat - Turbacz Winter Trail 2025" (organizer
+// turbacz_trail_wolontariat, a volunteer sign-up form) were published as races.
+// A club account named for walking rallies or volunteers lists no races, unlike
+// a "bike_team" club, which is why the cycling words still never read it.
+const ORGANIZER_NOT_A_RACE = /rajd\w*_piesz|wolontar/i
+
+function organizerSegment(url) {
+  try {
+    return new URL(url).pathname.split('/').filter(Boolean)[0] || ''
+  } catch {
+    return ''
+  }
+}
+
 // The words of a registration slug, for SKIP_KEYWORDS to read.
 //
 // b4sport URLs are /<organizer>/<event slug>/<id>, and the event slug often
@@ -50,10 +66,19 @@ function registrationSlugWords(url) {
 // Whether this listing row is a sport we do not carry.
 // Snow sports, pumptrack and off-road rallies come from the shared list in
 // lib/nonRunningSport.js, read over the same two texts.
+// A volunteer sign-up form: the title or the event slug STARTS with the
+// volunteer word ("Wolontariat - Turbacz Winter Trail 2025",
+// zapisy_na_wolontariat__turbacz_…). Anywhere else it may name a race, "Bieg
+// Wolontariatu" (reviewer, 2026-12-14).
+const VOLUNTEER_FORM = /^\s*(?:zapisy na\s+)?wolontar/i
+
 function isNonRunningEvent(name, registrationUrl) {
   const slugWords = registrationSlugWords(registrationUrl)
   return SKIP_KEYWORDS.test(name || '') ||
+    VOLUNTEER_FORM.test(name || '') ||
+    VOLUNTEER_FORM.test(slugWords) ||
     SKIP_KEYWORDS.test(slugWords) ||
+    ORGANIZER_NOT_A_RACE.test(organizerSegment(registrationUrl)) ||
     looksNonRunningSport(name, slugWords)
 }
 

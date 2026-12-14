@@ -16,7 +16,8 @@ from urllib.parse import urlparse
 
 from enricher.steps.audit_prompt import build_full_prompt
 from enricher.steps.audit_verdict import call_audit_llm
-from enricher.steps.navigate import page_matches_event
+from enricher.steps.crawl import drop_menu_lines
+from enricher.steps.navigate import _ROMAN_RE, _edition_numeral, page_matches_event
 
 
 # Polish stopwords and event-generic terms that shouldn't count as distinctive
@@ -164,6 +165,229 @@ def race_kind_conflict(event: dict, url: str) -> bool:
     return False
 
 
+# --- What the page is, decided before the model (2026-12-14 audit) -----------
+
+_REG_WORD = re.compile(
+    r"zapis|rejestr|zgłosz|zglos|formularz|registration|register|sign.?up|entry", re.I,
+)
+# Button words a form page shows as text (the submit button is not a link).
+_REG_BUTTON = re.compile(r"zapisz\s+si|zarejestruj|formularz\s+zg[lł]osz|wy[sś]lij\s+zg[lł]osz", re.I)
+_MD_LINK_FULL = re.compile(r"\[([^\]]*)\]\(([^)\s]*)[^)]*\)")
+
+
+# Visible text shorter than this is too little to say a page offers no sign-up.
+_SHORT_PAGE = 300
+_SCRIPT_BLOCK = re.compile(r"<(script|style)\b[^>]*>.*?</\1>", re.I | re.S)
+_TAG = re.compile(r"<[^>]+>")
+_SCRIPT_SRC = re.compile(r"<script\b[^>]*\bsrc\s*=", re.I)
+# The empty element a single-page app mounts into.
+_APP_MOUNT = re.compile(
+    r"<(\w+)\b[^>]*(?:\bid\s*=\s*[\"'](?:app|root|__next|__nuxt)[\"']|\bdata-reactroot\b|\bng-app\b|\bng-version\b)[^>]*>\s*</\1>",
+    re.I,
+)
+
+
+def _visible_text(content: str) -> str:
+    text = _TAG.sub(" ", _SCRIPT_BLOCK.sub(" ", content))
+    text = _MD_LINK_FULL.sub(lambda m: m.group(1), text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _looks_like_app_shell(content: str) -> bool:
+    return bool(_SCRIPT_SRC.search(content) and _APP_MOUNT.search(content))
+
+
+def offers_registration(url: str, content: str, links: Optional[list] = None) -> bool:
+    """Whether anything on the page could be a way to sign up.
+
+    Cheap and permissive: any registration word in the address, in a link's
+    label or address, a form button's text, or a link to a form or registration
+    platform. Only a page with none of these is refused before the model: the
+    miastosuwalki.pl article (/artykul/…) Suwałki got as its registration_url on
+    2026-12-14 describes the race and links nothing to sign up with.
+    """
+    from enricher.steps.discover import PLATFORM_HOSTS, _host_in, is_form_url
+
+    def on_signup_host(u):
+        return is_form_url(u) or _host_in(u, PLATFORM_HOSTS)
+    # A sign-up that is a JavaScript widget leaves nothing in the page to find:
+    # an app shell (<div id="app"></div><script src=…>) or a page with almost no
+    # text. Not refused here; the model judges it (reviewer, 2026-12-14).
+    if _looks_like_app_shell(content or "") or len(_visible_text(content or "")) < _SHORT_PAGE:
+        return True
+    if on_signup_host(url):
+        return True
+    parsed = urlparse(url or "")
+    if _REG_WORD.search(f"{parsed.hostname or ''} {parsed.path} {parsed.query}"):
+        return True
+    pairs = [(m.group(1), m.group(2)) for m in _MD_LINK_FULL.finditer(content or "")]
+    pairs += [((l or {}).get("text") or "", (l or {}).get("href") or "") for l in (links or [])]
+    for label, href in pairs:
+        if _REG_WORD.search(label or "") or _REG_WORD.search(urlparse(href or "").path or ""):
+            return True
+        if href and on_signup_host(href):
+            return True
+    return bool(_REG_BUTTON.search(content or ""))
+
+
+_ROMAN_VALUES = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
+
+
+def _roman_to_int(numeral: str) -> int:
+    total = 0
+    for i, ch in enumerate(numeral):
+        v = _ROMAN_VALUES[ch]
+        nxt = _ROMAN_VALUES.get(numeral[i + 1], 0) if i + 1 < len(numeral) else 0
+        total += -v if v < nxt else v
+    return total
+
+
+def page_names_other_edition(event: dict, text: str) -> bool:
+    """The page puts another edition's numeral before the race's name and names
+    neither this edition nor the race's year.
+
+    IX Półmaraton Świebody i Sulecha (2027-03-21) got the page of the VIII edition
+    ("VIII Półmaraton Świebody i Sulecha … 29.03.2026") on 2026-12-14, and the
+    model confirmed it. navigate.names_another_edition reads a document's first
+    lines only; a web page starts with its menu, so here the whole text counts.
+    This edition in Roman or Arabic ("24. Maraton Komandosa", "24-ty …") or the
+    event's year anywhere on the page keeps it: a race's own page often links
+    last year's results ("Wyniki: XXIII Maraton Komandosa") and writes its own
+    numeral in digits or not at all (reviewer, 2026-12-14). Same rule as
+    pageNamesOtherEdition() in backend/scripts/lib/verify-url.js.
+    """
+    edition = _edition_numeral(event.get("name"))
+    if not edition or not text:
+        return False
+    numeral, words = edition
+    found = set()
+    for m in _ROMAN_RE.finditer(text):
+        doc_words = m.group(2).lower().split()
+        if len(doc_words) >= len(words) and all(d.startswith(w) for d, w in zip(doc_words, words)):
+            found.add(m.group(1).upper())
+    if not found or numeral in found:
+        return False
+    arabic = re.compile(rf"(?<!\d){_roman_to_int(numeral)}(?:\.|-?[^\W\d_]{{1,3}})?\s+{re.escape(words[0])}", re.I)
+    if arabic.search(text):
+        return False
+    year = str(event.get("date") or "")[:4]
+    if year.isdigit() and int(year) in page_years(text):
+        return False
+    return True
+
+
+_URLISH = re.compile(r"\]\([^)]*\)|https?://\S+")
+# A law or regulation cited by date ("ustawą z dnia 10 maja 2018", "Dz. U. z
+# 2024 r."), and a copyright line: years that say nothing about the edition.
+_NOT_EDITION_YEAR = re.compile(r"(z\s+dnia|ustaw\w*|dz\.\s*u\.?|rozporz\w*)[^\n]{0,40}", re.I)
+_COPYRIGHT_LINE = re.compile(r"^.*(©|copyright|wszelkie prawa).*$", re.I | re.M)
+_SEASON = re.compile(r"(?<!\d)(20\d\d)\s*[/-]\s*((?:20)?\d\d)(?!\d)")
+_YEAR = re.compile(r"(?<!\d)(20\d\d)(?!\d)")
+
+
+def page_years(text: str) -> set:
+    """Years the page states about itself: no link targets, laws or copyright."""
+    t = _COPYRIGHT_LINE.sub(" ", text or "")
+    t = _URLISH.sub(" ", t)
+    t = _NOT_EDITION_YEAR.sub(" ", t)
+    years = set()
+    for m in _SEASON.finditer(t):
+        a, b = int(m.group(1)), m.group(2)
+        b = int(b) if len(b) == 4 else (a // 100) * 100 + int(b)
+        if 0 < b - a <= 1:  # a winter season, "2026/2027" or "2026/27"
+            years.update({a, b})
+    years.update(int(y) for y in _YEAR.findall(t))
+    return years
+
+
+# How long before a race its page may date things in the previous year: a
+# January race opens registration in the autumn.
+_LEAD_DAYS = 183
+
+
+def page_misses_event_year(event: dict, text: str) -> bool:
+    """The page is another edition's.
+
+    Years near the event's (three before to one after) appear on it, the
+    event's is not one, and nothing ties it to this race's day. An undated page
+    is left to the model; a winter race's season page ("2026/27") holds its year.
+
+    Reviewer, 2026-12-14: for Zimowy Bieg Zbója (2027-01-10) a page reading
+    "Zimowy Bieg 10 stycznia. Zapisy od 1.12.2026", or "wyniki 2026, zapisy na
+    10 stycznia", was refused, which is how every January to March race's page
+    looks in December. So:
+      - the race's day and month with no year keeps the page;
+      - a full date in another year counts against it unless it falls in the
+        half year before the race (a sign-up window); IX Półmaraton Świebody i
+        Sulecha (2027-03-21) got a page stating 29.03.2026, which still refuses it;
+      - a race in January to March whose page names only the year before, with
+        no full date of another edition, is left to the model.
+    Same rule as pageMissesEventYear() in backend/scripts/lib/verify-url.js.
+    """
+    from datetime import date as _date
+    from enricher.steps.date_mentions import date_mentions
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", str(event.get("date") or ""))
+    if not m:
+        return False
+    year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    near = {y for y in page_years(text) if year - 3 <= y <= year + 1}
+    if not near or year in near:
+        return False
+    mentions = date_mentions(_NOT_EDITION_YEAR.sub(" ", _URLISH.sub(" ", text or "")))
+    if any(d["year"] is None and d["month"] == month and d["from"] <= day <= d["to"] for d in mentions):
+        return False
+    try:
+        race = _date(year, month, day)
+    except ValueError:
+        return False
+    for d in mentions:
+        y = d["year"]
+        if y is None or y == year or not (year - 3 <= y <= year + 1):
+            continue
+        try:
+            at = _date(y, d["month"], d["from"])
+        except ValueError:
+            continue
+        if not (at < race and (race - at).days <= _LEAD_DAYS):
+            return True
+    if month <= 3 and all(y == year - 1 for y in near):
+        return False
+    return True
+
+
+_REGULAMIN_ENTRY = re.compile(r"regulamin\w*\s+([^\n\]\(|]{3,120})", re.I)
+_ENTRY_STOP = re.compile(r"\s[-–—]\s|\d|\(|,|:")
+_REGULAMIN_BODY = re.compile(
+    r"organizator|zgłoszeni|zgloszeni|opłat|oplat|nagrod|klasyfikac|postanowieni|pomiar czasu|uczestni",
+    re.I,
+)
+
+
+def is_regulamin_listing(text: str) -> bool:
+    """A page that lists the regulamins of several races without being one.
+
+    turbacztrail.pl/regulaminy/ (2026-12-14) holds "Regulamin Turbacz Summer
+    Trail - 3 lipca 2027" and "Regulamin Turbacz Winter Trail - 13-14 lutego
+    2027" and no rules of its own. Two or more entries naming different races,
+    and no body a regulamin has (paragraphs, sections on the organizer, entries,
+    fees, prizes), make it a list.
+    """
+    if not text:
+        return False
+    names = set()
+    for m in _REGULAMIN_ENTRY.finditer(text):
+        head = _ENTRY_STOP.split(m.group(1), 1)[0]
+        words = [w for w in re.findall(r"[^\W\d_]{3,}", head.lower())][:4]
+        if words:
+            names.add(" ".join(words))
+    if len(names) < 2:
+        return False
+    if text.count("§") >= 2:
+        return False
+    body = {m.group(0).lower()[:6] for m in _REGULAMIN_BODY.finditer(text)}
+    return len(body) < 3
+
+
 @dataclass
 class VerifyResult:
     """Outcome of one gate run. `ok` is the only field callers must honour."""
@@ -180,6 +404,7 @@ def verify_search_candidate(
     url: str,
     content: Optional[str],
     config,
+    links: Optional[list] = None,
 ) -> VerifyResult:
     """Confirm that a search-discovered URL belongs to this event.
 
@@ -219,10 +444,33 @@ def verify_search_candidate(
             reasoning="Event name tokens are absent from the content.",
         )
 
+    if page_names_other_edition(event, content):
+        return VerifyResult(
+            ok=False, verdict="mismatch", confidence=1.0,
+            reasoning="The page names another edition of the race and never this one.",
+        )
+    if page_misses_event_year(event, content):
+        return VerifyResult(
+            ok=False, verdict="mismatch", confidence=1.0,
+            reasoning="The page states years around the event's, and not the event's own.",
+        )
+    if field == "registration_url" and not offers_registration(url, content, links):
+        return VerifyResult(
+            ok=False, verdict="mismatch", confidence=1.0,
+            reasoning="Nothing on the page offers sign-up: no form, platform or registration link.",
+        )
+    if field == "regulamin_url" and is_regulamin_listing(content):
+        return VerifyResult(
+            ok=False, verdict="mismatch", confidence=1.0,
+            reasoning="The page lists the regulamins of several races and is none of them.",
+        )
+
+    # The model reads the first max_page_chars; a menu must not take them.
+    prompt_content = drop_menu_lines(content) if len(content) > config.max_page_chars else content
     verdict = call_audit_llm(
         build_full_prompt(
             event, field, url,
-            crawled_content=content,
+            crawled_content=prompt_content,
             max_content_chars=config.max_page_chars,
         ),
         config,

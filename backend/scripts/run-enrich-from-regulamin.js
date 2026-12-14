@@ -3,12 +3,14 @@ import { execSync } from 'child_process'
 import { writeFileSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { fileURLToPath } from 'node:url'
 import { AI_FILLABLE, pickFillable, fieldsNeedingFill, applyRegistryUpdates, fillFreeEntryPrices } from './lib/ai-fillable.js'
 import { dropUnsupportedFields } from '../src/lib/extractionEvidence.js'
 import { dropsDistances } from './lib/distances.js'
 import { resolveRegulaminScope } from './lib/enrichScope.js'
-import { acquireRegulamin, fetchDoc } from './lib/regulaminDocument.js'
-import { huntRegulamin } from './lib/regulaminHunt.js'
+import { acquireRegulamin, fetchDoc, htmlToText } from './lib/regulaminDocument.js'
+import { huntRegulamin, statesDate } from './lib/regulaminHunt.js'
+import { dateMentions } from './lib/dateMentions.js'
 
 // Subset of AI_FILLABLE that's plausibly extractable from a regulamin PDF.
 // Excludes URLs (PDF doesn't contain its own URL or external pages reliably)
@@ -63,18 +65,10 @@ const PDF_FILLABLE = pickFillable([
 // junk URLs on 2026-11-08 that it had reported before and left every one.
 // The flag is still accepted and changes nothing.)
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
-
+// Both made in main(), so a test can import buildPrompt and editionCheck
+// without credentials or this script's arguments.
+let supabase
 let scope
-try {
-  scope = resolveRegulaminScope({
-    argv: process.argv.slice(2),
-    today: new Date().toISOString().split('T')[0],
-  })
-} catch (err) {
-  console.error(err.message)
-  process.exit(1)
-}
 
 const VALID_EVENT_TYPES = ['trail', 'nocny', 'ocr', 'nordic walking', 'ultra', 'charytatywny', 'uliczny']
 
@@ -100,6 +94,63 @@ function mergeEventTypes(existing, incoming) {
   return [...new Set(incoming)]
 }
 
+// --- Edition gate -----------------------------------------------------------
+//
+// A document can pass looksLikeRegulamin() and name the race and the year and
+// still be another event's rules. On 2026-12-14 Turbacz Summer Trail
+// (2027-07-03) was mined from Regulamin-TWT-2027.pdf, the Winter Trail's
+// (13-14.02.2027), reached through the wrapper-page hop in acquireRegulamin(),
+// and got that race's distances, prices and "nocny". huntRegulamin() already
+// insists on the race's date; the document step 8.1 starts from did not.
+//
+// The rule: a document that states full dates near the race's year but never
+// the race's day is another edition or another race. A document that states
+// no dates at all is 'unknown' and is mined as before: not knowing is not
+// evidence of being wrong. The race's day counts when written without its
+// year ("w sobotę 3 lipca") or inside a range ("3-4.07.2027", "2-3 lipca"),
+// so a regulamin that dates only its registration window is not thrown out.
+
+// The dates are read by dateMentions() (lib/dateMentions.js), shared with the
+// verify gate's year rule.
+
+/**
+ * Does this document belong to the race on `isoDate`?
+ * @returns {'match'|'other'|'unknown'}
+ */
+export function editionCheck(text, isoDate) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || ''))
+  if (!text || !m) return 'unknown'
+  if (statesDate(text, isoDate)) return 'match'
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  let dated = false
+  for (const d of dateMentions(text)) {
+    const sameDay = d.month === month && d.from <= day && day <= d.to
+    if (sameDay && (d.year === null || d.year === year)) return 'match'
+    if (d.year !== null && Math.abs(d.year - year) <= 1) dated = true
+  }
+  return dated ? 'other' : 'unknown'
+}
+
+/**
+ * What step 8.1 does with the document it acquired.
+ *  - 'mine': extract the fields from it.
+ *  - 'hunt-or-clear': it is not a regulamin at all (looksLikeRegulamin); look
+ *    for the real one near it and clear the URL when none is found.
+ *  - 'hunt-or-keep': it is a regulamin that dates another edition or race
+ *    (editionCheck 'other'). Nothing is mined from it and the real one is
+ *    looked for, but the URL is kept when none is found and the row is listed
+ *    as edition_mismatch for a person. A date format dateMentions() cannot
+ *    read makes a correct regulamin look like another edition (reviewer,
+ *    2026-12-14: "10 I 2027", "10-go stycznia 2027"), so the date test alone
+ *    must never cost a row its regulamin_url.
+ * @returns {'mine'|'hunt-or-clear'|'hunt-or-keep'}
+ */
+export function regulaminAction(identityVerdict, edition) {
+  if (identityVerdict === 'not-regulamin') return 'hunt-or-clear'
+  if (edition === 'other') return 'hunt-or-keep'
+  return 'mine'
+}
+
 function checkClaudeCli() {
   try {
     execSync('claude --version', { encoding: 'utf-8', timeout: 10000, stdio: 'pipe' })
@@ -110,7 +161,7 @@ function checkClaudeCli() {
 }
 
 
-function buildPrompt(event) {
+export function buildPrompt(event) {
   const currentDistances = event.distances && event.distances.trim() ? event.distances : 'unknown'
   const currentTypes = (event.event_types && event.event_types.length > 0) ? event.event_types.join(', ') : 'unknown'
 
@@ -132,8 +183,8 @@ Currently known event types: ${currentTypes}
 
 Extract from the document:
 1. DISTANCES — look for "trasa", "dystans", "długość trasy", classification/category names, distance mentions. The document is the source of truth — override currently known distances if it says differently. If multiple regulamin sections are present, collect distances from ALL of them.
-2. EVENT TYPE — current classification: [${currentTypes}]. Verify this against the ACTUAL course description in the document and CORRECT it if wrong (e.g. "uliczny" but the course is on forest paths/trails → change to "trail"; no NW category in the document → remove "nordic walking"). The document is authoritative.
-3. IS_KIDS — does this regulamin include a dedicated children's/youth race? true if yes (biegi dla dzieci, separate category for kids/youth under 18, "mini bieg"); false if the regulamin clearly covers only adult/open-age races; null if not mentioned.
+2. EVENT TYPE — current classification: [${currentTypes}]. Verify this against the ACTUAL course description in the document and CORRECT it if wrong (e.g. "uliczny" but the course is on forest paths/trails → change to "trail"; no NW category in the document → remove "nordic walking"). The document is authoritative. When the document does not describe the course or the character of the race, return an empty list [].
+3. IS_KIDS — does this regulamin include a dedicated children's/youth race? true if yes (biegi dla dzieci, separate category for kids/youth under 18, "mini bieg"); false if the regulamin clearly covers only adult/open-age races; null if not mentioned. Children inside a family or team category (e.g. "RODZINA 1 dorosły + 2 dzieci", a parent-and-child relay) do NOT count: that is a family entry, not a children's race. Only a race or category of its own for children makes it true.
 4. ATEST — is the course certified (atest PZLA, certyfikat AIMS / World Athletics)? certified: true if the document says the course has, or will have, a valid atest/certificate ("trasa posiada atest PZLA", "trasa z atestem"); false if it says the course has none ("trasa nie posiada atestu"); null if certification is not mentioned. distances_km: the distances the atest covers when the document names them, else [].${extraFields.length ? '\n5. ADDITIONAL FACTUAL FIELDS — extract directly from the PDF where stated; null if not present.' : ''}
 
 Return ONLY valid JSON, no other text:
@@ -153,10 +204,10 @@ DISTANCE RULES:
 - meter_distances for short distances under 1 km (e.g. biegi dzieci 200m, 500m)
 - If no distances found, use empty array []
 
-EVENT TYPE RULES — you MUST classify every event into at least one type. NEVER use "bieg". Valid types:
+EVENT TYPE RULES — zero or more types. There is NO default type: when the document does not say what the course is, return an empty list []. NEVER use "bieg". Valid types:
 
-- "uliczny" — DEFAULT for most events. Use when: asphalt/road/pavement surface, city streets, certified course (atest PZLA), sidewalks, cycling paths, cobblestone ("kostka brukowa"). If the regulamin describes a paved route through a city/town and no other type fits better, use "uliczny".
-- "trail" — off-road/terrain: forest paths ("ścieżki leśne"), dirt trails, mountain trails, cross-country ("przełaj"), mud, gravel paths, significant elevation gain. Keywords: terenowy, górski, leśny, przełajowy, szlak, cross.
+- "uliczny" — ONLY when the document states streets, asphalt/pavement, a road, sidewalks, cobblestone ("kostka brukowa") or a certified course (atest PZLA). A park path or alley, a forest road ("drogi leśne"), a gravel road or a military course is NOT uliczny.
+- "trail" — off-road/terrain: forest paths and roads ("ścieżki leśne", "drogi leśne"), dirt trails, mountain trails, cross-country ("przełaj") for adults, mud, gravel paths, significant elevation gain. Keywords: terenowy, górski, leśny, przełajowy, szlak, cross. A kids-only race (only children's laps, e.g. "Kids Cup") gets no style, even when its name says przełaj.
 - "nocny" — night race. Keywords: nocny, nocna, start after 20:00, headlamp required ("czołówka").
 - "ocr" — obstacle course race. Keywords: przeszkody, obstacle, mud run, survival, extreme.
 - "nordic walking" — nordic walking category exists alongside running. Keywords: nordic walking, NW, kije/kijki, marsz.
@@ -240,6 +291,16 @@ function buildDistancesString(extracted) {
 }
 
 async function main() {
+  supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
+  try {
+    scope = resolveRegulaminScope({
+      argv: process.argv.slice(2),
+      today: new Date().toISOString().split('T')[0],
+    })
+  } catch (err) {
+    console.error(err.message)
+    process.exit(1)
+  }
   if (!checkClaudeCli()) {
     console.error('Claude CLI not available. Install: https://docs.anthropic.com/en/docs/claude-cli')
     process.exit(1)
@@ -282,6 +343,7 @@ async function main() {
   console.log(`Found ${allRows.length} rows with regulamin URLs, ${needsEnrichment.length} need PDF verification`)
   let enriched = 0, skipped = 0, failed = 0, rejected = 0
   const rejectedRows = []
+  const editionMismatchRows = []
 
   let processed = 0
   for (const row of needsEnrichment) {
@@ -311,8 +373,22 @@ async function main() {
     // is worse than leaving the fields empty — asked for a fee in a document
     // that has none, it invents one (the 0–500 zł ranges in scraper_all).
     let identity = download.identity
-    if (identity?.verdict === 'not-regulamin') {
-      console.log(`    REJECT: not a regulamin — ${identity.reason}`)
+    // Edition gate (see editionCheck and regulaminAction): another edition's or
+    // another race's regulamin is never mined, and the real one is looked for,
+    // but only a document that is not a regulamin at all costs the row its URL.
+    let edition = 'unknown'
+    if (identity?.verdict !== 'not-regulamin') {
+      const dateText = download.html ? htmlToText(download.html, { contentOnly: true }) : download.text
+      edition = editionCheck(dateText, row.date)
+    }
+    const action = regulaminAction(identity?.verdict, edition)
+    if (action !== 'mine') {
+      const reason = action === 'hunt-or-keep'
+        ? `states dates, never the race date ${row.date}: another edition or another race`
+        : identity.reason
+      console.log(action === 'hunt-or-keep'
+        ? `    EDITION MISMATCH: ${reason}`
+        : `    REJECT: not a regulamin — ${reason}`)
       try { unlinkSync(filePath) } catch {}
       const found = await huntRegulamin({ row, fetchDoc, skip: [url, download.resolvedUrl].filter(Boolean) })
       const replacement = found ? await acquireRegulamin(found.url, row, { followWrapper: false }) : null
@@ -328,10 +404,16 @@ async function main() {
         download = { ...replacement, resolvedUrl: found.url }
         filePath = download.path
         identity = download.identity
+      } else if (action === 'hunt-or-keep') {
+        if (replacement?.path) { try { unlinkSync(replacement.path) } catch {} }
+        editionMismatchRows.push({ id: row.id, name: row.name, url, reason })
+        console.log('    edition_mismatch: regulamin_url kept, nothing mined from it (for review)')
+        skipped++
+        continue
       } else {
         if (replacement?.path) { try { unlinkSync(replacement.path) } catch {} }
         rejected++
-        rejectedRows.push({ id: row.id, name: row.name, url, reason: identity.reason })
+        rejectedRows.push({ id: row.id, name: row.name, url, reason })
         const { error: nullErr } = await supabase
           .from('scraper_all')
           .update({ regulamin_url: null })
@@ -471,8 +553,16 @@ async function main() {
       console.log(`    ${r.name}\n      ${r.url}\n      ${r.reason}`)
     }
   }
+  if (editionMismatchRows.length > 0) {
+    console.log(`\n  edition_mismatch — kept, nothing mined: the regulamin dates another edition or race (or a date format we cannot read); check by hand:`)
+    for (const r of editionMismatchRows) {
+      console.log(`    ${r.name}\n      ${r.url}\n      ${r.reason}`)
+    }
+  }
   console.log(`  total cost: $${totalCostUsd.toFixed(4)}`)
   console.log(`  total tokens: ${totalInputTokens} in / ${totalOutputTokens} out`)
 }
 
-main().catch(console.error)
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch(console.error)
+}

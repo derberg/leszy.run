@@ -22,6 +22,41 @@ Use "mismatch" when the page is clearly about a different event, a past edition 
 Use "uncertain" only if you genuinely cannot tell from the provided content."""
 
 
+# What the page must BE for the field, on top of belonging to the event. Without
+# these the model only asked "is this page about the race", and on 2026-12-14 a
+# miastosuwalki.pl news article became Suwałki's registration_url, a town-hall
+# announcement Nałęczów's, and IX Półmaraton Świebody i Sulecha (2027) took the
+# VIII edition's page at 0.95 while the model wrote it could not see 2027.
+_FIELD_RULES = {
+    "registration_url": (
+        "For registration_url the page must let a runner sign up for THIS edition: a "
+        "registration form, a sign-up button or embedded form, or the race's entry on a "
+        "registration platform. A news article, announcement or description of the race "
+        "that does not itself offer sign-up is a \"mismatch\", even when it is about "
+        "this race."
+    ),
+    "regulamin_url": (
+        "For regulamin_url the page must BE the rules document of this race. A page that "
+        "lists several regulamins (of different races or editions) without being one of "
+        "them is a \"mismatch\"."
+    ),
+}
+
+
+def _field_rules(event: dict, field: str) -> str:
+    year = str(event.get("date") or "")[:4]
+    lines = []
+    if _FIELD_RULES.get(field):
+        lines.append(_FIELD_RULES[field])
+    if year:
+        lines.append(
+            f"The event is in {year}. A page that shows another year or another edition "
+            f"number and not {year} is a \"mismatch\". If the page states no year at all, "
+            "judge by the other evidence (\"uncertain\" if unclear)."
+        )
+    return ("\n".join(lines) + "\n\n") if lines else ""
+
+
 def _fmt_distances(d) -> str:
     if not d:
         return "unknown"
@@ -86,4 +121,4 @@ URL: {url}
 PAGE CONTENT (rendered with JavaScript, up to {max_content_chars} chars):
 {content}
 
-{JSON_INSTRUCTIONS}"""
+{_field_rules(event, field)}{JSON_INSTRUCTIONS}"""

@@ -141,7 +141,7 @@ test('needsDetail re-reads a future row that still has no distances', () => {
   const known = new Set(['16096', '13847'])
   const rows = new Map([
     ['16096', { source_id: '16096', date: '2027-09-18', distances: null }],
-    ['13847', { source_id: '13847', date: '2026-09-19', distances: '10 km, 21 km' }],
+    ['13847', { source_id: '13847', date: '2026-09-19', distances: '10 km, 21 km', price_from: 50 }],
   ])
   assert.equal(needsDetail({ eventId: '16096' }, known, rows, '2026-09-21'), true)
   // A row that already has its distances costs no request.
@@ -204,4 +204,32 @@ test('a known row with no distances is scraped again', async () => {
   } finally {
     stub.restore()
   }
+})
+
+test('needsDetail re-reads a future row that still has no price (2026-12-14)', () => {
+  // 35. Żukowski Przełaj Kids (16403, 16333): the distances were read before the
+  // organizer published the fee tiers, and a row with distances was never re-read.
+  const known = new Set(['16403', '16333', '16000'])
+  const rows = new Map([
+    ['16403', { source_id: '16403', date: '2027-01-10', distances: '1 km', price_from: null }],
+    ['16333', { source_id: '16333', date: '2026-11-01', distances: '1 km', price_from: null }],
+    // A free race stores 0, which is a price.
+    ['16000', { source_id: '16000', date: '2027-01-10', distances: '5 km', price_from: 0 }],
+  ])
+  assert.equal(needsDetail({ eventId: '16403' }, known, rows, '2026-12-14'), true)
+  assert.equal(needsDetail({ eventId: '16333' }, known, rows, '2026-12-14'), false)
+  assert.equal(needsDetail({ eventId: '16000' }, known, rows, '2026-12-14'), false)
+})
+
+test('a course stated in metres is a distance (2026-12-14)', () => {
+  // Tropem Wilczym Zabrze (16402) states its only race in metres.
+  assert.deepEqual(
+    distancesFromDescription('Zapraszamy na bieg. Tradycyjnie nasz dystans biegowy wynosi 1963 metry, tyle ile lat minęło.').distances,
+    ['1963 m'],
+  )
+  assert.deepEqual(distancesFromDescription('Bieg główny na dystansie 1963 m.').distances, ['1963 m'])
+  // Kids races in metres stay out of the list, and so do climb figures.
+  assert.deepEqual(distancesFromDescription(BIEG_NIEPODLEGLOSCI).distances, ['10 km'])
+  assert.deepEqual(distancesFromDescription('Trasa ma ok. 300 m przewyższenia.').distances, [])
+  assert.deepEqual(distancesFromDescription('Biegi dzieci na dystansach 100, 300, 500 metrów.').distances, [])
 })

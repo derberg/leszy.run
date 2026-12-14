@@ -20,6 +20,7 @@ import { NOT_REGULAMIN, IS_REGULAMIN } from '../src/lib/pickRegulaminUrl.js'
 import { regulaminYear, isStaleRegulaminYear, confirmStaleInContent } from './lib/regulaminYear.js'
 import { fetchDoc } from './lib/regulaminDocument.js'
 import { statesDate } from './lib/regulaminHunt.js'
+import { staleNameYear } from '../src/lib/staleNameYear.js'
 
 const asJson = process.argv.includes('--json')
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
@@ -120,6 +121,7 @@ async function main() {
     stale_regulamin_current_text: [],
     implausible_deadline: [],
     implausible_price: [],
+    stale_name_year: [],
     stale_enrichment: [],
   }
 
@@ -151,6 +153,9 @@ async function main() {
           findings.implausible_price.push({ ...ref, price_from: r.price_from, price_to: r.price_to })
         }
       }
+      // An earlier year in the name than the date (src/lib/staleNameYear.js).
+      const nameYear = staleNameYear(r.name, r.date)
+      if (nameYear) findings.stale_name_year.push({ ...ref, nameYear })
       if (r.enriched_at && r.enriched_at < staleBefore) {
         findings.stale_enrichment.push({ ...ref, enriched_at: r.enriched_at })
       }
@@ -176,7 +181,8 @@ async function main() {
     findings.suspect_regulamin.length +
     findings.stale_regulamin_year.length +
     findings.implausible_deadline.length +
-    findings.implausible_price.length
+    findings.implausible_price.length +
+    findings.stale_name_year.length
 
   if (asJson) {
     console.log(JSON.stringify({ scanned: scraperRows.length + calRows.length, alerting, findings }, null, 2))
@@ -192,6 +198,8 @@ async function main() {
         (f) => `${f.registration_deadline} (${f.days} days before)`],
       ['price range is self-contradictory', findings.implausible_price,
         (f) => `${f.price_from}–${f.price_to} zł`],
+      ['name carries an earlier year than the event date', findings.stale_name_year,
+        (f) => `year ${f.nameYear} in the name`],
     ]
     for (const [title, list, fmt] of report) {
       console.log(`${list.length === 0 ? 'OK  ' : 'WARN'}  ${title}: ${list.length}`)

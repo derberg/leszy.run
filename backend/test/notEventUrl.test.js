@@ -21,3 +21,41 @@ test('event pages, forms and documents stay', () => {
   assert.equal(eventUrl('https://elektronicznezapisy.pl/event/16080/signup.html'), 'https://elektronicznezapisy.pl/event/16080/signup.html')
   assert.equal(eventUrl(null), null)
 })
+
+// 2026-12-14: biegigorskie took the ZAPISY cell's link for Zimowy Bieg Zbója,
+// https://www.biegzboja.pl/, the race's home page, as its registration URL.
+test('a site root is never a registration URL', async () => {
+  const { isSiteRoot, registrationAndWebsite } = await import('../src/lib/notEventUrl.js')
+  assert.equal(isSiteRoot('https://www.biegzboja.pl/'), true)
+  assert.equal(isSiteRoot('https://biegikoszalin.eu'), true)
+  assert.equal(isSiteRoot('https://biegikoszalin.eu/#zapisy'), true)
+  assert.equal(isSiteRoot('https://www.biegzboja.pl/zapisy'), false)
+  assert.equal(isSiteRoot('https://site.pl/?event=12'), false)
+  // A dedicated registration subdomain's root IS the sign-up page.
+  assert.equal(isSiteRoot('https://rejestracja.maratonwarszawski.com/'), false)
+  assert.equal(isSiteRoot('https://zapisy.rogaining.pl/'), false)
+  assert.equal(isSiteRoot('not a url'), false)
+  assert.equal(isSiteRoot(null), false)
+
+  // Moved to website when that is empty.
+  assert.deepEqual(
+    registrationAndWebsite('https://www.biegzboja.pl/', null),
+    { registration_url: null, website: 'https://www.biegzboja.pl/' },
+  )
+  // Dropped when a website is already known.
+  assert.deepEqual(
+    registrationAndWebsite('https://www.biegzboja.pl/', 'https://www.facebook.com/biegzboja'),
+    { registration_url: null, website: 'https://www.facebook.com/biegzboja' },
+  )
+  // A registration platform's root is no event's website either.
+  assert.deepEqual(
+    registrationAndWebsite('https://b4sportonline.pl/', null),
+    { registration_url: null, website: null },
+  )
+  // Untouched otherwise.
+  assert.deepEqual(
+    registrationAndWebsite('https://b4sportonline.pl/ultra_swir/', 'https://x.pl/'),
+    { registration_url: 'https://b4sportonline.pl/ultra_swir/', website: 'https://x.pl/' },
+  )
+  assert.deepEqual(registrationAndWebsite(null, null), { registration_url: null, website: null })
+})

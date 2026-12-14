@@ -154,6 +154,32 @@ function parseListing(html) {
   return events
 }
 
+// A regulamin the organizer pasted into the description as a Google Docs or Drive
+// address, as text or as a link. Bieg Tatara halowy (1167, 2027-01-31) lists
+// "Zgoda rodzica" and "Regulamin Biegu Tatara:" each followed by a bare
+// docs.google.com address (2026-12-14), and only /files/_rules/ links were read.
+// An address counts only when the text between the previous address and it says
+// regulamin, so the consent form's address just above is never taken.
+const GOOGLE_DOC = /https?:\/\/(?:docs\.google\.com\/document\/d\/|drive\.google\.com\/(?:file\/d\/|open\?id=|drive\/folders\/))[^\s<>"']+/gi
+
+function regulaminFromDescription(html) {
+  if (!html) return null
+  const $ = cheerio.load(String(html).replace(/<\/(p|div|li|h\d)>|<br\s*\/?>/gi, ' $&'))
+  $('a[href]').each((_, a) => {
+    const href = $(a).attr('href') || ''
+    $(a).replaceWith(` ${$(a).text()} ${href} `)
+  })
+  const text = $.root().text().replace(/\s+/g, ' ')
+  let prevEnd = 0
+  for (const m of text.matchAll(GOOGLE_DOC)) {
+    const url = m[0].replace(/[.,;:)]+$/, '')
+    const before = text.slice(Math.max(prevEnd, m.index - 120), m.index)
+    prevEnd = m.index + m[0].length
+    if (/regulamin/i.test(before)) return url
+  }
+  return null
+}
+
 async function fetchDetail(sourceId, slug) {
   const url = `${BASE_URL}/wydarzenie/${sourceId},${slug}`
   try {
@@ -195,6 +221,7 @@ async function fetchDetail(sourceId, slug) {
       const href = $(a).attr('href') || ''
       if (/\.(pdf|docx?)$/i.test(href)) regulaminUrl = encodeURI(BASE_URL + href)
     })
+    if (!regulaminUrl) regulaminUrl = regulaminFromDescription($('.info.article').html())
 
     // Voivodeship from the .address block's postal code. The listing gives a bare
     // city name, and Nominatim resolves an ambiguous one to whichever village it
@@ -352,4 +379,4 @@ async function scrape({ knownIds = new Set(), knownRows = new Map(), today, paus
   return results
 }
 
-export { scrape, parseListing, parseListingDate, cleanDistance, detectEventTypes, parseRegistrationPrices, parseDescriptionDeadline, fetchDetail }
+export { scrape, regulaminFromDescription, parseListing, parseListingDate, cleanDistance, detectEventTypes, parseRegistrationPrices, parseDescriptionDeadline, fetchDetail }

@@ -1058,6 +1058,31 @@ Fetches `/<slug>` for each internal event:
 └──────────────────────────────┘
 ```
 
+## Source 7: zmierzymyczas.pl (old site + portal)
+
+Opolskie / Dolnośląskie timing company. Two listings, one source (`zmierzymyczas`, priority 6) and one table:
+
+- **Old site** `www.zmierzymyczas.pl` — the homepage table, an event page per race and the `/edit/<id>/` registration form (fee). `source_id` is the numeric id.
+- **Portal** `portal.zmierzymyczas.pl` (since late 2026, the 2027 editions) — a React SPA backed by the public JSON API `https://portal-api.zmierzymyczas.pl/api/v1/events?page=N&pageSize=M`. The listing record already holds every field read (the `/api/v1/events/<uuid>` detail adds nothing, and lacks `voivodeship`), so the portal costs one request per listing page and no detail fetches. `source_id` is `portal-<uuid>`.
+
+The old site links each portal race to `https://portal.zmierzymyczas.pl/events/<slug>` with an absolute href, which its listing parser skips, so a portal race enters only through the API. On 2026-12-14 that was 7 races, 4 of them in none of our tables (8. Bieg Policz Się z Cukrzycą, XVIII Półmaraton Komandosa, XI Setka Komandosa, 8 NOCNA DYCHA W BRZEGU).
+
+Portal fields:
+
+| Field | From |
+|---|---|
+| `name`, `date`, `location` | `name`, `date`, `city` |
+| `voivodeship` | `voivodeship`, capitalised (null when absent → geocoded) |
+| `distances` | each `distances[]` `length` + `unit` (`42.195 km`, `400 m`) |
+| `price_from` / `price_to` | per distance: the cheapest public `pricingVariants` entry (else the base `price`) plus its `priceTiers`. Office-only variants (the day-of price at the race office), dearer merchandise packages and per-team relay fees are left out |
+| `registration_deadline` | `registrationDeadline` (a 00:00 close ends the day before; `registrationUntilEventStart` → race day) |
+| `regulamin_url` | `documents[]`, judged by the `pickRegulaminUrl` scoring on the file name and title (the file URL is a hash); a document typed `regulamin` needs no token |
+| `website` | the first `organizerInfo.contacts[].website` (Facebook kept, a `/kontakt` page cut to the site root); null otherwise |
+| `registration_url`, `source_url` | `https://portal.zmierzymyczas.pl/events/<slug>` — the link the old site itself uses, and the SPA route `/events/:slug` |
+| `event_types` | the name; Nordic Walking / OCR from `disciplines` only when the name has no style |
+
+Skipped: past, test, hidden, private, non-public or unpublished events; an event whose `disciplines` hold no `running`, `ocr` or `nordic_walking`; a name `looksNonRunningSport` or `looksMultisport` matches. A portal outage leaves the old-site rows as they are.
+
 ---
 
 ## Pipeline orchestration (`index.js`)
@@ -1082,7 +1107,7 @@ Each scraper writes raw data into its own Supabase table (upsert by `source_id`)
 | dostartu | `scraper_dostartu` | `source_id` |
 | timekeeper | `scraper_timekeeper` | `source_id` |
 | supersport | `scraper_supersport` | `source_id` |
-| zmierzymyczas | `scraper_zmierzymyczas` | `source_id` |
+| zmierzymyczas | `scraper_zmierzymyczas` | `source_id` (old-site numeric id, or `portal-<uuid>` for a portal.zmierzymyczas.pl race) |
 | b4sport | `scraper_b4sport` | `source_id` |
 | kepasport | `scraper_kepasport` | `source_id` |
 | inessport | `scraper_inessport` | `source_id` |

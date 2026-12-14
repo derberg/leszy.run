@@ -59,22 +59,45 @@ def test_distances_with_time_based(sample_event):
     assert updates["distances"] == "10 km, 6h"
 
 
-def test_event_types_additive_merge(sample_event):
-    """New types added, existing kept."""
+def test_event_types_untouched_without_regulamin(sample_event):
+    """No regulamin behind the answer → the model's types are a guess and never
+    reach the row. 2026-12-14: Maraton Komandosa, Tropem Wilczym Zabrze, Bieg
+    Tygrysa and XI Jeżobieg all got ["uliczny"] that way."""
     sample_event["event_types"] = ["uliczny"]
     llm = {"distances": None, "event_types": ["uliczny", "charytatywny"]}
     updates = build_updates(sample_event, llm, {}, {}, config)
-    assert set(updates["event_types"]) == {"uliczny", "charytatywny"}
+    assert "event_types" not in updates
 
 
-def test_event_types_no_conflicting_terrain(sample_event):
-    """trail + uliczny conflict → keep existing terrain."""
+def test_event_types_not_added_to_trail_without_regulamin(sample_event):
     sample_event["event_types"] = ["trail"]
     llm = {"distances": None, "event_types": ["uliczny", "nocny"]}
     updates = build_updates(sample_event, llm, {}, {}, config)
-    assert "uliczny" not in updates["event_types"]
-    assert "trail" in updates["event_types"]
-    assert "nocny" in updates["event_types"]
+    assert "event_types" not in updates
+
+
+def test_empty_event_types_not_filled_without_regulamin(sample_event):
+    """The 2026-12-14 incident: an empty field filled with a guessed ["uliczny"]."""
+    sample_event["event_types"] = []
+    llm = {"distances": None, "event_types": ["uliczny"]}
+    updates = build_updates(sample_event, llm, {}, {}, config, had_content=False)
+    assert "event_types" not in updates
+
+
+def test_empty_event_types_filled_from_regulamin(sample_event):
+    sample_event["event_types"] = []
+    llm = {"distances": None, "event_types": ["trail"]}
+    updates = build_updates(sample_event, llm, {}, {}, config, had_content=True)
+    assert updates["event_types"] == ["trail"]
+
+
+def test_empty_llm_event_types_keep_scraper_types(sample_event):
+    """An empty list is now a legal answer (no style stated); it never wipes the
+    scraper's keyword evidence."""
+    sample_event["event_types"] = ["trail"]
+    llm = {"distances": None, "event_types": []}
+    updates = build_updates(sample_event, llm, {}, {}, config, had_content=True)
+    assert "event_types" not in updates
 
 
 def test_dead_url_replaced_by_search_candidate(sample_event):
