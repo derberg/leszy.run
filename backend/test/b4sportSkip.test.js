@@ -97,3 +97,25 @@ test('a swimming contest named with the adjective is dropped', () => {
   assert.equal(isNonRunningEvent('Zawody dla dzieci', `${B}/x/zapisy_na_zawody_plywackie/2`), true)
   assert.equal(isNonRunningEvent('Bieg z Pływalni', `${B}/x/zapisy_na_bieg_z_plywalni/3`), false)
 })
+
+test('a hiking rally organizer and a volunteer form are dropped (2026-12-14)', () => {
+  // "Letnie Gorce" is a rajd pieszy whose only walking word is the organizer
+  // segment rajdy_piesze; it reached the calendar with no classification.
+  assert.equal(
+    isNonRunningEvent('Letnie Gorce', `${B}/rajdy_piesze/zapisy_na_2026__gorczanska_ekspedycja_45km/13580`),
+    true,
+  )
+  // A volunteer sign-up form published as an event.
+  assert.equal(
+    isNonRunningEvent(
+      'Wolontariat - Turbacz Winter Trail 2025',
+      `${B}/turbacz_trail_wolontariat/zapisy_na_wolontariat__turbacz_winter_trail_2026/13461`,
+    ),
+    true,
+  )
+  // The volunteer word in the organizer segment alone is enough.
+  assert.equal(isNonRunningEvent('Turbacz Winter Trail', `${B}/turbacz_trail_wolontariat/zapisy_na_turbacz/1`), true)
+  // The organizer segment is still not read for any other word.
+  assert.equal(isNonRunningEvent('Bieg Wiosenny', `${B}/bike_team_krakow/zapisy_na_bieg_wiosenny/999`), false)
+  assert.equal(isNonRunningEvent('Turbacz Winter Trail 2026', `${B}/turbacz_trail/zapisy_na_turbacz_winter_trail_2026/13460`), false)
+})

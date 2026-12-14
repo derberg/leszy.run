@@ -110,7 +110,7 @@ EVENT:
 RESPOND WITH THIS EXACT JSON STRUCTURE (use null for any field not found in content — NEVER copy the placeholder/example values below; they show the SHAPE only, not real data):
 {{
   "distances": ["<KM>", "<KM>"],
-  "event_types": ["uliczny"],
+  "event_types": [],
   "registration_deadline": "YYYY-MM-DD",
   "price_from": null,
   "price_to": null,
@@ -134,9 +134,9 @@ DISTANCES:
 - Only actual race distances, not age limits or elevation numbers
 - Empty array [] if none found
 
-EVENT TYPES (one or more, NEVER use "bieg"):
-- "uliczny" — road/city/asphalt, PZLA certified, cycling paths, cobblestone. DEFAULT for most events
-- "trail" — off-road: forest, dirt, mountain, cross-country, mud, gravel, hills, "górski", "ślężański". IMPORTANT: "przełajowy", "cross", "bieg przełajowy", "górski" = ALWAYS trail, never uliczny. Also: races around/on mountains (Ślęża, Śnieżka, etc.) are trail even if partially on roads
+EVENT TYPES (zero or more, NEVER use "bieg"). There is NO default: use the empty list [] when the content does not describe the course or the character of the race:
+- "uliczny" — ONLY when the content states streets, asphalt, a paved road or a PZLA atest. A park path, a park alley, a forest road, a gravel road or a military course is NOT uliczny
+- "trail" — off-road: forest, dirt, mountain, cross-country, mud, gravel, hills, "górski", "ślężański". "przełajowy", "cross", "bieg przełajowy", "górski" for adults = trail, never uliczny. A kids-only race (only children's laps, e.g. "Kids Cup") gets no style at all, even when its name says przełaj. Also: races around/on mountains (Ślęża, Śnieżka, etc.) are trail even if partially on roads
 - "nocny" — night race, starts after 20:00, headlamp required
 - "ocr" — obstacle course, mud run, survival, extreme
 - "nordic walking" — has NW category alongside running
@@ -155,6 +155,7 @@ PRICES — READ CAREFULLY, this is the most important field to extract:
 - ONLY copy exact numbers that appear in the text — NEVER infer, calculate, or estimate prices
 - If only one price: set both to the same value
 - If the MAIN ADULT race is "bezpłatny" / "darmowy" / "free": set both to 0
+- IGNORE fees that are not one person's entry fee: a team, relay or family fee ("sztafeta", "drużyna", "rodzina", e.g. "sztafeta 3 os. 1350 zł"), an optional package or upgrade ("pakiet premium", "pakiet VIP"), and merchandise ("koszulka", medal, photo). A 120 zł T-shirt and a 1350 zł relay fee are not the price range of a 100 zł race
 - IGNORE free kids/children entries ("biegi dla dzieci bezpłatne") — these are separate events, not a price tier of the main race. Only use prices for the main adult race distances
 - null ONLY if absolutely no price information found anywhere in the content
 
@@ -176,7 +177,7 @@ URLs — extract ONLY if the regulamin text itself states them; otherwise null:
 - url_is_regulamin: true if the content you read above is genuinely race regulations
 - url_is_registration: true only if registration_url points to an actual sign-up page
 
-is_kids: true if any distance ≤ 1 km OR dedicated children's category exists
+is_kids: true if any distance ≤ 1 km OR a dedicated children's race or category exists. Children inside a family or team category ("RODZINA 1 dorosły + 2 dzieci") do NOT make it a kids' race
 
 ATEST (course certification, atest PZLA / certyfikat AIMS / World Athletics):
 - certified: true if the regulamin says the course has, or will have, a valid atest ("trasa posiada atest PZLA", "trasa z atestem"); false if it says the course has none ("trasa nie posiada atestu"); null if certification is not mentioned

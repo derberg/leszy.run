@@ -1,0 +1,83 @@
+// Rules found wrong in the 2026-12-14 event data audit: a default "uliczny",
+// team/family/merch fees as the entry fee, a family category as a kids' race,
+// kids' laps tagged trail, and a regulamin of another race (or edition)
+// mined in step 8.1.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { AI_FILLABLE } from '../scripts/lib/ai-fillable.js'
+import { buildPrompt, editionCheck } from '../scripts/run-enrich-from-regulamin.js'
+import { classifyTypeFromName } from '../scripts/run-enrich-flags.js'
+
+const ROW = { name: '24 Maraton Komandosa', date: '2026-12-05', location: 'Lubliniec', distances: '', event_types: [] }
+
+test('8.1 prompt has no uliczny default and allows an empty list', () => {
+  const p = buildPrompt(ROW)
+  assert.doesNotMatch(p, /DEFAULT for most events/)
+  assert.doesNotMatch(p, /MUST classify every event/)
+  assert.match(p, /empty list \[\]/)
+  const uliczny = p.split('\n').find((l) => l.startsWith('- "uliczny"'))
+  assert.match(uliczny, /park/)
+  assert.match(uliczny, /forest road/)
+})
+
+test('8.1 prompt: przełaj is trail for adults only', () => {
+  const p = buildPrompt(ROW)
+  const trail = p.split('\n').find((l) => l.startsWith('- "trail"'))
+  assert.match(trail, /kids-only/)
+})
+
+test('8.1 IS_KIDS: a family category is not a kids race (3 x Śnieżka)', () => {
+  const p = buildPrompt(ROW)
+  const kids = p.split('\n').find((l) => l.startsWith('3. IS_KIDS'))
+  assert.match(kids, /family/i)
+  assert.match(kids, /RODZINA/)
+})
+
+test('price hints exclude team, relay, family, package and merchandise fees', () => {
+  for (const f of ['price_from', 'price_to']) {
+    const h = AI_FILLABLE[f].promptHint
+    for (const w of ['relay', 'team', 'family', 'package', 'T-shirt']) assert.match(h, new RegExp(w), `${f}: ${w}`)
+  }
+})
+
+test('run-enrich-flags: przełaj tags górski for an adult race', () => {
+  assert.ok(classifyTypeFromName('Bieg Przełajowy o Puchar Wójta', '5 km, 10 km').includes('górski'))
+})
+
+test('run-enrich-flags: kids-only przełaj gets no górski (35. Żukowski Przełaj - Kids Cup)', () => {
+  assert.ok(!classifyTypeFromName('35. Żukowski Przełaj - Kids Cup', '').includes('górski'))
+  assert.ok(!classifyTypeFromName('Przełaj Mini', '').includes('górski'))
+  assert.ok(!classifyTypeFromName('Gminne Biegi Przełajowe', '400 m, 800 m, 1 km').includes('górski'))
+})
+
+test('run-enrich-flags: a mixed event with an adult distance keeps górski', () => {
+  assert.ok(classifyTypeFromName('Przełaj dla dzieci i dorosłych', '600 m, 10 km').includes('górski'))
+})
+
+test('editionCheck: Winter Trail regulamin for the Summer Trail race is another event', () => {
+  // Turbacz Summer Trail 2027-07-03 got Regulamin-TWT-2027.pdf (13-14.02.2027).
+  const text = 'Turbacz Winter Trail odbędzie się w dniach 13-14.02.2027 r. Zapisy do 31.01.2027.'
+  assert.equal(editionCheck(text, '2027-07-03'), 'other')
+})
+
+test('editionCheck: a document stating the race date matches', () => {
+  assert.equal(editionCheck('Bieg odbędzie się 3 lipca 2027 r. Zapisy do 30.06.2027.', '2027-07-03'), 'match')
+  assert.equal(editionCheck('Termin: 03.07.2027', '2027-07-03'), 'match')
+})
+
+test('editionCheck: the race day without its year, or inside a range, still matches', () => {
+  assert.equal(editionCheck('Start w sobotę 3 lipca o 10:00. Zapisy do 30.06.2027.', '2027-07-03'), 'match')
+  assert.equal(editionCheck('Zawody 3-4.07.2027, zapisy do 30.06.2027', '2027-07-03'), 'match')
+  assert.equal(editionCheck('Zawody 2-3 lipca 2027', '2027-07-03'), 'match')
+})
+
+test('editionCheck: last year\'s edition on the same day is another edition', () => {
+  assert.equal(editionCheck('Bieg odbędzie się 3 lipca 2026 r.', '2027-07-03'), 'other')
+})
+
+test('editionCheck: a document stating no dates is unknown, never rejected', () => {
+  assert.equal(editionCheck('Regulamin biegu. Dystans 10 km. Opłata 50 zł.', '2027-07-03'), 'unknown')
+  assert.equal(editionCheck('', '2027-07-03'), 'unknown')
+  // Dates far from the race year (a law cited by date) say nothing.
+  assert.equal(editionCheck('zgodnie z ustawą z dnia 29.08.1997 r.', '2027-07-03'), 'unknown')
+})

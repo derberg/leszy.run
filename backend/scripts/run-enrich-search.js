@@ -283,6 +283,7 @@ async function main() {
 
   let enriched = 0, skipped = 0, failed = 0, rejected = 0
   const rejections = []
+  const unread = []
 
   for (let i = 0; i < toProcess.length; i++) {
     const row = toProcess[i]
@@ -333,13 +334,19 @@ async function main() {
       console.log('    (remaining fields resolved deterministically — skipping web search)')
     }
 
-    // Stamp as checked (even if no URL found) to avoid re-processing
-    if (!dryRun) {
+    // Stamp as checked (even if no URL found) to avoid re-processing, unless a
+    // candidate could not be read at all (below): then a later run tries again.
+    let retryLater = false
+    let stamped = false
+    const stampSearched = async () => {
+      if (dryRun || retryLater || stamped) return
+      stamped = true
       await supabase.from('scraper_all').update({ enriched_search_at: new Date().toISOString() }).eq('id', row.id)
     }
 
     if (calledClaude) {
       if (!result) {
+        await stampSearched()
         // Web search failed. Still persist any deterministic fill we got.
         if (Object.keys(updates).length === 0) {
           console.log('    SKIP: Claude returned no data')
@@ -365,10 +372,21 @@ async function main() {
             rejections.push({ id: row.id, name: row.name, ...d })
           }
           rejected += check.dropped.length
+          // "Uncertain" about a page nothing could read (a .docx WebFetch
+          // cannot open, a script page) says nothing against the URL: Zimowy
+          // Bieg Zbója's regulamin was logged as rejected that way on
+          // 2026-12-14. It is not a rejection, the field stays empty, and the
+          // row is left unstamped so a later run searches again.
+          for (const d of check.unread || []) {
+            console.log(`    ? UNREAD ${d.field}: ${d.url} (${d.readError})`)
+            unread.push({ id: row.id, name: row.name, ...d })
+          }
+          if ((check.unread || []).length > 0) retryLater = true
           Object.assign(updates, check.kept)
         }
       }
     }
+    await stampSearched()
 
     if (Object.keys(updates).length === 0) {
       console.log('    SKIP: no URL found')
@@ -404,6 +422,7 @@ async function main() {
   console.log(`  enriched: ${enriched}`)
   console.log(`  skipped: ${skipped}`)
   console.log(`  rejected by verifier: ${rejected}`)
+  console.log(`  unread (left for a later run): ${unread.length}`)
   console.log(`  failed: ${failed}`)
   console.log(`  total cost: $${totalCostUsd.toFixed(4)}`)
   console.log(`  total tokens: ${totalInputTokens} in / ${totalOutputTokens} out`)
@@ -427,6 +446,7 @@ async function main() {
       events,
       failures,
       rejections,
+      unread,
     })
     console.log(`Run log: ${logFile}`)
   }

@@ -28,7 +28,23 @@ const POLISH_MONTHS = {
 // `rowerow[aey]?` read "Festiwal Turystyki Rowerowej" as a running event
 // because it stopped one letter short of "rowerowej". "rajd rowerowy" is gone
 // as a phrase: `rowerow[a-z]*` already covers it.
-const SKIP_KEYWORDS = /\b(mtb|rowerow[a-z]*|kolarsk[a-z]*|triathlon|duathlon|bike race|bike|aquathlon|gravel|gravelow[a-z]*|enduro|sup race|wrotkars[a-z]*|brevet[a-z]*|audax|jumping zoo|skill lab|turniej|3v3)\b/i
+const SKIP_KEYWORDS = /\b(mtb|rowerow[a-z]*|kolarsk[a-z]*|triathlon|duathlon|bike race|bike|aquathlon|gravel|gravelow[a-z]*|enduro|sup race|wrotkars[a-z]*|brevet[a-z]*|audax|jumping zoo|skill lab|turniej|3v3|wolontariat[a-z]*|wolontariusz[a-z]*)\b/i
+
+// The organizer segment is read for these two words only. On 2026-12-14
+// "Letnie Gorce" (organizer rajdy_piesze, a hiking rally with no classification)
+// and "Wolontariat - Turbacz Winter Trail 2025" (organizer
+// turbacz_trail_wolontariat, a volunteer sign-up form) were published as races.
+// A club account named for walking rallies or volunteers lists no races, unlike
+// a "bike_team" club, which is why the cycling words still never read it.
+const ORGANIZER_NOT_A_RACE = /rajd\w*_piesz|wolontar/i
+
+function organizerSegment(url) {
+  try {
+    return new URL(url).pathname.split('/').filter(Boolean)[0] || ''
+  } catch {
+    return ''
+  }
+}
 
 // The words of a registration slug, for SKIP_KEYWORDS to read.
 //
@@ -54,6 +70,7 @@ function isNonRunningEvent(name, registrationUrl) {
   const slugWords = registrationSlugWords(registrationUrl)
   return SKIP_KEYWORDS.test(name || '') ||
     SKIP_KEYWORDS.test(slugWords) ||
+    ORGANIZER_NOT_A_RACE.test(organizerSegment(registrationUrl)) ||
     looksNonRunningSport(name, slugWords)
 }
 

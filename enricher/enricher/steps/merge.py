@@ -9,9 +9,8 @@ import httpx
 from enricher.steps.validate_urls import UrlStatus
 from enricher.steps.verify import is_plus_timing_form_for_event_year
 
-TERRAIN_TYPES = {"trail", "ocr", "uliczny"}
 # Types that carry specific meaning from scraper keyword evidence.
-# LLM should not drop these in favor of the generic "uliczny" default.
+# The LLM should not drop these in favour of a generic "uliczny".
 SPECIFIC_TYPES = {"trail", "ocr", "charytatywny", "nordic walking"}
 
 # Social platforms — verify_url_relevance trusts these without scraping (their
@@ -208,40 +207,36 @@ def _merge_event_types(event, llm, updates, config, had_content: bool = False):
     if not valid:
         return
 
+    # A style is stated by the regulamin or by the scraper's name keywords, never
+    # guessed. Without a regulamin the model read a registration page, a website
+    # or nothing at all and answered with its old default "uliczny": on
+    # 2026-12-14 24 Maraton Komandosa (forest roads, 10 kg pack), Tropem Wilczym
+    # Zabrze (forest), Bieg Tygrysa (military OCR) and XI Jeżobieg (park path)
+    # all carried ["uliczny"] that way, 177 future rows had only uliczny and 60
+    # of them had no regulamin. So, like every other regulamin-only field,
+    # event_types is written only when had_content.
+    if not had_content:
+        return
+
     current = event.get("event_types") or []
     if not current:
         updates["event_types"] = valid
         return
 
-    if had_content:
-        # LLM read the actual pages — trust its classification, but never
-        # drop specific types (trail/ocr/charytatywny) that the scraper found
-        # via keyword evidence. The LLM defaults to "uliczny" when unsure.
-        existing_specific = set(current) & SPECIFIC_TYPES
-        llm_has_those = set(valid) & existing_specific
-        lost = existing_specific - llm_has_those
-        if lost:
-            # LLM dropped specific types → preserve them, merge in LLM's additions
-            merged = set(current) | set(valid)
-            new_set = sorted(merged)
-        else:
-            new_set = sorted(set(valid))
-        if set(new_set) != set(current):
-            updates["event_types"] = new_set
-        return
-
-    # No content — additive merge with terrain conflict resolution
-    merged = set(current)
-    existing_terrain = [t for t in current if t in TERRAIN_TYPES]
-
-    for t in valid:
-        if t in TERRAIN_TYPES and existing_terrain and t not in existing_terrain:
-            continue  # Skip conflicting terrain
-        merged.add(t)
-
-    merged_list = sorted(merged)
-    if set(merged_list) != set(current):
-        updates["event_types"] = merged_list
+    # LLM read the regulamin — trust its classification, but never drop
+    # specific types (trail/ocr/charytatywny/nordic walking) that the scraper
+    # found via keyword evidence.
+    existing_specific = set(current) & SPECIFIC_TYPES
+    llm_has_those = set(valid) & existing_specific
+    lost = existing_specific - llm_has_those
+    if lost:
+        # LLM dropped specific types → preserve them, merge in LLM's additions
+        merged = set(current) | set(valid)
+        new_set = sorted(merged)
+    else:
+        new_set = sorted(set(valid))
+    if set(new_set) != set(current):
+        updates["event_types"] = new_set
 
 
 DEADLINE_MAX_DAYS_BEFORE = 120

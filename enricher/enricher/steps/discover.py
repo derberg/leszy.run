@@ -374,8 +374,16 @@ def discover_from_pages(event: dict, seeds: list[str], fetch=None, timeout: int 
             is_root = not parts.path.strip("/") and not parts.query
             if about and not same_site and is_root:
                 # An organizer's site named by an article about the race: look
-                # at it before anything else still waiting.
-                queue.insert(0, (href, depth + 1))
+                # at it before anything else still waiting, but only when its
+                # address names the race. Every other site an article links
+                # (partners, sponsors, the portal's footer) used to go first
+                # too and spent the MAX_PAGES budget before Zimowy Bieg Zbója's
+                # own biegzboja.pl was reached (2026-12-14). Those wait behind
+                # everything already queued.
+                if _address_names_event(event, href):
+                    queue.insert(0, (href, depth + 1))
+                else:
+                    queue.append((href, depth + 1))
             elif same_site and _names_event(event, href, label):
                 queue.append((href, depth + 1))
 

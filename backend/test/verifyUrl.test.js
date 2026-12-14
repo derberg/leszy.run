@@ -15,6 +15,10 @@ const EVENT = {
   distances: '5 km, 10 km',
 }
 
+// No local read: these tests are about the model's verdicts, and a real reader
+// would fetch example.pl.
+const noLocalRead = async () => null
+
 function stubRunner(text, extra = {}) {
   const calls = []
   const run = async prompt => {
@@ -30,7 +34,7 @@ test('a match verdict keeps the URL', async () => {
     regulamin_url: { verdict: 'match', confidence: 0.93, reasoning: 'Name, 2026 and Poznań all on the page.' },
   }))
   const res = await verifySearchUrls(
-    EVENT, { regulamin_url: 'https://example.pl/regulamin.pdf' }, { runClaude }
+    EVENT, { regulamin_url: 'https://example.pl/regulamin.pdf' }, { runClaude, readPage: noLocalRead }
   )
   assert.deepEqual(res.kept, { regulamin_url: 'https://example.pl/regulamin.pdf' })
   assert.equal(res.dropped.length, 0)
@@ -42,7 +46,7 @@ test('a mismatch verdict drops the URL', async () => {
     regulamin_url: { verdict: 'mismatch', confidence: 0.9, reasoning: 'Page is the 2025 edition.' },
   }))
   const res = await verifySearchUrls(
-    EVENT, { regulamin_url: 'https://example.pl/regulamin-2025.pdf' }, { runClaude }
+    EVENT, { regulamin_url: 'https://example.pl/regulamin-2025.pdf' }, { runClaude, readPage: noLocalRead }
   )
   assert.deepEqual(res.kept, {})
   assert.equal(res.dropped.length, 1)
@@ -55,7 +59,7 @@ test('an uncertain verdict drops the URL', async () => {
     registration_url: { verdict: 'uncertain', confidence: 0.5, reasoning: 'Cannot tell.' },
   }))
   const res = await verifySearchUrls(
-    EVENT, { registration_url: 'https://example.pl/zapisy' }, { runClaude }
+    EVENT, { registration_url: 'https://example.pl/zapisy' }, { runClaude, readPage: noLocalRead }
   )
   assert.deepEqual(res.kept, {})
   assert.equal(res.dropped.length, 1)
@@ -69,7 +73,7 @@ test('each field is judged on its own', async () => {
   const res = await verifySearchUrls(EVENT, {
     registration_url: 'https://example.pl/zapisy',
     regulamin_url: 'https://wrong.pl/reg.pdf',
-  }, { runClaude })
+  }, { runClaude, readPage: noLocalRead })
   assert.deepEqual(res.kept, { registration_url: 'https://example.pl/zapisy' })
   assert.equal(res.dropped.length, 1)
   assert.equal(res.dropped[0].field, 'regulamin_url')
@@ -80,7 +84,7 @@ test('unparseable output drops every candidate', async () => {
   const res = await verifySearchUrls(EVENT, {
     registration_url: 'https://example.pl/zapisy',
     regulamin_url: 'https://example.pl/reg.pdf',
-  }, { runClaude })
+  }, { runClaude, readPage: noLocalRead })
   assert.deepEqual(res.kept, {})
   assert.equal(res.dropped.length, 2)
   for (const d of res.dropped) assert.equal(d.verdict, 'mismatch')
@@ -93,7 +97,7 @@ test('a field the verifier omitted is dropped, not kept', async () => {
   const res = await verifySearchUrls(EVENT, {
     registration_url: 'https://example.pl/zapisy',
     regulamin_url: 'https://example.pl/reg.pdf',
-  }, { runClaude })
+  }, { runClaude, readPage: noLocalRead })
   assert.deepEqual(res.kept, { registration_url: 'https://example.pl/zapisy' })
   assert.equal(res.dropped.length, 1)
   assert.equal(res.dropped[0].field, 'regulamin_url')
@@ -109,7 +113,7 @@ test('an invented verdict name is treated as a rejection', () => {
 
 test('a crashed verifier drops every candidate', async () => {
   const runClaude = async () => { throw new Error('claude exited with code 1') }
-  const res = await verifySearchUrls(EVENT, { regulamin_url: 'https://example.pl/reg.pdf' }, { runClaude })
+  const res = await verifySearchUrls(EVENT, { regulamin_url: 'https://example.pl/reg.pdf' }, { runClaude, readPage: noLocalRead })
   assert.deepEqual(res.kept, {})
   assert.equal(res.dropped.length, 1)
   assert.match(res.dropped[0].reasoning, /Verifier failed/)
@@ -117,7 +121,7 @@ test('a crashed verifier drops every candidate', async () => {
 
 test('no candidates means no subprocess and no cost', async () => {
   const runClaude = stubRunner('{}')
-  const res = await verifySearchUrls(EVENT, {}, { runClaude })
+  const res = await verifySearchUrls(EVENT, {}, { runClaude, readPage: noLocalRead })
   assert.deepEqual(res.kept, {})
   assert.deepEqual(res.dropped, [])
   assert.equal(res.costUsd, 0)
@@ -126,7 +130,7 @@ test('no candidates means no subprocess and no cost', async () => {
 
 test('a null URL is not sent for verification', async () => {
   const runClaude = stubRunner('{}')
-  const res = await verifySearchUrls(EVENT, { registration_url: null }, { runClaude })
+  const res = await verifySearchUrls(EVENT, { registration_url: null }, { runClaude, readPage: noLocalRead })
   assert.deepEqual(res.kept, {})
   assert.equal(runClaude.calls.length, 0)
 })
@@ -198,7 +202,7 @@ test('verifySearchUrls still asks the verifier about the other field', async () 
   const r = await verifySearchUrls(
     { name: '23 Recordowa Dziesiątka', date: '2027-03-14' },
     { registration_url: 'https://plus-timing.pl/zgloszenia/recordowa-dziesiatka-2027/', regulamin_url: 'https://x.pl/regulamin.pdf' },
-    { runClaude: async (prompt) => { fieldsAsked = prompt.includes('regulamin_url') && !prompt.includes('registration_url:'); return { text: '{"regulamin_url":{"verdict":"mismatch","confidence":1,"reasoning":"x"}}' } } },
+    { runClaude: async (prompt) => { fieldsAsked = prompt.includes('regulamin_url') && !prompt.includes('registration_url:'); return { text: '{"regulamin_url":{"verdict":"mismatch","confidence":1,"reasoning":"x"}}' } }, readPage: noLocalRead },
   )
   assert.equal(fieldsAsked, true)
   assert.equal(r.kept.registration_url, 'https://plus-timing.pl/zgloszenia/recordowa-dziesiatka-2027/')
@@ -220,7 +224,7 @@ test('the other race of a half/full pair is dropped without asking the model', a
       registration_url: 'https://halfmarathon.poznan.pl/strefa-zawodnika/zgloszenia/',
       regulamin_url: 'https://marathon.poznan.pl/strefa-zawodnika/regulamin/',
     },
-    { runClaude },
+    { runClaude, readPage: noLocalRead },
   )
   assert.equal(calls, 1)
   assert.deepEqual(Object.keys(out.kept), ['regulamin_url'])

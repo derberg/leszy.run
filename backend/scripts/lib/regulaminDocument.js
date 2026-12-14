@@ -35,7 +35,22 @@ export function raceresultConfigUrl(url) {
   return `https://my.raceresult.com/${m[1]}/${m[2]}/config`
 }
 
+// A Google Doc's own address (docs.google.com/document/d/<id>/edit) serves the
+// editor, a script shell with no text, so Bieg Tatara's regulamin (2026-12-14)
+// read as nothing. Its export endpoint returns the document as a PDF; a public
+// ("anyone with the link") document needs no login. Same rewrite as
+// _google_doc_export_url() in enricher/enricher/steps/docs.py. Never a form
+// (docs.google.com/forms/…).
+const GOOGLE_DOC = /^https?:\/\/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([0-9A-Za-z_-]+)/i
+
+export function googleDocExportUrl(url) {
+  const m = GOOGLE_DOC.exec(String(url || ''))
+  return m ? `https://docs.google.com/document/d/${m[1]}/export?format=pdf` : null
+}
+
 export async function fetchBuffer(url, { followConfig = true } = {}) {
+  const gdoc = googleDocExportUrl(url)
+  if (gdoc) url = gdoc
   const configUrl = followConfig ? raceresultConfigUrl(url) : null
   if (configUrl) {
     const cfg = await fetchBuffer(configUrl, { followConfig: false })

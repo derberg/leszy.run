@@ -42,6 +42,10 @@ def classify_doc_url(url: str, content_type: str = "") -> str:
         return "docx"
     if "drive.google.com" in u and ("/file/d/" in u or "uc?" in u or "id=" in u):
         return "drive_file"
+    # A Google Doc answers text/html (the editor's script shell); it is read
+    # like a Drive file, through its export endpoint. Bieg Tatara, 2026-12-14.
+    if _google_doc_id(url):
+        return "drive_file"
     if "pdf" in ct or path.endswith(".pdf"):
         return "pdf"
     return "html"
@@ -94,6 +98,21 @@ def _drive_folder_id(url: str) -> Optional[str]:
 def _drive_file_id(url: str) -> Optional[str]:
     m = re.search(r"/file/d/([0-9A-Za-z_-]+)", url) or re.search(r"[?&]id=([0-9A-Za-z_-]+)", url)
     return m.group(1) if m else None
+
+
+_GOOGLE_DOC = re.compile(r"^https?://docs\.google\.com/document/(?:u/\d+/)?d/([0-9A-Za-z_-]+)", re.I)
+
+
+def _google_doc_id(url: str) -> Optional[str]:
+    """The id of a docs.google.com/document/d/<id>/… link (never a form)."""
+    m = _GOOGLE_DOC.match(url or "")
+    return m.group(1) if m else None
+
+
+def _google_doc_export_url(doc_id: str) -> str:
+    # The PDF export keeps the fee tables; a public ("anyone with the link")
+    # document answers without a login.
+    return f"https://docs.google.com/document/d/{doc_id}/export?format=pdf"
 
 
 def _drive_download_url(file_id: str) -> str:
@@ -158,9 +177,14 @@ async def extract_regulamin_doc(url: str, kind: str, max_chars: int = 15_000) ->
     if kind == "drive_folder":
         return await extract_drive_folder_text(url, max_chars)
 
-    # Single file: a Drive file link gets rewritten to its direct-download URL.
-    file_id = _drive_file_id(url)
-    fetch_url = _drive_download_url(file_id) if file_id else url
+    # Single file: a Google Doc is read through its PDF export, a Drive file
+    # link through its direct-download URL.
+    doc_id = _google_doc_id(url)
+    file_id = None if doc_id else _drive_file_id(url)
+    if doc_id:
+        fetch_url = _google_doc_export_url(doc_id)
+    else:
+        fetch_url = _drive_download_url(file_id) if file_id else url
     data, ct = await _fetch_bytes(fetch_url)
     if not data or len(data) < 200:
         return None

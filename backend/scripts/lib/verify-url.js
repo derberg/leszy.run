@@ -2,7 +2,9 @@ import { execSync } from 'child_process'
 import { writeFileSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import * as cheerio from 'cheerio'
 import { raceKindConflict } from '../../src/lib/raceKind.js'
+import { acquireRegulamin, fetchDoc, htmlToText } from './regulaminDocument.js'
 
 // Second opinion on a URL that a web search produced. Only search-derived
 // candidates come here: a scraper column is the organizer's own declaration,
@@ -20,10 +22,20 @@ const ALLOWED_TOOLS = 'WebFetch'
 // so both pipelines report the same three outcomes.
 const ALLOWED_VERDICTS = new Set(['match', 'mismatch', 'uncertain'])
 
-export function buildVerifyPrompt(event, urls) {
+// How much of a locally read document goes into the prompt.
+const LOCAL_TEXT_CHARS = 12000
+
+export function buildVerifyPrompt(event, urls, localTexts = {}) {
   const year = (event.date || '').slice(0, 4)
   const fields = Object.keys(urls)
   const urlBlock = fields.map(f => `  ${f}: ${urls[f]}`).join('\n')
+  // WebFetch cannot read a .docx, a Google Doc or a Drive file, so those are
+  // read here and handed over as text (Zimowy Bieg Zbója's .docx regulamin,
+  // 2026-12-14, came back "uncertain" and was dropped).
+  const localBlock = fields
+    .filter(f => localTexts[f])
+    .map(f => `  ${f} (read for you; do not fetch this URL, judge this text):\n${String(localTexts[f]).slice(0, LOCAL_TEXT_CHARS)}`)
+    .join('\n\n')
   const shape = fields
     .map(f => `  "${f}": { "verdict": "match" | "mismatch" | "uncertain", "confidence": 0.0-1.0, "reasoning": "one short sentence citing evidence from the page" }`)
     .join(',\n')
@@ -40,9 +52,10 @@ EVENT
 
 URLS TO CHECK
 ${urlBlock}
-
+${localBlock ? `\nDOCUMENT TEXT\n${localBlock}\n` : ''}
 METHOD
-  Fetch every URL above. For a PDF, read its text. Then judge each one on its own.
+  Fetch every URL above that has no DOCUMENT TEXT. For a PDF, read its text. Then
+  judge each one on its own.
 
   Return "match" only when all three of these hold on the fetched page:
     1. The event name appears, allowing for Polish letter folding (a for ą, c for ć,
@@ -61,6 +74,19 @@ METHOD
       zapisysportowe.pl and similar).
     - The page does not load, returns an error, or shows a generic login or search
       screen with no event content.
+
+  What the page must BE, on top of belonging to the event:
+    - For a registration_url the page must let a runner sign up for THIS edition: a
+      registration form, a sign-up button or embedded form, or the race's entry on a
+      registration platform. A news article, announcement or description of the race
+      that does not itself offer sign-up is a "mismatch", even when it is about this
+      race (Suwałki and Nałęczów got such pages on 2026-12-14).
+    - For a regulamin_url the page must BE the rules document of this race. A page that
+      lists several regulamins (of different races or editions) without being one of
+      them is a "mismatch".
+  If you cannot see the year ${year || 'of the event'} or the full event date on the page,
+  never "match": answer "uncertain", or "mismatch" when it shows another year or
+  another edition number.
 
   Return "uncertain" only when the page loads and you genuinely cannot tell.
 
@@ -161,19 +187,227 @@ export function isPlusTimingFormForEventYear(url, event) {
   return new RegExp(`(?<!\\d)${year}(?!\\d)`).test(segs[1])
 }
 
+// --- What the page is, decided before the model (2026-12-14 audit) ----------
+
+const DOC_PATH = /\.(pdf|docx?|odt)$/i
+
+/** A document WebFetch cannot read as a page: a file, a Drive file or folder, a Google Doc. */
+export function isDocumentUrl(url) {
+  let u
+  try { u = new URL(url) } catch { return false }
+  const host = u.hostname.toLowerCase()
+  if (DOC_PATH.test(decodeURIComponent(u.pathname))) return true
+  if (host === 'drive.google.com') return /\/file\/d\/|\/drive\/folders\/|^\/uc$/.test(u.pathname) || u.searchParams.has('id')
+  if (host === 'docs.google.com') return /^\/document\/(u\/\d+\/)?d\//.test(u.pathname)
+  return false
+}
+
+// A local read shorter than this is a script shell or an error page, not content.
+const MIN_READ_CHARS = 200
+
+/**
+ * Read a candidate here, with the tools run-enrich-from-regulamin.js uses.
+ * @returns {Promise<{ok: boolean, kind?: string, text?: string, html?: string, error?: string}>}
+ */
+export async function readPageLocally(url) {
+  try {
+    if (isDocumentUrl(url)) {
+      const doc = await acquireRegulamin(url, null, { followWrapper: false })
+      if (doc.path) { try { unlinkSync(doc.path) } catch {} }
+      if (doc.error) return { ok: false, error: doc.error }
+      const text = doc.text || ''
+      return { ok: text.trim().length >= MIN_READ_CHARS, kind: 'document', text }
+    }
+    const page = await fetchDoc(url)
+    if (page.error) return { ok: false, error: page.error }
+    const text = page.html ? htmlToText(page.html, { contentOnly: true }) : (page.text || '')
+    return { ok: text.trim().length >= MIN_READ_CHARS, kind: page.kind, text, html: page.html }
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err).slice(0, 100) }
+  }
+}
+
+// Mirrors FORM_HOSTS + PLATFORM_HOSTS in enricher/enricher/steps/discover.py.
+const SIGNUP_HOSTS = [
+  'forms.cloud.microsoft', 'forms.office.com', 'forms.gle', 'form.jotform.com', 'jotform.com',
+  'tally.so', 'typeform.com',
+  'dostartu.pl', 'plus-timing.pl', 'b4sportonline.pl', 'elektronicznezapisy.pl', 'datasport.pl',
+  'zapisyonline.pl', 'e-gepard.eu', 'foxter-sport.pl', 'zapisy.info', 'sts-timing.pl',
+  'superczas.pl', 'time-sport.pl', 'timekeeper.pl', 'chronotex.pl', 'zmierzymyczas.pl',
+  'inessport.pl', 'ultimasport.pl', 'pomiaryczasu.pl', 'wbtiming.pl', 'bgtimesport.pl',
+  'protiming24.pl', 'sport-time.com.pl', 'time4run.com.pl', 'ecityup.pl',
+  'maratonczykpomiarczasu.pl', 'raatiming.pl', 'catchtime.pl', 'czasomierzyk.pl',
+  'kepasport.pl', 'etiming.pl', 'raceresult.com',
+]
+const REG_WORD = /zapis|rejestr|zgłosz|zglos|formularz|registration|register|sign.?up|entry/i
+const REG_BUTTON = /zapisz\s+si|zarejestruj|formularz\s+zg[lł]osz|wy[sś]lij\s+zg[lł]osz/i
+const MEDIA_HOSTS = /(^|\.)(youtube\.com|youtube-nocookie\.com|vimeo\.com|facebook\.com|instagram\.com|twitter\.com|x\.com|spotify\.com|openstreetmap\.org)$/i
+
+function hostOf(url) {
+  try { return new URL(url).hostname.toLowerCase().replace(/^www\./, '') } catch { return '' }
+}
+const onSignupHost = (url) => {
+  const h = hostOf(url)
+  return !!h && (SIGNUP_HOSTS.some(d => h === d || h.endsWith(`.${d}`)) ||
+    (h === 'docs.google.com' && /\/forms\//.test(url)))
+}
+
+/**
+ * Whether anything on the page could be a way to sign up: a registration word in
+ * the address or a link, a form that is not a search box, an embedded form, a
+ * form or platform link, or a sign-up button. Only a page with none of these is
+ * refused before the model: the miastosuwalki.pl article Suwałki got as its
+ * registration_url (2026-12-14) describes the race and offers no sign-up.
+ */
+export function offersRegistration(url, page) {
+  if (onSignupHost(url)) return true
+  let u = null
+  try { u = new URL(url) } catch {}
+  if (u && REG_WORD.test(`${u.hostname} ${u.pathname} ${u.search}`)) return true
+  const body = String(page || '')
+  if (!/<[a-z][\s\S]*>/i.test(body)) return REG_BUTTON.test(body)
+  const $ = cheerio.load(body)
+  let found = false
+  $('form').each((_, el) => {
+    const f = $(el)
+    const meta = `${f.attr('role') || ''} ${f.attr('class') || ''} ${f.attr('id') || ''} ${f.attr('action') || ''}`
+    if (/search|szukaj/i.test(meta)) return
+    const fields = f.find('input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea')
+    if (fields.length >= 2) found = true
+  })
+  if (found) return true
+  $('iframe[src]').each((_, el) => {
+    const src = $(el).attr('src') || ''
+    if (/^https?:/i.test(src) && !MEDIA_HOSTS.test(hostOf(src)) && !/google\.[a-z.]+\/maps/i.test(src)) found = true
+  })
+  if (found) return true
+  $('a[href]').each((_, el) => {
+    const href = $(el).attr('href') || ''
+    const label = $(el).text() || ''
+    let path = href
+    try { path = new URL(href, url).pathname } catch {}
+    if (REG_WORD.test(label) || REG_WORD.test(path) || onSignupHost(href)) found = true
+  })
+  if (found) return true
+  const buttons = $('button, input[type=submit], input[type=button]').map((_, el) => `${$(el).text()} ${$(el).attr('value') || ''}`).get().join(' ')
+  return REG_BUTTON.test(buttons) || REG_BUTTON.test(htmlToText(body))
+}
+
+const L = '\\p{L}'
+const ROMAN_ON_PAGE = new RegExp(`(?<![${L}])([IVXLC]+)\\.?\\s+((?:[${L}]+\\s+){0,1}[${L}]+)`, 'gu')
+const ROMAN_IN_NAME = new RegExp(`(?<![${L}])([IVXLC]+)\\.?\\s+([${L}]+)(?:\\s+([${L}]+))?`, 'u')
+
+/**
+ * The page puts another edition's roman numeral before the race's name and never
+ * its own. IX Półmaraton Świebody i Sulecha (2027) got the VIII edition's page on
+ * 2026-12-14. Upper-case numerals only, so the conjunction "i" is never one. Same
+ * rule as page_names_other_edition() in enricher/enricher/steps/verify.py.
+ */
+export function pageNamesOtherEdition(event, text) {
+  const m = ROMAN_IN_NAME.exec(event?.name || '')
+  if (!m || !text) return false
+  const numeral = m[1]
+  const words = [m[2], m[3]].filter(Boolean).map(w => w.toLowerCase().slice(0, 4))
+  const found = new Set()
+  for (const hit of String(text).matchAll(ROMAN_ON_PAGE)) {
+    const docWords = hit[2].toLowerCase().split(/\s+/)
+    if (docWords.length >= words.length && words.every((w, i) => docWords[i].startsWith(w))) {
+      found.add(hit[1].toUpperCase())
+    }
+  }
+  return found.size > 0 && !found.has(numeral)
+}
+
+// Years that say nothing about the edition: link targets, laws cited by date,
+// copyright lines.
+const URLISH = /\]\([^)]*\)|https?:\/\/\S+/g
+const NOT_EDITION_YEAR = /(z\s+dnia|ustaw\S*|dz\.\s*u\.?|rozporz\S*)[^\n]{0,40}/gi
+const COPYRIGHT_LINE = /^.*(©|copyright|wszelkie prawa).*$/gim
+const SEASON = /(?<!\d)(20\d\d)\s*[/-]\s*((?:20)?\d\d)(?!\d)/g
+const YEAR = /(?<!\d)(20\d\d)(?!\d)/g
+
+export function pageYears(text) {
+  const t = String(text || '').replace(COPYRIGHT_LINE, ' ').replace(URLISH, ' ').replace(NOT_EDITION_YEAR, ' ')
+  const years = new Set()
+  for (const m of t.matchAll(SEASON)) {
+    const a = Number(m[1])
+    const b = m[2].length === 4 ? Number(m[2]) : Math.floor(a / 100) * 100 + Number(m[2])
+    if (b - a > 0 && b - a <= 1) { years.add(a); years.add(b) }
+  }
+  for (const m of t.matchAll(YEAR)) years.add(Number(m[1]))
+  return years
+}
+
+/**
+ * Years near the event's (three before to one after) appear on the page and the
+ * event's is not one. An undated page is left to the model; a winter season
+ * ("2026/27") holds its year.
+ */
+export function pageMissesEventYear(event, text) {
+  const year = Number(String(event?.date || '').slice(0, 4))
+  if (!year) return false
+  const near = [...pageYears(text)].filter(y => y >= year - 3 && y <= year + 1)
+  return near.length > 0 && !near.includes(year)
+}
+
+const REGULAMIN_ENTRY = /regulamin\S*\s+([^\n\](|]{3,120})/gi
+const ENTRY_STOP = /\s[-–—]\s|\d|\(|,|:/
+const REGULAMIN_BODY = /organizator|zgłoszeni|zgloszeni|opłat|oplat|nagrod|klasyfikac|postanowieni|pomiar czasu|uczestni/gi
+
+/**
+ * A page that lists several races' regulamins without being one:
+ * turbacztrail.pl/regulaminy/ (2026-12-14), "Regulamin Turbacz Summer Trail - 3
+ * lipca 2027" and "Regulamin Turbacz Winter Trail - 13-14 lutego 2027". Two or
+ * more entries naming different races and no regulamin body (paragraphs,
+ * sections on the organizer, entries, fees, prizes).
+ */
+export function isRegulaminListing(text) {
+  if (!text) return false
+  const names = new Set()
+  for (const m of String(text).matchAll(REGULAMIN_ENTRY)) {
+    const head = m[1].split(ENTRY_STOP)[0]
+    const words = (head.toLowerCase().match(/[\p{L}]{3,}/gu) || []).slice(0, 4)
+    if (words.length) names.add(words.join(' '))
+  }
+  if (names.size < 2) return false
+  if ((String(text).match(/§/g) || []).length >= 2) return false
+  const body = new Set((String(text).match(REGULAMIN_BODY) || []).map(w => w.toLowerCase().slice(0, 6)))
+  return body.size < 3
+}
+
+/** The reason to refuse a locally read candidate before the model, or null. */
+function preReject(event, field, url, read) {
+  if (!read?.ok) return null
+  const text = read.text || ''
+  if (pageNamesOtherEdition(event, text)) return 'The page names another edition of the race and never this one.'
+  if (pageMissesEventYear(event, text)) return 'The page states years around the event\'s, and not the event\'s own.'
+  if (field === 'registration_url' && !isDocumentUrl(url) && !offersRegistration(url, read.html || text)) {
+    return 'Nothing on the page offers sign-up: no form, platform or registration link.'
+  }
+  if (field === 'regulamin_url' && isRegulaminListing(text)) {
+    return 'The page lists the regulamins of several races and is none of them.'
+  }
+  return null
+}
+
 /**
  * Confirm that each search-found URL belongs to this event.
  *
  * @param {object} event   scraper_all row, needs name/date/location at minimum
  * @param {object} urls    {field: url} produced by the search step only
- * @param {object} [deps]  {runClaude} injection point for tests
- * @returns {Promise<{verdicts: object, kept: object, dropped: Array, costUsd: number,
- *                    inputTokens: number, outputTokens: number}>}
+ * @param {object} [deps]  {runClaude, readPage} injection points for tests;
+ *                         readPage(url) returning null skips the local read
+ * @returns {Promise<{verdicts: object, kept: object, dropped: Array, unread: Array,
+ *                    costUsd: number, inputTokens: number, outputTokens: number}>}
  *          `kept` holds only the fields whose verdict is match, so a caller can
- *          assign it straight into its updates.
+ *          assign it straight into its updates. `unread` holds the candidates
+ *          the verifier was "uncertain" about and nothing could read: not
+ *          evidence against the URL, so they are not rejections and a later run
+ *          may try again.
  */
 export async function verifySearchUrls(event, urls, deps = {}) {
   const runClaude = deps.runClaude || runClaudeVerify
+  const readPage = deps.readPage || readPageLocally
   const preKept = {}
   const preVerdicts = {}
   const preDropped = []
@@ -190,8 +424,28 @@ export async function verifySearchUrls(event, urls, deps = {}) {
       preVerdicts[f] = { verdict: 'match', confidence: 0.8, reasoning: 'plus-timing form behind a bot challenge; its slug carries the event year.' }
     }
   }
+  // Read every remaining candidate here first: a document WebFetch cannot
+  // open gets its text into the prompt, and what the page is (another edition,
+  // another year, a news article, a list of regulamins) is decided for free.
+  const reads = {}
+  const localTexts = {}
+  for (const f of Object.keys(urls || {})) {
+    if (!urls[f] || preKept[f] || preVerdicts[f]) continue
+    const read = await readPage(urls[f])
+    if (!read) continue
+    reads[f] = read
+    const reason = preReject(event, f, urls[f], read)
+    if (reason) {
+      const v = { verdict: 'mismatch', confidence: 1, reasoning: reason }
+      preVerdicts[f] = v
+      preDropped.push({ field: f, url: urls[f], ...v })
+      continue
+    }
+    if (read.ok && isDocumentUrl(urls[f])) localTexts[f] = read.text
+  }
+
   const fields = Object.keys(urls || {}).filter(f => urls[f] && !preKept[f] && !preVerdicts[f])
-  const empty = { verdicts: { ...preVerdicts }, kept: { ...preKept }, dropped: [...preDropped], costUsd: 0, inputTokens: 0, outputTokens: 0 }
+  const empty = { verdicts: { ...preVerdicts }, kept: { ...preKept }, dropped: [...preDropped], unread: [], costUsd: 0, inputTokens: 0, outputTokens: 0 }
   if (fields.length === 0) return empty
 
   const scoped = {}
@@ -199,7 +453,7 @@ export async function verifySearchUrls(event, urls, deps = {}) {
 
   let result
   try {
-    result = await runClaude(buildVerifyPrompt(event, scoped))
+    result = await runClaude(buildVerifyPrompt(event, scoped, localTexts))
   } catch (err) {
     // A crashed or timed-out verifier confirms nothing, so every candidate drops.
     return {
@@ -209,6 +463,7 @@ export async function verifySearchUrls(event, urls, deps = {}) {
         field: f, url: scoped[f], verdict: 'mismatch', confidence: 0,
         reasoning: `Verifier failed: ${String(err?.message || err).slice(0, 200)}`,
       }))],
+      unread: [],
       costUsd: 0, inputTokens: 0, outputTokens: 0,
     }
   }
@@ -216,10 +471,13 @@ export async function verifySearchUrls(event, urls, deps = {}) {
   const verdicts = { ...preVerdicts, ...parseVerdicts(result?.text, fields) }
   const kept = { ...preKept }
   const dropped = [...preDropped]
+  const unread = []
   for (const f of fields) {
     const v = verdicts[f]
     if (v.verdict === 'match') {
       kept[f] = scoped[f]
+    } else if (v.verdict === 'uncertain' && reads[f] && !reads[f].ok) {
+      unread.push({ field: f, url: scoped[f], ...v, readError: reads[f].error || 'empty body' })
     } else {
       dropped.push({ field: f, url: scoped[f], ...v })
     }
@@ -229,6 +487,7 @@ export async function verifySearchUrls(event, urls, deps = {}) {
     verdicts,
     kept,
     dropped,
+    unread,
     costUsd: result?.costUsd || 0,
     inputTokens: result?.inputTokens || 0,
     outputTokens: result?.outputTokens || 0,

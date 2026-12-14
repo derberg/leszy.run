@@ -84,3 +84,32 @@ def test_extract_deadline_biuro_zawodow_dotted_excluded():
     hints = extract_hints([text], event_date="2026-06-29")
 
     assert hints["registration_deadline"] == "2026-06-25"
+
+# --- 2026-12-14: 3 x Śnieżka got price 100-1350 from a T-shirt and a relay ---
+
+
+def test_prices_ignore_team_family_package_and_merch_lines():
+    text = (
+        "Opłata startowa:\n"
+        "- bieg indywidualny: 100 zł\n"
+        "- sztafeta 3-osobowa: 1350 zł\n"
+        "- RODZINA 1 dorosły + 2 dzieci: 180 zł\n"
+        "- drużyna firmowa: 900 zł\n"
+        "- koszulka techniczna: 120 zł\n"
+        "- pakiet premium z medalem: 250 zł\n"
+    )
+    hints = extract_hints([text], "2027-02-20")
+    assert hints["price_from"] == 100
+    assert hints["price_to"] == 100
+
+
+def test_pakiet_startowy_line_is_still_a_fee():
+    text = "Opłata za pakiet startowy wynosi 80 zł."
+    hints = extract_hints([text], "2027-02-20")
+    assert hints["price_from"] == 80
+
+
+def test_entry_fee_line_mentioning_the_tshirt_in_the_package_is_kept():
+    text = "Opłata startowa wynosi 80 zł (w pakiecie koszulka i medal)."
+    hints = extract_hints([text], "2027-02-20")
+    assert hints["price_from"] == 80

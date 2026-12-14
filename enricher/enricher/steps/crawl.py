@@ -1,5 +1,37 @@
+import re
 from dataclasses import dataclass, field
 from typing import Optional
+
+
+_MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_KEEP_LINK_LABEL = re.compile(
+    r"zapis|rejestr|zgłosz|zglos|formularz|regulamin|registration|register|sign.?up", re.I,
+)
+
+
+def drop_menu_lines(markdown: str) -> str:
+    """Remove lines that are only links: a site's menu, sidebar and footer.
+
+    The crawl keeps the first max_page_chars (6000) of a page's markdown, and on
+    a news portal the menu comes first. miastosuwalki.pl's article about the
+    Suwałki race (2026-12-14) had its fee and deadline past character 6000, so
+    neither the verify gate nor extraction ever saw them. A line whose text
+    is nothing but links carries no field a race needs, except a link that
+    says zapisy or regulamin, which is kept because it is what tells a sign-up
+    page from an article.
+    """
+    out = []
+    for line in (markdown or "").splitlines():
+        labels = _MD_LINK.findall(_MD_IMAGE.sub("", line))
+        if labels or _MD_IMAGE.search(line):
+            rest = _MD_LINK.sub("", _MD_IMAGE.sub("", line))
+            if len(re.findall(r"[^\W\d_]", rest)) < 3 and not any(
+                _KEEP_LINK_LABEL.search(lbl) for lbl in labels
+            ):
+                continue
+        out.append(line)
+    return "\n".join(out)
 
 
 @dataclass
@@ -85,6 +117,8 @@ async def _crawl_url(url: str, max_chars: int) -> Optional[CrawlResult]:
         elif hasattr(result, "markdown"):
             content = result.markdown or ""
 
+        if len(content) > max_chars:
+            content = drop_menu_lines(content)
         content = content[:max_chars]
         if not content.strip():
             return None

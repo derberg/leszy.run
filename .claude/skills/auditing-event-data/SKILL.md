@@ -135,6 +135,14 @@ new.
 | A search or map link as an event URL | A directory's "Zapisy" pointed at `google.com/search?q=…registration`; descriptions link the venue on Google Maps | `lib/notEventUrl.js` in the merge, `SEARCH_HOSTS` in `discover.py` |
 | An institution's statute as the regulamin | A school page with a race poster: its STATUT pdf matched the town via the host and scored as a full regulamin | city tier reads `ownPath`; `INSTITUTION_STATUTE` in `looksLikeRegulamin.js` |
 | A platform demo event | etiming's "Marathon Przykładowy" in "Przykładowo" | `lib/placeholderEvent.js` |
+| A page that belongs to the event but is not the thing asked for | A Suwałki news article and a Nałęczów announcement as `registration_url`, Świebodzin's previous-edition page, a list of every regulamin of one organizer as `regulamin_url` (2026-12-14). Both verifiers only asked "does this page belong to the event" | `verify.py` / `verify-url.js` pre-checks: sign-up offered, edition numeral, event year, regulamin listing |
+| Another event's regulamin via the wrapper hop | Turbacz Summer Trail got the Winter Trail regulamin on 2 of 3 name words, then 8.1 mined its distances, prices and "nocny" | `registration-page-regulamin.js` variant words; `editionCheck` in step 8.1 |
+| A model default written as data | Both prompts called `uliczny` the default, and step 7 wrote types with no regulamin read: 177 future rows held only `uliczny`, incl. forest, park and military courses | prompts; `_merge_event_types` needs `had_content` |
+| A team or family fee as the entry price | 3 x Śnieżka: relay team 1350 zł as `price_to`, RODZINA category as a kids' race | price hints, `regex_prepass.py`, IS_KIDS wording |
+| A non-race only the URL reveals | b4sport `rajdy_piesze` (Letnie Gorce) and `turbacz_trail_wolontariat` (a volunteer form, published) | `isNonRunningEvent` reads the organizer segment for those words |
+| A site root as `registration_url` from a scraper | biegigorskie's ZAPISY cell linked biegzboja.pl/; `is_bare_origin` only guarded enricher candidates | `registrationAndWebsite` in `lib/notEventUrl.js` |
+| A verifier that cannot read the document | Step 8 used WebFetch, which cannot read `.docx` or SPAs; "uncertain" was recorded as a rejection (52 rows) | `verify-url.js` reads locally; unreadable = `unread` |
+| An organizer moved to a new site | zmierzymyczas moved its 2027 editions to the portal.zmierzymyczas.pl SPA; 4 races were missing entirely | portal API listing in `sources/zmierzymyczas.js` |
 
 ## Traps
 

@@ -67,8 +67,13 @@ function isKnownSourceUrl(url) {
 // counts only when a race word introduces it, and only the first figure after that
 // word is taken — everything further along the sentence describes it.
 //
-// Kilometres only. Kids races are published in metres ("100, 300, 500 metrów"), and
-// those belong in is_kids, not in the distance list.
+// Kilometres, and a metres figure only in a narrow shape. Kids races are published
+// in metres ("100, 300, 500 metrów"), and those belong in is_kids, not in the
+// distance list. But Tropem Wilczym Zabrze (16402, 2026-12-14) states its only
+// race as "nasz dystans biegowy wynosi 1963 metry" and published with no distance.
+// So a metres figure counts only when it is the FIRST number after the race word
+// (a list of kids distances starts with a short one), is at least METRES_MIN, is
+// not a climb, and no kids word sits between the race word and it.
 const RACE_WORD = /\b(bieg\w*|marsz\w*|dystans\w*|p[oó][lł]maraton\w*|maraton\w*|ultra\w*)/gi
 // How far past the race word the figure may sit. A longer reach starts crossing into
 // the next item of a numbered programme.
@@ -78,6 +83,22 @@ const FIGURE = /(\d+(?:[.,]\d+)?(?:\s*(?:lub|i|oraz|\/|,)\s*\d+(?:[.,]\d+)?)*)\s
 // A kids race, not a mention of children. "biegi dla dzieci" and "biegi malucha"
 // are races; "obok rodziców z dziećmi" is the crowd.
 const KIDS_RACE = /(bieg\w*|marsz\w*)[^.]{0,30}?(dzieci|maluch\w*|junior\w*|m[lł]odzie[zż]\w*)/i
+// The first number of the window, when metres follow it directly.
+const FIRST_NUMBER = /\d+(?:[.,]\d+)?/
+const METRES_AFTER = /^\s*(?:m|metr\w*)\b(?!\s*(?:przewy|podbieg|wznies|n\.?\s*p\.?\s*m))/i
+const METRES_MIN = 1000
+const KIDS_WORD = /dzieci|dzieck|maluch|junior|m[lł]odzie[zż]|przedszkol/i
+
+function metresFigure(window) {
+  const first = window.match(FIRST_NUMBER)
+  if (!first || /[.,]/.test(first[0])) return null
+  const rest = window.slice(first.index + first[0].length)
+  if (!METRES_AFTER.test(rest)) return null
+  if (KIDS_WORD.test(window.slice(0, first.index))) return null
+  const m = parseInt(first[0], 10)
+  if (!(m >= METRES_MIN && m < 100000)) return null
+  return { index: first.index, label: `${m} m` }
+}
 
 export function distancesFromDescription(text) {
   const prose = String(text || '').replace(/\s+/g, ' ')
@@ -89,6 +110,14 @@ export function distancesFromDescription(text) {
   while ((anchor = RACE_WORD.exec(prose)) !== null) {
     const window = prose.slice(anchor.index + anchor[0].length, anchor.index + anchor[0].length + FIGURE_REACH)
     const figure = window.match(FIGURE)
+    const metres = metresFigure(window)
+    if (metres && (!figure || metres.index < figure.index)) {
+      if (!seen.has(metres.label)) {
+        distances.push(metres.label)
+        seen.add(metres.label)
+      }
+      continue
+    }
     if (!figure) continue
     // Read the numbers back out rather than splitting on the separators: a comma is
     // both of them at once, and splitting turned "17,5 km" into a 17 and a 5.
@@ -121,7 +150,10 @@ export function needsDetail(entry, knownIds, knownRows, today) {
   if (!knownIds.has(entry.eventId)) return true
   const known = knownRows.get(entry.eventId)
   if (!known) return false
-  return !known.distances && String(known.date) >= today
+  // A row with distances but no price is re-read too: 35. Żukowski Przełaj Kids
+  // (16403, 16333) had its distances read before the fee tiers were published,
+  // and stayed without a price (2026-12-14). A free race stores 0, not null.
+  return (!known.distances || known.price_from == null) && String(known.date) >= today
 }
 
 export async function fetchDetailPage(eventId) {
@@ -370,7 +402,7 @@ async function scrape({ knownIds = new Set(), knownRows = new Map(), today, paus
   })
   const newEntries = uniqueEntries.filter(e => needsDetail(e, knownIds, knownRows, asOf))
   const recheck = newEntries.filter(e => knownIds.has(e.eventId)).length
-  console.log(`[elektronicznezapisy] Found ${eventEntries.length} events (${eventEntries.length - uniqueEntries.length} cross-category dupes), ${newEntries.length - recheck} new, ${recheck} re-checked for missing distances (skipping ${uniqueEntries.length - newEntries.length} known)`)
+  console.log(`[elektronicznezapisy] Found ${eventEntries.length} events (${eventEntries.length - uniqueEntries.length} cross-category dupes), ${newEntries.length - recheck} new, ${recheck} re-checked for missing distances or price (skipping ${uniqueEntries.length - newEntries.length} known)`)
 
   // Step 2: fetch detail pages only for new events
   const results = []
