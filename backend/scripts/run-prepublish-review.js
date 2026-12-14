@@ -54,6 +54,9 @@ import {
   shouldKeepWorktree,
   needsRevision,
   planHeal,
+  DIAGNOSE_MODEL,
+  FIX_MODEL,
+  REVIEW_MODEL,
 } from './lib/reviewAgents.js'
 import { asConventionalTitle } from './lib/conventionalTitle.js'
 import { diagnosePrompt, fixPrompt, reviewPrompt, revisePrompt } from './lib/reviewPrompts.js'
@@ -162,7 +165,7 @@ async function diagnose(candidates) {
       ...ctx,
       sourceFile: `backend/src/scrapers/sources/${candidate.source}.js`,
     })
-    const res = await runAgent({ prompt, cwd: REPO_ROOT, allowedTools: DIAGNOSE_TOOLS, model: 'sonnet', env })
+    const res = await runAgent({ prompt, cwd: REPO_ROOT, allowedTools: DIAGNOSE_TOOLS, model: DIAGNOSE_MODEL, env })
     if (!res.ok) log(`      ? ${candidate.name}: ${res.error || 'no JSON returned'}`)
 
     // One finding per missing field. An answer that covers three fields out of
@@ -281,7 +284,7 @@ async function fixAll(groups) {
       prompt: fixPrompt({ group, blastRadius: group.blastRadius, branch }),
       cwd: worktree,
       allowedTools: FIX_TOOLS,
-      model: 'opus',
+      model: FIX_MODEL,
       timeoutMs: 30 * 60 * 1000,
     })
 
@@ -365,7 +368,7 @@ async function reviewAndMerge(fixes) {
         prompt: reviewPrompt({ group: fix.group, diff, prNumber: pr }),
         cwd: fix.worktree,
         allowedTools: REVIEW_TOOLS,
-        model: 'opus',
+        model: REVIEW_MODEL,
       })
       const verdict = res.json || { verdict: 'request-changes', reasoning: res.error || 'the reviewer returned nothing' }
       record.review = verdict
@@ -403,7 +406,7 @@ async function reviewAndMerge(fixes) {
           prompt: revisePrompt({ group: fix.group, review: verdict, branch: fix.branch, prNumber: pr }),
           cwd: fix.worktree,
           allowedTools: FIX_TOOLS,
-          model: 'opus',
+          model: FIX_MODEL,
           timeoutMs: 30 * 60 * 1000,
         })
         record.revision = rev.json || { status: 'failed', summary: rev.error || 'the revising agent returned nothing' }

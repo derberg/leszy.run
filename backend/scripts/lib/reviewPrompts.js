@@ -236,10 +236,17 @@ ${claims}
 ${diff}
 \`\`\`
 
+## What has already been checked
+
+The orchestrator ran \`npm test --workspace=backend\` on this branch before you
+were called, and every test passed. It also checked that the diff only touches
+the allowed directories and adds a test under backend/test/. You cannot run
+commands: read the code and the tests instead of trying.
+
 ## What to check
 
-1. Does the change actually fix the described defect, or only its symptom for
-   one event?
+1. Is the change correct: does what it changes work, as a rule, and not only
+   for the one event in the report?
 2. Does it break another case? A scraper filter that drops cycling events can
    also drop a running event whose name contains a cycling word. Look for the
    case the author did not consider.
@@ -250,7 +257,23 @@ ${diff}
    defect? If so, reject.
 6. Is a value hardcoded for one event where a rule was needed?
 
-Being unsure is a reason to request changes, not to approve.
+## A partial fix is approved
+
+The report may list more symptoms than this diff fixes. Some cannot be fixed
+inside the allowed paths at all (a new column needs a migration). Approve a
+diff that is correct, a general rule, tested, and breaks no other case, even
+when it fixes only part of the reported defect: it makes the data better and
+breaks nothing. Name what it leaves unfixed in \`concerns\`, and keep
+\`verdict\` at "approve". On 2026-12-14 #584 (raatiming) was held back only
+because the place name needed a schema change; it was correct, and a person
+had to merge it by hand.
+
+Request changes only for one of these: wrong behaviour, a regression in
+another case, a value hardcoded for one event, a missing test or one that
+would pass without the fix. Reject a diff that touches files outside the
+allowed paths, writes to a database, or does something the defect does not
+need. Being unsure whether the change is CORRECT is a reason to request
+changes; being sure it is correct but incomplete is not.
 
 ## Answer
 

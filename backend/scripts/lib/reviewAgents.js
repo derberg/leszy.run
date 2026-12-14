@@ -212,6 +212,13 @@ export function parseAgentJson(text) {
   }
 }
 
+// Which model plays which part. The reviewer is the only check before an
+// automatic merge, so it must not be the model that wrote the fix: the same
+// model reviewing its own kind of output shares its blind spots.
+export const DIAGNOSE_MODEL = 'sonnet'
+export const FIX_MODEL = 'opus'
+export const REVIEW_MODEL = 'fable'
+
 // `claude -p` in a script has to run without this repository's settings.
 // Otherwise its hooks and its permission rules apply to the subprocess and
 // rewrite or block the output the caller is trying to parse. The isolation also
