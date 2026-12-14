@@ -8,23 +8,27 @@
 //
 // Dry run by default: prints what it would approve and what stays for review.
 // --apply makes the same write as PATCH /api/calendar-events/:id/approve
-// (status 'active', updated_at), guarded on status = 'pending' so a row rejected
-// in the meantime is never flipped, and writes one admin_actions row per event
-// (action approve_calendar_event, payload { auto: true, via: 'run-auto-approve' }).
+// (status 'active', updated_at), guarded on status = 'pending' and snoozed_at
+// IS NULL so a row rejected or snoozed in the meantime is never flipped, and
+// writes one admin_actions row per event (action approve_calendar_event,
+// payload { auto: true, via: 'run-auto-approve' }). A failed update or audit
+// insert is in the run log and makes the exit code 1.
+//
+// Never approved: community submissions, and rows a content filter (other
+// sport, multisport, walking rally, virtual, placeholder, foreign) would drop.
 //
 // Usage: cd backend && node --env-file=../.env scripts/run-auto-approve.js [--apply]
 
 import { createClient } from '@supabase/supabase-js'
 import { writeRunLog } from './lib/run-log.js'
 import { fetchAllRows } from '../src/lib/fetchAllRows.js'
-import { splitForAutoApprove } from '../src/lib/autoApprove.js'
+import { splitForAutoApprove, applyApprovals } from '../src/lib/autoApprove.js'
 import { warsawToday } from '../src/lib/publishDateMove.js'
-import { logAdminAction } from '../src/lib/adminAudit.js'
 
 const APPLY = process.argv.includes('--apply')
 
 const COLUMNS = [
-  'id', 'name', 'date', 'source', 'status', 'snoozed_at', 'locked_fields',
+  'id', 'name', 'date', 'source', 'submitted_by', 'status', 'snoozed_at', 'locked_fields',
   'location', 'voivodeship', 'event_type', 'distances', 'registration_url',
   'regulamin_url', 'registration_deadline', 'price_from', 'website',
 ].join(', ')
@@ -42,14 +46,16 @@ async function main() {
     () => supabase.from('calendar_events').select(COLUMNS)
       .eq('status', 'pending')
       .is('snoozed_at', null)
+      .is('submitted_by', null)
+      .or('source.is.null,source.neq.community')
       .gte('date', today)
       .order('id'),
     { label: 'calendar_events pending' },
   )
-  const { approve, review } = splitForAutoApprove(rows, today)
+  const { approve, review, held } = splitForAutoApprove(rows, today)
 
   console.log(`${APPLY ? '' : '=== DRY RUN === '}${rows.length} pending future row(s), `
-    + `${approve.length} complete, ${review.length} stay for review`)
+    + `${approve.length} complete, ${review.length} stay for review, ${held.length} held back`)
   for (const r of approve) {
     console.log(`  ${APPLY ? '+' : 'WOULD'} approve  ${r.date}  ${r.name}  | ${r.location || '?'} | ${r.source || '?'}`)
   }
@@ -61,35 +67,19 @@ async function main() {
     console.log(`\nLeft for "Do przeglądu": ${review.length}  (missing: ${summary})`)
   }
 
-  const approved = []
-  const failures = []
-  if (APPLY) {
-    for (const r of approve) {
-      const { data, error } = await supabase.from('calendar_events')
-        .update({ status: 'active', updated_at: new Date().toISOString() })
-        .eq('id', r.id)
-        .eq('status', 'pending')
-        .select('id')
-      if (error) {
-        failures.push({ id: r.id, name: r.name, error: error.message })
-        console.error(`  ! ${r.name}: ${error.message}`)
-        continue
-      }
-      if (!data || data.length === 0) {
-        console.log(`  = ${r.name}: no longer pending, left as it is`)
-        continue
-      }
-      approved.push(r.id)
-      await logAdminAction({
-        action: 'approve_calendar_event',
-        targetTable: 'calendar_events',
-        targetId: r.id,
-        payload: { auto: true, via: 'run-auto-approve' },
-      })
-    }
-    console.log(`\nApproved ${approved.length} event(s)${failures.length ? `, ${failures.length} failed` : ''}.`)
+  for (const { row, reason } of held) {
+    console.log(`  HOLD (${reason})  ${row.date}  ${row.name}  | ${row.location || '?'} | ${row.source || '?'}`)
   }
 
+  let approved = []
+  let skipped = []
+  let failures = []
+  if (APPLY) {
+    ;({ approved, skipped, failures } = await applyApprovals(supabase, approve))
+    for (const f of failures) console.error(`  ! ${f.name} (${f.stage}): ${f.error}`)
+    for (const id of skipped) console.log(`  = ${id}: no longer pending or now snoozed, left as it is`)
+    console.log(`\nApproved ${approved.length} event(s)${failures.length ? `, ${failures.length} failure(s)` : ''}.`)
+  }
   const logFile = await writeRunLog('auto-approve', {
     script: 'auto-approve',
     started_at: startedAt,
@@ -98,6 +88,8 @@ async function main() {
     pending: rows.length,
     complete: approve.map((r) => ({ id: r.id, name: r.name, date: r.date, source: r.source })),
     approved,
+    skipped,
+    held: held.map(({ row, reason }) => ({ id: row.id, name: row.name, date: row.date, reason })),
     review: review.map(({ row, missing }) => ({ id: row.id, name: row.name, date: row.date, missing })),
     missing_field_counts: fieldCounts,
     failures,

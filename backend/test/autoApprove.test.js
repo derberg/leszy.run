@@ -79,3 +79,36 @@ test('splitForAutoApprove separates approvals from rows left for review', () => 
   assert.deepEqual(review.map((r) => r.row.id), ['2'])
   assert.deepEqual(review[0].missing, ['distances'])
 })
+
+test('a community submission is never auto-approved', () => {
+  const bySource = decideAutoApprove(complete({ source: 'community' }), TODAY)
+  assert.equal(bySource.approve, false)
+  assert.equal(bySource.reason, 'community')
+  const bySubmitter = decideAutoApprove(complete({ source: 'manual', submitted_by: 'u1' }), TODAY)
+  assert.equal(bySubmitter.approve, false)
+  assert.equal(bySubmitter.reason, 'community')
+})
+
+test('a row a content filter would have dropped is not approved, with the filter as reason', () => {
+  const cases = [
+    ['51. Bieg Piastów – Festiwal Narciarstwa Biegowego', {}, 'non_running_sport'],
+    ['Triathlon Sprint Mogilno', {}, 'multisport'],
+    ['Rajd pieszy po Puszczy', {}, 'walking_rally'],
+    ['Wirtualny bieg niepodległości', {}, 'virtual'],
+    ['Przykładowy bieg', {}, 'placeholder'],
+    ['Bieg Návsí', { location: 'Návsí' }, 'non_polish'],
+  ]
+  for (const [name, extra, reason] of cases) {
+    const d = decideAutoApprove(complete({ name, ...extra }), TODAY)
+    assert.equal(d.approve, false, name)
+    assert.equal(d.reason, reason, name)
+  }
+})
+
+// TODO(#588): looksNonRunningSport does not yet match the adjective swimming
+// forms ("PŁYWACKIE"). Unskip once #588 is merged.
+test('the Mogilno children\'s swimming contest is not approved', { skip: 'needs #588' }, () => {
+  const d = decideAutoApprove(complete({ name: 'II AMATORSKIE ZAWODY PŁYWACKIE DLA DZIECI I MŁODZIEŻY' }), TODAY)
+  assert.equal(d.approve, false)
+  assert.equal(d.reason, 'non_running_sport')
+})
