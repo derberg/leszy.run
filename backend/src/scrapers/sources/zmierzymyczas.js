@@ -190,7 +190,9 @@ function shouldEmitRow(detail, isKnown) {
 // Ruled out: /events/:slug/register (the form; the event page carries the
 // "Zapisz się" button and the information, and is what the old site links) and
 // /series/<slug> (a season package, Wielki Szlem Komandosa, not one race).
-// Not yet clicked through by a person.
+// Verified 2026-12-14 by headless render (scripts/check-rendered-url.js) of six
+// 2027 slugs: the title and h1 named each race, and a made-up slug rendered
+// "Wydarzenie nie zostało znalezione". The owner clicked xxiv-maraton-komandosa.
 const PORTAL_SITE = 'https://portal.zmierzymyczas.pl'
 const PORTAL_API = 'https://portal-api.zmierzymyczas.pl/api/v1/events'
 const PORTAL_PAGE_SIZE = 50

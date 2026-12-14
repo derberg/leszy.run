@@ -6,6 +6,7 @@ import * as cheerio from 'cheerio'
 import { raceKindConflict } from '../../src/lib/raceKind.js'
 import { acquireRegulamin, fetchDoc, htmlToText } from './regulaminDocument.js'
 import { dateMentions } from './dateMentions.js'
+import { renderPage, looksNotFound } from './renderedPage.js'
 
 // Second opinion on a URL that a web search produced. Only search-derived
 // candidates come here: a scraper column is the organizer's own declaration,
@@ -439,9 +440,50 @@ export function isRegulaminListing(text) {
   return body.size < 3
 }
 
+// A JavaScript app answers every address with the same shell, so a plain read
+// says nothing (portal.zmierzymyczas.pl, 2026-12-14). Such a candidate is
+// rendered in a headless browser once, at most RENDER_CAP times a run, and the
+// rendered text is judged like any page. RENDERED_VERIFY=off turns it off.
+export const RENDER_CAP = 40
+let rendersThisRun = 0
+/** Reset the per-run render budget (tests). */
+export function resetRenderBudget() { rendersThisRun = 0 }
+
+/** Whether fetched HTML is a script shell: an empty app mount, or almost no text beside scripts. */
+export function isAppShell(html) {
+  const body = String(html || '')
+  if (!/<script/i.test(body)) return false
+  const $ = cheerio.load(body)
+  if ($(APP_MOUNT).filter((_, el) => !$(el).text().trim()).length > 0) return true
+  $('script, style, noscript').remove()
+  return ($('body').length ? $('body') : $.root()).text().replace(/\s+/g, ' ').trim().length < SHORT_PAGE
+}
+
+function wantsRender(url, read) {
+  if (isDocumentUrl(url)) return false
+  if (!read) return false
+  return !read.ok || isAppShell(read.html)
+}
+
+/** Render a candidate, within the run's budget. Returns a read, or null to keep the plain one. */
+async function renderRead(url, render) {
+  if (!render || process.env.RENDERED_VERIFY === 'off') return null
+  if (rendersThisRun >= RENDER_CAP) return null
+  rendersThisRun++
+  const r = await render(url)
+  // An HTTP error page (a dead link, a bot block) stays unread, as before rendering.
+  if (!r || r.error || (r.status && r.status >= 400)) return null
+  if (looksNotFound(r)) return { ok: true, kind: 'rendered', notFound: true, text: r.text || '', html: r.html }
+  const text = [r.title ? `Title: ${r.title}` : '', (r.h1 || []).length ? `H1: ${r.h1.join(' | ')}` : '', r.text || '']
+    .filter(Boolean).join('\n')
+  if (String(r.text || '').trim().length < MIN_READ_CHARS) return null
+  return { ok: true, kind: 'rendered', text, html: r.html }
+}
+
 /** The reason to refuse a locally read candidate before the model, or null. */
 function preReject(event, field, url, read) {
   if (!read?.ok) return null
+  if (read.notFound) return 'Rendered in a browser, the page says the event was not found.'
   const text = read.text || ''
   if (pageNamesOtherEdition(event, text)) return 'The page names another edition of the race and never this one.'
   if (pageMissesEventYear(event, text)) return 'The page states years around the event\'s, and not the event\'s own.'
@@ -459,8 +501,10 @@ function preReject(event, field, url, read) {
  *
  * @param {object} event   scraper_all row, needs name/date/location at minimum
  * @param {object} urls    {field: url} produced by the search step only
- * @param {object} [deps]  {runClaude, readPage} injection points for tests;
- *                         readPage(url) returning null skips the local read
+ * @param {object} [deps]  {runClaude, readPage, renderPage} injection points for
+ *                         tests; readPage(url) returning null skips the local
+ *                         read. With readPage injected and no renderPage, no
+ *                         page is rendered.
  * @returns {Promise<{verdicts: object, kept: object, dropped: Array, unread: Array,
  *                    costUsd: number, inputTokens: number, outputTokens: number}>}
  *          `kept` holds only the fields whose verdict is match, so a caller can
@@ -472,6 +516,7 @@ function preReject(event, field, url, read) {
 export async function verifySearchUrls(event, urls, deps = {}) {
   const runClaude = deps.runClaude || runClaudeVerify
   const readPage = deps.readPage || readPageLocally
+  const render = 'renderPage' in deps ? deps.renderPage : (deps.readPage ? null : renderPage)
   const preKept = {}
   const preVerdicts = {}
   const preDropped = []
@@ -495,8 +540,9 @@ export async function verifySearchUrls(event, urls, deps = {}) {
   const localTexts = {}
   for (const f of Object.keys(urls || {})) {
     if (!urls[f] || preKept[f] || preVerdicts[f]) continue
-    const read = await readPage(urls[f])
+    let read = await readPage(urls[f])
     if (!read) continue
+    if (wantsRender(urls[f], read)) read = (await renderRead(urls[f], render)) || read
     reads[f] = read
     const reason = preReject(event, f, urls[f], read)
     if (reason) {
@@ -505,7 +551,8 @@ export async function verifySearchUrls(event, urls, deps = {}) {
       preDropped.push({ field: f, url: urls[f], ...v })
       continue
     }
-    if (read.ok && isDocumentUrl(urls[f])) localTexts[f] = read.text
+    // WebFetch cannot run a JavaScript app either, so the rendered text goes in too.
+    if (read.ok && (isDocumentUrl(urls[f]) || read.kind === 'rendered')) localTexts[f] = read.text
   }
 
   const fields = Object.keys(urls || {}).filter(f => urls[f] && !preKept[f] && !preVerdicts[f])
