@@ -84,3 +84,16 @@ test('a 4x4 and quad rally is dropped by its series name', () => {
   assert.equal(isNonRunningEvent('Zimowy Bieg Narciarski', `${B}/x/zapisy_na_bieg/2`), true)
   assert.equal(isNonRunningEvent('Bieg Quadrans', `${B}/quad_team/zapisy_na_bieg_quadrans/3`), false)
 })
+
+test('a swimming contest named with the adjective is dropped', () => {
+  // Mogilno, 2027-02-06: a children's swimming contest the filters let through.
+  assert.equal(
+    isNonRunningEvent(
+      'II AMATORSKIE ZAWODY PŁYWACKIE DLA DZIECI I MŁODZIEŻY',
+      `${B}/mosir_mogilno/zapisy_na_ii_amatorskie_zawody_plywackie/1`,
+    ),
+    true,
+  )
+  assert.equal(isNonRunningEvent('Zawody dla dzieci', `${B}/x/zapisy_na_zawody_plywackie/2`), true)
+  assert.equal(isNonRunningEvent('Bieg z Pływalni', `${B}/x/zapisy_na_bieg_z_plywalni/3`), false)
+})
