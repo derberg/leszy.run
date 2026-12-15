@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio'
 import { voivodeshipFromPostalCode } from '../postalCodeMapper.js'
+import { looksTrainingOrClass } from '../../lib/trainingSession.js'
 
 // zapisyonline.pl — custom PHP registration platform (by Triso.pl) where
 // organizers host their own event registration. Events register DIRECTLY on
@@ -31,6 +32,12 @@ const MAX_PAGES = 6 // safety cap; real data is currently 2 pages
 // ("gra na orientację") involves running, so it's kept.
 const NON_RUNNING_RE = /rajd\s+rowerow|rowerow|\bmtb\b|kolarsk|spinning|triathlon|duathlon|p[lł]ywack/i
 
+// Training sessions, workshops and classes (lib/trainingSession.js); the merge
+// drops them for every source, this keeps scraper_zapisyonline clean too.
+function isRace(name) {
+  return !NON_RUNNING_RE.test(name) && !looksTrainingOrClass(name)
+}
+
 // Listing date is "DD.MM.YYYY". Far-future placeholder dates (e.g. 01.01.2030)
 // are "date TBD" markers the organizer hasn't finalized — they parse fine and
 // the downstream future-event filter keeps them.
@@ -42,12 +49,19 @@ function parseListingDate(raw) {
 }
 
 // distances arrive clean from the .item.distance column ("5 km", "300 m"),
-// just normalize spacing and dedupe.
+// just normalize spacing and dedupe. A distance under 10 m is the platform's
+// placeholder for a sign-up with no course ("1 m" on the Rozbrat training
+// sessions and Warsztaty Mikołajkowe, 2026-12-15), not a race: no run is that
+// short, and the placeholder made those rows kids' events (any distance
+// <= 1 km). 50 m and 60 m kids' sprints are real and stay.
 function cleanDistance(raw) {
   if (!raw) return null
   const m = raw.trim().match(/^(\d+(?:[.,]\d+)?)\s*(km|m)\b/i)
   if (!m) return null
-  return `${m[1].replace(',', '.')} ${m[2].toLowerCase()}`
+  const value = m[1].replace(',', '.')
+  const unit = m[2].toLowerCase()
+  if (unit === 'm' && parseFloat(value) < 10) return null
+  return `${value} ${unit}`
 }
 
 // event_type tags from a text blob — the umbrella name plus per-competition
@@ -309,7 +323,7 @@ async function scrape({ knownIds = new Set(), knownRows = new Map(), today, paus
   }
   console.log(`[zapisyonline] Listing: ${listing.length} events parsed`)
 
-  const running = listing.filter((e) => !NON_RUNNING_RE.test(e.name))
+  const running = listing.filter((e) => isRace(e.name))
   console.log(`[zapisyonline] ${listing.length - running.length} non-running skipped`)
 
   // Emit only new events (timekeeper/bgtimesport pattern): we fetch detail only

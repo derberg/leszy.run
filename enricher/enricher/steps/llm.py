@@ -132,6 +132,7 @@ DISTANCES:
 - Format: "N km" (e.g. "5 km", "21.1 km"). półmaraton = "21.1 km", maraton = "42.2 km"
 - Time-based: "6h", "12h", "24h". Short: "200m", "500m"
 - Only actual race distances, not age limits or elevation numbers
+- A regulamin of a cycle or series ("cykl", Grand Prix, "Bieg 1 … Bieg 4") describes several races held on different dates or in different towns: list ONLY the distances of the race on this event's date and in this event's town (see EVENT above). Only when the document does not say which distance belongs to that race, list all of them
 - Empty array [] if none found
 
 EVENT TYPES (zero or more, NEVER use "bieg"). There is NO default: use the empty list [] when the content does not describe the course or the character of the race:
@@ -155,7 +156,7 @@ PRICES — READ CAREFULLY, this is the most important field to extract:
 - ONLY copy exact numbers that appear in the text — NEVER infer, calculate, or estimate prices
 - If only one price: set both to the same value
 - If the MAIN ADULT race is "bezpłatny" / "darmowy" / "free": set both to 0
-- IGNORE fees that are not one person's entry fee: a team, relay or family fee ("sztafeta", "drużyna", "rodzina", e.g. "sztafeta 3 os. 1350 zł"), an optional package or upgrade ("pakiet premium", "pakiet VIP"), and merchandise ("koszulka", medal, photo). A 120 zł T-shirt and a 1350 zł relay fee are not the price range of a 100 zł race
+- IGNORE fees that are not one person's entry fee: a team, relay or family fee ("sztafeta", "drużyna", "rodzina", e.g. "sztafeta 3 os. 1350 zł"), an optional package or upgrade ("pakiet premium", "pakiet VIP"), merchandise ("koszulka", medal, photo), a pass for a whole cycle or season of races ("cały cykl", "karnet"), and a rate only for a named group (club members, a sponsor's employees, residents, pupils, seniors). A 120 zł T-shirt and a 1350 zł relay fee are not the price range of a 100 zł race
 - IGNORE free kids/children entries ("biegi dla dzieci bezpłatne") — these are separate events, not a price tier of the main race. Only use prices for the main adult race distances
 - null ONLY if absolutely no price information found anywhere in the content
 

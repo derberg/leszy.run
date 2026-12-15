@@ -97,6 +97,7 @@ test('a row a content filter would have dropped is not approved, with the filter
     ['Wirtualny bieg niepodległości', {}, 'virtual'],
     ['Przykładowy bieg', {}, 'placeholder'],
     ['Bieg Návsí', { location: 'Návsí' }, 'non_polish'],
+    ['Poniedziałek biegowy w Ośrodku Rozbrat (trening funkcjonalny) 21 grudnia', {}, 'training_or_class'],
   ]
   for (const [name, extra, reason] of cases) {
     const d = decideAutoApprove(complete({ name, ...extra }), TODAY)
