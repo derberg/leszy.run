@@ -19,6 +19,7 @@ test('training sessions, workshops and classes are not races', () => {
     'Bieg treningowy przed maratonem',
     'Warsztaty Mikołajkowe',
     'Strażackie Targi i Warsztaty Ratownicze',
+    'Szkolenie sędziów biegowych',
     'KONFERENCJA SZKOLENIOWA ORGANIZATORÓW IMPREZ BIEGOWYCH W POLSCE JAROSŁAWIEC',
     'Ninja AMS KARTUZY - zajęcia terenowe dla dzieci i młodzieży',
     'Zajecia brydz - Lipa Piotrowska',
@@ -32,6 +33,9 @@ test('races keep their place', () => {
     'Pretreningowy Bieg Przyjaciół', // a word that only contains the stem
     'Bieg Szkolny o Puchar Dyrektora',
     'Zajączkowy Bieg Wielkanocny',
+    // a training centre that hosts a race is not a course (reviewer, 2026-12-15)
+    'Bieg o Puchar Komendanta Centrum Szkolenia Policji',
+    'Bieg Pamięci Ośrodek Szkolenia Straży Granicznej',
     null,
   ]) assert.equal(looksTrainingOrClass(name), false, String(name))
 })
