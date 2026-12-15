@@ -143,6 +143,8 @@ new.
 | A site root as `registration_url` from a scraper | biegigorskie's ZAPISY cell linked biegzboja.pl/; `is_bare_origin` only guarded enricher candidates | `registrationAndWebsite` in `lib/notEventUrl.js` |
 | A verifier that cannot read the document | Step 8 used WebFetch, which cannot read `.docx` or SPAs; "uncertain" was recorded as a rejection (52 rows) | `verify-url.js` reads locally; unreadable = `unread` |
 | An organizer moved to a new site | zmierzymyczas moved its 2027 editions to the portal.zmierzymyczas.pl SPA; 4 races were missing entirely | portal API listing in `sources/zmierzymyczas.js` |
+| Every race of a cycle on one event | Kąty Wrocławskie's cycle regulamin lists Bieg 1–4 with their towns and distances; race 1 got all four (6.1, 6.5, 4.5, 5 km) and the 135 zł whole-cycle pass as `price_to`. The scraper had no distances; step 7 wrote them | both regulamin prompts (`llm.py`, `run-enrich-from-regulamin.js`, `ai-fillable.js`) |
+| A training session or workshop sold as a race | zapisyonline's weekly free "Poniedziałek biegowy … (trening funkcjonalny)" and "Warsztaty Mikołajkowe", each with a "1 m" placeholder distance that also made them kids' events | `lib/trainingSession.js` in the merge, auto-approve and `sources/zapisyonline.js` |
 
 ## Traps
 

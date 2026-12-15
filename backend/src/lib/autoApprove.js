@@ -28,6 +28,7 @@ import { looksWalkingRally, looksUnracedRajd } from './walkingRally.js'
 import { looksVirtual } from './virtualEvent.js'
 import { looksPlaceholder } from './placeholderEvent.js'
 import { looksNonPolish } from './polishLocation.js'
+import { looksTrainingOrClass } from './trainingSession.js'
 import { isDuplicatePair } from './duplicateGroups.js'
 
 // The first filter that matches names the reason. calendar_events calls the
@@ -40,6 +41,7 @@ const CONTENT_FILTERS = [
   ['virtual', (r) => looksVirtual(r)],
   ['placeholder', (r) => looksPlaceholder(r)],
   ['non_polish', (r) => looksNonPolish({ location: r.location, website: r.website })],
+  ['training_or_class', (r) => looksTrainingOrClass(r.name)],
 ]
 
 export function contentFilterReason(row) {

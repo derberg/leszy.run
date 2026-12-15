@@ -74,7 +74,7 @@ export const AI_FILLABLE = {
   },
   price_from: {
     isEmpty: r => r.price_from == null,
-    promptHint: 'lowest registration fee an ordinary entrant pays, in PLN (integer złote, not groszy). A rate offered only to a named group (residents of the gmina, club members, pupils, students, seniors) is NOT this fee, so skip it. A date tier such as an early-bird price is open to everyone and does count. A fee for a team, relay or family entry (sztafeta, drużyna, rodzina), an optional package (pakiet premium/VIP) or merchandise (a T-shirt / koszulka, a medal) is not the entry fee of one person either, so skip it. A document that says entry costs nothing ("bez opłaty startowej", "udział jest bezpłatny", "wpisowe: 0 zł") HAS stated the fee — answer 0, not null',
+    promptHint: 'lowest registration fee an ordinary entrant pays, in PLN (integer złote, not groszy). A rate offered only to a named group (residents of the gmina, club members, pupils, students, seniors) is NOT this fee, so skip it. A date tier such as an early-bird price is open to everyone and does count. A fee for a team, relay or family entry (sztafeta, drużyna, rodzina), an optional package (pakiet premium/VIP), merchandise (a T-shirt / koszulka, a medal) or a pass for a whole cycle or season of races ("cały cykl", karnet) is not the entry fee of one race either, so skip it. A document that says entry costs nothing ("bez opłaty startowej", "udział jest bezpłatny", "wpisowe: 0 zł") HAS stated the fee — answer 0, not null',
     validate: v => {
       const n = Number(v)
       return Number.isFinite(n) && n >= 0 ? Math.round(n) : null
@@ -82,7 +82,7 @@ export const AI_FILLABLE = {
   },
   price_to: {
     isEmpty: r => r.price_to == null,
-    promptHint: 'highest registration fee one ordinary entrant pays, in PLN (integer złote). A fee for a team, relay or family entry (sztafeta, drużyna, rodzina), an optional package (pakiet premium/VIP) or merchandise (a T-shirt / koszulka, a medal) is not it: on 2026-12-14 3 x Śnieżka got a 1350 zł relay fee and a 120 zł T-shirt this way. A document that says entry costs nothing ("bez opłaty startowej", "udział jest bezpłatny", "wpisowe: 0 zł") HAS stated the fee — answer 0, not null',
+    promptHint: 'highest registration fee one ordinary entrant pays, in PLN (integer złote). A fee for a team, relay or family entry (sztafeta, drużyna, rodzina), an optional package (pakiet premium/VIP), merchandise (a T-shirt / koszulka, a medal) or a pass for a whole cycle or season of races ("cały cykl", karnet; the 135 zł cycle pass of Mistrzostwa Gminy Kąty Wrocławskie on 2026-12-15) is not it: on 2026-12-14 3 x Śnieżka got a 1350 zł relay fee and a 120 zł T-shirt this way. A document that says entry costs nothing ("bez opłaty startowej", "udział jest bezpłatny", "wpisowe: 0 zł") HAS stated the fee — answer 0, not null',
     validate: v => {
       const n = Number(v)
       return Number.isFinite(n) && n >= 0 ? Math.round(n) : null

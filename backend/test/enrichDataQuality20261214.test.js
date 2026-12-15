@@ -118,3 +118,23 @@ test('regulaminAction: another edition is hunted for, never cleared on its own',
   assert.equal(regulaminAction('regulamin', 'match'), 'mine')
   assert.equal(regulaminAction('unknown', 'unknown'), 'mine')
 })
+
+// Mistrzostwa Gminy Kąty Wrocławskie w Biegach Przełajowych 2027 (ultimasport
+// 526, race 1 on 2027-03-06 in Krobielowice) got all four races of the cycle,
+// "6.1 km, 6.5 km, 4.5 km, 5 km": its regulamin covers the whole cycle ("Bieg 1
+// (Krobielowice) – 6,1 km, Bieg 2 (Zachowice) – 6,5 km, …"), and the prompt said
+// to collect distances from ALL sections (2026-12-15).
+test('8.1 DISTANCES: a cycle regulamin gives only this race\'s distances', () => {
+  const p = buildPrompt({ ...ROW, name: 'Mistrzostwa Gminy Kąty Wrocławskie w Biegach Przełajowych - 2027', date: '2027-03-06', location: 'Krobielowice' })
+  const d = p.split('\n').find((l) => l.startsWith('1. DISTANCES'))
+  assert.match(d, /cycle|series/i)
+  assert.match(d, /date/)
+  assert.match(d, /town/)
+  assert.doesNotMatch(d, /collect distances from ALL of them\.$/)
+})
+
+test('price hints exclude a whole-cycle or season pass', () => {
+  for (const f of ['price_from', 'price_to']) {
+    assert.match(AI_FILLABLE[f].promptHint, /cycle/, f)
+  }
+})

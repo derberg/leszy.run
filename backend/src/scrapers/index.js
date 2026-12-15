@@ -56,6 +56,7 @@ import { fullNameForCut } from '../lib/cutName.js'
 import { looksMultisport } from '../lib/multisportEvent.js'
 import { looksNonRunningSport } from '../lib/nonRunningSport.js'
 import { looksWalkingRally, looksUnracedRajd } from '../lib/walkingRally.js'
+import { looksTrainingOrClass } from '../lib/trainingSession.js'
 import { decideDateMove, rowKeys, warsawToday, collectSaDates, collisionFinder, applyDateMove, refileByDate } from '../lib/publishDateMove.js'
 import { fuzzyMatchIn } from './publishFuzzy.js'
 import { fetchAllRows } from '../lib/fetchAllRows.js'
@@ -1478,11 +1479,13 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
           // a nordic walking race keeps its exemption inside looksWalkingRally().
           const isWalkingRally = looksWalkingRally(raw)
           const isVolunteerForm = looksVolunteerForm(raw.name)
+          // A training session, workshop or class (lib/trainingSession.js).
+          const isTraining = looksTrainingOrClass(raw.name)
 
           // Skip non-running events and past events — mark merged so they don't re-appear
-          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) {
+          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm || isTraining || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) {
             stats.skipped++
-            if ((raw.name && SKIP_KEYWORDS.test(raw.name)) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm) stats.skippedReasons.non_running++
+            if ((raw.name && SKIP_KEYWORDS.test(raw.name)) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm || isTraining) stats.skippedReasons.non_running++
             else if (raw.date && raw.date < today) stats.skippedReasons.past_date++
             else if (isForeign) stats.skippedReasons.foreign++
             else if (isVirtual) stats.skippedReasons.virtual++

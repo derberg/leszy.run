@@ -51,3 +51,20 @@ def test_is_kids_not_from_family_category():
     p = _prompt()
     kids = next(l for l in p.splitlines() if l.startswith("is_kids"))
     assert "family" in kids.lower()
+
+
+def test_cycle_regulamin_distances_only_for_this_race():
+    """Mistrzostwa Gminy Kąty Wrocławskie w Biegach Przełajowych 2027
+    (ultimasport 526, race 1, 2027-03-06, Krobielowice) got all four races of
+    the cycle, 6.1/6.5/4.5/5 km, from a regulamin that covers the whole cycle."""
+    p = _prompt()
+    dist = p[p.index("DISTANCES:"):p.index("EVENT TYPES")]
+    assert "cycle" in dist.lower() or "series" in dist.lower()
+    assert "date" in dist and "town" in dist
+
+
+def test_prices_ignore_whole_cycle_pass():
+    """The same regulamin's 135 zł "cały cykl" pass became price_to."""
+    p = _prompt()
+    prices = p[p.index("PRICES"):p.index("REGISTRATION DEADLINE")]
+    assert "cały cykl" in prices
