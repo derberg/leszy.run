@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zbliżające się zawody - Raxero</title>
+    <!-- CSS, Bootstrap, FontAwesome -->
+    <!-- noUiSlider -->
+    <!-- fancybox -->
+    <meta name="csrf-token" content="3J7aChnTXZUcTNw6Aigbea820ycYJeXGQdNGqaBY"/>
+    <meta name="base-url" content="https://www.raxero.com">
+</head>
+<body>
+<nav class="navbar navbar-expand-lg raxero-navbar">
+    <div class="container">
+                <a href="https://www.raxero.com" id="logo" class="navbar-brand">
+                            <img src="https://www.raxero.com/images/logo.png" alt="Raxero" title="Raxero" class="me-2" style="max-height: 38px;">
+                <span>Raxero</span>
+                    </a>
+        <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav"
+                aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-list fs-2 text-dark"></i>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarNav">
+            <ul class="navbar-nav ms-auto mb-2 mb-lg-0 me-lg-3">
+                <li class="nav-item">
+    <a class="nav-link raxero-nav-link active" href="https://www.raxero.com">Dostępne zawody</a>
+</li>
+            </ul>
+            <div class="d-flex align-items-center gap-2 py-3 py-lg-0">
+                                    <button type="button" class="btn btn-login" data-bs-toggle="modal" data-bs-target="#loginModal">
+                        Zaloguj się
+                    </button>
+                    <button type="button" class="btn btn-register" data-bs-toggle="modal" data-bs-target="#loginModal">
+                        Załóż konto
+                    </button>
+                            </div>
+        </div>
+    </div>
+</nav>
+<main id="mainContent" class="py-4 flex-grow-1">
+    <div class="container">
+                    <div class="event-header mb-3">
+        <h1 class="event-title">Zbliżające się zawody</h1>
+        <div class="section-mark"></div>
+    </div>
+    <div class="event-tabs-wrapper">
+    <ul class="nav nav-pills event-tabs-nav">
+        <li class="nav-item">
+            <a class="nav-link active" href="https://www.raxero.com">
+                <i class="bi bi-calendar-event me-1"></i> Zbliżające się
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link " href="https://www.raxero.com?view=ongoing">
+                <i class="bi bi-play-circle me-1"></i> Trwające
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link " href="https://www.raxero.com?view=past">
+                <i class="bi bi-clock-history me-1"></i> Przeszłe
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link " href="https://www.raxero.com?view=results">
+                <i class="bi bi-trophy me-1"></i> Wyniki
+            </a>
+        </li>
+    </ul>
+</div>
+    <section class="filters">
+    <form action="https://www.raxero.com" method="GET" id="searchFiltersForm">
+                <div class="row g-0 align-items-center">
+            <div class="col-lg-5 col-md-5 filter-item">
+                <label for="discipline-select" class="filter-label">Dyscyplina</label>
+                <div class="d-flex align-items-center">
+                    <i class="bi bi-bicycle text-success me-2"></i>
+                    <select name="disciplines[]" id="discipline-select" class="filter-select form-select border-0 p-0 shadow-none fw-semibold" onchange="this.form.submit()">
+                        <option value="">Wszystkie dyscypliny</option>
+                                                    <option value="4" >
+                                Biegi
+                            </option>
+                                                    <option value="2" >
+                                Kolarstwo górskie
+                            </option>
+                                                    <option value="1" >
+                                Kolarstwo szosowe
+                            </option>
+                                                    <option value="3" >
+                                Kolarstwo XCO
+                            </option>
+                                                    <option value="5" >
+                                Triathlon
+                            </option>
+                                            </select>
+                </div>
+            </div>
+            <div class="col-lg-4 col-md-4 filter-item">
+                <span class="filter-label">Kategoria</span>
+                <span class="filter-value">
+                    <i class="bi bi-calendar3"></i>
+                    Zbliżające się zawody
+                </span>
+            </div>
+            <div class="col-lg-3 col-md-3 p-2">
+                                    <a href="https://www.raxero.com" class="btn btn-clear w-100 text-muted">
+                        <i class="bi bi-funnel me-1"></i> Filtry domyślne
+                    </a>
+                            </div>
+        </div>
+    </form>
+</section>
+            <section>
+                                                                    <article class="event-card">
+                        <div class="row g-0 align-items-center">
+                            <div class="col-lg-2 col-md-3">
+                                <div class="event-image run has-poster">
+                                                                            <img src="https://www.raxero.com/storage/138/conversions/_KBS-2026-%281%29-thumb.jpg" alt="KIELECKI BIEG SYLWESTROWY 2026" class="event-poster-img" loading="lazy">
+                                                                        <div class="discipline-badges">
+                                                                                    <span class="discipline-badge run">
+                                                <i class="bi bi-person-running me-1"></i> BIEG
+                                            </span>
+                                                                            </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-8 col-md-7">
+                                <div class="event-info">
+                                    <div class="event-meta">
+                                                                                    <span>
+                                                <i class="bi bi-calendar3"></i>
+                                                31.12.2026
+                                            </span>
+                                                                                            <span class="meta-separator"></span>
+                                                                                                                                                                        <span>
+                                                <i class="bi bi-person-running"></i>
+                                                Biegi
+                                            </span>
+                                            <span class="event-type">BIEG</span>
+                                                                                            <span class="meta-separator"></span>
+                                                                                                                                                                        <span>
+                                                <i class="bi bi-geo-alt"></i>
+                                                KIELCE Hala Legionów ul.L.Drogosza
+                                            </span>
+                                                                            </div>
+                                    <h2 class="event-name">
+                                        <a href="https://www.raxero.com/wydarzenie/60-kielecki-bieg-sylwestrowy-2026/124-kielecki-bieg-sylwestrowy-2026">KIELECKI BIEG SYLWESTROWY 2026</a>
+                                    </h2>
+                                                                    </div>
+                            </div>
+                            <div class="col-lg-2 col-md-2 px-2">
+                                <a href="https://www.raxero.com/wydarzenie/60-kielecki-bieg-sylwestrowy-2026/124-kielecki-bieg-sylwestrowy-2026" class="btn btn-details w-100">
+                                    Szczegóły <i class="bi bi-arrow-right ms-1"></i>
+                                </a>
+                            </div>
+                        </div>
+                    </article>
+                                                                                    <article class="event-card">
+                        <div class="row g-0 align-items-center">
+                            <div class="col-lg-2 col-md-3">
+                                <div class="event-image mtb has-poster">
+                                                                            <img src="https://www.raxero.com/storage/116/conversions/ulltraCK-logo_page-0001%281%29-thumb.jpg" alt="ULTRA CK MARATON" class="event-poster-img" loading="lazy">
+                                                                        <div class="discipline-badges">
+                                                                                    <span class="discipline-badge mtb">
+                                                <i class="bi bi-bicycle me-1"></i> MTB
+                                            </span>
+                                                                                    <span class="discipline-badge run">
+                                                <i class="bi bi-person-running me-1"></i> BIEG
+                                            </span>
+                                                                            </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-8 col-md-7">
+                                <div class="event-info">
+                                    <div class="event-meta">
+                                                                                    <span>
+                                                <i class="bi bi-calendar3"></i>
+                                                06.01.2027
+                                            </span>
+                                                                                            <span class="meta-separator"></span>
+                                                                                                                                                                        <span>
+                                                <i class="bi bi-bicycle"></i>
+                                                Kolarstwo górskie
+                                            </span>
+                                            <span class="event-type">MTB</span>
+                                                                                            <span class="meta-separator"></span>
+                                                                                                                                <span>
+                                                <i class="bi bi-person-running"></i>
+                                                Biegi
+                                            </span>
+                                            <span class="event-type">BIEG</span>
+                                                                                            <span class="meta-separator"></span>
+                                                                                                                                                                        <span>
+                                                <i class="bi bi-geo-alt"></i>
+                                                KIELCE Hala Legionów ul.L.Drogosza
+                                            </span>
+                                                                            </div>
+                                    <h2 class="event-name">
+                                        <a href="https://www.raxero.com/wydarzenie/58-ultra-ck-maraton/122-ultra-ck-maraton">ULTRA CK MARATON</a>
+                                    </h2>
+                                                                            <div class="event-location">Zapomnij o nudnych, płaskich biegach w słońcu. 6 stycznia 2027 roku Góry Świętokrzyskie staną się areną prawdz...</div>
+                                                                    </div>
+                            </div>
+                            <div class="col-lg-2 col-md-2 px-2">
+                                <a href="https://www.raxero.com/wydarzenie/58-ultra-ck-maraton/122-ultra-ck-maraton" class="btn btn-details w-100">
+                                    Szczegóły <i class="bi bi-arrow-right ms-1"></i>
+                                </a>
+                            </div>
+                        </div>
+                    </article>
+                                                                                    <article class="event-card">
+                        <div class="row g-0 align-items-center">
+                            <div class="col-lg-2 col-md-3">
+                                <div class="event-image run has-poster">
+                                                                            <img src="https://www.raxero.com/storage/126/conversions/829788377_122123098185296132_4361451176053318014_n-thumb.jpg" alt="I Zimowy Bieg Górala Szlakiem Papieskim oraz marsz Nordic Walking" class="event-poster-img" loading="lazy">
+                                                                        <div class="discipline-badges">
+                                                                                    <span class="discipline-badge run">
+                                                <i class="bi bi-person-running me-1"></i> BIEG
+                                            </span>
+                                                                            </div>
+                                </div>
+                            </div>
+                            <div class="col-lg-8 col-md-7">
+                                <div class="event-info">
+                                    <div class="event-meta">
+                                                                                    <span>
+                                                <i class="bi bi-calendar3"></i>
+                                                16.01.2027
+                                            </span>
+                                                                                            <span class="meta-separator"></span>
+                                                                                                                                                                        <span>
+                                                <i class="bi bi-person-running"></i>
+                                                Biegi
+                                            </span>
+                                            <span class="event-type">BIEG</span>
+                                                                                            <span class="meta-separator"></span>
+                                                                                                                                                                        <span>
+                                                <i class="bi bi-geo-alt"></i>
+                                                Laliki
+                                            </span>
+                                                                            </div>
+                                    <h2 class="event-name">
+                                        <a href="https://www.raxero.com/wydarzenie/59-i-zimowy-bieg-gorala-szlakiem-papieskim-oraz-marsz-nordic-walking/123-i-zimowy-bieg-gorala-szlakiem-papieskim-oraz-marsz-nordic-walking">I Zimowy Bieg Górala Szlakiem Papieskim oraz marsz Nordic Walking</a>
+                                    </h2>
+                                                                    </div>
+                            </div>
+                            <div class="col-lg-2 col-md-2 px-2">
+                                <a href="https://www.raxero.com/wydarzenie/59-i-zimowy-bieg-gorala-szlakiem-papieskim-oraz-marsz-nordic-walking/123-i-zimowy-bieg-gorala-szlakiem-papieskim-oraz-marsz-nordic-walking" class="btn btn-details w-100">
+                                    Szczegóły <i class="bi bi-arrow-right ms-1"></i>
+                                </a>
+                            </div>
+                        </div>
+                    </article>
+                                    </section>
+        <div class="d-flex justify-content-center mt-4">
+        </div>
+            </div>
+</main>
+<footer class="raxero-footer mt-auto">
+    <div class="container">
+        <div class="row g-4">
+            <div class="col-lg-3 col-md-6">
+                <div class="footer-brand d-flex align-items-center">
+                                            <img src="https://www.raxero.com/images/logo.png" alt="Raxero" title="Raxero" class="me-2" style="max-height: 38px;">
+                        <span>Raxero</span>
+                                    </div>
+                <p class="footer-description">
+                    Sport łączy ludzi. My ułatwiamy organizację wydarzeń. Rejestracja zawodników, pomiar czasu i wyniki w jednym miejscu.
+                </p>
+                <div class="mt-3">
+                    <a href="https://www.facebook.com/raxerocom" class="social-link" aria-label="Facebook" target="_blank"><i class="bi bi-facebook"></i></a>
+                </div>
+            </div>
+            <div class="col-lg-2 col-md-6 footer-links">
+                <div class="footer-title">Informacje</div>
+                <a href="https://www.raxero.com/o-nas">O nas</a>
+                <a href="https://www.raxero.com/regulamin">Regulamin</a>
+                <a href="https://www.raxero.com/polityka-prywatnosci">Polityka prywatności</a>
+                <a href="https://www.raxero.com/changelog">Change log</a>
+            </div>
+            <div class="col-lg-2 col-md-6 footer-links">
+                <div class="footer-title">Pomoc</div>
+                <a href="https://www.raxero.com">Strona główna</a>
+                <a href="https://www.raxero.com/faq">FAQ / instrukcje</a>
+                <a href="https://www.raxero.com/cesja-numeru">Cesja numeru</a>
+                <a href="https://www.raxero.com/kontakt">Kontakt</a>
+            </div>
+            <div class="col-lg-2 col-md-6 footer-links">
+                <div class="footer-title">Dla organizatora</div>
+                <a href="https://www.raxero.com/regulamin-organizator">Regulamin organizatora</a>
+                <a href="https://www.raxero.com/faqOrganizatora">FAQ organizatora</a>
+                <a href="https://www.raxero.com/cennik">Cennik</a>
+                                <a href="https://www.raxero.com/wirtualne-biuro-zawodow">Wirtualne biuro zawodów</a>
+                <a href="https://www.raxero.com/formularz-rejestracji-na-zawody">Formularz rejestracji na zawody</a>
+            </div>
+            <div class="col-lg-3 col-md-6 footer-links">
+                <div class="footer-title">Konto</div>
+                                    <a href="#" data-bs-toggle="modal" data-bs-target="#loginModal">Zaloguj się</a>
+                    <a href="#" data-bs-toggle="modal" data-bs-target="#loginModal">Załóż konto</a>
+                    <a href="https://www.raxero.com/twoje-zawody">Strefa zawodnika</a>
+                            </div>
+        </div>
+        <div class="footer-bottom d-flex flex-column flex-md-row justify-content-between align-items-center gap-2">
+            <div>
+                &copy; 2026 Raxero. Wszelkie prawa zastrzeżone.
+            </div>
+            <div>
+                System rejestracji i obsługi zawodów sportowych
+            </div>
+        </div>
+    </div>
+</footer>
+<div class="modal fade" id="loginModal" tabindex="-1" aria-labelledby="loginModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold" id="loginModalLabel">Zaloguj się lub Załóż konto</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="text-center">
+                    <div class="spinner-border text-success" role="status">
+                        <span class="visually-hidden">Ładowanie...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- Wspólne skrypty -->
+</body>
+</html>

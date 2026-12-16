@@ -1127,6 +1127,7 @@ Each scraper writes raw data into its own Supabase table (upsert by `source_id`)
 | motivato | `scraper_motivato` | `source_id` (`<event-slug>-<YYYY>`, from `data-id`) |
 | biegigorskie | `scraper_biegigorskie` | `source_id` (`<name-slug>-<YYYY-MM-DD>`) |
 | chronotex | `scraper_chronotex` | `source_id` (`id_zawodow`) |
+| raxero | `scraper_raxero` | `source_id` (edition id from `/wydarzenie/<event>/<edition>-<slug>`) |
 | botaniczna5 | `scraper_botaniczna5` | `source_id` (event slug from `/events/<slug>/`) |
 | ststiming | `scraper_ststiming` | `source_id` (EventON post id) |
 | biegiwlkp | `scraper_biegiwlkp` | `source_id` (event slug from `/events/<slug>/`) |

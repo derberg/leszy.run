@@ -241,7 +241,7 @@ export const SIGNUP_HOSTS = [
   'inessport.pl', 'ultimasport.pl', 'pomiaryczasu.pl', 'wbtiming.pl', 'bgtimesport.pl',
   'protiming24.pl', 'sport-time.com.pl', 'time4run.com.pl', 'ecityup.pl',
   'maratonczykpomiarczasu.pl', 'raatiming.pl', 'catchtime.pl', 'czasomierzyk.pl',
-  'kepasport.pl', 'etiming.pl', 'raceresult.com',
+  'kepasport.pl', 'etiming.pl', 'raceresult.com', 'raxero.com',
 ]
 const REG_WORD = /zapis|rejestr|zgłosz|zglos|formularz|registration|register|sign.?up|entry/i
 const REG_BUTTON = /zapisz\s+si|zarejestruj|formularz\s+zg[lł]osz|wy[sś]lij\s+zg[lł]osz/i

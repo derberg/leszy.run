@@ -57,7 +57,7 @@ PLATFORM_HOSTS = (
     "pomiaryczasu.pl", "wbtiming.pl", "bgtimesport.pl", "protiming24.pl",
     "sport-time.com.pl", "time4run.com.pl", "ecityup.pl", "maratonczykpomiarczasu.pl",
     "raatiming.pl", "catchtime.pl", "czasomierzyk.pl", "kepasport.pl", "etiming.pl",
-    "raceresult.com",
+    "raceresult.com", "raxero.com",
 )
 
 # Calendars and portals that list other people's races.
