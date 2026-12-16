@@ -7,6 +7,13 @@
 // whose name or location carried either.
 const PLACEHOLDER = /przyk[lł]adow|lorem ipsum/i
 
+// A date a timing company holds for a race that has no name yet. chronotex.pl
+// listed two on 2026-12-16 ("Nazwa zawodów: REZERWACJA" in Futoma and
+// Jadowniki, no organizer, registration closed), and both reached the admin
+// queue. Only a name that is nothing but the word: a real race may mention a
+// reservation somewhere in its name.
+const RESERVATION = /^\s*rezerwacja(\s+terminu)?\s*$/i
+
 export function looksPlaceholder({ name, location } = {}) {
-  return PLACEHOLDER.test(name || '') || PLACEHOLDER.test(location || '')
+  return PLACEHOLDER.test(name || '') || PLACEHOLDER.test(location || '') || RESERVATION.test(name || '')
 }
