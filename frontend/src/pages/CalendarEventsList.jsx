@@ -786,6 +786,11 @@ export default function CalendarEventsList() {
       return api.patch(req.path, req.body)
     },
     onSuccess: invalidateAll,
+    onError: (e) => {
+      clearTimeout(undoTimer.current)
+      setLastChange({ kind: 'error', name: e.message })
+      undoTimer.current = setTimeout(() => setLastChange(null), UNDO_MS)
+    },
   })
   const undo = () => {
     if (!lastChange) return
@@ -970,16 +975,16 @@ export default function CalendarEventsList() {
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 bg-apex-surface border border-apex-border-bright px-4 py-2 max-w-[calc(100vw-2rem)]">
           <span className="font-mono text-[11px] tracking-wider uppercase text-apex-muted whitespace-nowrap">{CHANGE_LABEL[lastChange.kind]}</span>
           <span className="text-apex-text-bright truncate max-w-[40ch]">{lastChange.name}</span>
-          <button
+          {lastChange.kind !== 'error' && <button
             onClick={undo}
             className="rounded-none border border-apex-yellow text-apex-yellow hover:bg-apex-yellow hover:text-apex-bg px-3 py-1 font-mono text-[11px] tracking-wider uppercase whitespace-nowrap"
           >
             Cofnij
-          </button>
+          </button>}
         </div>
       )}
     </div>
   )
 }
 
-const CHANGE_LABEL = { approve: 'Zatwierdzono', reject: 'Odrzucono', snooze: 'Odłożono', unsnooze: 'Przywrócono' }
+const CHANGE_LABEL = { approve: 'Zatwierdzono', reject: 'Odrzucono', snooze: 'Odłożono', unsnooze: 'Przywrócono', error: 'Nie cofnięto' }
