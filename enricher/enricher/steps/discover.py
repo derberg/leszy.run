@@ -197,6 +197,10 @@ _ROMAN = re.compile(r"^[ivxlc]+$")
 # on 2026-12-16. Whole words of the address only ("contest" is not one).
 _TEST_EVENT = re.compile(r"(?<![a-z0-9])(test|testowe|testowy|demo)(?![a-z0-9])")
 
+# Link words that sit between a conjunction "i" and the race's name and are no
+# edition: "zapisy-i-regulamin-bieg-gorala".
+_GAP_NOT_EDITION = {"regulamin", "zapisy", "karta", "zgloszenia", "oplaty", "informacje"}
+
 
 def _edition(event: dict) -> tuple[Optional[str], Optional[str]]:
     """(edition numeral, the name word after it) for "XIX Jelczańsko-…" or
@@ -222,17 +226,21 @@ def is_other_edition(event: dict, href: str, label: str) -> bool:
         return bool(_ROMAN.match(w)) or (w.isdigit() and len(w) <= 3)
 
     for i, w in enumerate(words[1:], start=1):
-        if not w.startswith(first[:6]):
-            continue
         prev = words[i - 1]
-        if is_numeral(prev) and prev != numeral:
+        if w.startswith(first[:6]) and is_numeral(prev) and prev != numeral:
             return True
-        # One word between the numeral and the name, a word this race's name
-        # does not have: "i-zimowy-bieg-gorala" for 4. Bieg Górala (raxero,
-        # 2026-12-16) is another race of the series.
-        if i >= 2 and prev not in own and not is_numeral(prev):
-            before = words[i - 2]
-            if is_numeral(before) and before != numeral:
+    # One word between the numeral and the name, a word this race's name does
+    # not have: "i-zimowy-bieg-gorala" for 4. Bieg Górala (raxero, 2026-12-16)
+    # is another race of the series. Only inside one path segment or the label:
+    # across segments "/uploads/2026/12/regulamin-winter-run" reads the upload
+    # month as an edition (reviewer, 2026-12-16).
+    chunks = [label or ""] + urlparse(href).path.split("/")
+    for chunk in chunks:
+        cw = [w for w in re.split(r"[^a-z0-9]+", _fold(chunk)) if w]
+        for i in range(2, len(cw)):
+            before, gap = cw[i - 2], cw[i - 1]
+            if (cw[i].startswith(first[:6]) and is_numeral(before) and before != numeral
+                    and gap not in own and not is_numeral(gap) and gap not in _GAP_NOT_EDITION):
                 return True
     return False
 
@@ -263,7 +271,7 @@ def is_registration_link(href: str, label: str, event: dict, page_url: Optional[
         return False
     if is_other_edition(event, href, label):
         return False
-    if _TEST_EVENT.search(_fold(urlparse(href).path)):
+    if _TEST_EVENT.search(_fold(urlparse(href).path)) and not _TEST_EVENT.search(_fold(event.get("name") or "")):
         return False
     if is_form_url(href):
         # A form's address is an opaque id. Its link must be shown as the

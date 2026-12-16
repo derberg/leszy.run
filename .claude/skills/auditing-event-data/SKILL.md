@@ -145,6 +145,9 @@ new.
 | An organizer moved to a new site | zmierzymyczas moved its 2027 editions to the portal.zmierzymyczas.pl SPA; 4 races were missing entirely | portal API listing in `sources/zmierzymyczas.js` |
 | Every race of a cycle on one event | Kąty Wrocławskie's cycle regulamin lists Bieg 1–4 with their towns and distances; race 1 got all four (6.1, 6.5, 4.5, 5 km) and the 135 zł whole-cycle pass as `price_to`. The scraper had no distances; step 7 wrote them | both regulamin prompts (`llm.py`, `run-enrich-from-regulamin.js`, `ai-fillable.js`) |
 | A training session or workshop sold as a race | zapisyonline's weekly free "Poniedziałek biegowy … (trening funkcjonalny)" and "Warsztaty Mikołajkowe", each with a "1 m" placeholder distance that also made them kids' events | `lib/trainingSession.js` in the merge, auto-approve and `sources/zapisyonline.js` |
+| Another race of a series in the link's slug | raxero's `59-i-zimowy-bieg-gorala` (January) became the sign-up of 4. Bieg Górala (June, 2026-12-16): the edition numeral sat one word before the name | `is_other_edition` in `discover.py`, one path segment only (an upload month `/2026/12/regulamin-…` is not an edition) |
+| A platform's test event as the sign-up | zapisyonline's `1144,biegi-gorskie-w-falenicy-test` (a training run) on four Wesołe Biegi Górskie stages | `_TEST_EVENT` in `discover.py` |
+| A regulamin two editions old mined | VII Bieg Malinowy Mikołaj (2027) got the V edition's 2025 regulamin, its 40 zł and its sign-up link; `editionCheck` counted only ±1 year | `editionCheck` in `run-enrich-from-regulamin.js` |
 
 ## Traps
 

@@ -158,3 +158,16 @@ def test_test_event_on_a_platform_is_not_the_signup():
     assert not is_registration_link("https://dostartu.pl/wesole-biegi-gorskie-demo-v999", "", ev)
     # "test" inside a word is not a test event.
     assert is_registration_link("https://zapisyonline.pl/wydarzenie/1200,wesole-biegi-gorskie-contest", "", ev)
+
+
+def test_upload_month_before_a_regulamin_is_not_an_edition():
+    # Reviewer, 2026-12-16: WordPress puts the month right before the file name.
+    ev = {"name": "VI WINTER RUN – GÓRNOLOTNI", "date": "2027-01-17", "location": "Nowy Sącz"}
+    assert is_regulamin_link("https://kepasport.pl/wp-content/uploads/2026/12/regulamin-winter-run-gornolotni-2027.pdf", "Regulamin", ev)
+    gorala = {"name": "4. Bieg Górala Szlakiem Papieskim", "date": "2027-06-26", "location": "Ochotnica"}
+    assert is_registration_link("https://raxero.com/zapisz/zapisy-i-regulamin-bieg-gorala-szlakiem-papieskim", "Zapisy i opłaty", gorala)
+
+
+def test_a_race_named_test_keeps_its_signup():
+    ev = {"name": "Bieg Test Coopera", "date": "2027-05-01", "location": "Kraków"}
+    assert is_registration_link("https://dostartu.pl/bieg-test-coopera-v1234", "", ev)
