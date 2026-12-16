@@ -123,12 +123,20 @@ export function editionCheck(text, isoDate) {
   if (statesDate(text, isoDate)) return 'match'
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
   let dated = false
+  // Dates two years off count only when the document repeats them: the V
+  // edition's regulamin_bieg_Malinowy_Mikołaj_2025.pdf was mined into the VII
+  // edition of 2027 on 2026-12-16, while a single law cited by its date says
+  // nothing about the edition.
+  let twoOff = 0
   for (const d of dateMentions(text)) {
     const sameDay = d.month === month && d.from <= day && day <= d.to
     if (sameDay && (d.year === null || d.year === year)) return 'match'
-    if (d.year !== null && Math.abs(d.year - year) <= 1) dated = true
+    if (d.year === null) continue
+    const off = Math.abs(d.year - year)
+    if (off <= 1) dated = true
+    else if (off === 2) twoOff++
   }
-  return dated ? 'other' : 'unknown'
+  return dated || twoOff >= 2 ? 'other' : 'unknown'
 }
 
 /**
