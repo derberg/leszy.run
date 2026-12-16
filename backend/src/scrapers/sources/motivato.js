@@ -50,6 +50,7 @@ const REGISTRATION_HOSTS = [
   'personalbest.pl',              // zapisy.personalbest.pl/<slug>-v16750
   'domtel-sport.pl',              // zapisy.domtel-sport.pl/<slug>-v15533
   'chronotex.pl',                 // /opis-zawodow/?id_zawodow=1354
+  'raxero.com',                   // /zapisz/58-ultra-ck-maraton/122-ultra-ck-maraton
   'pomiarczasuatelier.pl',        // /zapisy/<slug>
   'foxter-sport.pl',              // → v1.foxter-sport.pl/<slug>
   'time-sport.pl',                // /2026/zapisy/zapisy-<slug>.html

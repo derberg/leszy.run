@@ -425,6 +425,7 @@ _PLATFORM_HOSTS = frozenset({
     "datasport.pl", "online.datasport.pl", "zapisy.info", "sts-timing.pl",
     "timekeeper.pl", "foxter-sport.pl", "zapisyonline.pl", "e-gepard.eu",
     "superczas.pl", "time-sport.pl", "zmierzymyczas.pl", "chronotex.pl",
+    "raxero.com",
 })
 
 

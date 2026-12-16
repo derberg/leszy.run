@@ -38,6 +38,7 @@ const SOURCE_PRIORITY = {
   motivato: 8,
   biegigorskie: 8,
   chronotex: 3,
+  raxero: 3,
   botaniczna5: 3,
   ststiming: 3,
   biegiwlkp: 6,
