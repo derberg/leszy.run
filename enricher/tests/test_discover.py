@@ -171,3 +171,9 @@ def test_upload_month_before_a_regulamin_is_not_an_edition():
 def test_a_race_named_test_keeps_its_signup():
     ev = {"name": "Bieg Test Coopera", "date": "2027-05-01", "location": "Kraków"}
     assert is_registration_link("https://dostartu.pl/bieg-test-coopera-v1234", "", ev)
+
+
+def test_spelled_out_regulamin_is_not_an_edition():
+    # "R-E-G-U-L-A-M-I-N-Dwumaraton": the letters i and n are no edition and word.
+    ev = {"name": "11 Dwumaraton Olęderski", "date": "2027-01-24", "location": "Chyże"}
+    assert is_regulamin_link("https://nkbchyzy.com/wp-content/uploads/2026/06/R-E-G-U-L-A-M-I-N-Dwumaraton-2026-27-1.1.pdf", "Regulamin", ev)

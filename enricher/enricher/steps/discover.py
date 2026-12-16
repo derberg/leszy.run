@@ -240,7 +240,8 @@ def is_other_edition(event: dict, href: str, label: str) -> bool:
         for i in range(2, len(cw)):
             before, gap = cw[i - 2], cw[i - 1]
             if (cw[i].startswith(first[:6]) and is_numeral(before) and before != numeral
-                    and gap not in own and not is_numeral(gap) and gap not in _GAP_NOT_EDITION):
+                    and len(gap) >= 3 and gap not in own and not is_numeral(gap)
+                    and gap not in _GAP_NOT_EDITION):
                 return True
     return False
 
