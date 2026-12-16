@@ -101,3 +101,9 @@ test('a single distance has no tab button; its label is the pane heading', () =>
   assert.equal(row.price_from, 65)
   assert.equal(row.price_to, 65)
 })
+
+test('an amount of a thousand or more keeps its thousands', () => {
+  const html = fixture('raxero-sylwestrowy').replace('65,00 PLN', '1 200,00 PLN')
+  const row = buildRow({ editionId: '124', url: 'u' }, parseDetail(html))
+  assert.equal(row.price_to, 1200)
+})

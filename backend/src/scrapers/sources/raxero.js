@@ -58,9 +58,8 @@ const STYLE_RULES = [
 ]
 
 // Style from the name (adding-a-new-scraper 5b). A distance tab adds a style
-// only when the name carries none, so an umbrella name that already says
-// "Górala" (trail) does not also get NW from its march tab unless the name says
-// so, and the row matches what the listing sites say about the same race.
+// only when the name carries none: a "Bieg Leśny" with a Nordic Walking tab
+// stays {trail}, matching what the listing sites say about the same race.
 export function detectEventTypes(name, distanceLabels = []) {
   const fromText = (text) => STYLE_RULES.filter(([, re]) => re.test(text)).map(([tag]) => tag)
   const tags = fromText((name || '').toLowerCase())
@@ -158,7 +157,8 @@ export function parseDetail(html) {
       if (amountCol < 0) return
       $(table).find('tbody tr').each((___, tr) => {
         const cells = $(tr).find('td')
-        const amount = clean(cells.eq(amountCol).text()).match(/(\d+(?:[.,]\d+)?)\s*PLN/i)
+        // "1 200,00 PLN": the thousands are separated by a space.
+        const amount = clean(cells.eq(amountCol).text()).replace(/(\d)\s+(?=\d{3}\b)/g, '$1').match(/(\d+(?:[.,]\d+)?)\s*PLN/i)
         if (amount) prices.push(parseFloat(amount[1].replace(',', '.')))
         const end = toCol >= 0 ? isoDate(cells.eq(toCol).text()) : null
         if (end) tierEnds.push(end)
