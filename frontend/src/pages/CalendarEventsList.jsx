@@ -4,6 +4,7 @@ import { api } from '../lib/api.js'
 import { ReportsTab, FeedbackTab, useReportsQuery, useFeedbackQuery } from './Moderation.jsx'
 import { isReadyToAccept, isIncomplete } from '@leszyrun/ui/eventCompleteness'
 import { API_URL } from '../lib/apiOrigin.js'
+import { undoRequest, UNDO_MS } from '../lib/reviewUndo.js'
 
 const inputClass = 'w-full bg-apex-surface border border-apex-border text-apex-text-bright font-sans text-sm py-1.5 px-2 outline-none focus:border-apex-yellow-dim'
 
@@ -767,6 +768,37 @@ export default function CalendarEventsList() {
     onSuccess: invalidateAll,
   })
 
+  // „Cofnij”: the last approve / reject / snooze stays undoable for UNDO_MS.
+  const [lastChange, setLastChange] = useState(null)
+  const undoTimer = useRef(null)
+  useEffect(() => () => clearTimeout(undoTimer.current), [])
+  const remember = (change) => {
+    clearTimeout(undoTimer.current)
+    setLastChange(change)
+    undoTimer.current = setTimeout(() => setLastChange(null), UNDO_MS)
+  }
+  const act = (mutation, kind, event) => mutation.mutate(event.id, {
+    onSuccess: () => remember({ id: event.id, name: event.name, kind, prevStatus: event.status }),
+  })
+  const undoMutation = useMutation({
+    mutationFn: (change) => {
+      const req = undoRequest(change)
+      return api.patch(req.path, req.body)
+    },
+    onSuccess: invalidateAll,
+    onError: (e) => {
+      clearTimeout(undoTimer.current)
+      setLastChange({ kind: 'error', name: e.message })
+      undoTimer.current = setTimeout(() => setLastChange(null), UNDO_MS)
+    },
+  })
+  const undo = () => {
+    if (!lastChange) return
+    clearTimeout(undoTimer.current)
+    undoMutation.mutate(lastChange)
+    setLastChange(null)
+  }
+
   const handleDelete = (id) => deleteMutation.mutate(id)
 
   const handleSave = (id, updates) => {
@@ -901,13 +933,13 @@ export default function CalendarEventsList() {
                     key={event.id}
                     event={event}
                     onSave={handleSave}
-                    onDelete={handleDelete}
+                    onDelete={() => act(deleteMutation, 'reject', event)}
                     showReviewActions={filter === 'review' || filter === 'snoozed'}
                     snoozedView={filter === 'snoozed'}
-                    onApprove={(id) => approveMutation.mutate(id)}
-                    onReject={(id) => rejectMutation.mutate(id)}
-                    onSnooze={(id) => snoozeMutation.mutate(id)}
-                    onUnsnooze={(id) => unsnoozeMutation.mutate(id)}
+                    onApprove={() => act(approveMutation, 'approve', event)}
+                    onReject={() => act(rejectMutation, 'reject', event)}
+                    onSnooze={() => act(snoozeMutation, 'snooze', event)}
+                    onUnsnooze={() => act(unsnoozeMutation, 'unsnooze', event)}
                   />
                 ))}
               </tbody>
@@ -938,6 +970,21 @@ export default function CalendarEventsList() {
           )}
         </>
       )}
+
+      {lastChange && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 bg-apex-surface border border-apex-border-bright px-4 py-2 max-w-[calc(100vw-2rem)]">
+          <span className="font-mono text-[11px] tracking-wider uppercase text-apex-muted whitespace-nowrap">{CHANGE_LABEL[lastChange.kind]}</span>
+          <span className="text-apex-text-bright truncate max-w-[40ch]">{lastChange.name}</span>
+          {lastChange.kind !== 'error' && <button
+            onClick={undo}
+            className="rounded-none border border-apex-yellow text-apex-yellow hover:bg-apex-yellow hover:text-apex-bg px-3 py-1 font-mono text-[11px] tracking-wider uppercase whitespace-nowrap"
+          >
+            Cofnij
+          </button>}
+        </div>
+      )}
     </div>
   )
 }
+
+const CHANGE_LABEL = { approve: 'Zatwierdzono', reject: 'Odrzucono', snooze: 'Odłożono', unsnooze: 'Przywrócono', error: 'Nie cofnięto' }

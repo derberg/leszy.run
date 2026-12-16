@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabaseClient.js'
 import { groupDuplicates } from '../lib/duplicateGroups.js'
 import { logAdminAction } from '../lib/adminAudit.js'
 import { withCopyMarkerCleared } from '../lib/previousEditionDistances.js'
+import { revertTransition } from '../lib/calendarRevert.js'
 
 function capitalizeVoivodeship(s) {
   if (!s) return s
@@ -161,6 +162,25 @@ export async function calendarEventsRoutes(fastify) {
 
     if (error) return reply.status(400).send({ error: error.message })
     return { data }
+  })
+
+  // „Cofnij”: undo the last approval or rejection (lib/calendarRevert.js).
+  // Applied only while the row still holds `from`; 409 when it moved on.
+  fastify.patch('/calendar-events/:id/revert', async (request, reply) => {
+    const { id } = request.params
+    const step = revertTransition(request.body)
+    if (!step) return reply.status(400).send({ error: 'Nie można cofnąć tej zmiany.' })
+    await logAdminAction({ action: 'revert_calendar_event', targetTable: 'calendar_events', targetId: id, payload: step, req: request.raw })
+    const { data, error } = await supabase
+      .from('calendar_events')
+      .update({ status: step.to, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('status', step.from)
+      .select()
+
+    if (error) return reply.status(400).send({ error: error.message })
+    if (!data?.length) return reply.status(409).send({ error: 'Wydarzenie zmieniło się w międzyczasie.' })
+    return { data: data[0] }
   })
 
   fastify.patch('/calendar-events/:id/reject', async (request, reply) => {
