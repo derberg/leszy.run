@@ -75,6 +75,17 @@ test('editionCheck: last year\'s edition on the same day is another edition', ()
   assert.equal(editionCheck('Bieg odbędzie się 3 lipca 2026 r.', '2027-07-03'), 'other')
 })
 
+test('editionCheck: a regulamin two editions old is another edition', () => {
+  // VII Bieg Malinowy Mikołaj 2027-12-04 (zmierzymyczas 2699) got the V edition's
+  // regulamin_bieg_Malinowy_Mikołaj_2025.pdf, and step 8.1 mined its 40 zł,
+  // its distance and its sign-up link on 2026-12-16.
+  const text = '6.12.2025 godz. 11:00. Biuro zawodów w dniu 6 grudnia 2025 roku. '
+    + 'Opłata wynosi: wpłacona do dnia 3.12.2025 – 40 zł.'
+  assert.equal(editionCheck(text, '2027-12-04'), 'other')
+  // One law cited by a date two years back is not an edition.
+  assert.equal(editionCheck('zgodnie z ustawą z dnia 10.05.2025 r.', '2027-12-04'), 'unknown')
+})
+
 test('editionCheck: a document stating no dates is unknown, never rejected', () => {
   assert.equal(editionCheck('Regulamin biegu. Dystans 10 km. Opłata 50 zł.', '2027-07-03'), 'unknown')
   assert.equal(editionCheck('', '2027-07-03'), 'unknown')

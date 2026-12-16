@@ -132,3 +132,29 @@ def test_search_engine_link_is_never_a_candidate():
     assert not is_registration_link("https://duckduckgo.com/?q=strzelinski+rogaining+zapisy", "Zapisy", ev)
     # A Google Form is still a form.
     assert is_registration_link("https://docs.google.com/forms/d/e/abc/viewform", "Zapisy", ev)
+
+
+def test_edition_numeral_with_a_word_between_is_another_edition():
+    # 4. Bieg Górala Szlakiem Papieskim (pomiaryczasu, 2027-06-26): raxero's page
+    # about "I Zimowy Bieg Górala" (January) names the race, the town and 2027,
+    # and its sign-up link was taken as this race's on 2026-12-16.
+    ev = {"name": "4. Bieg Górala Szlakiem Papieskim oraz marsz Nordic Walking", "date": "2027-06-26", "location": "Ochotnica"}
+    raxero = ("https://www.raxero.com/zapisz/59-i-zimowy-bieg-gorala-szlakiem-papieskim-oraz-marsz-nordic-walking/"
+              "123-i-zimowy-bieg-gorala-szlakiem-papieskim-oraz-marsz-nordic-walking")
+    assert not is_registration_link(raxero, "Zapisz się", ev)
+    assert is_registration_link("https://www.raxero.com/zapisz/60-4-bieg-gorala-szlakiem-papieskim/124-4-bieg-gorala", "Zapisz się", ev)
+    # A word of the race's own name between the numeral and the first word is
+    # this edition: "xix-jelczansko-olawski-zimowy" stays.
+    jelcz = {"name": "XIX Jelczańsko-Oławski Zimowy Maraton Na Raty", "date": "2027-01-31", "location": "Jelcz-Laskowice"}
+    assert is_registration_link("http://www.zmierzymyczas.pl/2500/xix-jelczansko-olawski-zimowy-maraton-na-raty.html", "", jelcz)
+
+
+def test_test_event_on_a_platform_is_not_the_signup():
+    # Wesołe Biegi Górskie (maratonypolskie, 2027): a club calendar linked
+    # zapisyonline's "Biegi górskie w Falenicy - test", a training run on
+    # 21.11.2026, which became the sign-up of four stages on 2026-12-16.
+    ev = {"name": "Wesołe Biegi Górskie - etap 3", "date": "2027-02-06", "location": "Warszawa"}
+    assert not is_registration_link("https://zapisyonline.pl/wydarzenie/1144,biegi-gorskie-w-falenicy-test", "", ev)
+    assert not is_registration_link("https://dostartu.pl/wesole-biegi-gorskie-demo-v999", "", ev)
+    # "test" inside a word is not a test event.
+    assert is_registration_link("https://zapisyonline.pl/wydarzenie/1200,wesole-biegi-gorskie-contest", "", ev)

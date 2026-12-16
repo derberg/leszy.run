@@ -192,6 +192,11 @@ def _names_event_any(event: dict, href: str, label: str) -> bool:
 
 _ROMAN = re.compile(r"^[ivxlc]+$")
 
+# A platform's test or demo event: zapisyonline's "Biegi górskie w Falenicy -
+# test" (a training run) became the sign-up of four Wesołe Biegi Górskie stages
+# on 2026-12-16. Whole words of the address only ("contest" is not one).
+_TEST_EVENT = re.compile(r"(?<![a-z0-9])(test|testowe|testowy|demo)(?![a-z0-9])")
+
 
 def _edition(event: dict) -> tuple[Optional[str], Optional[str]]:
     """(edition numeral, the name word after it) for "XIX Jelczańsko-…" or
@@ -211,11 +216,24 @@ def is_other_edition(event: dict, href: str, label: str) -> bool:
     if not numeral:
         return False
     words = [w for w in re.split(r"[^a-z0-9]+", _fold(f"{label} {urlparse(href).path}")) if w]
+    own = set(re.split(r"[^a-z0-9]+", _fold(event.get("name") or "")))
+
+    def is_numeral(w: str) -> bool:
+        return bool(_ROMAN.match(w)) or (w.isdigit() and len(w) <= 3)
+
     for i, w in enumerate(words[1:], start=1):
+        if not w.startswith(first[:6]):
+            continue
         prev = words[i - 1]
-        edition = _ROMAN.match(prev) or (prev.isdigit() and len(prev) <= 3)
-        if w.startswith(first[:6]) and edition and prev != numeral:
+        if is_numeral(prev) and prev != numeral:
             return True
+        # One word between the numeral and the name, a word this race's name
+        # does not have: "i-zimowy-bieg-gorala" for 4. Bieg Górala (raxero,
+        # 2026-12-16) is another race of the series.
+        if i >= 2 and prev not in own and not is_numeral(prev):
+            before = words[i - 2]
+            if is_numeral(before) and before != numeral:
+                return True
     return False
 
 
@@ -244,6 +262,8 @@ def is_registration_link(href: str, label: str, event: dict, page_url: Optional[
     if _is_search(href) or _DOC_EXT.search(href) or _SITE_WIDE.search(_fold(f"{href} {label}")):
         return False
     if is_other_edition(event, href, label):
+        return False
+    if _TEST_EVENT.search(_fold(urlparse(href).path)):
         return False
     if is_form_url(href):
         # A form's address is an opaque id. Its link must be shown as the
