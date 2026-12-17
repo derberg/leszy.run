@@ -65,3 +65,28 @@ const NON_RUNNING = new RegExp(
 export function looksNonRunningSport(...texts) {
   return texts.some(t => typeof t === 'string' && NON_RUNNING.test(t))
 }
+
+// A ski race whose name says nothing about skis. XIV Bieg Podhalański im. Jana
+// Pawła II (ultimasport, Nowy Targ, 2027-01-16) reached the calendar as a run:
+// only its regulamin says "biegi narciarskie", "styl klasyczny (CT)" and NRS
+// PZN. One ski word is not enough, because a run regulamin can mention a ski
+// station or a ski club as its venue or organizer, so a regulamin counts as a
+// ski race only when it names at least two of: the discipline, a ski
+// technique, the ski federation's rules, and skis themselves.
+const SKI_SIGNALS = [
+  [/narciarstw\w*\s+biegow|bieg(?:i|u|ach|ów|iem)?\s+narciarsk|dyscyplin\w*\s+(?:biegi\s+)?narciarsk/iu],
+  [/styl(?:em|u)?\s+(?:klasyczn|dowoln|łyżwow)|technik\w*\s+(?:klasyczn|dowoln|łyżwow)/iu, /\(CT\)/u],
+  [/narciarsk\w*\s+regulamin\w*\s+sportow/iu, /\b(?:NRS|PZN|FIS)\b/u],
+  [/(?<![a-ząćęłńóśźż])nart(?:y|ach|ami|om)?(?![a-ząćęłńóśźż])/iu],
+]
+
+/** True when a regulamin's text describes a cross-country ski race. */
+export function looksLikeSkiRegulamin(text) {
+  if (typeof text !== 'string' || !text) return false
+  // Join a word pdftotext split at a line end ("narciar-\nstwo").
+  const t = text.replace(/-\s*\n\s*/g, '')
+  const hits = SKI_SIGNALS.map(res => res.some(re => re.test(t)))
+  // One of the two must be the discipline or skis: a nordic walking regulamin
+  // says "technika klasyczna", and PZN is also the blind runners' association.
+  return hits.filter(Boolean).length >= 2 && (hits[0] || hits[3])
+}
