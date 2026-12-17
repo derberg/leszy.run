@@ -111,9 +111,16 @@ const KIDS_REACH = 100
 const KIDS_EVENT_NAME = /dzieci|dzieck|kids?(?![a-z])|m[lł]odzie[zż]|maluch|przedszkol/i
 const KIDS_METRES = /(?<![\d.,])(\d{2,4})\s*(?:m|metr\w*)(?![a-ząćęłńóśźż])(?!\s*(?:przewy|podbieg|wznies|n\.?\s*p\.?\s*m))/i
 
+// An adult race named or described next to the kids races ("Półmaraton Ziemi X
+// i biegi dla dzieci", "Bieg główny na dystansie 10 kilometrów") is no
+// kids-only event: its kids metres would stand in for the main race. Such a row
+// stays empty and is read again.
+const ADULT_RACE = /\d\s*km(?![a-ząćęłńóśźż])|kilometr|p[oó][lł]?maraton|maraton|\bultra|bieg\w*\s+g[lł][oó]wn/i
+
 export function kidsDistancesFromDescription(text, name) {
   if (!KIDS_EVENT_NAME.test(name || '')) return []
   const prose = String(text || '').replace(/\s+/g, ' ')
+  if (ADULT_RACE.test(name || '') || ADULT_RACE.test(prose)) return []
   const metres = new Set()
   const race = /\b(bieg\w*|marsz\w*|dystans\w*)/gi
   let anchor
@@ -125,7 +132,8 @@ export function kidsDistancesFromDescription(text, name) {
     const m = window.match(KIDS_METRES)
     if (!m) continue
     const v = parseInt(m[1], 10)
-    if (v >= 30 && v < 5000) metres.add(v)
+    // Below 2000: a kids race is shorter, and "rocznik 2017 M" is a year.
+    if (v >= 30 && v < 2000) metres.add(v)
   }
   return [...metres].sort((a, b) => a - b).map(v => (v >= 1000 ? `${Number((v / 1000).toFixed(3))} km` : `${v} m`))
 }

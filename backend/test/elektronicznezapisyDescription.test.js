@@ -243,4 +243,8 @@ test('a kids-only event takes its races in metres (16424, 16429, 2026-12-17)', a
   // An adult event keeps kids metres out of its list, and a climb is never a race.
   assert.deepEqual(kidsDistancesFromDescription(gdynia, 'ONE TERMINAL RUN HUTCHISON PORTS GDYNIA 2027'), [])
   assert.deepEqual(kidsDistancesFromDescription('Bieg na Równicę, 300 m przewyższenia', 'Biegi dla dzieci'), [])
+  // An adult race beside the kids races keeps the row empty (review of #611).
+  assert.deepEqual(kidsDistancesFromDescription('Bieg główny na dystansie 10 kilometrów. Biegi dzieci 200 m i 400 m.', 'XV Bieg Niepodległości i biegi dla dzieci'), [])
+  assert.deepEqual(kidsDistancesFromDescription('Biegi dzieci: 300 m', 'Półmaraton Ziemi X i biegi dzieci'), [])
+  assert.deepEqual(kidsDistancesFromDescription('Bieg młodzieży rocznik 2017 M/K', 'Biegi młodzieży'), [])
 })
