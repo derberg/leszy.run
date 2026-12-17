@@ -18,6 +18,8 @@
 // between their links on every run. A cleared value is written too: it is the
 // verdict that the old link is not the regulamin.
 
+import { isOwnRecord } from './publishOwnRecord.js'
+
 /**
  * @param {{ source?: string, source_id?: string, regulamin_url?: string|null, locked_fields?: string[], community_locked_fields?: string[] }} ce
  * @param {{ source?: string, source_id?: string, regulamin_url?: string|null }} sa
@@ -27,12 +29,18 @@ export function regulaminUrlUpdate(ce, sa) {
   const cur = ce.regulamin_url || null
   const next = (typeof sa.regulamin_url === 'string' && sa.regulamin_url.trim()) ? sa.regulamin_url : null
   if (cur === next) return { upd: {}, skipped: [] }
+  // A value that is not an http(s) address is not a link (XLI Bieg o Srebrne
+  // Czółenko, 2026-12-17: scraper_all held it without its scheme). It neither
+  // fills nor replaces nor clears.
+  if (next && !/^https?:\/\//i.test(next.trim())) {
+    return { upd: {}, skipped: [{ field: 'regulamin_url', reason: 'invalid_url', ce_value: cur, sa_value: next }] }
+  }
   const locked = [ce.locked_fields, ce.community_locked_fields]
     .some((list) => Array.isArray(list) && list.includes('regulamin_url'))
   if (locked) {
     return { upd: {}, skipped: next ? [{ field: 'regulamin_url', reason: 'locked', ce_value: cur, sa_value: next }] : [] }
   }
-  const ownRecord = ce.source === sa.source && String(ce.source_id) === String(sa.source_id)
+  const ownRecord = isOwnRecord(ce, sa)
   if (!cur) return next ? { upd: { regulamin_url: next }, skipped: [] } : { upd: {}, skipped: [] }
   if (!ownRecord) {
     return { upd: {}, skipped: next ? [{ field: 'regulamin_url', reason: 'already_populated', ce_value: cur, sa_value: next }] : [] }
