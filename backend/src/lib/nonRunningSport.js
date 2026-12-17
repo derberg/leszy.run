@@ -42,11 +42,12 @@ const NON_RUNNING = new RegExp(
     'skiroll',
     'nartoroll',
     'nartorolk',
-    // Roller skating: rolki (rolkowy, rolkarski, na rolkach, na rolki), wrotki.
-    // A run never carries these words; "Rollercoaster" is a trail race and
-    // "roller" alone is not matched.
-    'rolk(?:ow|ar|ach|ami|i' + END + ')',
-    'wrotk',
+    // Roller skating: rolkowy, rolkarski, na rolkach, wrotki. Not a bare
+    // "rolki" (the surname Rolka: "Memoriał Jana Rolki") nor Lublin's Wrotków
+    // district. "Rollercoaster" is a trail race and "roller" alone is not matched.
+    'rolk(?:ow|ar|ach|ami)',
+    'na rolki' + END,
+    'wrotk(?:i|ach|ami|arsk|owy|owe)' + END,
     'roller[- ]?skat',
     'narciar',
     'snowboard',

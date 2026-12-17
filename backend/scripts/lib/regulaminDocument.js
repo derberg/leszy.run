@@ -100,11 +100,11 @@ export function detectKind(buffer, contentType, url) {
   // looksLikeRegulamin() takes for a scan ('unknown') and lets through. That is
   // how dostartu's statute_files/17751_pl.pdf, the JavaScript shell of a file
   // that does not exist, stayed as Zima Małych Mistrzów's regulamin (2026-12-17).
-  const head = buffer.slice(0, 200).toString('utf-8').trim().toLowerCase()
-  if (head.startsWith('<!doctype') || head.startsWith('<html')) return 'html'
+  const head = buffer.slice(0, 1024).toString('utf-8').trim().toLowerCase()
+  if (head.startsWith('<') && /<!doctype html|<html[\s>]|<head[\s>]|<body[\s>]/.test(head)) return 'html'
   if (contentType.includes('pdf') || /\.pdf(\?|$)/i.test(url)) return 'pdf'
   if (contentType.includes('wordprocessingml') || /\.docx(\?|$)/i.test(url)) return 'docx'
-  if (contentType.includes('html')) return 'html'
+  if (contentType.includes('html') || head.startsWith('<!doctype') || head.startsWith('<html')) return 'html'
   return 'unknown'
 }
 

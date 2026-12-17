@@ -44,6 +44,7 @@ const htmlResponse = (body) => new Response(body, { status: 200, headers: { 'con
 
 test('an HTML body is a page even at a .pdf address', () => {
   assert.equal(detectKind(Buffer.from(SPA_SHELL), 'text/html', 'https://dostartu.pl/statute_files/17751_pl.pdf'), 'html')
+  assert.equal(detectKind(Buffer.from('<!-- served by nginx --><html><body>404</body></html>'), '', 'https://x.pl/r.pdf'), 'html')
   assert.equal(detectKind(Buffer.from('%PDF-1.7 ...'), 'text/html', 'https://x.pl/r.pdf'), 'pdf')
   // A PDF served with no content type and no magic in the first bytes still goes by its name
   assert.equal(detectKind(Buffer.from('\n\n%PDF-1.4'), '', 'https://x.pl/r.pdf'), 'pdf')

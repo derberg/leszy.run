@@ -89,6 +89,7 @@ test('drops roller skating', () => {
     'V OGÓLNOPOLSKI BIEG ARIAŃSKI NA NARTOROLKACH WOJCIECHÓW 2026',
     'Zawody na rolki dla dzieci',
     'Roller skating marathon',
+    'Zawody na wrotkach',
   ]) assert.equal(looksNonRunningSport(name), true, name)
 })
 
@@ -96,5 +97,8 @@ test('runs that only sound like rollers are kept', () => {
   for (const name of [
     'X Rollercoaster',
     'Bieg Rolnika',
+    'Lublin Wrotków Run',
+    'Bieg po Wrotkowie',
+    'Memoriał Jana Rolki',
   ]) assert.equal(looksNonRunningSport(name), false, name)
 })

@@ -24,7 +24,7 @@ const RESERVATION = /^\s*rezerwacja(\s+terminu)?\s*$/i
 // real event and is kept.
 const L = 'a-ząćęłńóśźż'
 const TEST_EVENT = new RegExp(
-  `(?<![${L}])testow|^\\s*test(?![${L}])(?!.*coopera)|[-–—]\\s*test\\s*$`,
+  `(?<![${L}])testow|^\\s*test(?![${L}])(?!.*cooper)|[-–—]\\s*test\\s*$`,
   'iu',
 )
 

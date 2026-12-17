@@ -44,6 +44,7 @@ test('keeps the Cooper test and other races with test in a word', () => {
     'Test Coopera',
     'XIX Jastrzębski Test Coopera',
     'Test Coopera dla wszystkich',
+    'Test Cooper 2027',
     'Uniwersytecki Test Coopera - edycja wios...',
     'Bieg Protestancki',
     'Testament Run',
