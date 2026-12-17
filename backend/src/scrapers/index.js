@@ -652,6 +652,7 @@ const sources = [
     name: 'pomiaryczasu',
     scrape: scrapePomiaryczasu,
     table: 'scraper_pomiaryczasu',
+    knownColumns: 'source_id, registration_url, website',
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,

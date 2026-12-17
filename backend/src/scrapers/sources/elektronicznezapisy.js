@@ -100,6 +100,36 @@ function metresFigure(window) {
   return { index: first.index, label: `${m} m` }
 }
 
+// A kids-only event (its name says so) lists its races in metres, and nothing
+// else: POSTAW NA SPORT! - biegi dla dzieci i młodzieży 2027 (16424: 100, 250,
+// 400, 800 m) and ONE TERMINAL RUN HUTCHISON PORTS GDYNIA 2027 - KIDS (16429:
+// 100, 200, 400, 600 m) published with no distance, because the rule above keeps
+// kids metres out of an adult event's list. For a kids event they ARE the list.
+// The figure is the first metres figure after a race word ("Bieg dziewcząt
+// 9 lat (400 m)", "Bieg TURBO JEŻYKÓW … - 250 m"), never a climb.
+const KIDS_REACH = 100
+const KIDS_EVENT_NAME = /dzieci|dzieck|kids?(?![a-z])|m[lł]odzie[zż]|maluch|przedszkol/i
+const KIDS_METRES = /(?<![\d.,])(\d{2,4})\s*(?:m|metr\w*)(?![a-ząćęłńóśźż])(?!\s*(?:przewy|podbieg|wznies|n\.?\s*p\.?\s*m))/i
+
+export function kidsDistancesFromDescription(text, name) {
+  if (!KIDS_EVENT_NAME.test(name || '')) return []
+  const prose = String(text || '').replace(/\s+/g, ' ')
+  const metres = new Set()
+  const race = /\b(bieg\w*|marsz\w*|dystans\w*)/gi
+  let anchor
+  while ((anchor = race.exec(prose)) !== null) {
+    // A kids programme line names the age group and birth years before the
+    // figure ("Bieg SZYBKICH SOKOŁÓW dziewczęta – 12-13 lat (roczniki 2014-2015)
+    // - 800 m"), so it reaches further; the first figure is still its own.
+    const window = prose.slice(anchor.index + anchor[0].length, anchor.index + anchor[0].length + KIDS_REACH)
+    const m = window.match(KIDS_METRES)
+    if (!m) continue
+    const v = parseInt(m[1], 10)
+    if (v >= 30 && v < 5000) metres.add(v)
+  }
+  return [...metres].sort((a, b) => a - b).map(v => (v >= 1000 ? `${Number((v / 1000).toFixed(3))} km` : `${v} m`))
+}
+
 export function distancesFromDescription(text) {
   const prose = String(text || '').replace(/\s+/g, ' ')
   const distances = []
@@ -226,6 +256,10 @@ export async function fetchDetailPage(eventId) {
     const seen = new Set()
     const prices = []
     let isKids = false
+    // Metres in a category name ("50m - rocznik 2018 i młodsi"), used only for a
+    // kids-only event (kidsDistancesFromDescription): 16322 Promar – Run 5 Bieg
+    // Zawierciański - biegi dla dzieci lists 50, 100 and 200 m only there.
+    const cennikMetres = []
     $('li.list-group-item-info').each((_, header) => {
       const headerText = $(header).text().trim()
       if (headerText !== 'Cennik' && headerText !== 'Opłaty startowe') return
@@ -256,6 +290,9 @@ export async function fetchDetailPage(eventId) {
           if (!seen.has(label)) { distances.push(label); seen.add(label) }
         }
 
+        const metresMatch = name.match(KIDS_METRES)
+        if (metresMatch && metresMatch.index <= 3) cennikMetres.push(`${metresMatch[1]} m`)
+
         // Kids detection from category name
         if (/dzieci|junior|maluch|młodzież|mlodzież/i.test(name)) isKids = true
 
@@ -277,6 +314,10 @@ export async function fetchDetailPage(eventId) {
       const fromProse = distancesFromDescription(contentDiv.text())
       distances.push(...fromProse.distances)
       if (fromProse.isKids) isKids = true
+    }
+    if (distances.length === 0) {
+      const text = [contentDiv.length ? contentDiv.text() : '', ...cennikMetres.map(m => `bieg ${m}`)].join(' ')
+      distances.push(...kidsDistancesFromDescription(text, name))
     }
 
     // Regulamin — event-specific PDFs (not portal regulamin)
