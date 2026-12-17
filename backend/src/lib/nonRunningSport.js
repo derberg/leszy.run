@@ -74,7 +74,7 @@ export function looksNonRunningSport(...texts) {
 // ski race only when it names at least two of: the discipline, a ski
 // technique, the ski federation's rules, and skis themselves.
 const SKI_SIGNALS = [
-  [/narciarstw\w*\s+biegow|bieg(?:i|ach|ów)\s+narciarsk|dyscyplin\w*\s+(?:biegi\s+)?narciarsk/iu],
+  [/narciarstw\w*\s+biegow|bieg(?:i|u|ach|ów|iem)?\s+narciarsk|dyscyplin\w*\s+(?:biegi\s+)?narciarsk/iu],
   [/styl(?:em|u)?\s+(?:klasyczn|dowoln|łyżwow)|technik\w*\s+(?:klasyczn|dowoln|łyżwow)/iu, /\(CT\)/u],
   [/narciarsk\w*\s+regulamin\w*\s+sportow/iu, /\b(?:NRS|PZN|FIS)\b/u],
   [/(?<![a-ząćęłńóśźż])nart(?:y|ach|ami|om)?(?![a-ząćęłńóśźż])/iu],
@@ -83,5 +83,10 @@ const SKI_SIGNALS = [
 /** True when a regulamin's text describes a cross-country ski race. */
 export function looksLikeSkiRegulamin(text) {
   if (typeof text !== 'string' || !text) return false
-  return SKI_SIGNALS.filter(res => res.some(re => re.test(text))).length >= 2
+  // Join a word pdftotext split at a line end ("narciar-\nstwo").
+  const t = text.replace(/-\s*\n\s*/g, '')
+  const hits = SKI_SIGNALS.map(res => res.some(re => re.test(t)))
+  // One of the two must be the discipline or skis: a nordic walking regulamin
+  // says "technika klasyczna", and PZN is also the blind runners' association.
+  return hits.filter(Boolean).length >= 2 && (hits[0] || hits[3])
 }

@@ -111,5 +111,10 @@ test('a ski regulamin is recognised by two of its signals, not by one ski word',
   // A run held at a ski station, or organised with a ski club, stays a run.
   assert.equal(looksLikeSkiRegulamin('Start i meta przy stacji narciarskiej. Współorganizator: Klub Narciarski Beskidy. Bieg na 10 km.'), false)
   assert.equal(looksLikeSkiRegulamin('Zawody rozgrywane zgodnie z przepisami PZLA, kategorie K/M (F).'), false)
+  // Nordic walking: "technika klasyczna" plus a PZN category is no ski race.
+  assert.equal(looksLikeSkiRegulamin('Nordic Walking: obowiązuje technika klasyczna. Kategoria niewidomych (PZN).'), false)
+  // Singular, and a word split at a line end.
+  assert.equal(looksLikeSkiRegulamin('XX Bieg Narciarski stylem dowolnym'), true)
+  assert.equal(looksLikeSkiRegulamin('Popularyzacja narciar-\nstwa biegowego. Trasa dla nart.'), true)
   assert.equal(looksLikeSkiRegulamin(null), false)
 })

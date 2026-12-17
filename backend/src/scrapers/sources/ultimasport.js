@@ -247,7 +247,7 @@ async function regulaminText(url) {
     const file = join(dir, 'r.pdf')
     await writeFile(file, Buffer.from(await res.arrayBuffer()))
     return await new Promise((resolve) => {
-      execFile('pdftotext', [file, '-'], { maxBuffer: 20 * 1024 * 1024 }, (err, out) => resolve(err ? null : out))
+      execFile('pdftotext', [file, '-'], { maxBuffer: 20 * 1024 * 1024, timeout: 30000 }, (err, out) => resolve(err ? null : out))
     })
   } catch {
     return null
