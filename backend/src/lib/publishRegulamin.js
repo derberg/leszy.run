@@ -10,7 +10,8 @@
 // Dycha) and last year's regulamin on others (ZAMIEĆ 2027, Krakowski Bieg
 // Walentynkowy). No row disagreed the other way.
 //
-// An admin's edit locks the field (calendar_events.locked_fields), so an
+// An admin's edit and an accepted user report lock the field
+// (calendar_events.locked_fields; community_locked_fields counts too), so an
 // unlocked value was written by the pipeline and the pipeline may correct it.
 // Only the record the row was published from (its own source and source_id)
 // decides: a row that several scraper_all records match would otherwise flip
@@ -18,7 +19,7 @@
 // verdict that the old link is not the regulamin.
 
 /**
- * @param {{ source?: string, source_id?: string, regulamin_url?: string|null, locked_fields?: string[] }} ce
+ * @param {{ source?: string, source_id?: string, regulamin_url?: string|null, locked_fields?: string[], community_locked_fields?: string[] }} ce
  * @param {{ source?: string, source_id?: string, regulamin_url?: string|null }} sa
  * @returns {{ upd: object, skipped: object[] }}
  */
@@ -26,7 +27,8 @@ export function regulaminUrlUpdate(ce, sa) {
   const cur = ce.regulamin_url || null
   const next = (typeof sa.regulamin_url === 'string' && sa.regulamin_url.trim()) ? sa.regulamin_url : null
   if (cur === next) return { upd: {}, skipped: [] }
-  const locked = Array.isArray(ce.locked_fields) && ce.locked_fields.includes('regulamin_url')
+  const locked = [ce.locked_fields, ce.community_locked_fields]
+    .some((list) => Array.isArray(list) && list.includes('regulamin_url'))
   if (locked) {
     return { upd: {}, skipped: next ? [{ field: 'regulamin_url', reason: 'locked', ce_value: cur, sa_value: next }] : [] }
   }

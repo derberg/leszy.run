@@ -26,6 +26,7 @@ test('a locked value stays', () => {
   assert.deepEqual(r.upd, {})
   assert.equal(r.skipped[0].reason, 'locked')
   assert.deepEqual(regulaminUrlUpdate(ce({ locked_fields: ['regulamin_url'] }), sa({ regulamin_url: null })).upd, {})
+  assert.deepEqual(regulaminUrlUpdate(ce({ community_locked_fields: ['regulamin_url'] }), sa()).upd, {})
 })
 
 test('another record matched to the row neither replaces nor clears its link', () => {
