@@ -52,6 +52,7 @@ import { looksNonPolish } from '../lib/polishLocation.js'
 import { sameAtest } from '../lib/atestMatch.js'
 import { looksVirtual } from '../lib/virtualEvent.js'
 import { looksPlaceholder } from '../lib/placeholderEvent.js'
+import { regulaminUrlUpdate } from '../lib/publishRegulamin.js'
 import { eventUrl, registrationAndWebsite } from '../lib/notEventUrl.js'
 import { fullNameForCut } from '../lib/cutName.js'
 import { looksMultisport } from '../lib/multisportEvent.js'
@@ -1843,7 +1844,8 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
   // the set of fields to update. Conservative rules to protect admin curation:
   //
   //   - Scalars (location, voivodeship, lat, lng, prices, deadline)
-  //     and URLs (registration_url, regulamin_url, website):
+  //     and URLs (registration_url, website; regulamin_url follows its
+  //     record, see lib/publishRegulamin.js):
   //       FILL IF EMPTY only — never overwrite existing values. If admin
   //       wants a fresh scraper value to win, they remove the CE value or
   //       lock-then-edit. Avoids regressing facebook→lumisport-or-back kind
@@ -1918,7 +1920,12 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
     fillIfEmpty('lat', raw.lat ?? null)
     fillIfEmpty('lng', raw.lng ?? null)
     fillIfEmpty('registration_url', raw.registration_url || null)
-    fillIfEmpty('regulamin_url', raw.regulamin_url || null)
+    // regulamin_url follows the row's own record, cleared included (lib/publishRegulamin.js).
+    {
+      const step = regulaminUrlUpdate(ce, raw)
+      Object.assign(upd, step.upd)
+      skipped.push(...step.skipped)
+    }
     fillIfEmpty('website', raw.website || null)
     fillIfEmpty('registration_deadline', rowDeadline(raw))
     alwaysOverwrite('price_from', raw.price_from ?? null)

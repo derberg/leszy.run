@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabaseClient.js'
 import { logAdminAction } from '../lib/adminAudit.js'
 import { withCopyMarkerCleared } from '../lib/previousEditionDistances.js'
+import { lockedFieldsAfterReport } from '../lib/reportLock.js'
 
 export async function calendarEventReportsRoutes(fastify) {
   fastify.get('/calendar-event-reports', async (request, reply) => {
@@ -44,6 +45,16 @@ export async function calendarEventReportsRoutes(fastify) {
     } else {
       eventUpdate[report.field] = value
     }
+
+    // The correction is a person's, so it locks the field (lib/reportLock.js).
+    const { data: ce, error: ceErr } = await supabase
+      .from('calendar_events')
+      .select('locked_fields')
+      .eq('id', report.calendar_event_id)
+      .single()
+    if (ceErr || !ce) return reply.status(404).send({ error: 'Event not found' })
+    const locked = lockedFieldsAfterReport(ce.locked_fields, report.field)
+    if (locked) eventUpdate.locked_fields = locked
 
     const { error: updateErr } = await supabase
       .from('calendar_events')
