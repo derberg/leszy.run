@@ -76,3 +76,25 @@ test('runs that only mention water or a swimming pool are kept', () => {
     'Mokra Piątka',
   ]) assert.equal(looksNonRunningSport(name), false, name)
 })
+
+test('drops roller skating', () => {
+  // VIII Mazurski Maraton Rolkowy (timesport) was active on the public calendar
+  // on 2026-12-17, as were the Rybno roller half and a roller-ski race.
+  for (const name of [
+    'VIII Mazurski Maraton Rolkowy',
+    'VIII Półmaraton Rolkarski o Puchar Wójta Gminy Rybno 2026',
+    'Cracovia Maraton na rolkach',
+    'V Zawody w jeździe szybkiej na rolkach - O Puchar Skarbnika - 21 km',
+    'ROLKOWY PARK- SŁUPSK 2026 WIECZORNY PRZEJAZD PRZEZ PKiW',
+    'V OGÓLNOPOLSKI BIEG ARIAŃSKI NA NARTOROLKACH WOJCIECHÓW 2026',
+    'Zawody na rolki dla dzieci',
+    'Roller skating marathon',
+  ]) assert.equal(looksNonRunningSport(name), true, name)
+})
+
+test('runs that only sound like rollers are kept', () => {
+  for (const name of [
+    'X Rollercoaster',
+    'Bieg Rolnika',
+  ]) assert.equal(looksNonRunningSport(name), false, name)
+})

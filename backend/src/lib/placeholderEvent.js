@@ -14,6 +14,21 @@ const PLACEHOLDER = /przyk[lł]adow|lorem ipsum/i
 // reservation somewhere in its name.
 const RESERVATION = /^\s*rezerwacja(\s+terminu)?\s*$/i
 
+// A registration platform's test event. dostartu listed "Sylwestrowy bieg
+// testowy" (3621) and "Zawody testowe dla MKTeam" (17752), both active on the
+// public calendar on 2026-12-17; datasport ("Test PKO", "Test importu 2025",
+// "Test Voucherów 2025"), egepard ("Test_2026") and zapisyonline ("Biegi górskie
+// w Falenicy - test") had been rejected by hand before. Three shapes: the
+// adjective testow- anywhere, a name that starts with the word Test, and one
+// that ends in "- test". The Cooper test ("Test Coopera", a 12-minute run) is a
+// real event and is kept.
+const L = 'a-ząćęłńóśźż'
+const TEST_EVENT = new RegExp(
+  `(?<![${L}])testow|^\\s*test(?![${L}])(?!.*coopera)|[-–—]\\s*test\\s*$`,
+  'iu',
+)
+
 export function looksPlaceholder({ name, location } = {}) {
-  return PLACEHOLDER.test(name || '') || PLACEHOLDER.test(location || '') || RESERVATION.test(name || '')
+  return PLACEHOLDER.test(name || '') || PLACEHOLDER.test(location || '') || RESERVATION.test(name || '') ||
+    TEST_EVENT.test(name || '')
 }

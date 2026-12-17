@@ -22,3 +22,31 @@ test('keeps real races', () => {
   assert.equal(looksPlaceholder({ name: 'Bieg bez rezerwacji', location: 'Kraków' }), false)
   assert.equal(looksPlaceholder({}), false)
 })
+
+test('drops a platform test event', () => {
+  // dostartu 3621 and 17752, active on the public calendar on 2026-12-17, and
+  // the datasport, egepard and zapisyonline tests rejected by hand before them.
+  for (const name of [
+    'Sylwestrowy bieg testowy',
+    'Zawody testowe dla MKTeam',
+    'zawody testowe',
+    'Test_2026',
+    'Test PKO',
+    'Test Voucherów 2025',
+    'Test importu 2025',
+    'Biegi górskie w Falenicy - test',
+    'TEST',
+  ]) assert.equal(looksPlaceholder({ name, location: 'Kraków' }), true, name)
+})
+
+test('keeps the Cooper test and other races with test in a word', () => {
+  for (const name of [
+    'Test Coopera',
+    'XIX Jastrzębski Test Coopera',
+    'Test Coopera dla wszystkich',
+    'Uniwersytecki Test Coopera - edycja wios...',
+    'Bieg Protestancki',
+    'Testament Run',
+    'Attest Trail',
+  ]) assert.equal(looksPlaceholder({ name, location: 'Kraków' }), false, name)
+})

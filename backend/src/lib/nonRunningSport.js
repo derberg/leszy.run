@@ -14,6 +14,11 @@
 // is a lookbehind on a letter class instead. 4x4 and quad must end there too:
 // "Quadrans" or a "4x400" relay is not a quad rally.
 //
+// Roller skating and roller skis were added on 2026-12-17: VIII Mazurski
+// Maraton Rolkowy (timesport) and a roller half in Rybno were active on the
+// public calendar. 'nartoroll' only matched the English spelling; Polish says
+// nartorolki.
+//
 // biathlon is not here: looksMultisport() already drops it, in any form.
 //
 // "terenowa integracja" is the Zamość rally's own series name. Its name and
@@ -36,6 +41,13 @@ const NON_RUNNING = new RegExp(
     'skimo' + END,
     'skiroll',
     'nartoroll',
+    'nartorolk',
+    // Roller skating: rolki (rolkowy, rolkarski, na rolkach, na rolki), wrotki.
+    // A run never carries these words; "Rollercoaster" is a trail race and
+    // "roller" alone is not matched.
+    'rolk(?:ow|ar|ach|ami|i' + END + ')',
+    'wrotk',
+    'roller[- ]?skat',
     'narciar',
     'snowboard',
     'pump[- ]?track',

@@ -95,10 +95,16 @@ export function detectKind(buffer, contentType, url) {
     if (buffer.toString('latin1', 0, Math.min(buffer.length, 4000)).includes('word/')) return 'docx'
     return 'unknown'
   }
+  // A web page before the address's extension: a .pdf address that answers
+  // with HTML is a page, not a PDF. Read as a PDF it extracts to nothing, which
+  // looksLikeRegulamin() takes for a scan ('unknown') and lets through. That is
+  // how dostartu's statute_files/17751_pl.pdf, the JavaScript shell of a file
+  // that does not exist, stayed as Zima Małych Mistrzów's regulamin (2026-12-17).
+  const head = buffer.slice(0, 200).toString('utf-8').trim().toLowerCase()
+  if (head.startsWith('<!doctype') || head.startsWith('<html')) return 'html'
   if (contentType.includes('pdf') || /\.pdf(\?|$)/i.test(url)) return 'pdf'
   if (contentType.includes('wordprocessingml') || /\.docx(\?|$)/i.test(url)) return 'docx'
-  const head = buffer.slice(0, 200).toString('utf-8').trim().toLowerCase()
-  if (contentType.includes('html') || head.startsWith('<!doctype') || head.startsWith('<html')) return 'html'
+  if (contentType.includes('html')) return 'html'
   return 'unknown'
 }
 
@@ -165,6 +171,13 @@ async function listDriveFolder(url) {
   return { ids }
 }
 
+/** True when the address names a document file (.pdf, .doc, .docx, .odt). */
+export function isDocumentAddress(url) {
+  let path
+  try { path = new URL(url).pathname } catch { return false }
+  return /\.(pdf|docx?|odt)$/i.test(path)
+}
+
 // Download a regulamin from any supported URL and return a local file ready for Claude:
 // { path, kind } where kind 'pdf' is read natively by Claude (best table fidelity) and
 // 'text' is a .txt we extracted ourselves (docx, html page, or multi-file Drive folder).
@@ -194,9 +207,9 @@ export async function acquireRegulamin(url, row, { followWrapper = true } = {}) 
   const fileId = driveFileId(url)
   const dl = await fetchBuffer(fileId ? driveDownloadUrl(fileId) : url)
   if (dl.error) return dl
-  if (dl.buffer.length < 500) return { error: `too small (${dl.buffer.length} bytes)` }
-
   const kind = detectKind(dl.buffer, dl.contentType, url)
+  // A short page at a document address is a missing file too (below).
+  if (dl.buffer.length < 500 && !(kind === 'html' && isDocumentAddress(url))) return { error: `too small (${dl.buffer.length} bytes)` }
   // A Drive file that comes back as HTML is the virus-scan interstitial, not a document
   if (fileId && kind === 'html') return { error: 'Drive interstitial (not a direct document)' }
   if (kind === 'unknown') return { error: `unsupported type (${dl.contentType || 'no content-type'})` }
@@ -212,9 +225,18 @@ export async function acquireRegulamin(url, row, { followWrapper = true } = {}) 
     return { path: f, kind: 'pdf', text: pdfText, identity: looksLikeRegulamin(pdfText, { eventName: row?.name }) }
   }
 
-  const text = extractText(dl.buffer, kind)
-  if (!text || text.trim().length < 50) return { error: `${kind} extraction empty` }
-  const identity = looksLikeRegulamin(text, { eventName: row?.name })
+  const text = extractText(dl.buffer, kind) || ''
+  // A document address (.pdf, .doc, .docx) that serves a web page: the file is
+  // missing and the site answers with its own page, usually 200. dostartu
+  // serves its JavaScript shell for every statute file an organizer never
+  // uploaded; on 2026-12-17 that was 13 of the 88 future calendar rows with a
+  // statute_files link. Not a document we could not read, so not 'unknown':
+  // unless the page itself reads as the regulamin, or links to one (the wrapper
+  // hop below), it is a dead link, and the caller looks for the real one or
+  // clears the field.
+  const missingDocument = kind === 'html' && isDocumentAddress(url)
+  if (!missingDocument && text.trim().length < 50) return { error: `${kind} extraction empty` }
+  let identity = looksLikeRegulamin(text, { eventName: row?.name })
 
   // An HTML page that does not read as a regulamin may still BE where the
   // regulamin lives. A WordPress site publishes rules written in Word by
@@ -234,6 +256,10 @@ export async function acquireRegulamin(url, row, { followWrapper = true } = {}) 
       const doc = await acquireRegulamin(wrapped, row, { followWrapper: false })
       if (!doc.error) return { ...doc, wrapperUrl: url, resolvedUrl: wrapped }
     }
+  }
+
+  if (missingDocument && identity.verdict !== 'regulamin') {
+    identity = { ...identity, verdict: 'not-regulamin', reason: 'a document address that serves a web page: the file is missing' }
   }
 
   const f = tmpPath('txt')
