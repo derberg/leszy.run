@@ -65,3 +65,23 @@ const NON_RUNNING = new RegExp(
 export function looksNonRunningSport(...texts) {
   return texts.some(t => typeof t === 'string' && NON_RUNNING.test(t))
 }
+
+// A ski race whose name says nothing about skis. XIV Bieg Podhalański im. Jana
+// Pawła II (ultimasport, Nowy Targ, 2027-01-16) reached the calendar as a run:
+// only its regulamin says "biegi narciarskie", "styl klasyczny (CT)" and NRS
+// PZN. One ski word is not enough, because a run regulamin can mention a ski
+// station or a ski club as its venue or organizer, so a regulamin counts as a
+// ski race only when it names at least two of: the discipline, a ski
+// technique, the ski federation's rules, and skis themselves.
+const SKI_SIGNALS = [
+  [/narciarstw\w*\s+biegow|bieg(?:i|ach|ów)\s+narciarsk|dyscyplin\w*\s+(?:biegi\s+)?narciarsk/iu],
+  [/styl(?:em|u)?\s+(?:klasyczn|dowoln|łyżwow)|technik\w*\s+(?:klasyczn|dowoln|łyżwow)/iu, /\(CT\)/u],
+  [/narciarsk\w*\s+regulamin\w*\s+sportow/iu, /\b(?:NRS|PZN|FIS)\b/u],
+  [/(?<![a-ząćęłńóśźż])nart(?:y|ach|ami|om)?(?![a-ząćęłńóśźż])/iu],
+]
+
+/** True when a regulamin's text describes a cross-country ski race. */
+export function looksLikeSkiRegulamin(text) {
+  if (typeof text !== 'string' || !text) return false
+  return SKI_SIGNALS.filter(res => res.some(re => re.test(text))).length >= 2
+}

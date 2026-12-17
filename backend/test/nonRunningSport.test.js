@@ -102,3 +102,14 @@ test('runs that only sound like rollers are kept', () => {
     'Memoriał Jana Rolki',
   ]) assert.equal(looksNonRunningSport(name), false, name)
 })
+
+test('a ski regulamin is recognised by two of its signals, not by one ski word', async () => {
+  const { looksLikeSkiRegulamin } = await import('../src/lib/nonRunningSport.js')
+  // XIV Bieg Podhalański im. Jana Pawła II, 2027: the name says nothing about skis.
+  assert.equal(looksLikeSkiRegulamin('Popularyzacja narciarstwa biegowego na Podhalu. 16.01.2027 r. (sobota) - styl klasyczny (CT). Zgodnie z NRS PZN.'), true)
+  assert.equal(looksLikeSkiRegulamin('Mistrzostw Polski Amatorów PZN 2027 w biegach narciarskich'), true)
+  // A run held at a ski station, or organised with a ski club, stays a run.
+  assert.equal(looksLikeSkiRegulamin('Start i meta przy stacji narciarskiej. Współorganizator: Klub Narciarski Beskidy. Bieg na 10 km.'), false)
+  assert.equal(looksLikeSkiRegulamin('Zawody rozgrywane zgodnie z przepisami PZLA, kategorie K/M (F).'), false)
+  assert.equal(looksLikeSkiRegulamin(null), false)
+})

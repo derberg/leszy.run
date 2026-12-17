@@ -1,6 +1,11 @@
 import * as cheerio from 'cheerio'
 import { pickRegulaminFromDom } from '../../lib/pickRegulaminUrl.js'
 import { looksMultisport } from '../../lib/multisportEvent.js'
+import { looksLikeSkiRegulamin } from '../../lib/nonRunningSport.js'
+import { execFile } from 'node:child_process'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 // ultimasport.pl — Ultimasport, a timing company from Dolny Śląsk (Strzelin,
 // Ząbkowice, Wałbrzych, the Sudety). It times road races, mountain races and
@@ -42,6 +47,13 @@ import { looksMultisport } from '../../lib/multisportEvent.js'
 // "Rajd Górski", "Marsz Górski", Silesian "Rajza"): isRunningEvent drops them
 // by name before any detail page is fetched. Nordic walking and marszobieg
 // are kept.
+//
+// A cross-country ski race can carry a name with no ski word: XIV Bieg
+// Podhalański im. Jana Pawła II (form 527, Nowy Targ, 2027-01-16) reached the
+// calendar as a run. Only its regulamin says "biegi narciarskie" and "styl
+// klasyczny (CT)", so the regulamin PDF of every upcoming event is read
+// (pdftotext, in the backend image) and a ski regulamin drops the event
+// (looksLikeSkiRegulamin). A PDF that cannot be read keeps the event.
 //
 // Every upcoming event is fetched again on every run (about a dozen), so all
 // of them are emitted each time and re-emitting a known one cannot null a
@@ -224,6 +236,26 @@ export function buildRow(event, form) {
   }
 }
 
+// The regulamin's text, or null when it cannot be read.
+async function regulaminText(url) {
+  if (!url || !/\.pdf(?:$|\?)/i.test(url)) return null
+  let dir
+  try {
+    const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(20000) })
+    if (!res.ok) return null
+    dir = await mkdtemp(join(tmpdir(), 'ultimasport-'))
+    const file = join(dir, 'r.pdf')
+    await writeFile(file, Buffer.from(await res.arrayBuffer()))
+    return await new Promise((resolve) => {
+      execFile('pdftotext', [file, '-'], { maxBuffer: 20 * 1024 * 1024 }, (err, out) => resolve(err ? null : out))
+    })
+  } catch {
+    return null
+  } finally {
+    if (dir) await rm(dir, { recursive: true, force: true })
+  }
+}
+
 async function fetchText(url) {
   const res = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': USER_AGENT } })
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`)
@@ -258,6 +290,10 @@ async function scrape() {
       }
       if (!pageNamesEvent(form.title, event.name)) {
         console.log(`[ultimasport] ${event.id}: form page does not name "${event.name}" (h1: "${form.title}"), skipped`)
+        continue
+      }
+      if (looksLikeSkiRegulamin(await regulaminText(form.regulaminUrl))) {
+        console.log(`[ultimasport] ${event.id}: "${event.name}" is a ski race by its regulamin, skipped`)
         continue
       }
       results.push(buildRow(event, form))
