@@ -45,6 +45,15 @@ import * as cheerio from 'cheerio'
 //   - distances                 — mined from sub-race names ("bieg 10 km",
 //                                  "Nordic Walking 5 km", …); null when absent
 // Location/voivodeship are not exposed anywhere → left for the geocoder.
+//
+// A bare announcement is no event yet. Pomiary Czasu lists future events long
+// before anything is known: 37. Bieg Legionów (2027-11-07), Byle do Mety - Bieg
+// na Równicę and two more had a page with only the name, the date and "Zawody
+// Biegowe" (no town, no "Zapisz się", no site) and reached calendar_events with
+// no link at all, two of them active (2026-12-17). Such a row is skipped until
+// the listing gives a sign-up link or the page declares a site, and a known row
+// with neither is checked again on every run (knownColumns), so the event is
+// emitted once it has something a runner can use.
 // Prices / regulamin / deadline are not on the pages → left for the enricher.
 const BASE_URL = 'https://www.pomiaryczasu.pl'
 const LIST_URL = `${BASE_URL}/`
@@ -214,7 +223,7 @@ async function fetchWebsite(detailUrl) {
   }
 }
 
-async function scrape({ knownIds = new Set() } = {}) {
+async function scrape({ knownIds = new Set(), knownRows = new Map() } = {}) {
   let groups = []
   try {
     const res = await fetch(LIST_URL, { headers: { 'User-Agent': USER_AGENT } })
@@ -252,13 +261,18 @@ async function scrape({ knownIds = new Set() } = {}) {
     })
   }
 
-  const newEntries = candidates.filter((e) => !knownIds.has(e.sourceId))
+  const bare = (row) => row && !row.registration_url && !row.website
+  const newEntries = candidates.filter((e) => !knownIds.has(e.sourceId) || bare(knownRows.get(e.sourceId)))
   console.log(`[pomiaryczasu] ${newEntries.length} new (skipping ${candidates.length - newEntries.length} known)`)
 
   const results = []
   for (const entry of newEntries) {
     const website = await fetchWebsite(entry.detailUrl)
     await new Promise((r) => setTimeout(r, 1100))
+    if (!entry.regUrl && !website) {
+      console.log(`[pomiaryczasu] ${entry.name}: announcement only (no sign-up, no site), skipped`)
+      continue
+    }
 
     const subNames = entry.keptSubs.map((s) => s.name)
 

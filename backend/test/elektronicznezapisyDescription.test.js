@@ -233,3 +233,18 @@ test('a course stated in metres is a distance (2026-12-14)', () => {
   assert.deepEqual(distancesFromDescription('Trasa ma ok. 300 m przewyższenia.').distances, [])
   assert.deepEqual(distancesFromDescription('Biegi dzieci na dystansach 100, 300, 500 metrów.').distances, [])
 })
+
+test('a kids-only event takes its races in metres (16424, 16429, 2026-12-17)', async () => {
+  const { kidsDistancesFromDescription } = await import('../src/scrapers/sources/elektronicznezapisy.js')
+  const gdynia = '14:00 – Bieg dziewcząt i chłopców 14-18 lat (600 m) 14:30 – Bieg dziewcząt 11 lat (400 m) 15:25 – Bieg dziewcząt 7 lat (200 m) 16:10 – Bieg dziewcząt do 4 lat (100 m)'
+  assert.deepEqual(kidsDistancesFromDescription(gdynia, 'ONE TERMINAL RUN HUTCHISON PORTS GDYNIA 2027 - KIDS'), ['100 m', '200 m', '400 m', '600 m'])
+  const starogard = '11:45 – Bieg SZYBKICH SOKOŁÓW dziewczęta – 12-13 lat (roczniki 2014-2015) - 800 m 11:50 – Bieg ZAJĄCZKÓW - 100 m'
+  assert.deepEqual(kidsDistancesFromDescription(starogard, 'POSTAW NA SPORT! - biegi dla dzieci i młodzieży 2027'), ['100 m', '800 m'])
+  // An adult event keeps kids metres out of its list, and a climb is never a race.
+  assert.deepEqual(kidsDistancesFromDescription(gdynia, 'ONE TERMINAL RUN HUTCHISON PORTS GDYNIA 2027'), [])
+  assert.deepEqual(kidsDistancesFromDescription('Bieg na Równicę, 300 m przewyższenia', 'Biegi dla dzieci'), [])
+  // An adult race beside the kids races keeps the row empty (review of #611).
+  assert.deepEqual(kidsDistancesFromDescription('Bieg główny na dystansie 10 kilometrów. Biegi dzieci 200 m i 400 m.', 'XV Bieg Niepodległości i biegi dla dzieci'), [])
+  assert.deepEqual(kidsDistancesFromDescription('Biegi dzieci: 300 m', 'Półmaraton Ziemi X i biegi dzieci'), [])
+  assert.deepEqual(kidsDistancesFromDescription('Bieg młodzieży rocznik 2017 M/K', 'Biegi młodzieży'), [])
+})
