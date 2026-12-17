@@ -49,10 +49,10 @@ import { enrichFromUrl, isDostartuLikeUrl } from './apiEnrich.js'
 import { TRACKED_FIELDS, missingTrackedFields, missingRequiredFields, isReadyToAccept } from '@leszyrun/ui/eventCompleteness'
 import { wakesSnoozed } from '../lib/calendarSnooze.js'
 import { looksNonPolish } from '../lib/polishLocation.js'
-import { sameAtest } from '../lib/atestMatch.js'
 import { looksVirtual } from '../lib/virtualEvent.js'
 import { looksPlaceholder } from '../lib/placeholderEvent.js'
 import { regulaminUrlUpdate } from '../lib/publishRegulamin.js'
+import { priceUpdate, atestUpdate } from '../lib/publishOwnRecord.js'
 import { eventUrl, registrationAndWebsite } from '../lib/notEventUrl.js'
 import { fullNameForCut } from '../lib/cutName.js'
 import { looksMultisport } from '../lib/multisportEvent.js'
@@ -181,7 +181,7 @@ const sources = [
     //
     // then add `price_from: raw.price_from ?? null` and `price_to: raw.price_to ?? null`
     // below and re-scrape; the rest of the pipeline already carries a 0 through
-    // (toIntPrice keeps it, alwaysOverwrite uses `??`).
+    // (toIntPrice keeps it, priceUpdate skips only null and undefined).
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
@@ -1892,22 +1892,6 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
       upd[field] = newVal
     }
 
-    // Always-overwrite fields: scraper_all is authoritative; the value
-    // changes over time (organizer raises the fee, registration opens new
-    // tier) and the latest scrape should win. Locked fields still respected.
-    function alwaysOverwrite(field, newVal) {
-      if (locked.has(field)) {
-        if (newVal !== null && newVal !== undefined) {
-          skipped.push({ field, reason: 'locked', ce_value: ce[field], sa_value: newVal })
-        }
-        return
-      }
-      if (newVal === null || newVal === undefined) return
-      if (ce[field] === newVal) return
-      if (typeof ce[field] === 'number' && typeof newVal === 'number' && Number(ce[field]) === Number(newVal)) return
-      upd[field] = newVal
-    }
-
     // A name the listing cut with "..." takes the full one (lib/cutName.js).
     const fullName = fullNameForCut(ce.name, raw.name)
     if (fullName) {
@@ -1928,15 +1912,11 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
     }
     fillIfEmpty('website', raw.website || null)
     fillIfEmpty('registration_deadline', rowDeadline(raw))
-    alwaysOverwrite('price_from', raw.price_from ?? null)
-    alwaysOverwrite('price_to', raw.price_to ?? null)
-
-    // atest: run-atest.js recomputes it from the PZLA register every run, so the
-    // latest decision wins, including taking it away (null).
-    if (locked.has('atest')) {
-      if (!sameAtest(ce.atest, raw.atest)) skipped.push({ field: 'atest', reason: 'locked', ce_value: ce.atest, sa_value: raw.atest })
-    } else if (!sameAtest(ce.atest, raw.atest)) {
-      upd.atest = raw.atest ?? null
+    // Prices and the atest follow the row's own record; other matched records
+    // only fill an empty value (lib/publishOwnRecord.js).
+    for (const step of [priceUpdate(ce, raw), atestUpdate(ce, raw)]) {
+      Object.assign(upd, step.upd)
+      skipped.push(...step.skipped)
     }
 
     // distances: scraper_all stores comma string, ce stores text[]
