@@ -424,7 +424,8 @@ async function main() {
         rejectedRows.push({ id: row.id, name: row.name, url, reason })
         const { error: nullErr } = await supabase
           .from('scraper_all')
-          .update({ regulamin_url: null })
+          // Stamped: publish clears the calendar row only for a checked record.
+          .update({ regulamin_url: null, enriched_regulamin_at: new Date().toISOString() })
           .eq('id', row.id)
         console.log(nullErr ? `    ERR nulling: ${nullErr.message}` : '    ✓ regulamin_url nulled (no regulamin found near it)')
         continue
