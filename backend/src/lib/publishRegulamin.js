@@ -16,13 +16,16 @@
 // Only the record the row was published from (its own source and source_id)
 // decides: a row that several scraper_all records match would otherwise flip
 // between their links on every run. A cleared value is written too: it is the
-// verdict that the old link is not the regulamin.
+// verdict that the old link is not the regulamin. But only when a check ran on
+// the record (enriched_regulamin_at is set; both clearing steps stamp it). A
+// record that simply never had a regulamin is no verdict: Bieg Niepodległości
+// (2026-11-08) lost its organizer PDF to a timekeeper record that had none.
 
 import { isOwnRecord } from './publishOwnRecord.js'
 
 /**
  * @param {{ source?: string, source_id?: string, regulamin_url?: string|null, locked_fields?: string[], community_locked_fields?: string[] }} ce
- * @param {{ source?: string, source_id?: string, regulamin_url?: string|null }} sa
+ * @param {{ source?: string, source_id?: string, regulamin_url?: string|null, enriched_regulamin_at?: string|null }} sa
  * @returns {{ upd: object, skipped: object[] }}
  */
 export function regulaminUrlUpdate(ce, sa) {
@@ -44,6 +47,9 @@ export function regulaminUrlUpdate(ce, sa) {
   if (!cur) return next ? { upd: { regulamin_url: next }, skipped: [] } : { upd: {}, skipped: [] }
   if (!ownRecord) {
     return { upd: {}, skipped: next ? [{ field: 'regulamin_url', reason: 'already_populated', ce_value: cur, sa_value: next }] : [] }
+  }
+  if (!next && !sa.enriched_regulamin_at) {
+    return { upd: {}, skipped: [{ field: 'regulamin_url', reason: 'no_own_value', ce_value: cur, sa_value: null }] }
   }
   return { upd: { regulamin_url: next }, skipped: [] }
 }

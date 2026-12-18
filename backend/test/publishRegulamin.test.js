@@ -12,8 +12,9 @@ test('a replaced regulamin reaches the published row', () => {
 })
 
 test('a cleared regulamin clears the published row', () => {
-  assert.deepEqual(regulaminUrlUpdate(ce(), sa({ regulamin_url: null })).upd, { regulamin_url: null })
-  assert.deepEqual(regulaminUrlUpdate(ce(), sa({ regulamin_url: '  ' })).upd, { regulamin_url: null })
+  const checked = '2026-12-17T10:00:00Z'
+  assert.deepEqual(regulaminUrlUpdate(ce(), sa({ regulamin_url: null, enriched_regulamin_at: checked })).upd, { regulamin_url: null })
+  assert.deepEqual(regulaminUrlUpdate(ce(), sa({ regulamin_url: '  ', enriched_regulamin_at: checked })).upd, { regulamin_url: null })
 })
 
 test('an empty published row is filled from any matching record', () => {
@@ -39,4 +40,13 @@ test('another record matched to the row neither replaces nor clears its link', (
 
 test('an equal value writes nothing', () => {
   assert.deepEqual(regulaminUrlUpdate(ce(), sa({ regulamin_url: ce().regulamin_url })), { upd: {}, skipped: [] })
+})
+
+test('a record that was never checked does not clear the published link', () => {
+  // Bieg Niepodległości, 2026-11-08: the timekeeper record never had a
+  // regulamin and no check ran on it; the organizer PDF from dostartu would
+  // have been erased.
+  const r = regulaminUrlUpdate(ce(), sa({ regulamin_url: null, enriched_regulamin_at: null }))
+  assert.deepEqual(r.upd, {})
+  assert.equal(r.skipped[0].reason, 'no_own_value')
 })

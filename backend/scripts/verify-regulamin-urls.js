@@ -24,8 +24,9 @@
 //                                                real one near it; found, the
 //                                                URL is replaced, otherwise it
 //                                                is cleared
-// A replaced or cleared row gets enriched_regulamin_at = NULL, so step 8.1
-// mines the new document (or, cleared, is no longer counted as mined).
+// A replaced row gets enriched_regulamin_at = NULL, so step 8.1 mines the new
+// document. A cleared row gets it stamped: publish clears the calendar row
+// only for a record a check ran on (lib/publishRegulamin.js).
 //
 // Default is a dry run that writes nothing. --apply writes to scraper_all only;
 // calendar_events is never touched here. Host-only: pdftotext and textutil.
@@ -155,7 +156,9 @@ async function main() {
   }
   let written = 0
   for (const r of [...by('replace'), ...by('clear')]) {
-    const update = { regulamin_url: r.action === 'replace' ? r.to : null, enriched_regulamin_at: null }
+    const update = r.action === 'replace'
+      ? { regulamin_url: r.to, enriched_regulamin_at: null }
+      : { regulamin_url: null, enriched_regulamin_at: new Date().toISOString() }
     // Only if nobody changed the URL since we read it.
     const { error, count } = await supabase
       .from('scraper_all')
