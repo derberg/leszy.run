@@ -5,7 +5,7 @@ description: "Use before changing or explaining the finish-gate camera system's 
 
 # Vision bib recognition
 
-Moved out of the root CLAUDE.md, verbatim. Section names elsewhere that say "see CLAUDE.md, <section>" now point at the skill listed for that section in CLAUDE.md's "Topic skills" table.
+Design and rules of the finish-gate camera system.
 
 ## Vision bib recognition (`vision/`)
 

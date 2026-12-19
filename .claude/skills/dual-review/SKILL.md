@@ -136,11 +136,12 @@ VERDICT is PASS only when nothing is blocking.
 
 ## Rubric: legal and GDPR text
 
-- Every factual statement about the system matches the code and CLAUDE.md (with its topic skills: `gdpr-data-rights`, `race-registration`):
+- Every factual statement about the system matches the code and the topic skills (`gdpr-data-rights`, `race-registration`, `supabase-sync`):
   what is stored, for how long, who sees it, what is purged when. Quote the
-  code or the CLAUDE.md line for each claim you check.
+  code or the skill or CLAUDE.md line for each claim you check.
 - The legal basis named for each processing matches the ROPA and DPIA
-  (contract performance, not consent, where CLAUDE.md says so).
+  (contract performance, not consent, where the ROPA, `gdpr-data-rights` or
+  `vision-bib-recognition` says so).
 - No outcome is promised that the system does not deliver (e.g. a
   cancellation alert, an automatic refund that is manual).
 - No contradiction with the other legal documents or between sections.

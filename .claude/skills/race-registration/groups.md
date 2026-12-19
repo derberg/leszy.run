@@ -1,3 +1,5 @@
+# Group registration (Plan 4)
+
 ### Group registration (Plan 4)
 
 One request registers up to 10 people (`MAX_PEOPLE_PER_REQUEST` in `flags.js`): the runner, other adults and children, each in their own competition. Rulings: `.superpowers/sdd/2026-10-28-race-registration-plan-4-groups/progress.md` and D4-1… in the plan.

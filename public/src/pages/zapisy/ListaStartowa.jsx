@@ -18,7 +18,7 @@ import { EventFrame, startListPath } from './RegistrationEventPage.jsx'
 // /api/event snapshot, the list from /api/startlist: both CDN-cached, never a
 // per-viewer Supabase query. No birth date, contact, bib or price: start_list()
 // does not return them. The filters live in component state, never in the URL: a
-// search names a person, and analytics sees the address (CLAUDE.md).
+// search names a person, and analytics sees the address (public-app skill, "Analytics never sees a runner").
 
 const DESKTOP = '(min-width: 768px)'
 

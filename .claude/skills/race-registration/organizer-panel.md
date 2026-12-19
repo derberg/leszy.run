@@ -1,3 +1,5 @@
+# Organizer panel (Plan 6)
+
 ### Organizer panel (Plan 6)
 
 The club's „Zgłoszenia” panel (B3): refunds, cancellations, payment-window extensions, edits, team renames and squad edits, messages to runners and the CSV. Rulings: D6-1… in the plan and `.superpowers/sdd/2026-10-28-race-registration-plan-6-organizer-panel/`. Every panel function is for the owner or an admin of the event's club (a member 403 on a write, an outsider or a disabled club 404), takes the event from the target row, never from the client, and writes one `organizer_actions` row per change with ids and field names, never a personal value.

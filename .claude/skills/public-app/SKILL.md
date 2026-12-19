@@ -1,11 +1,11 @@
 ---
 name: public-app
-description: "Use before changing the `public/` app (leszy.run): landing, kalendarz, event pages, the public results snapshot (`/api/results`), accounts and the `/edge` auth proxy, analytics privacy (`trackedPath`), Permissions-Policy, static HTML/SEO generation, calendar data in Supabase Storage, OG images, `/listy/*` slug rules, and the UI theme (OVERDRIVE admin palette, „Nocny bór” public dark mode, fonts)."
+description: "Use before changing the `public/` app (leszy.run): landing, kalendarz, event pages, the public results snapshot (`/api/results`), accounts and the `/edge` auth proxy, analytics privacy (`trackedPath`), Permissions-Policy, static HTML/SEO generation, calendar data in Supabase Storage, OG images, `/listy/*` slug rules, and the UI theme (OVERDRIVE admin palette, „Nocny bór” public dark mode, fonts). Also: results page, Vercel function, OG image, sitemap."
 ---
 
 # Public app
 
-Moved out of the root CLAUDE.md, verbatim. Section names elsewhere that say "see CLAUDE.md, <section>" now point at the skill listed for that section in CLAUDE.md's "Topic skills" table.
+The leszy.run public app: pages, data paths, SEO and theme.
 
 ## Public app — Landing page & Kalendarz
 

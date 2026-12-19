@@ -1,11 +1,11 @@
 ---
 name: rfid-timing
-description: "Use before changing or explaining RFID timing: the crossing detector (`backend/src/mqtt/crossingDetector.js`, `batonRelay.js`), start/finish pass rules, per-event detector config (`rssi_threshold`, `confirm_rssi_cdbm`, `min_finish_seconds`, `gun_backfill_*`, `lap_*`), team/relay categories, batons and team laps, chip-vs-volunteer and chip-tie flags, participant statuses (DNS/DNF/DSQ, withdrawn, removed_at), race run lifecycle, and the SQL audit queries for a past race's `gate_events`."
+description: "Use before changing or explaining RFID timing: the crossing detector (`backend/src/mqtt/crossingDetector.js`, `batonRelay.js`), start/finish pass rules, per-event detector config (`rssi_threshold`, `confirm_rssi_cdbm`, `min_finish_seconds`, `gun_backfill_*`, `lap_*`), team/relay categories, batons and team laps, chip-vs-volunteer and chip-tie flags, participant statuses (DNS/DNF/DSQ, withdrawn, removed_at), race run lifecycle, and the SQL audit queries for a past race's `gate_events`. Also: DNS/DNF, relay laps, baton, 'why was this runner not timed', gate_events. Team/relay/baton rules are in team-categories.md, SQL in audit-queries.md."
 ---
 
 # RFID timing
 
-Moved out of the root CLAUDE.md, verbatim. Section names elsewhere that say "see CLAUDE.md, <section>" now point at the skill listed for that section in CLAUDE.md's "Topic skills" table.
+How the timing host turns RFID reads into starts, finishes and team laps.
 
 Read the file for the area you touch (same directory):
 - team-categories.md — team categories, relay in any order, batons, team laps, lap corrections, manual pass log

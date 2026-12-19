@@ -1,3 +1,5 @@
+# Competition change and runner self-service
+
 ### Competition change and runner self-service
 
 An organizer (B3 „Zmień konkurencję”) or the runner (Moje zapisy and RA5 „Zmień konkurencję”, „Popraw dane”) moves a confirmed entry to another individual competition of the event, or the runner edits their own data. Spec `docs/superpowers/specs/2026-11-24-organizer-competition-change-design.md`, plan `docs/superpowers/plans/2026-11-24-competition-change.md`, rulings `.superpowers/sdd/2026-11-24-competition-change/progress.md`. Migrations `20261124100000`…`20261124180000`.

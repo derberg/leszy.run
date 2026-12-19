@@ -96,7 +96,7 @@ wrong base or another topic leaked in.
 
 ## Deploy model (single environment — NOT a dev/prod split)
 
-- **Supabase** — one project (id in CLAUDE.md). There is no dev/prod Supabase
+- **Supabase** — one project (id in the root CLAUDE.md, "Backend conventions"). There is no dev/prod Supabase
   split. Schema + edge functions ship via the **CI release pipeline**
   (`.github/workflows/supabase-release.yml`) on merge to `main`: a committed
   `supabase/migrations/` file is applied by `supabase db push`, and functions

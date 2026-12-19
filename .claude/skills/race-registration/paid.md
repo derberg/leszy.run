@@ -1,3 +1,5 @@
+# Paid registration (Plan 3)
+
 ### Paid registration (Plan 3)
 
 - **Money is integer grosze end to end, and a runner pays the entry prices and nothing else.** `_shared/registration/money.js` (`orderAmounts`, `formatPln`, `formatDpayValue`, `parseDpayAmount`): `total = entry_total + extras_total + donation`, with extras and a donation arriving in Plan 7. No fee is ever payable by a runner; leszy.run invoices the organizer afterwards, outside this code. No amount is read from the client: create-order compares the client's `displayedTotal` with the server's and answers 409 `price_changed` when they differ. `orders_amounts_add_up_check` states the same rule in the database (migration `20261031150000`, which refuses to run if any order carries a fee).

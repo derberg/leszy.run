@@ -8,24 +8,29 @@ PostgreSQL. Syncs to Supabase when online. See ARCHITECTURE.md for full design.
 
 ## Topic skills — read before touching these areas
 
-Most domain knowledge lives in project skills under `.claude/skills/`, not here. Before
-changing code in, or answering questions about, one of these areas, invoke the skill (or read
-its `SKILL.md` and the reference file it names). A code comment or doc that says "see
-CLAUDE.md, <section>" means the skill below that now holds that section; section headings were
-moved verbatim, so `grep -rn "<heading>" .claude/skills` finds them.
+Most domain knowledge lives in project skills under `.claude/skills/`, not here. **Invoke the
+matching skill with the Skill tool before your first Read/Edit in that area, or before answering a
+question about it.** A task spanning areas (a registration page in `public/`, a GDPR purge of
+registration data) needs every matching skill. A code comment or doc that says "see CLAUDE.md,
+<section>" means the skill below that now holds that section (`grep -rn "<heading>" .claude/skills`
+finds it). **New area-specific rules go into the topic skill, not here: keep this file under ~40 KB.**
 
 | Area (paths) | Skill | Sections moved there |
 |---|---|---|
-| RFID timing: `backend/src/mqtt/`, detector config, statuses, races | `rfid-timing` | RFID Crossing Detector (+ Team categories, baton), Participant status values, Race run lifecycle, RFID Audit Queries |
+| RFID timing: `backend/src/mqtt/`, `packages/ui`, `frontend/src/**/Team*`, Przegląd trasy, detector config, statuses, races | `rfid-timing` | RFID Crossing Detector (+ Team categories, baton), Participant status values, Race run lifecycle, RFID Audit Queries |
 | Camera: `vision/`, `backend/src/vision/`, Audyt kamery | `vision-bib-recognition` (+ `running-vision-pipeline`) | Vision bib recognition |
 | Personal data: `export-my-data`, `delete-my-account`, retention, audit tables | `gdpr-data-rights` | GDPR compliance (data subject rights, retention, admin/organizer/club logs) |
-| Registration (zapisy): `supabase/functions/**`, registration migrations, `public/src/**/zapisy`, `tests/registration/` | `race-registration` | Online race registration (Plan 1), Race registration (Plans 1–7), Competition change, the RPC lock order |
-| Host ↔ Supabase: `backend/src/sync/`, edge-function writers, PINs, check-in | `supabase-sync` | Supabase project, Supabase sync — how it works, SMS check-in API endpoints |
+| Registration (zapisy): `supabase/functions/**`, registration migrations, `public/src/**/zapisy`, `tests/registration/` (personal data: also `gdpr-data-rights`) | `race-registration` | Online race registration (Plan 1), Race registration (Plans 1–7), Competition change, the RPC lock order |
+| Host ↔ Supabase: `backend/src/sync/`, `checkpoint-agent/`, `checkpoint_observations`, edge-function writers, PINs, check-in | `supabase-sync` | Supabase project, Supabase sync — how it works, SMS check-in API endpoints |
 | `public/` app, SEO pages, results snapshot, theme | `public-app` | Public app, UI Design Theme, /listy/* slug rules |
+| Race Pis and R700 readers: `deploy/pi/`, `readme-internal.md` | `race-devices` | Race devices, Hardware documentation |
+| Registration tests | `race-registration` (`testing.md`) | Registration test stack |
 | Calendar data: `backend/src/scrapers/`, `backend/scripts/run-*`, `enricher/` | `calendar-pipeline` (+ `adding-a-new-scraper`, `auditing-event-data`) | Calendar event status values, Event scraper & enrichment pipeline, Local LLM Enricher, regulamin_url, Course atest, re-merge, Duplicate review, Pre-publish review agents |
 
-Other skills: `dev-workflow`, `race-day-relay`, `registration-operator`, `resetting-race-test-data`,
-`dual-review`, `review-calibration`, `exploring-admin-ui`.
+Other skills: `dev-workflow` (any change), `race-day-relay` (live relay monitoring, lap
+threshold, post-race audit), `registration-operator` (enable a club, waitlist, agreement version),
+`resetting-race-test-data` (wipe a test run), `dual-review` (money, RLS, GDPR, legal text before
+merge), `review-calibration` (append to every reviewer prompt), `exploring-admin-ui` (admin e2e stack).
 
 ## Development workflow (worktree → PR → merge — enforced)
 
@@ -80,39 +85,9 @@ rule, the consent log and the `admin_actions` / `organizer_actions` / `club_memb
 audit tables are in the `gdpr-data-rights` skill. **Any new table or column holding a person's
 data must be added to both endpoints and to the retention rules there.**
 
-## Race devices: read `readme-internal.md` first
+## Race devices
 
-Before connecting to, deploying to or debugging a race Pi (checkpoint1,
-checkpoint2) or an R700 reader, read `readme-internal.md` in the root of the
-main checkout. It holds each device's Tailscale address, the SSH user, the
-passwords and the per-host setup. It is local only: `.git/info/exclude` keeps it
-out of git, so it is absent from worktrees and from every clone. Read it at
-`/Users/derberg/Documents/GitHub/BeepBeep/readme-internal.md`, and never copy
-its contents into a tracked file.
-
-Reach a Pi by its Tailscale address before trying `.local`. On 2026-10-14 the
-phone hotspot stopped passing traffic between the Mac and checkpoint1, even
-though both were on it and both had internet.
-
-Update a Pi with `~/leszyrun/scripts/update-pi.sh` on the Pi. It pulls main and
-picks the role from the installed systemd unit: `leszyrun-backend` (checkpoint1,
-the timing host: root `npm install`, frontend build, restart backend and
-frontend) or `leszyrun-checkpoint` (checkpoint2, the agent: agent install, UI
-build, restart). The backend migrates itself on start.
-The timing host's systemd units and its panel server are in `deploy/pi/`
-(install steps in its README); nothing it runs lives outside the repository
-except `~/leszyrun/.env` and the Wi-Fi profiles. `deploy/pi/wifi-uplink.sh`
-(timer, every minute) leaves a Wi-Fi network that does not reach the internet
-and moves to a higher `autoconnect-priority` one in range, never while a race run
-is active; NetworkManager alone does neither. The Pi 5's clock has no battery and
-is hours behind after a night off until NTP answers: check `timedatectl` before
-the gun until the RTC battery is fitted (`deploy/pi/README.md`, "Clock").
-
-## Hardware documentation
-
-- `docs/impinj-r700-api/endpoints.md` — known R700 REST API endpoints (system status, antennas, MQTT, inventory presets)
-- `docs/impinj-r700-api/mqtt.md` — full `MqttConfiguration` schema with all field names, types, constraints, and common wrong-name mistakes
-- `docs/impinj-r700-api/inventory-preset-fields.md` — inventory preset field reference: `transmitPowerCdbm` range, `inventorySession` values, `inventorySearchMode` options, `estimatedTagPopulation` sizing, `rfMode` IDs (note: R700 does NOT support mode 1000)
+Before touching a race Pi or an R700, invoke the `race-devices` skill: credentials are in `readme-internal.md` in the main checkout (never copied into a tracked file), and the skill holds the update, network and clock steps.
 
 ## Language and runtime
 
@@ -193,45 +168,9 @@ by default. The scheduler's nightly pipeline runs each backend step as a one-sho
 container (`docker compose --profile docker run --rm backend …`), so after backend code
 changes rebuild its image: `docker compose --profile docker build backend`.
 
-## Registration test stack (local Supabase, never production)
+## Registration test stack
 
-Online-registration tests live in `tests/registration/` and run against a local Supabase stack
-(`supabase start` + `supabase functions serve`). `localEnv()` refuses any URL that is not
-`http://127.0.0.1`; the older `supabase/functions/tests/` suite (production smoke) is not extended.
-Emails the functions send go to an email capture server on `:54399` (`helpers/emailCaptureServer.js`,
-`messagesTo` / `lastCodeFor`); `sessionFor(email)` logs a test user in without email. Playwright
-actors (`tests/registration/e2e/`) drive the public app against the same stack. Needs Docker and the
-Supabase CLI. Full instructions: [tests/registration/README.md](tests/registration/README.md).
-
-```bash
-node tests/registration/helpers/emailCaptureServer.js &
-tests/registration/start-stack.sh && supabase db reset && (supabase functions serve --env-file tests/registration/functions.env &)
-node --test --test-concurrency=1 "tests/registration/**/*.test.js" && npx playwright test -c tests/registration/playwright.config.js
-```
-
-**Parallel agents each take their own slot.** The commands above are slot 0, shared by every
-worktree: never reset or re-serve it while another agent may be testing on it. Take a free slot n (1..9)
-instead, a fully separate stack on ports moved up by n x 100:
-`scripts/test-slot.sh n start && scripts/test-slot.sh n db reset && (scripts/test-slot.sh n functions serve &)`,
-then prefix every test command with `REG_TEST_SLOT=n`, and `scripts/test-slot.sh n stop` when done.
-See the README's "Parallel stacks". **Never `pkill` the mock servers (email capture, dpay mock, Vite)
-globally**: other agents' slots run the same scripts. Stop only your own slot's processes, by the
-port they listen on (`lsof -ti tcp:<port> -sTCP:LISTEN`; without `-sTCP:LISTEN` the list includes
-Docker Desktop's forwarder, which holds connections to the mocks, and killing it stops Docker for
-everyone), and `scripts/test-slot.sh n stop`. **Each agent writes its logs and scratch output to a
-directory of its own**, named after its slot or branch (e.g. `<scratchpad>/slot-1/` or
-`<scratchpad>/plan-7/`), never to a shared name like `node-full.log`: the session scratchpad is shared
-by every agent, and on 2026-11-01 two agents overwrote each other's suite logs. `scripts/test-slot.sh n
-db reset` waits until REST answers before it returns, so a suite started right after it does not
-meet PostgREST's `PGRST002` schema-cache errors.
-
-CI runs the same steps in `.github/workflows/registration-tests.yml`: backend and public unit tests on every
-pull request; the integration suite and the Playwright suite (three shards each), each shard on its own stack
-(`.github/actions/registration-stack`, migrations and seed from `supabase start` alone, no `db reset`), only when the pull request changes a file outside the paths they
-cannot reach (`changes` job: docs, enricher, vision, the admin frontend, checkpoint agent, scheduler,
-scrapers, backend scripts, `.md`). A new directory runs them until it is added to that list. A new push to a pull request cancels its previous run. Every scenario and the test that covers it is listed in
-[docs/registration/scenario-matrix.md](docs/registration/scenario-matrix.md): add a row for each new one.
-Never run the backend from a worktree against the Mac's real database or a production `SUPABASE_URL`.
+Registration tests (`tests/registration/`) run only against a local Supabase on `http://127.0.0.1`, never production. Parallel agents each take their own test slot (`scripts/test-slot.sh n …`), never `pkill` the shared mock servers, and write logs to a directory of their own. Full steps: `race-registration` skill, `testing.md`, and [tests/registration/README.md](tests/registration/README.md).
 
 ## Environment variables
 
@@ -271,15 +210,8 @@ Pipeline scheduler / alerting (scheduler container, optional — alerts disabled
 - **A migration's timestamp must be LATER than every migration already applied to Supabase.** `supabase db push` refuses a file that sorts before the last applied one ("Found local migration files to be inserted before the last migration on remote database") and fails the whole release — so nothing after it deploys either, including the edge functions. This bites when two branches are open at once and the one with the EARLIER timestamp merges second, which is exactly what happened on 2026-09-29. Check `mcp__supabase__list_migrations` (or the last green release) before naming the file, and if it has already been overtaken, rename it to a later timestamp — safe precisely because it was never applied.
 - **Two open branches that recreate the same SQL function overwrite each other.** A migration recreates a function from its latest body on `main`, so whichever branch merges second puts back the body without the other branch's change, and nothing fails. Before recreating a function, grep the other worktrees (`.worktrees/*/supabase/migrations/`) for it. If another branch also recreates it, merge that branch first and rebuild your copy from its migration.
 - **DDL changes MUST be applied to both local DB and Supabase.** Local DB uses Drizzle migrations (auto-run on backend start). **Supabase schema changes are a committed SQL migration in `supabase/migrations/` (create with `supabase migration new <name>`), applied to prod by `supabase db push` in the CI release pipeline (`.github/workflows/supabase-release.yml`) on merge to `main` — NOT via MCP `apply_migration` or ad-hoc SQL.** Every schema change touching a table that exists in both DBs requires both the Drizzle migration (local) and a committed Supabase migration. See [docs/supabase-release-runbook.md](docs/supabase-release-runbook.md).
-- **`clubs` is readable by `anon` only where `is_public = true`, and only the columns `id, name, slug, logo_url`** (`20261111200000_club_hardening.sql`): `owner_id` and `pending_owner_id` named each club's owner through `profiles_public`. A column a client must read needs its own column GRANT. And the club tables (`clubs`, `club_members`, `club_invites`, `club_membership_log`, `club_slug_history`) plus `event_notifications` and `event_favorites` have `REVOKE ALL … FROM anon, authenticated` — the same lockdown the `scraper_*` tables get, because RLS does not govern TRUNCATE. The club picker is unaffected: `search_clubs` is SECURITY DEFINER. Every other club read goes through an edge function on the service role.
-- **Client roles never hold TRUNCATE on any `public` table** (`20261029120000_revoke_client_truncate.sql`): it is revoked from `anon` and `authenticated` on every table, and from the `postgres` default privileges too, so a table created by a later migration does not get it back.
-- **A URL that goes into an e-mail never comes from a request header** (`Origin`, `Host`, `Referer`, `X-Forwarded-*`). Use `PUBLIC_SITE_URL` or `emailLinkBase()` in `_shared/cors.js`. `auth-request-code` used to build the magic link, which carries a live login code, from `Origin` whenever `isAllowed()` passed. `isAllowed()` suffix-matches `*-derbergs-projects.vercel.app`, so a direct POST with such an Origin mailed a victim a genuine login link to that host (#387). `isAllowed()` decides whether a browser request may run, never where a secret is sent.
-- **Never interpolate a user value into a PostgREST filter string** (`.or()`, `.filter()`, `.not()`). An address or name containing `,` `(` `)` adds filter terms of the caller's choosing. Use one `.eq()` / `.in()` per value and merge in JS (`get-profile-data`, #388).
-- **Every image upload reads `imageHeader()` (`_shared/imageHeader.js`) before `Image.decode`**: PNG or JPEG only, with a pixel cap per side. A few-hundred-byte PNG declaring 60000x60000 decodes to gigabytes and kills the isolate. `upload-club-logo` was the one upload without it until #388.
-- **Every edge function starts with `guardRequest(req)`** (`_shared/cors.js`): it answers the preflight AND refuses a request whose `Origin` is not ours. CORS headers alone never stopped anything — they decide whether the browser hands the *response* back, while the request already ran, so a page on any origin could POST to `/edge/delete-club` with `credentials: 'include'` and `Content-Type: text/plain` (no preflight) and the session cookie went along. A request with no `Origin` passes: that is a server, not a browser, and every local dev port (`localhost`/`127.0.0.1`) is allowed because `scripts/dev.sh` serves the public app on 3002 while `public/package.json` uses 5173 and `vite preview` uses 4173. The load-bearing half of the fix is the cookie: `SameSite=Lax`, never `None` — it is set through the same-origin `/edge` proxy, so `None` bought nothing and cost exactly this. The cookie is host-scoped to `www.leszy.run` and is never sent to `*.supabase.co`, so the `Origin` check is defence in depth for the proxied path.
+- **Edge functions and Supabase grants** (`supabase/`): `guardRequest`, `clientIp()`, `imageHeader()`, no request-header URL in an e-mail, no user value in a PostgREST filter string, CI deploy and `config.toml`, the `clubs` anon columns, no client TRUNCATE. The full rules are in `supabase/CLAUDE.md`, loaded when you work there; read it before writing an edge function anywhere.
 - **Rate limits and attempt counters must be one statement.** `_shared/throttle.js` and the login-code attempt counter both used to SELECT, decide, then UPDATE, which under concurrency lets every request read the same value and pass. They now go through `claim_throttle_slot` / `claim_auth_code_attempt` (migration `20260929230000_atomic_auth_throttles.sql`), where the write IS the check. A new SECURITY DEFINER function needs an explicit `REVOKE … FROM anon, authenticated` — Supabase grants EXECUTE to both by default. Since `20261111210000_registration_db_hardening.sql` the `postgres` default privileges no longer grant EXECUTE on new functions to PUBLIC, `anon` or `authenticated` (keep the explicit REVOKE anyway), so an RPC a client must call needs an explicit `GRANT EXECUTE … TO anon`. The same migration revokes INSERT, UPDATE and DELETE from `anon`/`authenticated` on the old timing and check-in tables: the publishable key writes only through SECURITY DEFINER RPCs.
-- **Client IPs come only from `clientIp()` in `_shared/clientIp.js`.** A unit test fails on any other edge-function file that reads `x-forwarded-for`, `cf-connecting-ip`, `x-real-ip` or `x-vercel-forwarded-for`. Limits used to key on the LEFT-most `x-forwarded-for` element, which a direct caller of `<project>.supabase.co/functions/v1/*` writes itself (no Origin, so `guardRequest` lets it through), so a fresh fake value per request reset every per-IP limit. The browser address is trusted only when the request carries `x-leszy-edge` equal to the function secret `EDGE_PROXY_SECRET` (constant time, `sameSecret`): the `/edge` route in `public/vercel.json` deletes any client value and sets it from the Vercel env var of the same name. Without it the caller skipped Vercel and is keyed on the address the platform appended (`cf-connecting-ip`, else the right-most element). With no `EDGE_PROXY_SECRET` configured it reads the left-most element as before, so set the Vercel env var and redeploy BEFORE the Supabase secret, or every browser lands on Vercel's egress address. Per-IP caps are generous because many people share one address (CGNAT, an office): login 100 per 15 min, register-free and orders 200 per hour, the consent page 300 per hour; the per-address and per-buyer limits are the per-person guards. A missing address counts in the shared `unknown` bucket, never skips the limit.
-- **Edge functions deploy via the same CI pipeline** (`supabase functions deploy` on merge to `main`) — not via MCP. Every function needs a block in `supabase/config.toml` (`verify_jwt = false`, `entrypoint = "./functions/<name>/index.js"` — this app uses custom cookie auth, not Supabase JWTs). **Supabase edge functions cannot serve `text/html`** — the runtime coerces would-be-HTML responses to `text/plain` + `nosniff`; serve HTML pages from Vercel instead.
 - WebSocket broadcaster in `src/ws/broadcaster.js` — export a `broadcast(event, data)` function
 - MQTT client starts on server boot, crossing detector subscribes to it
 - Supabase sync runs as a `setInterval` in background, does not block requests
@@ -374,18 +306,11 @@ Exception: if the user has just *explicitly* asked for the specific destructive 
 - Do not use Next.js (use Vite)
 - Do not dockerize Mosquitto (hardware constraint — R700 needs LAN access)
 - Do not use `docker compose down -v` unless explicitly asked
-- Do not pull data from Supabase into local DB EXCEPT via the sanctioned reverse-sync workers: `checkins`/`checkin_documents` (`checkinSync.js`), `checkpoint_observations` (realtime in `supabase.js`), and event config + results (`configSync.js` — `events, categories, participants, host_teams, team_batons, checkpoints, race_runs, results, team_laps, event_documents`, plus `checkpoint_categories` via `checkpointLinks.js`). Any NEW reverse-pull must stamp `synced_at = now()` and guard the ON CONFLICT update with `synced_at IS NOT NULL` (never clobber a locally-dirty row) — see `configSync.js`.
 - Do not add TypeScript type annotations or `.ts` files
-- Do not add an AGPL dependency to `vision/`. The YOLOv8 and Ultralytics family is banned; LeszyRun itself is AGPL-3.0-only, but only because its author chose so: third-party AGPL code would remove the author's freedom to license it any other way. Person detection is MediaPipe, Apache 2.0, and it is enough.
-- Do not report a vision read rate measured on runners the model trained on. Race photographs may train the torso reader only with runners held out by bib number, and only the held-out runners measure it. Do not commit the torso reader's labels, crops or weights: they come from photographs of people.
-- Do not give `vision/` a database client, a Supabase client, or any outbound network call. Photographs staying on the capture machine is what the GDPR position rests on. The only way data leaves `vision/` is a file on disk (`sightings.jsonl`, `health.json`, `crops/`) that the Node backend tails — extend that log rather than opening a socket.
-- Do not add a `trg_reset_synced_at_*` trigger or a `configSync.js` entry for `vision_sessions` / `vision_sightings`, and do not add a `synced_at` column to them. They are device-local on purpose; syncing them would push camera evidence to Supabase and break the data protection position outright.
+- Do not pull data from Supabase into the local DB except through the sanctioned reverse-sync workers; a new reverse pull must stamp `synced_at = now()` and never clobber a locally-dirty row. Full list in `backend/src/sync/CLAUDE.md`.
+- `vision/`: no AGPL dependency, no database/Supabase client or network call, no sync of `vision_*` tables, read rates only on held-out runners. Full rules in `vision/CLAUDE.md`.
 - Do not use peak RSSI for signal-strength bars — always use live (most recent) reading with decay. See ARCHITECTURE.md → "RSSI display rule — live signal, not peak"
-- Do not create local copies of `estimatePositions()` — always import from `@leszyrun/ui` (shared package in `packages/ui/src/lib/positionEstimation.js`). A stale local copy caused a live-race bug where podium ordering ignored checkpoint timestamps. If you think the shared function needs changes, stop and ask the user first — the sorting tiers (status group: in the race → DNF → DSQ → DNS; then finish time → checkpoint index → observation time → start time) are load-bearing for live race display.
-- Do not resurrect a DNS runner's checkpoint observations. A `dns` result asserts the runner never left the start line, so any observation under their bib is bogus — a mistyped bib on the volunteer numpad, or a stray read. Three read paths drop them and must stay in agreement: `estimatePositions()` discards the observation entirely (so DNS never enters the checkpoint sorting tier), `CheckpointTrackingTable`'s `splitAt()` blanks their split columns, and `NearFinish` filters them out of "Blisko Mety". **DNF and DSQ deliberately keep theirs** — those runners were on course. Guarded by `packages/ui/test/positionEstimation.test.js` (`npm run test:ui`); the regression came from Nocny Zew Wilka 2026-08-07, where bib 1 was DNS and one manual 5 km entry showed him as "NA TRASIE" ranked above runners who had actually started.
-- Do not re-run `estimatePositions()` inside `CategoryCard` when `resultsProp` is provided — the caller already enriched results with checkpoint observations. Re-estimating with empty observations discards checkpoint data and breaks podium ordering during live races. See the comment in `frontend/src/pages/PodiumPage.jsx`.
-- Do not query Supabase per viewer or subscribe to Postgres Changes on a public results page. Supabase authorizes every change once per subscriber on a single thread, so that load grows with the viewer count and a bigger instance does not raise it. On 2026-10-20 `pg_stat_statements` held about 114,000 s of Realtime change polling against 147 s of public `results` reads since March, and at Wilczy Półmaraton 2026-10-17 Supabase took 15 to 35 s to answer a one-row query with about 170 viewers. Public results, "Blisko Mety" and the bib search read `/api/results` instead (see "Public results snapshot" in the `public-app` skill).
-- Do not filter race runs to only `'active'` status in podium or public result views — always include `'finished'` too. Filtering only active causes the podium/results to go blank the moment a race is stopped. The podium and public views must keep showing final results after the race ends.
+- Results display (`estimatePositions()` only from `@leszyrun/ui`, never a local copy; DNS observations dropped; no re-estimate in `CategoryCard`; `active` AND `finished` runs on podium/public views; no per-viewer Supabase query or Postgres Changes on public results): full rules in `packages/ui/CLAUDE.md`. Read it before touching results, podium or position code in `frontend/`, `public/` or `packages/ui/`.
 - Do not commit to `main` directly or leave commits stranded on an unmerged branch — branch → push → PR → merge back. See "Development workflow" above and `.claude/skills/dev-workflow/SKILL.md` (enforced by the branch-guard hook).
 - Do not add a runner-facing charge payable to leszy.run, in any form: a fee, a voluntary support line, a payment surcharge. Legally leszy.run cannot charge a participant (user decision, 2026-10-31), so a runner pays the organizer's price, plus optional extras and a donation that go to the organizer, and leszy.run invoices the organizer. Guarded by `tests/registration/unit/noParticipantFees.test.js`.
 - Do not add `Co-Authored-By:` trailers to git commits. Never include Claude authorship in commit messages.

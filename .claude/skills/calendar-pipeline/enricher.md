@@ -1,3 +1,5 @@
+# Python enricher
+
 ### Python Enricher — PRIMARY enrichment tool
 
 **Location:** `enricher/` directory

@@ -1,11 +1,11 @@
 ---
 name: supabase-sync
-description: "Use before changing or explaining how hosts and Supabase talk: the push worker (`backend/src/sync/supabase.js`, `synced_at`, xmin lost-update guard, push-excluded columns), reverse sync (`configSync.js` host filter, `checkinSync.js`, realtime observations), anon key lockdown and edge-function writers (`self-checkin`, `checkpoint-write`, event PINs), Supabase-only tables, and the SMS check-in / consent-at-check-in endpoints."
+description: "Use before changing or explaining how hosts and Supabase talk: the push worker (`backend/src/sync/supabase.js`, `synced_at`, xmin lost-update guard, push-excluded columns), reverse sync (`configSync.js` host filter, `checkinSync.js`, realtime observations), anon key lockdown and edge-function writers (`self-checkin`, `checkpoint-write`, event PINs), Supabase-only tables, and the SMS check-in / consent-at-check-in endpoints. Also: synced_at, configSync, 'row not appearing on the Pi', check-in PIN."
 ---
 
 # Supabase project and sync
 
-Moved out of the root CLAUDE.md, verbatim. Section names elsewhere that say "see CLAUDE.md, <section>" now point at the skill listed for that section in CLAUDE.md's "Topic skills" table.
+How hosts and Supabase exchange data, and what client roles may do.
 
 ## Supabase project
 

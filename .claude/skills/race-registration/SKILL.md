@@ -1,11 +1,11 @@
 ---
 name: race-registration
-description: "Use before changing or explaining online race registration (zapisy): registration events and the wizard, `registration_settings`, publish and staged changes, free/paid/group/team registration, orders and dpay payments, IPN, refunds, consent requests, organizer panel (Zgłoszenia/B3), vouchers, extras, partners, package transfers, competition change and runner self-service, start list, e-mail delivery issues, and the RPC lock order. Covers `supabase/functions/**` registration code, `supabase/migrations` for registration tables, `public/src/**/zapisy`, `tests/registration/`."
+description: "Use before changing or explaining online race registration (zapisy): registration events and the wizard, `registration_settings`, publish and staged changes, free/paid/group/team registration, orders and dpay payments, IPN, refunds, consent requests, organizer panel (Zgłoszenia/B3), vouchers, extras, partners, package transfers, competition change and runner self-service, start list, e-mail delivery issues, and the RPC lock order. Covers `supabase/functions/**` registration code, `supabase/migrations` for registration tables, `public/src/**/zapisy`, `tests/registration/`. Also: dpay, zapisy, voucher, refund, Zgłoszenia. Reference files: paid.md, groups.md, teams.md, organizer-panel.md, pricing-vouchers-transfers.md (lock order), competition-change.md, testing.md (local test stack and slots)."
 ---
 
 # Race registration
 
-Moved out of the root CLAUDE.md, verbatim. Section names elsewhere that say "see CLAUDE.md, <section>" now point at the skill listed for that section in CLAUDE.md's "Topic skills" table.
+Online registration: rules, RPCs, money and the organizer panel.
 
 Read the file for the area you touch (same directory):
 - paid.md — Plan 3: money, orders, dpay, IPN, refunds, jobs, watchdog, start list privacy
@@ -14,6 +14,7 @@ Read the file for the area you touch (same directory):
 - organizer-panel.md — Plan 6: organizer refunds, cancel/extend/edit, offline payment, messages, CSV, e-mail delivery issues
 - pricing-vouchers-transfers.md — Plan 7: tiers, vouchers, partners, transfers, and **the one lock order for every registration RPC**
 - competition-change.md — competition change, surcharge orders, runner self-service
+- testing.md — the local Supabase test stack, parallel slots, CI
 
 ## Online race registration (Plan 1, foundation)
 
@@ -70,7 +71,7 @@ Read the file for the area you touch (same directory):
   not a copy.
 
 
-## Race registration (Plans 1–4)
+## Race registration (overview of Plans 1–7)
 
 Organizers create and publish a registration event in the public app; runners register free of charge, or pay through dpay (Plan 3). **`PAID_REGISTRATION_ENABLED` in `_shared/registration/flags.js` is `true`**: a paid event publishes once it has a payout account, and every money feature is live. `MONEY_FEATURES_FLAG` in `public/src/lib/moneyFeatures.js` must equal it (`public/tests/unit/moneyFeatures.test.js`). Production needs the `DPAY_*`, `PUBLIC_SITE_URL`, `PIPELINE_ALERT_EMAIL`, `REGISTRATION_JOBS_SECRET`, `REGISTRATION_WATCHDOG_SECRET` and `SENDGRID_WEBHOOK_PUBLIC_KEY` function secrets, SendGrid's Event Webhook, the Vault secrets and all five registration cron jobs active (paid.md and [docs/supabase-release-runbook.md](../../../docs/supabase-release-runbook.md)). Design and rulings: the plan ledgers under `.superpowers/sdd/` (P2-R1…, P3-R1…, D3-1…); scenario matrix: [docs/registration/scenario-matrix.md](../../../docs/registration/scenario-matrix.md), every row names its passing test.
 

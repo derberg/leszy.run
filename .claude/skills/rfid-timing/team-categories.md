@@ -1,3 +1,5 @@
+# Team categories, relay and batons
+
 **Team categories (`categories.team_mode`).** Every team member keeps their own tag and bib; a
 team is never timed by a tag of its own, and its standing is derived by `computeTeamResults()` in
 `@leszyrun/ui` (`GET /api/races/:raceRunId/teams`). Membership is `participants.team_id` /

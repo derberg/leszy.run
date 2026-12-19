@@ -1,3 +1,5 @@
+# Scraper sources
+
 ### Data sources (43 scrapers)
 
 pomiarczasuatelier.pl was dropped on 2026-03-28: its sign-ups all go through dostartu.pl, which the dostartu scraper already covers with better data. biegiwpolsce.pl was dropped on 2026-11-04: the site blocks automated clients and its terms forbid bulk download.

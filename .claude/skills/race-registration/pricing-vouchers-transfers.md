@@ -1,3 +1,5 @@
+# Pricing, vouchers, partners and transfers (Plan 7)
+
 ### Pricing, vouchers, partners and transfers (Plan 7)
 
 Rulings: the plan's Global Constraints and rulings 1–12, D7-1…, and `.superpowers/sdd/2026-10-28-race-registration-plan-7-pricing-transfers/progress.md`. Migrations `20261103100000`…`20261103190000`.

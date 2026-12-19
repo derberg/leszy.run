@@ -1,11 +1,11 @@
 ---
 name: calendar-pipeline
-description: "Use before changing or running the race-calendar data pipeline: scrapers (`backend/src/scrapers/`), merge/dedup/geocode/normalize, the Python enricher (`enricher/`), step 8/8.1 claude enrichment, regulamin selection, PZLA atest, run-publish and auto-approve, pre-publish review agents, `calendar_events` statuses and `locked_fields`. For adding a scraper also use `adding-a-new-scraper`; for one event's missing data use `auditing-event-data`."
+description: "Use before changing or running the race-calendar data pipeline: scrapers (`backend/src/scrapers/`), merge/dedup/geocode/normalize, the Python enricher (`enricher/`), step 8/8.1 claude enrichment, regulamin selection, PZLA atest, run-publish and auto-approve, pre-publish review agents, `calendar_events` statuses and `locked_fields`. For adding a scraper also use `adding-a-new-scraper`; for one event's missing data use `auditing-event-data`. Also: run-scrapers, run-publish, calendar_events, regulamin. Reference files: sources.md (every scraper), enricher.md, atest.md, prepublish-review.md."
 ---
 
 # Calendar scraper and enrichment pipeline
 
-Moved out of the root CLAUDE.md, verbatim. Section names elsewhere that say "see CLAUDE.md, <section>" now point at the skill listed for that section in CLAUDE.md's "Topic skills" table.
+Scraping, enriching and publishing the race calendar.
 
 Read the file for the area you touch (same directory):
 - sources.md — the table of every scraper source and how it reads its site

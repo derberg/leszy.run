@@ -1,3 +1,5 @@
+# Team registration (Plan 5)
+
 ### Team registration (Plan 5)
 
 A team is one entry in a `kind = 'team'` competition: one slot, one fee, 2 to 10 people. Rulings: D5-1… in the plan and `.superpowers/sdd/2026-10-28-race-registration-plan-5-teams/progress.md`.
