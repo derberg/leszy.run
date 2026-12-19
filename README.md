@@ -141,7 +141,7 @@ cd public && npx vite --port 3002
 
 ## Development
 
-Backend and frontend run **natively** (not in Docker) — the backend must see the Mac's real network interfaces to talk to the RFID reader, and native Vite gives instant HMR. `npm run dev` in `backend/` uses `node --watch` (auto-restart on change) and reads `.env` from the repo root; `npm run dev` in `frontend/` is plain Vite HMR on port 3000.
+Backend and frontend run **natively** (not in Docker) — the backend must see the Mac's real network interfaces to talk to the RFID reader, and native Vite gives instant HMR. `npm run dev` in `backend/` uses `node --watch` (auto-restart on change) and reads `.env` from the repo root; `npm run dev` in `frontend/` is plain Vite HMR on port 3000. The leszy.run admin (Kalendarz, Kluby, Statystyki) is a separate pair that runs on the Mac only, on loopback: `npm run dev:admin` in `backend/` (API, 127.0.0.1:3004) and `npm run dev` in `leszy-admin/` (UI, 127.0.0.1:3003). Timing hosts never run it.
 
 Docker runs the stateful/background pieces: PostgreSQL, the scheduler, and SearXNG. The compose `backend`/`frontend` services still exist behind the `docker` profile — the scheduler's nightly pipeline runs each step as a one-shot backend container (`docker compose --profile docker run --rm backend …`), and `docker compose --profile docker up --build` still brings up the old full-Docker stack if ever needed.
 

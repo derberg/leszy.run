@@ -76,6 +76,24 @@ test('the admin API refuses a browser from another origin', async () => {
   // a simple POST needs no preflight, so CORS headers alone would let it run
   const bad = await app.inject({ method: 'POST', url: '/api/scrapers/run', headers: { ...local, origin: 'https://evil.example' } })
   assert.equal(bad.statusCode, 403)
+  // another dev server on loopback is not the admin UI
+  const otherPort = await app.inject({ method: 'GET', url: '/health', headers: { ...local, origin: 'http://localhost:5173' } })
+  assert.equal(otherPort.statusCode, 403)
+  const publicApp = await app.inject({ method: 'GET', url: '/health', headers: { ...local, origin: 'http://localhost:3002' } })
+  assert.equal(publicApp.statusCode, 403)
+  // a no-cors GET from a foreign page carries no Origin, only Sec-Fetch-Site
+  const noCors = await app.inject({ method: 'GET', url: '/api/clubs', headers: { ...local, 'sec-fetch-site': 'cross-site' } })
+  assert.equal(noCors.statusCode, 403)
+  await app.close()
+})
+
+test('ADMIN_UI_ORIGINS replaces the allowed origins', async () => {
+  const app = await buildAdminApp({ logger: false, uiOrigins: 'http://127.0.0.1:4000/' })
+  const local = { host: '127.0.0.1:3004' }
+  const ok = await app.inject({ method: 'GET', url: '/health', headers: { ...local, origin: 'http://127.0.0.1:4000' } })
+  assert.equal(ok.statusCode, 200)
+  const old = await app.inject({ method: 'GET', url: '/health', headers: { ...local, origin: 'http://127.0.0.1:3003' } })
+  assert.equal(old.statusCode, 403)
   await app.close()
 })
 
