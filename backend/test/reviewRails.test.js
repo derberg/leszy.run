@@ -36,7 +36,7 @@ test('everything outside those directories is refused', () => {
     '.github/workflows/supabase-release.yml',
     'CLAUDE.md',
     'package.json',
-    'frontend/src/pages/CalendarEventsList.jsx',
+    'leszy-admin/src/pages/CalendarEventsList.jsx',
     'packages/ui/src/lib/positionEstimation.js',
   ]) {
     assert.equal(isPathAllowed(f), false, f)

@@ -4,7 +4,7 @@ import Fastify from 'fastify'
 import { TIMING_ROUTES } from '../src/app/timingRoutes.js'
 import { ADMIN_ROUTES } from '../src/app/adminRoutes.js'
 import { registerApi } from '../src/app/registerApi.js'
-import { buildAdminApp } from '../src/app/buildAdminApp.js'
+import { buildAdminApp, isLoopbackHost } from '../src/app/buildAdminApp.js'
 
 // The race timing backend (src/server.js) and the leszy.run admin backend
 // (src/adminServer.js) must not share a route: a timing host serves no
@@ -67,9 +67,28 @@ test('the admin API serves the admin paths and none of the timing ones', async (
 
 test('the admin API refuses a browser from another origin', async () => {
   const app = await buildAdminApp({ logger: false })
-  const ok = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'http://127.0.0.1:3003' } })
+  const local = { host: '127.0.0.1:3004' }
+  const ok = await app.inject({ method: 'GET', url: '/health', headers: { ...local, origin: 'http://127.0.0.1:3003' } })
+  assert.equal(ok.statusCode, 200)
   assert.equal(ok.headers['access-control-allow-origin'], 'http://127.0.0.1:3003')
-  const bad = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'https://evil.example' } })
-  assert.equal(bad.headers['access-control-allow-origin'], undefined)
+  const noOrigin = await app.inject({ method: 'GET', url: '/health', headers: local })
+  assert.equal(noOrigin.statusCode, 200)
+  // a simple POST needs no preflight, so CORS headers alone would let it run
+  const bad = await app.inject({ method: 'POST', url: '/api/scrapers/run', headers: { ...local, origin: 'https://evil.example' } })
+  assert.equal(bad.statusCode, 403)
   await app.close()
+})
+
+test('the admin API refuses a Host that is not loopback', async () => {
+  const app = await buildAdminApp({ logger: false })
+  const rebound = await app.inject({ method: 'POST', url: '/api/scrapers/run', headers: { host: 'evil.example:3004' } })
+  assert.equal(rebound.statusCode, 403)
+  const v6 = await app.inject({ method: 'GET', url: '/health', headers: { host: '[::1]:3004' } })
+  assert.equal(v6.statusCode, 200)
+  await app.close()
+})
+
+test('isLoopbackHost', () => {
+  for (const h of ['127.0.0.1', 'localhost', '::1', 'LOCALHOST']) assert.ok(isLoopbackHost(h), h)
+  for (const h of ['0.0.0.0', '192.168.1.5', 'evil.example', '']) assert.ok(!isLoopbackHost(h), h)
 })

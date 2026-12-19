@@ -49,7 +49,7 @@ start_app() { # name port dir compose_service cmd...
       echo "[dev] $name: stale Docker '$svc' container holds :$port — stopping it to run native"
       docker compose --profile docker stop "$svc" >/dev/null 2>&1 || true
     else
-      echo "[dev] $name: something (not our Docker '$svc') already listens on :$port — skipping"
+      echo "[dev] $name: something${svc:+ (not our Docker '$svc')} already listens on :$port — skipping"
       return
     fi
   fi

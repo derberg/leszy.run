@@ -22,7 +22,7 @@ Read the file for the area you touch (same directory):
 - Manual events created via admin UI are set to `active` immediately
 - Complete pending events dated today or later (`isReadyToAccept`, not snoozed, never a community submission, never a row a content filter such as `looksNonRunningSport` would drop) are approved automatically by `backend/scripts/run-auto-approve.js` after `run-publish` (rule in `backend/src/lib/autoApprove.js`, logged to `admin_actions` with `payload.auto`); incomplete ones stay for "Do przeglądu"
 - Public kalendarz only shows `active` events
-- Admin "Do przeglądu" tab shows `pending` events with OK/NIE/PÓŹNIEJ actions. PÓŹNIEJ (`PATCH /api/calendar-events/:id/snooze`) sets `snoozed_at`: the row stays `pending` and leaves the queue until `run-publish` or `enricher sync` fills a tracked field it lacked (`wakesSnoozed` in `backend/src/lib/calendarSnooze.js`, `wakes_snoozed` in `enricher/enricher/sync.py`; keep the two equal). „Odłożone” (`?status=pending&snoozed=1`) lists them, WRÓĆ (`PATCH …/:id/unsnooze`) puts one back. X in the other tabs is a reject too (`DELETE` sets `rejected`), never a delete. After each of these decisions a „COFNIJ” bar stays for 3 s (`UNDO_MS` in `frontend/src/lib/reviewUndo.js`): it undoes a snooze with unsnooze and the reverse, and an approval or rejection with `PATCH …/:id/revert { from, to }` (only active→pending, rejected→pending, rejected→active, applied only while the row still holds `from`, audited as `revert_calendar_event`)
+- Admin "Do przeglądu" tab shows `pending` events with OK/NIE/PÓŹNIEJ actions. PÓŹNIEJ (`PATCH /api/calendar-events/:id/snooze`) sets `snoozed_at`: the row stays `pending` and leaves the queue until `run-publish` or `enricher sync` fills a tracked field it lacked (`wakesSnoozed` in `backend/src/lib/calendarSnooze.js`, `wakes_snoozed` in `enricher/enricher/sync.py`; keep the two equal). „Odłożone” (`?status=pending&snoozed=1`) lists them, WRÓĆ (`PATCH …/:id/unsnooze`) puts one back. X in the other tabs is a reject too (`DELETE` sets `rejected`), never a delete. After each of these decisions a „COFNIJ” bar stays for 3 s (`UNDO_MS` in `leszy-admin/src/lib/reviewUndo.js`): it undoes a snooze with unsnooze and the reverse, and an approval or rejection with `PATCH …/:id/revert { from, to }` (only active→pending, rejected→pending, rejected→active, applied only while the row still holds `from`, audited as `revert_calendar_event`)
 - Dedup finds rejected events by `source + source_id` but skips updating them
 - URL resolver and LLM enricher process both `active` and `pending` events
 
@@ -115,6 +115,8 @@ cd backend && node --env-file=../.env scripts/run-data-audit.js                 
 ```
 
 ### Admin tools for calendar management
+
+All in the leszy.run admin (`leszy-admin/`, http://127.0.0.1:3003, API `backend/src/adminServer.js` on 127.0.0.1:3004), never in the race timing panel.
 
 - **Do przeglądu** — `/calendar-events` → approve/reject pending events
 - **Duplikaty** — `/calendar-events` → find and merge duplicate entries
