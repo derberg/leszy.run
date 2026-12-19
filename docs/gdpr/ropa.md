@@ -46,8 +46,8 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 
 - **Cel:** Umożliwienie użytkownikom zgłaszania nowych wydarzeń biegowych, edycji i recenzowania treści serwisu.
 - **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy o świadczenie usług; Art. 6(1)(f) — uzasadniony interes (moderacja treści).
-- **Kategorie danych:** ID użytkownika, treść zgłoszenia, znaczniki czasowe, decyzja moderatora.
-- **Kategorie osób:** zarejestrowani użytkownicy serwisu.
+- **Kategorie danych:** ID użytkownika (tylko gdy nadawca jest zalogowany), treść zgłoszenia, znaczniki czasowe, decyzja moderatora. Zgłoszenie błędu w wydarzeniu i zgłoszenie nowego wydarzenia może wysłać także osoba niezalogowana: zapisywana jest wyłącznie treść, bez identyfikatora, adresu IP ani e-maila. Adres IP nadawcy niezalogowanego służy tylko jako klucz limitu zgłoszeń (`otp_throttle`, usuwany po dobie przez `purge-auth-tables.js`). Treść pisana swobodnie (notatka, link) może zawierać dane, które nadawca sam wpisał.
+- **Kategorie osób:** zarejestrowani użytkownicy serwisu; niezalogowani odwiedzający zgłaszający błąd lub nowe wydarzenie.
 - **Odbiorcy:** Supabase.
 - **Transfery poza EOG:** jak w pkt 1.
 - **Okres przechowywania:** bezterminowo (część archiwum społeczności); anonimizowane przy usunięciu konta.

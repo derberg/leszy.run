@@ -23,14 +23,21 @@ describe('submit-contribution edge function', () => {
     await cleanupUser(user.id)
   })
 
-  it('returns 401 for anonymous submission (no session cookie)', async () => {
-    if (!testEventId) return
+  it('returns 401 for anonymous general feedback (no session cookie)', async () => {
     const { status } = await callFunction('submit-contribution', {
-      type: 'event_report',
-      reference_id: testEventId,
-      payload: { field: 'date', note: `${E2E_MARKER} test anon report` },
+      type: 'general_feedback',
+      payload: { category: 'bug', message: `${E2E_MARKER} test anon feedback` },
     })
     assert.equal(status, 401)
+  })
+
+  it('returns 404 for a report on an event that does not exist', async () => {
+    const { status } = await callFunction('submit-contribution', {
+      type: 'event_report',
+      reference_id: '00000000-0000-4000-8000-000000000000',
+      payload: { field: 'date', note: `${E2E_MARKER} missing event` },
+    }, sessionToken)
+    assert.equal(status, 404)
   })
 
   it('authenticated submission sets user_id', async () => {

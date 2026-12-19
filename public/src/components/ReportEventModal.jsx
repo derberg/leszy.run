@@ -159,7 +159,7 @@ export default function ReportEventModal({ event, onClose }) {
       })
       setSubmitted(true)
     } catch (err) {
-      setError('Nie udało się wysłać zgłoszenia.')
+      setError(err.status === 429 ? err.message : 'Nie udało się wysłać zgłoszenia.')
       console.error('Report error:', err.message)
     } finally {
       setSubmitting(false)
@@ -179,24 +179,7 @@ export default function ReportEventModal({ event, onClose }) {
 
           <div className="text-sm text-apex-muted mb-4 truncate">{event.name}</div>
 
-          {loading ? null : !user ? (
-            <div className="py-6 text-center">
-              <div className="text-apex-yellow text-2xl mb-2">🔒</div>
-              <p className="text-apex-text-bright font-display font-bold tracking-wide uppercase text-sm mb-2">
-                Wymagane logowanie
-              </p>
-              <p className="text-apex-muted text-xs mb-4">
-                Aby zgłosić poprawkę do wydarzenia, musisz się zalogować. Dzięki temu możesz śledzić swoje zgłoszenia i zdobywać odznaki.
-              </p>
-              <Link
-                to={loginHref}
-                onClick={onClose}
-                className="inline-block font-display font-bold text-xs tracking-widest uppercase px-5 py-2 bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright transition-all"
-              >
-                Zaloguj się
-              </Link>
-            </div>
-          ) : submitted ? (
+          {submitted ? (
             <div className="py-6 text-center">
               <div className="text-apex-yellow text-2xl mb-2">&#10003;</div>
               <p className="text-apex-text-bright font-display font-bold tracking-wide uppercase text-sm">Zgłoszenie wysłane</p>
@@ -249,6 +232,12 @@ export default function ReportEventModal({ event, onClose }) {
                     className={`w-full font-display font-bold text-xs tracking-widest uppercase py-2.5 transition-all ${canSubmit ? 'bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright' : 'bg-apex-surface-2 text-apex-muted cursor-not-allowed border border-apex-border'}`}>
                     {submitting ? 'Wysyłanie...' : 'Wyślij zgłoszenie'}
                   </button>
+
+                  {!loading && !user && (
+                    <p className="text-apex-muted text-xs text-center">
+                      <Link to={loginHref} onClick={onClose} className="text-apex-yellow-dim hover:text-apex-yellow underline">Zaloguj się</Link>, aby śledzić swoje zgłoszenia i zdobywać odznaki.
+                    </p>
+                  )}
                 </>
               )}
             </form>
