@@ -1,16 +1,33 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { reportEventUpdate, REPORT_FIELDS } from '../src/lib/reportUpdate.js'
+import { reportEventUpdate, reportLockFields, REPORT_FIELDS } from '../src/lib/reportUpdate.js'
 import { REPORT_FIELDS as SHARED_FIELDS } from '../../supabase/functions/_shared/contributionValidation.js'
 
 test('the accept list equals the list submit-contribution accepts', () => {
   assert.deepEqual([...REPORT_FIELDS], [...SHARED_FIELDS])
 })
 
-test('a report can only correct a field the form offers', () => {
+test('a report on a field the form does not offer writes nothing (an old general one is just marked reviewed)', () => {
   for (const field of ['status', 'source', 'locked_fields', 'submitted_by', 'general', '']) {
-    assert.ok(reportEventUpdate(field, 'x').error, field)
+    assert.deepEqual(reportEventUpdate(field, 'x'), { skip: true }, field)
+    assert.deepEqual(reportLockFields(field), [], field)
   }
+})
+
+test('prices are numbers, dates are ISO days', () => {
+  assert.deepEqual(reportEventUpdate('price_from', '50').update, { price_from: 50 })
+  assert.deepEqual(reportEventUpdate('price_to', '49,50 zł').update, { price_to: 49.5 })
+  assert.ok(reportEventUpdate('price_from', 'darmowy').error)
+  assert.ok(reportEventUpdate('price_from', '-5').error)
+  assert.ok(reportEventUpdate('date', '1 grudnia').error)
+  assert.ok(reportEventUpdate('registration_deadline', '2026-13-45').error)
+  assert.deepEqual(reportEventUpdate('registration_deadline', '2026-11-30').update, { registration_deadline: '2026-11-30' })
+})
+
+test('a map correction locks lat and lng', () => {
+  assert.deepEqual(reportLockFields('location_map'), ['lat', 'lng'])
+  assert.deepEqual(reportLockFields('website'), ['website'])
+  assert.deepEqual(reportLockFields('cancelled'), [])
 })
 
 test('a link must be http(s)', () => {

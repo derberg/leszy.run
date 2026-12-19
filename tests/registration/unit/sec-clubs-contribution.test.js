@@ -120,6 +120,8 @@ test('an IPv6 sender counts by its /64, an IPv4-mapped one as IPv4', async () =>
   assert.equal(ipBucket('2001:0db8:0000:0012:ffff:ffff:ffff:ffff'), '2001:db8:0:12::/64')
   assert.equal(ipBucket('2001:db8::1'), '2001:db8:0:0::/64')
   assert.equal(ipBucket('::ffff:9.8.7.6'), '9.8.7.6')
+  assert.equal(ipBucket('::ffff:0102:0304'), '1.2.3.4')
+  assert.equal(ipBucket('fe80::1:2:3:4%eth0'), 'fe80:0:0:0::/64')
   assert.equal(ipBucket(null), 'unknown')
 })
 

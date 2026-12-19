@@ -230,6 +230,7 @@ export function ReportsTab() {
   const { data, isLoading, error } = useReportsQuery()
   const reports = data || []
   const [editingEventId, setEditingEventId] = useState(null)
+  const [saveError, setSaveError] = useState(null)
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: reportsQueryKey })
@@ -253,8 +254,16 @@ export function ReportsTab() {
       await updateEvent.mutateAsync({ id: eventId, updates })
     }
     const eventReports = reports.filter(r => r.calendar_event_id === eventId)
-    await Promise.all(eventReports.map(r => acceptReport.mutateAsync(r.id)))
+    // Each report is accepted on its own: one the server refuses (an empty value, a link
+    // that is not http(s)) must not leave the others pending or the panel stuck.
+    const outcomes = await Promise.allSettled(eventReports.map(r => acceptReport.mutateAsync(r.id)))
+    const failed = outcomes.filter(o => o.status === 'rejected')
     invalidate()
+    if (failed.length) {
+      setSaveError(failed.map(o => o.reason?.message || 'Błąd').join(' · '))
+      return
+    }
+    setSaveError(null)
     setEditingEventId(null)
   }
 
@@ -276,6 +285,7 @@ export function ReportsTab() {
 
   return (
     <div className="space-y-4">
+      {saveError && <div className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{saveError}</div>}
       {Object.keys(reportsByEvent).length === 0 && <div className="text-apex-muted py-8 text-center">Brak zgłoszeń do przejrzenia.</div>}
       {Object.entries(reportsByEvent).map(([eventId, { event, reports: evReports }]) => (
         <div key={eventId} className="bg-apex-surface border border-apex-border p-4">

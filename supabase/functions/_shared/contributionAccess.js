@@ -36,9 +36,15 @@ export const ANONYMOUS_TYPES = Object.freeze(['event_report', 'event_submission'
 export function ipBucket(ip) {
   if (!ip) return 'unknown'
   if (!ip.includes(':')) return ip
-  // An IPv4-mapped IPv6 address (::ffff:1.2.3.4) is that IPv4 address.
+  ip = ip.split('%')[0] // a zone id (fe80::1%eth0) is not part of the address
+  // An IPv4-mapped IPv6 address (::ffff:1.2.3.4, or ::ffff:0102:0304) is that IPv4 address.
   const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i)
   if (mapped) return mapped[1]
+  const mappedHex = ip.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i)
+  if (mappedHex) {
+    const [hi, lo] = [parseInt(mappedHex[1], 16), parseInt(mappedHex[2], 16)]
+    return [hi >> 8, hi & 255, lo >> 8, lo & 255].join('.')
+  }
   let [head, tail] = ip.toLowerCase().split('::')
   const left = head ? head.split(':') : []
   const right = tail !== undefined && tail ? tail.split(':') : []
