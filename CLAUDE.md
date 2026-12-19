@@ -66,6 +66,13 @@ not a state to leave the repo in.
   endpoints or legal wording also gets `.claude/skills/dual-review/SKILL.md`
   after the final review: two independent reviewers must both pass.
   `.claude/skills/skill-comply/` measures whether agents follow a skill.
+- **Show what a person reads or sees, before and after:** a change to an e-mail builder
+  (`supabase/functions/_shared/`), a page or component of `public/`, `frontend/` or
+  `packages/ui`, or a legal text gets the `review-preview` skill before it is called done:
+  `node scripts/review-preview.mjs --serve 8777 --page public:/…` serves one local page with
+  every changed e-mail, page screenshot and legal text, marked. A new e-mail builder needs a
+  fixture in `scripts/review-preview/fixtures/emails.mjs` (invented data only), or
+  `node scripts/review-preview.mjs --check` fails in CI.
 
 ## GDPR compliance
 

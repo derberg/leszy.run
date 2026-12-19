@@ -66,6 +66,12 @@ jobs:
           npm test --workspace=leszyrun-leszy-admin
           npm run build --workspace=leszyrun-leszy-admin
 
+      - name: Review preview tests
+        run: node --test 'scripts/review-preview/test/*.test.mjs'
+
+      - name: Every e-mail builder has a review-preview sample
+        run: node scripts/review-preview.mjs --check
+
   integration:
     needs: changes
     if: needs.changes.outputs.registration == 'true'
