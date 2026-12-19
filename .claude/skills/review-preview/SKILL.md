@@ -1,6 +1,6 @@
 ---
 name: review-preview
-description: Use when a change touches what a person reads or sees — an e-mail builder under supabase/functions/_shared (subject, text, HTML, wording), a public/ or admin frontend/ page or component, packages/ui, or a legal text (public/src/legal, docs/legal) — and before calling such a change done, or when someone asks what an e-mail or page looks like now versus before. Builds one local page with every changed e-mail, page and legal text of the branch, before and after, with the changes marked.
+description: Use when a change touches what a person reads or sees — an e-mail builder under supabase/functions/_shared (subject, text, HTML, wording), a public/, admin frontend/ or leszy-admin/ page or component, packages/ui, or a legal text (public/src/legal, docs/legal) — and before calling such a change done, or when someone asks what an e-mail or page looks like now versus before. Builds one local page with every changed e-mail, page and legal text of the branch, before and after, with the changes marked.
 ---
 
 # Review a branch's e-mails, pages and legal texts on one page
@@ -39,7 +39,9 @@ node scripts/review-preview.mjs --out <scratchpad>/review --serve 8777 \
 
 1. Read what you changed yourself first, and fix anything wrong.
 2. Pick the pages the change affects. `public:` is the public app (port 3002
-   in dev), `admin:` the admin panel. A page that needs a click first (a dialog,
+   in dev), `admin:` the race timing panel (`frontend/`, backend on 3001),
+   `leszy-admin:` the leszy.run admin (`leszy-admin/`: Kalendarz, Kluby; it calls
+   `backend/src/adminServer.js` on 127.0.0.1:3004 and renders empty without it). A page that needs a click first (a dialog,
    a step of the form) goes into a pages file instead:
    `--pages pages.json` with `[{ "name": "…", "app": "public", "path": "/…",
    "setup": "<scratchpad>/open-dialog.mjs" }]`, where the setup module exports

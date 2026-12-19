@@ -4,6 +4,7 @@ import { consoleNote, parsePage, shotKeys, shotStatus, slugFor } from '../screen
 
 test('parsePage reads app:path strings', () => {
   assert.deepEqual(parsePage('public:/regulamin'), { name: 'public /regulamin', app: 'public', path: '/regulamin' })
+  assert.equal(parsePage('leszy-admin:/kalendarz').app, 'leszy-admin')
   assert.deepEqual(parsePage('admin:/events'), { name: 'admin /events', app: 'admin', path: '/events' })
   assert.equal(parsePage('public:events/x?nr=1').path, '/events/x?nr=1')
 })

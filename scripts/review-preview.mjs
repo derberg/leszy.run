@@ -23,7 +23,7 @@ const HELP = `Usage: node scripts/review-preview.mjs [options]
   --serve PORT       serve --out on 127.0.0.1:PORT after the build, until Ctrl+C
   --serve-only       serve what --out already holds, no build (needs --serve, default 8777)
   --base REF         compare with REF (default: merge-base of HEAD and origin/main)
-  --page SPEC        a page to screenshot: public:/path or admin:/path, e.g. public:/regulamin (repeatable)
+  --page SPEC        a page to screenshot: public:/path, admin:/path or leszy-admin:/path, e.g. public:/regulamin (repeatable)
   --pages FILE.json  a JSON array of page specs
   --admin-api URL    admin backend the admin pages talk to
   --all-emails       every e-mail, not only those whose modules changed
@@ -138,7 +138,7 @@ async function run() {
         return mod.screenItems({ base, pages: specs, out, adminApi: args['admin-api'] })
       })
     } else {
-      const ui = changedFiles(base).filter((f) => /^(public\/src|frontend\/src|packages\/ui\/src)\//.test(f))
+      const ui = changedFiles(base).filter((f) => /^(public\/src|frontend\/src|leszy-admin\/src|packages\/ui\/src)\//.test(f))
       if (ui.length) {
         const list = ui.slice(0, 10).join(', ') + (ui.length > 10 ? `, and ${ui.length - 10} more` : '')
         items.push({ id: 'note:ui-files', group: 'Not previewed', kind: 'note', title: 'UI files changed', status: 'unpreviewed', before: null, after: null, note: `UI files changed: ${list}. Pass --page public:/path or --page admin:/path to screenshot the pages they affect.` })

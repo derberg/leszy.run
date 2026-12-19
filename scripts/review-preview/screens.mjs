@@ -12,7 +12,9 @@ import { parseEnv } from 'node:util'
 import { ROOT, git } from './items.mjs'
 
 /** Which directory each app's Vite project lives in. */
-export const APPS = { public: 'public', admin: 'frontend' }
+// app name → workspace directory. admin is the race timing panel (frontend/), leszy-admin the
+// leszy.run admin (Kalendarz, Kluby; leszy-admin/, its API on 127.0.0.1:3004).
+export const APPS = { public: 'public', admin: 'frontend', 'leszy-admin': 'leszy-admin' }
 
 export const VIEWPORTS = {
   desktop: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
@@ -43,7 +45,7 @@ export function parsePage(spec) {
   } else {
     throw new Error(`Page spec must be a string or an object, got ${typeof spec}`)
   }
-  if (!Object.hasOwn(APPS, page.app)) throw new Error(`Page "${page.app}:${page.path}": unknown app "${page.app}" (public or admin)`)
+  if (!Object.hasOwn(APPS, page.app)) throw new Error(`Page "${page.app}:${page.path}": unknown app "${page.app}" (public, admin or leszy-admin)`)
   if (typeof page.path !== 'string' || !page.path) throw new Error(`Page of app ${page.app}: missing path`)
   if (!page.path.startsWith('/')) page.path = `/${page.path}`
   if (page.viewports != null) {
@@ -169,7 +171,7 @@ export function linkNodeModules(srcRoot, dstRoot) {
     }
   }
   linkDir(join(srcRoot, 'node_modules'), join(dstRoot, 'node_modules'))
-  for (const ws of ['public', 'frontend', 'packages/ui', 'backend']) {
+  for (const ws of ['public', 'frontend', 'leszy-admin', 'packages/ui', 'backend']) {
     const src = join(srcRoot, ws, 'node_modules')
     const dst = join(dstRoot, ws, 'node_modules')
     if (existsSync(src) && existsSync(join(dstRoot, ws)) && !existsSync(dst)) linkDir(src, dst)
