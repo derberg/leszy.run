@@ -70,7 +70,7 @@ cd backend && node --env-file=../.env scripts/run-dedup.js --apply && node --env
 # Step 5.7: PZLA course atest. Reads the taddziek.pl register of certified courses
 # into atest_register, matches it with each race's regulamin claim (step 5.2) and
 # writes scraper_all.atest; prints a review list of what it did not write.
-# See "Course atest" in CLAUDE.md.
+# See .claude/skills/calendar-pipeline/atest.md.
 cd backend && node --env-file=../.env scripts/run-atest.js
 cd backend && node --env-file=../.env scripts/run-atest.js --apply
 

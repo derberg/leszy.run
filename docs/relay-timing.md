@@ -3,7 +3,7 @@
 This page covers relays where a team runs laps **in any order** and one member may run
 several laps (`categories.team_mode = 'relay_free'`, the default for a team competition, e.g.
 Sztafeta Mikołajów in Szubin: a 400 m stadium lap, teams of 4–5, most laps wins). A fixed-order
-relay (`'relay'`, leg k starts at leg k-1's finish) is described in CLAUDE.md, "Team categories".
+relay (`'relay'`, leg k starts at leg k-1's finish) is described in `.claude/skills/rfid-timing/team-categories.md`.
 
 The team is never timed by a result row of its own. Every lap is one `team_laps` row; the
 standings, lap numbers and lap times are derived from those rows by `computeTeamResults()` in

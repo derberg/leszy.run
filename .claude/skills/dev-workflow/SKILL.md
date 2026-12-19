@@ -96,7 +96,7 @@ wrong base or another topic leaked in.
 
 ## Deploy model (single environment — NOT a dev/prod split)
 
-- **Supabase** — one project (id in CLAUDE.md). There is no dev/prod Supabase
+- **Supabase** — one project (id in the root CLAUDE.md, "Backend conventions"). There is no dev/prod Supabase
   split. Schema + edge functions ship via the **CI release pipeline**
   (`.github/workflows/supabase-release.yml`) on merge to `main`: a committed
   `supabase/migrations/` file is applied by `supabase db push`, and functions
@@ -126,7 +126,7 @@ wrong base or another topic leaked in.
   the publish scripts with `--apply` (they upload the manifests and OG images to
   Supabase Storage) and commit `public/data-version.json`, which deploys the
   site; otherwise the static public pages go stale. The manifests are no longer
-  in git. See CLAUDE.md "Static HTML generation" + `feedback_manifest_refresh`.
+  in git. See the `public-app` skill, "Static HTML generation", + `feedback_manifest_refresh`.
 - **Schema changed**: confirm the Drizzle migration ran locally, and that a
   committed `supabase/migrations/` file exists so the pipeline applies it to
   Supabase on merge (watch the `Supabase Release` Actions run go green).

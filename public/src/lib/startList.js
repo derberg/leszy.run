@@ -47,7 +47,7 @@ const badgeOf = (payment, paidEvent) => {
 const sum = (rows, k) => rows.reduce((n, c) => n + (c[k] ?? 0), 0)
 
 // A paid event's header for a team competition: the unit is in every phrase, so it never reads as
-// people. CLAUDE.md: people and teams are never added into one number.
+// people. race-registration skill, teams.md: people and teams are never added into one number.
 const teamPaidText = (n) => countPl(n, ['drużyna opłacona', 'drużyny opłacone', 'drużyn opłaconych'])
 const teamFreeText = (n) => `${countPl(n, ['drużyna', 'drużyny', 'drużyn'])} bez opłaty`
 const teamAwaitingText = (n) => `+${countPl(n, ['drużyna', 'drużyny', 'drużyn'])} ${pluralPl(n, 'czeka', 'czekają', 'czeka')} na wpłatę`
@@ -231,7 +231,7 @@ export function splitStartList(entries) {
 
 /**
  * „Na liście: …” for the shown entries. With no team on the list it is the bare number, as
- * before; with one, people and teams each with their unit, never added (CLAUDE.md).
+ * before; with one, people and teams each with their unit, never added (race-registration skill, teams.md).
  * @param {{ people: object[], teams: object[] }} shown
  * @param {{ people: object[], teams: object[] }} all the whole list, for „z N”
  * @param {boolean} filtered

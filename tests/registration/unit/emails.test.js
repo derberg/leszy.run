@@ -145,7 +145,7 @@ test('V-26 D7-20 a late payment that cannot re-claim its code or its extra gets 
 })
 
 // P3-R15 re-review I2: an unpaid entry holds no place, so neither the reminder nor the expiry
-// notice may say a place is kept or released (CLAUDE.md: copy never says an unpaid entry holds a place).
+// notice may say a place is kept or released (race-registration skill, paid.md: copy never says an unpaid entry holds a place).
 test('P-58 the reminder and the expiry notice never say an unpaid entry holds or releases a place', () => {
   const reminder = paymentReminderEmail({ event, order, payUrl: 'https://www.leszy.run/zamowienie/x' })
   const expired = orderExpiredEmail({ event, order, eventUrl: 'https://www.leszy.run/events/bieg-leszego-2026' })

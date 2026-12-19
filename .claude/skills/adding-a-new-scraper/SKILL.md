@@ -53,7 +53,7 @@ invented `0–500 zł`. The picker requires a positive `regulamin`/`statut` toke
 instead. Pass `requireToken: false` only when the links already come from a
 regulamin-only section (a dedicated `/regulamin/id/<id>` page, an API field).
 
-See CLAUDE.md → "regulamin_url — pick the document that SAYS it is the regulamin"
+See the `calendar-pipeline` skill → "regulamin_url — pick the document that SAYS it is the regulamin"
 for the full rule and the two enrichment-time gates that back it up.
 
 ## 2. Decide priority (in `dedup.js` SOURCE_PRIORITY)
@@ -367,9 +367,9 @@ const SOURCE_PRIORITY = {
 }
 ```
 
-## 7. CLAUDE.md
+## 7. Data sources table
 
-Bump `### Data sources (N scrapers)` count and append a row to the table.
+In `.claude/skills/calendar-pipeline/sources.md`, bump `### Data sources (N scrapers)` count and append a row to the table.
 
 ## 8. Smoke test (in this order)
 
@@ -517,7 +517,7 @@ If the new scraper covers events already in `calendar_events` from another sourc
 
 Two files track the scraper list — update both:
 
-**CLAUDE.md** — bump `### Data sources (N scrapers)` count and append a row to the table.
+**`.claude/skills/calendar-pipeline/sources.md`** (moved out of CLAUDE.md) — bump `### Data sources (N scrapers)` count and append a row to the table.
 
 **docs/scrapers.md** — find the scraper → table mapping (search for `scraper_wbtiming` or similar) and append a row:
 ```

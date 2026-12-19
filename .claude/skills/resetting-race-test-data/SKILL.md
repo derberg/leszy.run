@@ -16,7 +16,7 @@ screen you're actually testing on.
 DELETE ON EVERY HOST + SUPABASE, OR YOU HAVE NOT DELETED ANYTHING
 ```
 
-`configSync.js` and `checkinSync.js` are **additive/update-only** (CLAUDE.md:
+`configSync.js` and `checkinSync.js` are **additive/update-only** (`supabase-sync` skill:
 "Deletes are NOT propagated"). Consequences:
 
 - Deleting on Supabase does **not** remove the row from any backend's local DB.

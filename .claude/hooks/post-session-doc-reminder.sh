@@ -115,7 +115,7 @@ state=$(work_state)
 join() { printf '%s\n' "$1" | grep -v '^$' | head -12 | paste -sd ',' - | sed 's/,/, /g'; }
 reason="Docs/skills/automation check. Changed: $(join "$code_changed
 $automation_changed"). Docs already touched: $(join "$docs_changed").
-Update CLAUDE.md, ARCHITECTURE.md, docs/, a .claude/skills/ skill, a hook or a workflow only if this diff or this session made it wrong or incomplete; propose (never silently create) a new skill only for a genuinely reusable lesson.
+Update CLAUDE.md (area-specific rules go into the topic skill under .claude/skills/ that holds that section, see CLAUDE.md \"Topic skills\"), ARCHITECTURE.md, docs/, a .claude/skills/ skill, a hook or a workflow only if this diff or this session made it wrong or incomplete; propose (never silently create) a new skill only for a genuinely reusable lesson.
 Nothing needed: reply with the single line `Docs: OK.` and finish. Something changed or proposed: one sentence naming it."
 
 # Stop hooks use {decision:"block", reason} to keep the assistant going; the reason is fed back
