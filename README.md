@@ -28,8 +28,14 @@ cd backend && npm run dev
 ```
 
 ```bash
-# Admin frontend (native, http://localhost:3000)
+# Race timing admin UI (native, http://localhost:3000)
 cd frontend && npm run dev
+```
+
+```bash
+# leszy.run admin — Kalendarz, Kluby, Statystyki (local only: API http://127.0.0.1:3004, UI http://127.0.0.1:3003)
+cd backend && npm run dev:admin
+cd leszy-admin && npm run dev
 ```
 
 ```bash
@@ -128,6 +134,8 @@ cd public && npx vite --port 3002
 | Frontend   | http://localhost:3000 | native (Vite) |
 | Backend    | http://localhost:3001 | native (Node) |
 | Public app | http://localhost:3002 | native (Vite) |
+| leszy.run admin UI | http://127.0.0.1:3003 | native (Vite) |
+| leszy.run admin API | http://127.0.0.1:3004 | native (Node) |
 | PostgreSQL | localhost:5432        | Docker      |
 | Mosquitto  | localhost:1883        | native      |
 

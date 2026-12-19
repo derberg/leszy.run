@@ -37,7 +37,7 @@ jobs:
         run: |
           changed=$(git diff --name-only "$BASE" "$HEAD")
           printf '%s\n' "$changed"
-          other=$(printf '%s\n' "$changed" | grep -vE '^(docs/|enricher/|vision/|frontend/|checkpoint-agent/|scheduler/|mosquitto/|\.claude/|backend/src/scrapers/|backend/scripts/)|\.md$' || true)
+          other=$(printf '%s\n' "$changed" | grep -vE '^(docs/|enricher/|vision/|frontend/|leszy-admin/|checkpoint-agent/|scheduler/|mosquitto/|\.claude/|backend/src/scrapers/|backend/scripts/)|\.md$' || true)
           if [ -n "$other" ]; then echo "registration=true" >> "$GITHUB_OUTPUT"; else echo "registration=false" >> "$GITHUB_OUTPUT"; fi
 
   unit:

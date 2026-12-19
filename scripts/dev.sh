@@ -2,12 +2,24 @@
 # Start the whole LeszyRun dev stack with one command. Ctrl+C stops everything
 # this script started (Docker services keep running — they're cheap and stateful).
 #
-#   ./scripts/dev.sh            # mosquitto + docker (db/scheduler/searxng) + backend + frontend
-#   ./scripts/dev.sh --public   # also start the public app on :3002
+#   ./scripts/dev.sh              # mosquitto + docker (db/scheduler/searxng) + timing backend + timing UI
+#                                 # + leszy.run admin (Kalendarz, Kluby, Statystyki: backend :3004, UI :3003)
+#   ./scripts/dev.sh --public     # also start the public app on :3002
+#   ./scripts/dev.sh --no-admin   # race timing only (what a race day needs)
 #
 # Each piece can still be started on its own — see README "Running locally".
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+WITH_PUBLIC=0
+WITH_ADMIN=1
+for arg in "$@"; do
+  case "$arg" in
+    --public) WITH_PUBLIC=1 ;;
+    --no-admin) WITH_ADMIN=0 ;;
+    *) echo "[dev] unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
 
 MOSQUITTO_BIN="${MOSQUITTO_BIN:-/opt/homebrew/sbin/mosquitto}"
 
@@ -47,9 +59,18 @@ start_app() { # name port dir compose_service cmd...
 
 start_app backend  3001 backend  backend  npm run dev
 start_app frontend 3000 frontend frontend npm run dev
-if [[ "${1:-}" == "--public" ]]; then
+if [[ "$WITH_ADMIN" == 1 ]]; then
+  # leszy.run admin: local only (127.0.0.1), needs SUPABASE_URL + service key in .env
+  start_app admin-api 3004 backend "" npm run dev:admin
+  start_app admin     3003 leszy-admin "" npm run dev
+fi
+if [[ "$WITH_PUBLIC" == 1 ]]; then
   start_app public 3002 public "" sh -c "node scripts/fetch-manifests.js --dev && npx vite --port 3002"
 fi
 
-echo "[dev] all up — frontend http://localhost:3000 · backend http://localhost:3001 · Ctrl+C stops everything"
+echo "[dev] all up — timing http://localhost:3000 · timing API http://localhost:3001"
+if [[ "$WITH_ADMIN" == 1 ]]; then
+  echo "[dev] leszy.run admin http://127.0.0.1:3003 · admin API http://127.0.0.1:3004"
+fi
+echo "[dev] Ctrl+C stops everything"
 wait

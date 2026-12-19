@@ -112,8 +112,9 @@ Before touching a race Pi or an R700, invoke the `race-devices` skill: credentia
 
 ```
 LeszyRun/
-  backend/      Node.js + Fastify
-  frontend/     React + Vite (admin UI)
+  backend/      Node.js + Fastify: src/server.js is the race timing API (:3001, every timing host); src/adminServer.js is the leszy.run admin API (127.0.0.1:3004, Mac only)
+  frontend/     React + Vite (race timing admin UI: events, participants, Sterowanie, Wyniki, Czytnik; runs on the timing hosts)
+  leszy-admin/  React + Vite (leszy.run admin: Kalendarz, Kluby, Statystyki; local only, 127.0.0.1:3003, never on a timing host)
   public/       React + Vite (public-facing: live results, volunteer bib entry, self-service check-in)
   packages/ui/  Shared UI components (@leszyrun/ui)
   scheduler/    Node.js + node-cron daemon, runs the purges and the weekly digest Monday 09:00 Europe/Warsaw. Its daily pipeline (08:00) and watchdog (10:00) are off by default (`PIPELINE_CRON` / `WATCHDOG_CRON` = `off` in docker-compose), because Orca automations on the host run the scrape and the data audit. Sends SendGrid alerts on failure.
@@ -126,12 +127,14 @@ LeszyRun/
 
 ## Running locally
 
+**Race timing and the leszy.run admin are two separate apps.** The timing pair (`backend/src/server.js` + `frontend/`) holds no calendar, club, stats or scraper code and works with no internet; a timing host (checkpoint1) runs only that pair. The leszy.run admin pair (`backend/src/adminServer.js` + `leszy-admin/`) reads Supabase only, has no local database, MQTT or WebSocket, and listens on 127.0.0.1, so it runs on the Mac only. The route lists are `backend/src/app/timingRoutes.js` and `adminRoutes.js`; `backend/test/apiSplit.test.js` fails when a route is on the wrong side. A new calendar, club or stats feature goes into the admin pair.
+
 **Hybrid split:** backend + frontend run NATIVELY on macOS (the backend must see the
 Mac's real LAN interfaces to talk to the R700 — impossible from inside the Docker VM);
 PostgreSQL, scheduler, and SearXNG stay in Docker.
 
 **One command starts everything** (Ctrl+C stops all): `./scripts/dev.sh` (or `npm run dev`;
-add `--public` for the public app). Individual dependencies, one copy-paste block each:
+add `--public` for the public app, `--no-admin` to leave out the leszy.run admin). Individual dependencies, one copy-paste block each:
 
 ```bash
 # Mosquitto (MQTT broker — native, from project root)
@@ -154,12 +157,23 @@ cd frontend && npm run dev
 ```
 
 ```bash
+# leszy.run admin API: Kalendarz, Kluby, Statystyki, scraper triggers (127.0.0.1:3004; needs SUPABASE_URL + service key)
+cd backend && npm run dev:admin
+```
+
+```bash
+# leszy.run admin UI (127.0.0.1:3003)
+cd leszy-admin && npm run dev
+```
+
+```bash
 # Public app (landing page + kalendarz, port 3002)
 cd public && npx vite --port 3002
 ```
 
-Admin frontend: http://localhost:3000
-Backend API: http://localhost:3001
+Admin frontend (race timing): http://localhost:3000
+Backend API (race timing): http://localhost:3001
+leszy.run admin: http://127.0.0.1:3003 (API http://127.0.0.1:3004)
 PostgreSQL: localhost:5432
 Public app: http://localhost:3002
 

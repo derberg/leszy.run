@@ -1,0 +1,75 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import Fastify from 'fastify'
+import { TIMING_ROUTES } from '../src/app/timingRoutes.js'
+import { ADMIN_ROUTES } from '../src/app/adminRoutes.js'
+import { registerApi } from '../src/app/registerApi.js'
+import { buildAdminApp } from '../src/app/buildAdminApp.js'
+
+// The race timing backend (src/server.js) and the leszy.run admin backend
+// (src/adminServer.js) must not share a route: a timing host serves no
+// calendar, club, stats or scraper endpoint, and the admin serves no timing one.
+
+const ADMIN_PATHS = [
+  ['GET', '/api/calendar-events'],
+  ['GET', '/api/clubs'],
+  ['GET', '/api/admin/stats'],
+  ['POST', '/api/scrapers/run'],
+  ['POST', '/api/scrapers/resolve-urls'],
+  ['GET', '/api/url-suggestions'],
+]
+const TIMING_PATHS = [
+  ['GET', '/api/events'],
+  ['GET', '/api/reader/config'],
+]
+
+function routeSet(app) {
+  const out = new Set()
+  for (const line of app.printRoutes({ commonPrefix: false }).split('\n')) {
+    const m = line.match(/(\/\S*) \(([^)]+)\)/)
+    if (m) for (const method of m[2].split(', ')) out.add(`${method} ${m[1]}`)
+  }
+  return out
+}
+
+async function timingApp() {
+  const app = Fastify()
+  await registerApi(app, TIMING_ROUTES, {})
+  await app.ready()
+  return app
+}
+
+test('the two route lists share no plugin', () => {
+  for (const r of ADMIN_ROUTES) assert.ok(!TIMING_ROUTES.includes(r), r.name)
+})
+
+test('the timing API answers 404 to every admin path', async () => {
+  const app = await timingApp()
+  const routes = routeSet(app)
+  for (const [method, url] of ADMIN_PATHS) {
+    assert.ok(!routes.has(`${method} ${url}`), `${method} ${url} is on the timing API`)
+  }
+  assert.ok([...routes].some(r => r.includes('/api/events')), 'timing API lists /api/events')
+  await app.close()
+})
+
+test('the admin API serves the admin paths and none of the timing ones', async () => {
+  const app = await buildAdminApp({ logger: false })
+  await app.ready()
+  const routes = routeSet(app)
+  for (const [method, url] of ADMIN_PATHS) assert.ok(routes.has(`${method} ${url}`), `${method} ${url} missing`)
+  for (const [method, url] of TIMING_PATHS) {
+    const res = await app.inject({ method, url })
+    assert.equal(res.statusCode, 404, `${method} ${url} answered on the admin API`)
+  }
+  await app.close()
+})
+
+test('the admin API refuses a browser from another origin', async () => {
+  const app = await buildAdminApp({ logger: false })
+  const ok = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'http://127.0.0.1:3003' } })
+  assert.equal(ok.headers['access-control-allow-origin'], 'http://127.0.0.1:3003')
+  const bad = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'https://evil.example' } })
+  assert.equal(bad.headers['access-control-allow-origin'], undefined)
+  await app.close()
+})

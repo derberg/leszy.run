@@ -16,30 +16,8 @@ import { resumeIngest } from './vision/ingest.js'
 import { initMqttHostHeal } from './reader/mqttHostHeal.js'
 import { reloadActiveRaces as reloadActiveRacesInto } from './lib/reloadActiveRaces.js'
 
-import { eventsRoutes } from './routes/events.js'
-import { categoriesRoutes } from './routes/categories.js'
-import { participantsRoutes } from './routes/participants.js'
-import { racesRoutes } from './routes/races.js'
-import { resultsRoutes } from './routes/results.js'
-import { teamLapsRoutes } from './routes/teamLaps.js'
-import { teamBatonsRoutes } from './routes/teamBatons.js'
-import { rfidRoutes } from './routes/rfid.js'
-import { readerRoutes } from './routes/reader.js'
-import { checkpointsRoutes } from './routes/checkpoints.js'
-import { smsRoutes } from './routes/sms.js'
-import { eventDocumentsRoutes } from './routes/eventDocuments.js'
-import { eventSecretsRoutes } from './routes/eventSecrets.js'
-import { scrapersRoutes } from './routes/scrapers.js'
-import { calendarEventsRoutes } from './routes/calendarEvents.js'
-import { calendarEventReportsRoutes } from './routes/calendarEventReports.js'
-import { urlSuggestionsRoutes } from './routes/urlSuggestions.js'
-import { websiteFeedbackRoutes } from './routes/websiteFeedback.js'
-import { eventPartnersRoutes } from './routes/eventPartners.js'
-import { clubsRoutes } from './routes/clubs.js'
-import { adminStatsRoutes } from './routes/adminStats.js'
-import { visionRoutes } from './routes/vision.js'
-import cron from 'node-cron'
-import { runPipeline } from './scrapers/index.js'
+import { TIMING_ROUTES } from './app/timingRoutes.js'
+import { registerApi } from './app/registerApi.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -51,32 +29,9 @@ fastify.decorate('db', db)
 await fastify.register(cors, { origin: true })
 await fastify.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } })
 
-// Register all API routes under /api prefix
-await fastify.register(async (api) => {
-  api.decorate('db', db)
-  await api.register(eventsRoutes)
-  await api.register(categoriesRoutes)
-  await api.register(participantsRoutes)
-  await api.register(racesRoutes)
-  await api.register(resultsRoutes)
-  await api.register(teamLapsRoutes)
-  await api.register(teamBatonsRoutes)
-  await api.register(rfidRoutes)
-  await api.register(readerRoutes)
-  await api.register(checkpointsRoutes)
-  await api.register(smsRoutes)
-  await api.register(eventDocumentsRoutes)
-  await api.register(eventSecretsRoutes)
-  await api.register(scrapersRoutes)
-  await api.register(calendarEventsRoutes)
-  await api.register(calendarEventReportsRoutes)
-  await api.register(urlSuggestionsRoutes)
-  await api.register(websiteFeedbackRoutes)
-  await api.register(eventPartnersRoutes)
-  await api.register(clubsRoutes)
-  await api.register(adminStatsRoutes)
-  await api.register(visionRoutes)
-}, { prefix: '/api' })
+// The timing API only. The leszy.run admin routes (calendar, clubs, stats,
+// scrapers) live in src/adminServer.js, a separate process.
+await registerApi(fastify, TIMING_ROUTES, db)
 
 // Health check
 fastify.get('/health', async () => ({ status: 'ok', ts: new Date().toISOString() }))
