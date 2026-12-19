@@ -21,6 +21,10 @@ export const VIEWPORTS = {
 
 export const SCHEMES = ['dark', 'light', 'both']
 
+// The wall clock every shot sees: a page that shows a countdown or "today" renders the same
+// on both sides and on every run. Timers keep running (Playwright clock.setFixedTime).
+export const FIXED_TIME = '2027-01-15T11:00:00Z'
+
 const FREEZE_CSS = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}'
 const MAX_CONSOLE = 10
 
@@ -137,15 +141,18 @@ function findEnvFile() {
 }
 
 /**
- * node_modules for the temp worktree: a real directory of symlinks into this checkout's,
- * except workspace links (node_modules/@leszyrun/ui → packages/ui), which must point at the
- * temp worktree's own packages or the before side would render today's shared components.
+ * node_modules for the temp worktree: real directories of symlinks into this checkout's, the
+ * root one and each workspace's, except workspace links (node_modules/@leszyrun/ui →
+ * packages/ui), which must point at the temp worktree's own packages or the before side would
+ * render today's shared components. `.vite` is never linked: Vite keeps its optimized deps
+ * there, and two servers sharing one cache answer each other's pages with
+ * "504 Outdated Optimize Dep" (a blank before side).
  */
-function linkNodeModules(srcRoot, dstRoot) {
+export function linkNodeModules(srcRoot, dstRoot) {
   const linkDir = (src, dst) => {
     mkdirSync(dst, { recursive: true })
     for (const name of readdirSync(src)) {
-      if (name === '.vite' || name === '.cache') continue
+      if (name.startsWith('.vite') || name === '.cache') continue
       const s = join(src, name)
       const d = join(dst, name)
       const st = lstatSync(s)
@@ -165,9 +172,45 @@ function linkNodeModules(srcRoot, dstRoot) {
   for (const ws of ['public', 'frontend', 'packages/ui', 'backend']) {
     const src = join(srcRoot, ws, 'node_modules')
     const dst = join(dstRoot, ws, 'node_modules')
-    if (existsSync(src) && existsSync(join(dstRoot, ws)) && !existsSync(dst)) symlinkSync(src, dst)
+    if (existsSync(src) && existsSync(join(dstRoot, ws)) && !existsSync(dst)) linkDir(src, dst)
   }
 }
+
+/** Gitignored data files the public app reads (`npm run fetch-manifests` in public/). */
+export const MANIFESTS = ['kalendarz', 'listy', 'events', 'klub'].map((d) => `public/public/${d}/.manifest.json`)
+
+/** Links the manifests this checkout has and the temp worktree lacks, so both sides read the same data. */
+export function linkManifests(srcRoot, dstRoot) {
+  for (const rel of MANIFESTS) {
+    const src = join(srcRoot, rel)
+    const dst = join(dstRoot, rel)
+    if (!existsSync(src) || existsSync(dst)) continue
+    mkdirSync(dirname(dst), { recursive: true })
+    symlinkSync(src, dst)
+  }
+}
+
+/**
+ * What the cookie banner of the public app at `root` reads from localStorage, as a decided
+ * "rejected" for that side's own policy version, so the banner never covers a shot.
+ * Read from the source text (never imported). null when the files are not there.
+ */
+export function cookieConsent(root) {
+  try {
+    const version = /POLICY_VERSION\s*=\s*['"]([^'"]+)['"]/.exec(readFileSync(join(root, 'public/src/lib/policyVersion.js'), 'utf8'))?.[1]
+    if (!version) return null
+    let key = 'leszy-cookie-consent'
+    try {
+      key = /CONSENT_KEY\s*=\s*['"]([^'"]+)['"]/.exec(readFileSync(join(root, 'public/src/components/CookieBanner.jsx'), 'utf8'))?.[1] ?? key
+    } catch { /* default key */ }
+    return { key, value: JSON.stringify({ decision: 'rejected', timestamp: new Date(FIXED_TIME).toISOString(), policyVersion: version, userAgent: null }) }
+  } catch {
+    return null
+  }
+}
+
+/** A console line that means Vite served a stale optimized-deps chunk (the page stays blank). */
+export const isStaleDeps = (line) => /Outdated Optimize Dep/i.test(line)
 
 /**
  * @param {{ base: string, pages: Array<string|object>, out: string, log?: Function,
@@ -206,14 +249,21 @@ export async function screenItems({ base, pages, out, log = console.error, admin
   }
   process.once('SIGINT', onSignal)
   process.once('SIGTERM', onSignal)
+  process.once('SIGHUP', onSignal)
+  // Whatever way the process ends (an uncaught error, process.exit elsewhere), the temp
+  // worktree and the Vite servers go with it.
+  process.once('exit', cleanupSync)
 
   try {
+    // A worktree left by a run that was killed hard is forgotten before a new one is made.
+    try { git('worktree', 'prune') } catch { /* ignore */ }
     // Before side: a detached worktree of the base commit, sharing this checkout's node_modules.
     const parent = mkdtempSync(join(tmpdir(), 'review-preview-'))
     tmpWorktree = join(parent, 'base')
     log(`[screens] worktree of ${base.slice(0, 10)} in ${tmpWorktree}`)
     execFileSync('git', ['-C', ROOT, 'worktree', 'add', '--detach', tmpWorktree, base], { stdio: ['ignore', 'ignore', 'pipe'] })
     linkNodeModules(ROOT, tmpWorktree)
+    linkManifests(ROOT, tmpWorktree)
     const envFile = findEnvFile()
     if (envFile && !existsSync(join(tmpWorktree, '.env'))) symlinkSync(envFile, join(tmpWorktree, '.env'))
     // The after side may be a worktree with no .env of its own: hand Vite the same values
@@ -252,7 +302,9 @@ export async function screenItems({ base, pages, out, log = console.error, admin
     ]))
     log(`[screens] servers: ${JSON.stringify(urls)}`)
 
-    browser = await loadChromium().launch()
+    // Our own SIGINT handler closes the browser; Playwright's would race it.
+    browser = await loadChromium().launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
+    const consent = { before: cookieConsent(tmpWorktree), after: cookieConsent(ROOT) }
     const items = []
     for (const spec of specs) {
       const viewports = spec.viewports || Object.keys(VIEWPORTS)
@@ -261,17 +313,24 @@ export async function screenItems({ base, pages, out, log = console.error, admin
       const setup = spec.setup ? (await import(pathToFileURL(resolve(ROOT, spec.setup)).href)).default : null
       const sides = {}
       const consoles = {}
+      let unstable = false
       for (const side of ['before', 'after']) {
         const shots = {}
         const errors = []
         const lines = []
         for (const { key, viewport, scheme: s } of keys) {
           const file = join(shotsDir, `${slug}-${side}-${key}.png`)
-          const err = await shoot(browser, {
-            url: urls[side][spec.app] + spec.path, file, viewport, scheme: s, setup, app: spec.app, side, lines,
-          })
+          const opts = { url: urls[side][spec.app] + spec.path, viewport, scheme: s, setup, app: spec.app, side, consent: spec.app === 'public' ? consent[side] : null }
+          const err = await shoot(browser, { ...opts, file, lines })
           if (existsSync(file)) shots[key] = file
           if (err) errors.push(`${key}: ${err}`)
+          // The after side is shot twice: a page that does not render the same twice (live
+          // data, a clock the fixed time does not reach) would otherwise read as the branch's.
+          if (side === 'after' && !err && existsSync(file)) {
+            const again = `${file}.again.png`
+            if (!(await shoot(browser, { ...opts, file: again, lines: [] })) && existsSync(again) && !readFileSync(again).equals(readFileSync(file))) unstable = true
+            rmSync(again, { force: true })
+          }
         }
         sides[side] = errors.length ? { shots, error: errors.join('; ') } : { shots }
         consoles[side] = lines
@@ -287,8 +346,11 @@ export async function screenItems({ base, pages, out, log = console.error, admin
         before: sides.before,
         after: sides.after,
       }
-      const note = consoleNote(consoles.before, consoles.after)
-      if (note) item.note = note
+      const notes = []
+      if (unstable) notes.push(UNSTABLE_NOTE)
+      const cnote = consoleNote(consoles.before, consoles.after)
+      if (cnote) notes.push(cnote)
+      if (notes.length) item.note = notes.join('\n\n')
       log(`[screens] ${item.id}: ${status}`)
       items.push(item)
     }
@@ -298,27 +360,54 @@ export async function screenItems({ base, pages, out, log = console.error, admin
     cleanupSync()
     process.removeListener('SIGINT', onSignal)
     process.removeListener('SIGTERM', onSignal)
+    process.removeListener('SIGHUP', onSignal)
+    process.removeListener('exit', cleanupSync)
   }
 }
 
+export const UNSTABLE_NOTE = 'This page does not render the same twice; differences may not be the branch\'s.'
+
+/** Loads url, reloading once when Vite served stale deps or #root stayed empty. → error or null */
+async function load(page, url, attempt) {
+  const blank = async () => {
+    const empty = await page.evaluate(() => {
+      const root = document.querySelector('#root')
+      return !!root && root.children.length === 0
+    }).catch(() => false)
+    return empty || attempt.some(isStaleDeps)
+  }
+  await page.goto(url, { waitUntil: 'load', timeout: 30000 })
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
+  if (!(await blank())) return null
+  attempt.length = 0
+  await page.reload({ waitUntil: 'load', timeout: 30000 })
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
+  if (!(await blank())) return null
+  return attempt.some(isStaleDeps) ? 'blank page: Vite answered "Outdated Optimize Dep", also after a reload' : 'blank page: #root stayed empty, also after a reload'
+}
+
 /** One screenshot; returns an error message or null. Saves what it can even on an error. */
-async function shoot(browser, { url, file, viewport, scheme, setup, app, side, lines }) {
+async function shoot(browser, { url, file, viewport, scheme, setup, app, side, lines, consent }) {
+  // A failed shot must never leave the previous run's picture under this name.
+  rmSync(file, { force: true })
   const context = await browser.newContext({ ...VIEWPORTS[viewport], colorScheme: scheme, reducedMotion: 'reduce' })
+  if (consent) {
+    await context.addInitScript(({ key, value }) => {
+      try { if (!localStorage.getItem(key)) localStorage.setItem(key, value) } catch { /* no storage */ }
+    }, consent)
+  }
   const page = await context.newPage()
+  await page.clock.setFixedTime(new Date(FIXED_TIME))
+  // Console lines of the load that counts: a first load Vite answered stale is not compared.
+  const attempt = []
+  const add = (t) => { if (attempt.length < MAX_CONSOLE && !attempt.includes(t)) attempt.push(t) }
   page.on('console', (m) => {
-    if (m.type() === 'error' && lines.length < MAX_CONSOLE) {
-      const t = m.text().replace(/\s+/g, ' ').replace(/:\d{4,5}\//g, ':PORT/').slice(0, 300)
-      if (!lines.includes(t)) lines.push(t)
-    }
+    if (m.type() === 'error') add(m.text().replace(/\s+/g, ' ').replace(/:\d{4,5}\//g, ':PORT/').slice(0, 300))
   })
-  page.on('pageerror', (e) => {
-    const t = `pageerror: ${e.message}`.slice(0, 300)
-    if (lines.length < MAX_CONSOLE && !lines.includes(t)) lines.push(t)
-  })
+  page.on('pageerror', (e) => add(`pageerror: ${e.message}`.slice(0, 300)))
   let error = null
   try {
-    await page.goto(url, { waitUntil: 'load', timeout: 30000 })
-    await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {})
+    error = await load(page, url, attempt)
     await page.addStyleTag({ content: FREEZE_CSS })
     if (setup) {
       await setup(page, { app, side })
@@ -329,6 +418,7 @@ async function shoot(browser, { url, file, viewport, scheme, setup, app, side, l
   } catch (e) {
     error = e.message.split('\n')[0]
   }
+  for (const t of attempt) if (lines.length < MAX_CONSOLE && !lines.includes(t)) lines.push(t)
   try {
     await page.screenshot({ path: file, fullPage: true, animations: 'disabled', timeout: 20000 })
   } catch (e) {

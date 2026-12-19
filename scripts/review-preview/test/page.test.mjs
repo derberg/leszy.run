@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { deflateSync } from 'node:zlib'
-import { buildPage, scriptJson } from '../page.mjs'
+import { buildPage, foldPair, scriptJson, withCsp } from '../page.mjs'
+import { markedHtml } from '../diff.mjs'
 import { bind, safePath } from '../serve.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'review-page-test-'))
@@ -78,8 +79,12 @@ test('hostile strings never become markup outside the sandboxed iframe', () => {
   // The e-mail's HTML lives only in a srcdoc attribute of a sandboxed iframe, fully escaped.
   const iframes = [...html.matchAll(/<iframe ([^>]*)>/g)].map((m) => m[1])
   assert.ok(iframes.length >= 3)
-  for (const attrs of iframes) assert.match(attrs, /^sandbox="" /)
-  const srcdoc = html.match(/<iframe sandbox="" [^>]*srcdoc="([^"]*)"/g).find((s) => s.includes('alert(3)'))
+  for (const attrs of iframes) {
+    assert.match(attrs, /^sandbox="allow-same-origin" /)
+    assert.doesNotMatch(attrs, /allow-scripts/)
+  }
+  const srcdoc = html.match(/<iframe sandbox="allow-same-origin" [^>]*srcdoc="([^"]*)"/g).find((s) => s.includes('alert(3)'))
+  assert.ok(srcdoc.includes('Content-Security-Policy'), 'the e-mail frame carries a CSP')
   assert.ok(srcdoc.includes('&lt;p title=&quot;x&quot;&gt;&quot;q&quot; &amp; &#39;s&#39;&lt;/p&gt;&lt;script&gt;alert(3)&lt;/script&gt;'))
   // The one inline script holds JSON that cannot close it.
   assert.equal((html.match(/<script>/g) ?? []).length, 1)
@@ -151,4 +156,99 @@ test('the server answers GET, refuses traversal and other methods', async () => 
   } finally {
     server.close()
   }
+})
+
+test('a changed e-mail is marked inside its frame, with a clean copy and a summary', () => {
+  const out = join(dir, 'out-marks')
+  const items = [{ id: 'email:m', group: 'E-mails', kind: 'email', title: 'M', status: 'changed',
+    before: { subject: 'Zgłoszenie potwierdzone', text: 'T', html: '<html><head><title>x</title></head><body><p>Twoje zgłoszenie jest potwierdzone.</p></body></html>' },
+    after: { subject: 'Zgłoszenie potwierdzone', text: 'T', html: '<html><head><title>x</title></head><body><p>Twoje zgłoszenie jest właśnie potwierdzone.</p></body></html>' } }]
+  const html = readFileSync(buildPage({ items, out, branch: 'b', base: 'c' }), 'utf8')
+  // srcdoc holds the marked e-mail, data-clean the e-mail exactly as sent.
+  assert.match(html, /srcdoc="[^"]*&lt;ins style=[^"]*właśnie[^"]*&lt;\/ins&gt;/)
+  assert.match(html, /data-clean="[^"]*jest właśnie potwierdzone/)
+  assert.doesNotMatch(html.match(/data-clean="([^"]*)"/g).join(''), /&lt;ins/)
+  assert.match(html, /data-mk="clean"/)
+  assert.match(html, /subject unchanged/)
+  assert.match(html, /1 word change: added <code>właśnie<\/code>/)
+  assert.match(html, /Remote images and fonts are blocked/)
+})
+
+test('withCsp puts the meta in the head, never before the doctype', () => {
+  assert.match(withCsp('<!doctype html><html><head><title>t</title></head><body>x</body></html>'), /^<!doctype html><html><head><meta http-equiv="Content-Security-Policy"/)
+  assert.match(withCsp('<!DOCTYPE html>\n<p>x</p>'), /^<!DOCTYPE html><meta http-equiv/)
+  assert.match(withCsp('<html lang="pl"><body>x</body></html>'), /^<html lang="pl"><meta http-equiv/)
+  assert.match(withCsp('<p>x</p>'), /^<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><p>x<\/p>$/)
+})
+
+test('a page with nothing changed still says so (and replaces a stale page)', () => {
+  const out = join(dir, 'out-nothing')
+  const same = { id: 'email:s', group: 'E-mails', kind: 'email', title: 'S', status: 'same', before: { subject: 's', text: 't', html: '' }, after: { subject: 's', text: 't', html: '' } }
+  for (const items of [[], [same]]) {
+    const html = readFileSync(buildPage({ items, out, branch: 'b', base: 'c' }), 'utf8')
+    assert.match(html, /Nothing differs from the base\./)
+  }
+})
+
+test('the unchanged button sits at the end of its group; titles carry a kind and a tooltip', () => {
+  const out = join(dir, 'out-nav')
+  const html = readFileSync(buildPage({ items: fixtures(), out, branch: 'b', base: 'c' }), 'utf8')
+  const grp = html.match(/<div class="grp" data-group="E-mails">([\s\S]*?)<\/div>/)[1]
+  assert.match(grp, /data-id="email:same"[\s\S]*<button class="unfold"/)
+  assert.match(html, /<span class="kind">e-mail<\/span>/)
+  assert.match(html, /<span class="kind">page<\/span>/)
+  assert.match(html, /<span id="total">0<\/span> changed reviewed/)
+})
+
+test('text folds line up on both sides', () => {
+  const before = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n')
+  const lines = before.split('\n')
+  lines.splice(15, 1, 'line 15 changed', 'line 15b added')
+  const after = lines.join('\n')
+  const m = markedHtml(before, after)
+  const f = foldPair(before, after, m.before, m.after)
+  const folds = (s) => [...s.matchAll(/<details class="skip" data-fold="(\d+)"><summary>… (\d+) unchanged/g)].map((x) => `${x[1]}:${x[2]}`)
+  assert.deepEqual(folds(f.before), folds(f.after))
+  assert.deepEqual(folds(f.before), ['0:13'])
+  const rows = (s) => (s.match(/<div class="ln/g) ?? []).length
+  assert.equal(rows(f.before), rows(f.after), 'a filler row keeps the sides level')
+  assert.match(f.before, /ln gap/)
+})
+
+test('the server refuses a request whose Host is not this server (DNS rebinding)', async () => {
+  const root = join(dir, 'srv3')
+  mkdirSync(root, { recursive: true })
+  writeFileSync(join(root, 'index.html'), 'ok')
+  const server = await bind(root, 0)
+  const port = server.address().port
+  const get = (host) => new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path: '/', headers: host === undefined ? {} : { Host: host } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)) })
+    req.on('error', reject)
+    req.end()
+  })
+  try {
+    assert.equal(await get(`127.0.0.1:${port}`), 200)
+    assert.equal(await get(`localhost:${port}`), 200)
+    assert.equal(await get(`evil.example:${port}`), 403)
+    assert.equal(await get('127.0.0.1'), 403)
+    assert.equal(await get(`localhost:${port + 1}`), 403)
+  } finally {
+    server.close()
+  }
+})
+
+test('--all-emails with nothing changed still writes a page', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  const root = fileURLToPath(new URL('../../..', import.meta.url))
+  const out = join(dir, 'out-cli')
+  mkdirSync(out, { recursive: true })
+  writeFileSync(join(out, 'index.html'), 'STALE PAGE')
+  execFileSync(process.execPath, [join(root, 'scripts/review-preview.mjs'), '--base', 'HEAD', '--all-emails', '--no-screens', '--no-texts', '--out', out], { stdio: ['ignore', 'pipe', 'pipe'] })
+  const html = readFileSync(join(out, 'index.html'), 'utf8')
+  assert.doesNotMatch(html, /STALE PAGE/)
+  assert.match(html, /data-kind="email"/)
+  let clean = true
+  try { execFileSync('git', ['-C', root, 'diff', '--quiet', 'HEAD', '--', 'supabase/functions/_shared', 'scripts/review-preview/fixtures']) } catch { clean = false }
+  if (clean) assert.match(html, /Nothing differs from the base\./)
 })

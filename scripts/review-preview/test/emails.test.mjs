@@ -13,7 +13,7 @@ test('every e-mail fixture renders and every builder has one', async () => {
 
 test('NOT_BUILDERS names only functions that exist under _shared', async () => {
   const { notBuilders } = await loadFixtures()
-  const exported = new Set(scanBuilders(undefined, { async: true }).map((b) => b.name))
+  const exported = new Set(scanBuilders().map((b) => b.name))
   for (const { name, reason } of notBuilders) {
     assert.ok(exported.has(name), `${name} is not exported under supabase/functions/_shared`)
     assert.ok(reason, `${name} has no reason`)
@@ -66,6 +66,26 @@ test('renderInChild runs the same in a child process and survives a crash', asyn
     writeFileSync(join(root, 'supabase/functions/_shared/mail.js'), 'await new Promise(() => setInterval(() => {}, 1000))\n')
     const hung = await renderInChild({ root, fixtures: FIXTURES.slice(0, 1), timeoutMs: 1500 })
     assert.match(hung[0].error, /timed out/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('scanBuilders finds async and const builders, not tests', () => {
+  const root = mkdtempSync(join(tmpdir(), 'review-scan-test-'))
+  try {
+    const dir = join(root, 'supabase/functions/_shared')
+    mkdirSync(join(dir, 'tests'), { recursive: true })
+    writeFileSync(join(dir, 'a.js'), [
+      'export function plainEmail() {}',
+      'export async function asyncEmail(x) {}',
+      'export const arrowEmail = () => ({})',
+      'export const otherThing = 1',
+      'function privateEmail() {}',
+    ].join('\n'))
+    writeFileSync(join(dir, 'a.test.js'), 'export function testOnlyEmail() {}')
+    writeFileSync(join(dir, 'tests', 'b.js'), 'export function fixtureEmail() {}')
+    assert.deepEqual(scanBuilders(root).map((b) => b.name).sort(), ['arrowEmail', 'asyncEmail', 'plainEmail'])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

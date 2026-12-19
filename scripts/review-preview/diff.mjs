@@ -191,3 +191,161 @@ export function lineDiff(a, b, context = 3) {
   if (skipped) out.push(`@@ ${skipped} unchanged line${skipped === 1 ? '' : 's'} @@`)
   return out.join('\n')
 }
+
+/**
+ * Line alignment of two line arrays: [{ op: 'same'|'del'|'ins', text }], one op per line.
+ * Too different to align: every line deleted, then every line inserted.
+ */
+export function lineOps(a, b) {
+  return myers(a, b, MAX_EDITS) ?? [...a.map((text) => ({ op: 'del', text })), ...b.map((text) => ({ op: 'ins', text }))]
+}
+
+const squash = (s) => s.replace(/\s+/g, ' ').trim()
+const clip = (s, n = 50) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+
+/**
+ * What changed, in words: { count, examples: [{ before, after }] } from diffTokens ops.
+ * A change is a stretch of deletions and insertions between unchanged text; one that only
+ * moves whitespace is not counted. `before` or `after` is '' for a pure insertion or deletion.
+ */
+export function changeSummary(ops, max = 2) {
+  const groups = []
+  let cur = null
+  for (const { op, text } of ops) {
+    if (op === 'same') { cur = null; continue }
+    if (!cur) groups.push((cur = { before: '', after: '' }))
+    if (op === 'del') cur.before += text
+    else cur.after += text
+  }
+  const real = groups.filter((g) => squash(g.before) !== squash(g.after) && /\S/.test(g.before + g.after))
+  return { count: real.length, examples: real.slice(0, max).map((g) => ({ before: clip(squash(g.before)), after: clip(squash(g.after)) })) }
+}
+
+// ---- marks inside an e-mail's HTML
+//
+// The HTML is split into tags (opaque, never touched, attributes included), raw text
+// (script, style, title, textarea: never marked) and text nodes. The visible words of all
+// text nodes are diffed as one token list; each changed stretch inside one text node gets an
+// <ins>/<del> with inline styles. A mark therefore never opens in one node and closes in
+// another, and never lands inside a tag, an attribute or an entity.
+
+const RAW_TEXT = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'])
+const TAG = /<!--[\s\S]*?(?:-->|$)|<![^>]*>?|<\?[^>]*>?|<\/?[A-Za-z][^\s/>]*(?:[^>"']|"[^"]*"|'[^']*')*>/y
+const HTML_TOKEN = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);|https?:\/\/[^\s<>"'`&]+|\s+|[\p{L}\p{N}_]+|[^\s&]|&/giu
+
+/** The HTML as segments: { type: 'tag'|'raw'|'text', s }. Joined, they give the input back. */
+export function htmlSegments(html) {
+  html = String(html ?? '')
+  const out = []
+  let text = ''
+  let i = 0
+  const lower = html.toLowerCase()
+  while (i < html.length) {
+    const lt = html.indexOf('<', i)
+    if (lt < 0) { text += html.slice(i); break }
+    text += html.slice(i, lt)
+    TAG.lastIndex = lt
+    const m = TAG.exec(html)
+    if (!m) { text += '<'; i = lt + 1; continue }
+    if (text) { out.push({ type: 'text', s: text }); text = '' }
+    out.push({ type: 'tag', s: m[0] })
+    i = lt + m[0].length
+    const name = /^<([A-Za-z][^\s/>]*)/.exec(m[0])?.[1]?.toLowerCase()
+    if (name && RAW_TEXT.has(name) && !m[0].endsWith('/>')) {
+      const close = lower.indexOf(`</${name}`, i)
+      const end = close < 0 ? html.length : close
+      if (end > i) out.push({ type: 'raw', s: html.slice(i, end) })
+      i = end
+    }
+  }
+  if (text) out.push({ type: 'text', s: text })
+  return out
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" }
+const decode = (s) => s.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+\d*);/gi, (whole, e) => {
+  if (ENTITIES[e.toLowerCase()] !== undefined) return ENTITIES[e.toLowerCase()]
+  if (/^#x/i.test(e)) return String.fromCodePoint(parseInt(e.slice(2), 16))
+  if (e[0] === '#') return String.fromCodePoint(Number(e.slice(1)))
+  return whole
+})
+
+/** The words a reader sees in an e-mail's HTML, whitespace collapsed (for summaries). */
+export function visibleText(html) {
+  return squash(htmlSegments(html).filter((s) => s.type === 'text').map((s) => decode(s.s)).join(' '))
+}
+
+// A text node holding a stray '<' (malformed markup) is left unmarked: a mark next to it
+// could be read as part of a tag.
+const markable = (seg) => seg.type === 'text' && !seg.s.includes('<')
+
+function tokenize(segs) {
+  const toks = []
+  segs.forEach((seg, n) => {
+    if (!markable(seg)) return
+    seg.first = toks.length
+    for (const t of seg.s.match(HTML_TOKEN) ?? []) toks.push({ seg: n, text: t, key: /^\s+$/.test(t) || /^&nbsp;$/i.test(t) ? ' ' : decode(t) })
+    seg.last = toks.length
+  })
+  return toks
+}
+
+const MARK_STYLE = {
+  ins: 'background:#d1f4da!important;color:#0b5a1f!important;text-decoration:none!important;border-radius:2px',
+  del: 'background:#ffdcd9!important;color:#8d1b13!important;text-decoration:line-through!important;border-radius:2px',
+}
+
+function renderMarked(segs, toks, changed, tag) {
+  const open = `<${tag} style="${MARK_STYLE[tag]}">`
+  const close = `</${tag}>`
+  return segs.map((seg) => {
+    if (!markable(seg) || seg.first === seg.last) return seg.s
+    let out = ''
+    let run = ''
+    let pendingWs = ''
+    for (let k = seg.first; k < seg.last; k++) {
+      const t = toks[k]
+      const ws = t.key === ' '
+      if (changed[k] && !ws) {
+        run += pendingWs + t.text
+        pendingWs = ''
+      } else if (ws && run) {
+        pendingWs += t.text
+      } else {
+        if (run) { out += open + run + close + pendingWs; run = ''; pendingWs = '' }
+        out += t.text
+      }
+    }
+    if (run) out += open + run + close + pendingWs
+    else out += pendingWs
+    return out
+  }).join('')
+}
+
+/**
+ * Both e-mail HTMLs with what the other lacks marked inside the visible text:
+ * { before, after, count } where count is the number of marked stretches (0: no visible
+ * text changed). Too different to align: both returned unmarked, count null.
+ */
+export function markHtml(before, after) {
+  const sb = htmlSegments(before)
+  const sa = htmlSegments(after)
+  const tb = tokenize(sb)
+  const ta = tokenize(sa)
+  const ops = myers(tb.map((t) => t.key), ta.map((t) => t.key), MAX_EDITS)
+  if (!ops) return { before: String(before ?? ''), after: String(after ?? ''), count: null }
+  const chB = new Uint8Array(tb.length)
+  const chA = new Uint8Array(ta.length)
+  let i = 0
+  let j = 0
+  let count = 0
+  let inChange = false
+  for (const o of ops) {
+    const ws = o.text === ' '
+    if (o.op === 'same') { i++; j++; if (!ws) inChange = false; continue }
+    if (o.op === 'del') chB[i++] = 1
+    else chA[j++] = 1
+    if (!ws && !inChange) { count++; inChange = true }
+  }
+  return { before: renderMarked(sb, tb, chB, 'del'), after: renderMarked(sa, ta, chA, 'ins'), count }
+}

@@ -13,6 +13,25 @@ const FIXTURES_PATH = 'scripts/review-preview/fixtures/emails.mjs'
 const CHILD_TIMEOUT_MS = 60_000
 const SELF_URL = import.meta.url
 
+// Children and temp dirs in flight. Ctrl+C (or a closed terminal) kills the children and
+// removes the dirs before exiting, so an interrupted run leaves nothing in tmp.
+const live = { children: new Set(), dirs: new Set() }
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP']
+let hooked = false
+function onSignal() {
+  for (const c of live.children) { try { c.kill('SIGKILL') } catch { /* gone */ } }
+  for (const d of live.dirs) { try { rmSync(d, { recursive: true, force: true }) } catch { /* ignore */ } }
+  process.exit(130)
+}
+function track(kind, value) {
+  live[kind].add(value)
+  if (!hooked) { hooked = true; for (const s of SIGNALS) process.on(s, onSignal) }
+}
+function untrack(kind, value) {
+  live[kind].delete(value)
+  if (hooked && !live.children.size && !live.dirs.size) { hooked = false; for (const s of SIGNALS) process.removeListener(s, onSignal) }
+}
+
 /** The fixtures and NOT_BUILDERS, always from the working tree. */
 export async function loadFixtures() {
   const mod = await import(`${pathToFileURL(join(ROOT, FIXTURES_PATH)).href}?t=${Date.now()}`)
@@ -59,6 +78,7 @@ export async function renderEmails({ root, fixtures }) {
 /** renderEmails in a child `node --no-warnings`, killed after CHILD_TIMEOUT_MS. Never throws. */
 export async function renderInChild({ root, fixtures, timeoutMs = CHILD_TIMEOUT_MS }) {
   const dir = mkdtempSync(join(tmpdir(), 'review-emails-'))
+  track('dirs', dir)
   const input = join(dir, 'in.json')
   const output = join(dir, 'out.json')
   writeFileSync(input, JSON.stringify({ root, fixtures }))
@@ -69,28 +89,35 @@ writeFileSync(${JSON.stringify(output)}, JSON.stringify(await renderEmails({ roo
 process.exit(0)`
   try {
     await new Promise((resolve, reject) => {
-      execFile(process.execPath, ['--no-warnings', '--input-type=module', '-e', code],
+      const child = execFile(process.execPath, ['--no-warnings', '--input-type=module', '-e', code],
         { cwd: dir, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 },
-        (err, _stdout, stderr) => (err ? reject(new Error(err.killed ? `timed out after ${timeoutMs / 1000} s` : (stderr || err.message).trim().split('\n').slice(-3).join(' '))) : resolve()))
+        (err, _stdout, stderr) => {
+          untrack('children', child)
+          if (err) reject(new Error(err.killed ? `timed out after ${timeoutMs / 1000} s` : (stderr || err.message).trim().split('\n').slice(-3).join(' ')))
+          else resolve()
+        })
+      track('children', child)
     })
     return JSON.parse(readFileSync(output, 'utf8'))
   } catch (e) {
     return fixtures.map((f) => ({ id: f.id, error: `renderer failed: ${e.message}` }))
   } finally {
     rmSync(dir, { recursive: true, force: true })
+    untrack('dirs', dir)
   }
 }
 
 /** supabase/functions/_shared at `base`, extracted into a temp dir. → { root, cleanup } */
 function extractBase(base) {
   const root = mkdtempSync(join(tmpdir(), 'review-base-'))
+  track('dirs', root)
   writeFileSync(join(root, 'package.json'), '{"type":"module"}\n')
   try {
     // git archive fails when the path does not exist at base: every builder is then new.
     execFileSync('sh', ['-c', 'git -C "$1" archive "$2" "$3" | tar -x -C "$4"', 'sh', ROOT, base, SHARED, root],
       { stdio: ['ignore', 'ignore', 'ignore'] })
   } catch { /* nothing extracted */ }
-  return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) }
+  return { root, cleanup: () => { rmSync(root, { recursive: true, force: true }); untrack('dirs', root) } }
 }
 
 const side = (r) => (r.error && !r.missing ? { subject: '', text: '', html: '', error: r.error } : { subject: r.subject, text: r.text, html: r.html })
@@ -175,12 +202,14 @@ function walkJs(dir, out = []) {
   return out
 }
 
-/** Every `export function <name>Email(` under _shared (tests excluded) → [{ name, file }]. */
-export function scanBuilders(root = ROOT, { async: withAsync = false } = {}) {
-  const re = withAsync ? /export\s+(?:async\s+)?function\s+(\w+Email)\s*\(/g : /export\s+function\s+(\w+Email)\s*\(/g
+// `export function xEmail(`, `export async function xEmail(` and `export const xEmail =`.
+const BUILDER = /export\s+(?:async\s+)?function\s*\*?\s*(\w+Email)\s*\(|export\s+(?:const|let|var)\s+(\w+Email)\s*=/g
+
+/** Every exported `<name>Email` function or const under _shared (tests excluded) → [{ name, file }]. */
+export function scanBuilders(root = ROOT) {
   const found = []
   for (const file of walkJs(join(root, SHARED))) {
-    for (const m of readFileSync(file, 'utf8').matchAll(re)) found.push({ name: m[1], file: relative(join(root, SHARED), file) })
+    for (const m of readFileSync(file, 'utf8').matchAll(BUILDER)) found.push({ name: m[1] ?? m[2], file: relative(join(root, SHARED), file) })
   }
   return found
 }

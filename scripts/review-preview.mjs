@@ -4,7 +4,7 @@
 // texts, before (the merge base with origin/main) and after (this checkout), changes marked.
 //
 //   node scripts/review-preview.mjs --serve 8777
-//   node scripts/review-preview.mjs --page app:/events/x/results --serve 8777
+//   node scripts/review-preview.mjs --page public:/events/x/results --serve 8777
 //   node scripts/review-preview.mjs --check          # CI: e-mail builders render, exit 1 if not
 //
 // Writes index.html into --out (default: <tmp>/leszyrun-review-preview) and prints its path.
@@ -23,7 +23,7 @@ const HELP = `Usage: node scripts/review-preview.mjs [options]
   --serve PORT       serve --out on 127.0.0.1:PORT after the build, until Ctrl+C
   --serve-only       serve what --out already holds, no build (needs --serve, default 8777)
   --base REF         compare with REF (default: merge-base of HEAD and origin/main)
-  --page SPEC        a page to screenshot, e.g. app:/events/x/results (repeatable)
+  --page SPEC        a page to screenshot: public:/path or admin:/path, e.g. public:/regulamin (repeatable)
   --pages FILE.json  a JSON array of page specs
   --admin-api URL    admin backend the admin pages talk to
   --all-emails       every e-mail, not only those whose modules changed
@@ -141,7 +141,7 @@ async function run() {
       const ui = changedFiles(base).filter((f) => /^(public\/src|frontend\/src|packages\/ui\/src)\//.test(f))
       if (ui.length) {
         const list = ui.slice(0, 10).join(', ') + (ui.length > 10 ? `, and ${ui.length - 10} more` : '')
-        items.push({ id: 'note:ui-files', group: 'Not previewed', kind: 'note', title: 'UI files changed', status: 'unpreviewed', before: null, after: null, note: `UI files changed: ${list}. Pass --page app:/path to screenshot the pages they affect.` })
+        items.push({ id: 'note:ui-files', group: 'Not previewed', kind: 'note', title: 'UI files changed', status: 'unpreviewed', before: null, after: null, note: `UI files changed: ${list}. Pass --page public:/path or --page admin:/path to screenshot the pages they affect.` })
       }
     }
   }
@@ -150,11 +150,9 @@ async function run() {
   const width = Math.max(0, ...sorted.map((i) => i.group.length))
   for (const item of sorted) process.stderr.write(`${item.status.padEnd(12)} ${item.group.padEnd(width)}  ${item.title}\n`)
   const failed = items.some((i) => i.status === 'failed')
-  if (!items.some((i) => i.status !== 'same')) {
-    process.stderr.write('nothing differs\n')
-    if (server) server.close()
-    process.exit(0)
-  }
+  // Still written when nothing differs, so a page left in --out by an earlier run (before a
+  // revert) is replaced by one that says so.
+  if (!items.some((i) => i.status !== 'same')) process.stderr.write('nothing differs\n')
   const path = buildPage({ items, out, branch, base, generatedAt: new Date().toISOString() })
   process.stdout.write(`${path}\n`)
   process.exitCode = failed ? 1 : 0

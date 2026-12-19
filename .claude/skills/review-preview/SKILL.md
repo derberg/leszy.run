@@ -15,7 +15,13 @@ after, and lays it out on one page served on 127.0.0.1:
   uncommitted edits included. Nothing is sent.
 - **Pages**: the pages you name with `--page`, screenshotted in the dark theme at
   1280 px and 390 px, from two Vite dev servers: one on a temporary worktree of
-  the base commit, one on your checkout.
+  the base commit, one on your checkout. Each tree has its own Vite deps cache.
+  Every shot sees the same wall clock (2027-01-15 11:00 UTC; timers still run),
+  and the public app's cookie banner is preset as declined, using each side's own
+  `POLICY_VERSION`, so it never covers a shot. A page left blank (Vite's
+  "Outdated Optimize Dep", or an empty `#root`) is reloaded once, then reported
+  as failed. The after side is shot twice: a page that does not render the same
+  twice gets a note that its differences may not be the branch's.
 - **Documents**: changed `public/src/legal/*.js` and `docs/legal/**/*.md`.
 - **Not previewed**: what changed but cannot be shown (an e-mail built inline in
   an edge function's `index.js`, the check-in SMS, UI files changed with no
@@ -49,19 +55,28 @@ node scripts/review-preview.mjs --out <scratchpad>/review --serve 8777 \
 7. Stop the server when the user is done.
 
 The user steps through the items with Previous/Next or `j`/`k`, marks each
-reviewed with `r`; a mark stays until a later run changes that item. Unchanged
-e-mails of a changed module are folded behind a button.
+reviewed with `r`; a mark stays until a later run changes that item, and the
+counter counts changed items only. Unchanged e-mails of a changed module are
+folded behind a button at the end of their group. Each item opens with a
+one-line summary of what changed (the first word changes, or the share of pixels
+per viewport). In an e-mail the changed words are marked inside the rendered
+HTML too; "Clean" shows it exactly as sent. Remote images and fonts are blocked
+in the e-mail frame. A page whose change is under 1% of its pixels opens in the
+diff overlay; "Jump to change" scrolls to the first changed row, and a click on
+a screenshot toggles fit and 100%. When nothing differs, the page still says so
+(and replaces an older page in the same `--out`).
 
 Other flags: `--all-emails` shows every e-mail, changed or not (to show the user
 an e-mail the branch did not change); `--no-emails`, `--no-screens`,
 `--no-texts`; `--admin-api http://127.0.0.1:<port>` points the admin panel at a
 backend other than port 3001 (the isolated stack of `frontend/e2e/stack.sh`);
 `--base <ref>` compares with another commit; `--serve-only` serves an existing
-`--out`.
+`--out`. The server answers only requests addressed to `127.0.0.1:<port>` or
+`localhost:<port>`.
 
 ## Samples
 
-- A new e-mail builder (`export function …Email(` under `_shared/`) needs a
+- A new e-mail builder (`export [async] function …Email(` or `export const …Email =` under `_shared/`) needs a
   fixture entry, or `node scripts/review-preview.mjs --check` fails, and CI runs
   it. A builder that is not an e-mail but has such a name goes on
   `NOT_BUILDERS` with its reason.
@@ -76,7 +91,10 @@ backend other than port 3001 (the isolated stack of `frontend/e2e/stack.sh`);
   mail client's styling. Judge wording, structure and links here; a client's
   look only from a real send to the local capture server
   (`tests/registration/helpers/emailCaptureServer.js`).
-- Pages: whatever data the dev server reads. The public app reads Supabase
+- Pages: whatever data the dev server reads. Pages that list races read the
+  gitignored manifests in `public/public/{kalendarz,listy,events}/`; run
+  `npm run fetch-manifests` in `public/` first, or they render empty. The before
+  side borrows this checkout's copies. The public app reads Supabase
   through the root `.env`, so a page backed by live data can differ between the
   two sides for reasons that are not the branch; the pixel diff then marks it.
   The admin panel needs a backend; without one its pages render empty states.

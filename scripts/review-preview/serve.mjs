@@ -1,5 +1,7 @@
 // A static file server for the review page, on 127.0.0.1 only. GET and HEAD, nothing
-// outside the served directory, no caching (a rebuild must show at the next reload).
+// outside the served directory, no caching (a rebuild must show at the next reload), and
+// only for a request addressed to this server by name: a page on another site that points
+// its own host name at 127.0.0.1 (DNS rebinding) sends its own Host and gets 403.
 import { createReadStream, realpathSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, resolve, sep } from 'node:path'
@@ -42,10 +44,19 @@ export function safePath(root, urlPath) {
   return file
 }
 
+/** True when the Host header names this server: 127.0.0.1:<port> or localhost:<port>. */
+export function allowedHost(host, port) {
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`
+}
+
 /** The request handler, exported for tests. */
 export function createHandler(root) {
   return (req, res) => {
     const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+    if (!allowedHost(req.headers.host, req.socket.localPort)) {
+      res.writeHead(403, { ...headers, 'Content-Type': 'text/plain' })
+      return res.end('forbidden: open the page at http://127.0.0.1:<port>/\n')
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { ...headers, Allow: 'GET, HEAD', 'Content-Type': 'text/plain' })
       return res.end('method not allowed\n')
