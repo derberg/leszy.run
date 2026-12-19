@@ -135,7 +135,7 @@ print(urllib.parse.unquote(m.group(1)), end='')
   ls -lh "$f"
 ```
 
-After publishing, review new events in admin UI: `/calendar-events` → "Do przeglądu" tab.
+After publishing, review new events in the leszy.run admin (`leszy-admin/`, http://127.0.0.1:3003): `/calendar-events` → "Do przeglądu" tab.
 After step 7, commit `public/data-version.json`: that commit deploys the site, and the Vercel build downloads the manifests from Storage (`public/scripts/fetch-manifests.js`). The manifests and images are no longer in git.
 
 ---

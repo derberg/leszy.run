@@ -593,7 +593,8 @@ LeszyRun/
 │       └── sync/
 │           ├── supabase.js      forward sync worker (local → Supabase)
 │           └── checkinSync.js   reverse sync worker (Supabase → local for checkins)
-├── frontend/                    admin UI
+├── leszy-admin/                 leszy.run admin UI (Kalendarz, Kluby, Statystyki; 127.0.0.1:3003, API backend/src/adminServer.js on :3004)
+├── frontend/                    race timing admin UI
 │   ├── Dockerfile
 │   ├── package.json
 │   ├── vite.config.js
