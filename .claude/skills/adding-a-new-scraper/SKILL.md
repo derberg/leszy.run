@@ -53,7 +53,7 @@ invented `0–500 zł`. The picker requires a positive `regulamin`/`statut` toke
 instead. Pass `requireToken: false` only when the links already come from a
 regulamin-only section (a dedicated `/regulamin/id/<id>` page, an API field).
 
-See CLAUDE.md → "regulamin_url — pick the document that SAYS it is the regulamin"
+See the `calendar-pipeline` skill → "regulamin_url — pick the document that SAYS it is the regulamin"
 for the full rule and the two enrichment-time gates that back it up.
 
 ## 2. Decide priority (in `dedup.js` SOURCE_PRIORITY)

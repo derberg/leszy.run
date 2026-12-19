@@ -82,9 +82,7 @@ write a public page or a Pi makes goes through an edge function on the service r
   or the rollback erases the recorded failure. A client holding a refused PIN must stop sending
   it, or it locks out everybody else: the Pi's `edgeWriter` stops until a different PIN is
   stored, and the volunteer page returns to the PIN pad with its entries still queued.
-- A new table needs RLS on and `REVOKE ALL … FROM anon, authenticated` in the migration that
-  creates it, then a GRANT and a policy only for what the public app reads. Six tables had RLS
-  off with full anon CRUD (`event_partners` among them, the sponsor links on event pages).
+- (New-table RLS/REVOKE and view-grant rules: root CLAUDE.md, "Backend conventions".)
 - `event_partners` is read by anon and authenticated through a column grant (`id, event_id,
   name, logo_url, website_url, sort_order`) and the `Public partners` policy (`USING
   (is_public)`): `note`, `is_public` and `logo_path` are never theirs, and a hidden partner's row
@@ -92,7 +90,6 @@ write a public page or a Pi makes goes through an edge function on the service r
   column as anon is an error, so `readPublicPartners()` names them exactly. Bucket
   `partner-logos` is public but has no client policies: an object is served by its URL, and
   nobody can list the bucket and find a hidden partner's logo.
-- Views too: `anon` and `authenticated` hold only SELECT on a view (`20261030200000_revoke_client_view_writes.sql`). A simple view is automatically updatable and runs as `postgres`, which bypasses RLS, so `UPDATE participants_public` as anon changed `participants`. The migration also revokes INSERT, UPDATE, DELETE, REFERENCES and TRIGGER from the `postgres` default privileges, which have one class for tables and views: a new table that clients must write needs an explicit GRANT.
 
 **Supabase-only tables** (no Drizzle schema, no local migration — a committed `supabase/migrations/` file, deployed by the CI pipeline on merge; see [docs/supabase-release-runbook.md](../../../docs/supabase-release-runbook.md)):
 - `event_secrets` — per-event check-in PINs
@@ -161,11 +158,7 @@ only Supabase writes goes in that map. The admin check-in's participant upsert (
 (`deleteStaleCategories`) skips registration events, whose category deletes the Supabase trigger refuses.
 
 
-**Rules when adding new tables or mutation paths:**
-- Every new table that syncs to Supabase needs a `trg_reset_synced_at_<table>` trigger added to the migration
-- You do NOT need to manually reset `syncedAt` in route handlers — the trigger handles it
-- If you bypass Drizzle and write raw SQL updates, the trigger still fires automatically
-- `gate_crossings` and `checkpoint_observations` are insert-only — no trigger needed there
+**Rules when adding new tables or mutation paths:** root CLAUDE.md, "Backend conventions" (the `trg_reset_synced_at_<table>` trigger).
 
 ## SMS check-in API endpoints
 

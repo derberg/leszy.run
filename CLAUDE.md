@@ -285,6 +285,17 @@ Pipeline scheduler / alerting (scheduler container, optional — alerts disabled
 - Supabase sync runs as a `setInterval` in background, does not block requests
 - All IDs are UUIDs (`gen_random_uuid()` in Postgres, `crypto.randomUUID()` in JS)
 - Timestamps as `timestamptz` in DB, ISO strings in API responses
+- A new table needs RLS on and `REVOKE ALL … FROM anon, authenticated` in the migration that
+  creates it, then a GRANT and a policy only for what the public app reads. Six tables had RLS
+  off with full anon CRUD (`event_partners` among them, the sponsor links on event pages).
+- Views too: `anon` and `authenticated` hold only SELECT on a view (`20261030200000_revoke_client_view_writes.sql`). A simple view is automatically updatable and runs as `postgres`, which bypasses RLS, so `UPDATE participants_public` as anon changed `participants`. The migration also revokes INSERT, UPDATE, DELETE, REFERENCES and TRIGGER from the `postgres` default privileges, which have one class for tables and views: a new table that clients must write needs an explicit GRANT.
+- **Rules when adding new tables or mutation paths (host DB synced to Supabase):**
+  - Every new table that syncs to Supabase needs a `trg_reset_synced_at_<table>` trigger added to the migration
+  - You do NOT need to manually reset `syncedAt` in route handlers — the trigger handles it
+  - If you bypass Drizzle and write raw SQL updates, the trigger still fires automatically
+  - `gate_crossings` and `checkpoint_observations` are insert-only — no trigger needed there
+- **One e-mail validity rule:** `isValidEmail` in `supabase/functions/_shared/registration/emailAddress.js` (login uses it through `isLoginEmail`). Never add another e-mail regex; details in the `race-registration` skill.
+- Supabase project ID: `<your-supabase-project-id>` (one project, no dev/prod split; more in the `supabase-sync` skill).
 
 ## API conventions
 
