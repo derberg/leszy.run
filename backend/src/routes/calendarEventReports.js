@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabaseClient.js'
 import { logAdminAction } from '../lib/adminAudit.js'
 import { withCopyMarkerCleared } from '../lib/previousEditionDistances.js'
 import { lockedFieldsAfterReport } from '../lib/reportLock.js'
+import { reportEventUpdate } from '../lib/reportUpdate.js'
 
 export async function calendarEventReportsRoutes(fastify) {
   fastify.get('/calendar-event-reports', async (request, reply) => {
@@ -31,20 +32,13 @@ export async function calendarEventReportsRoutes(fastify) {
 
     const value = override !== undefined ? override : report.suggested_value
 
+    // Only the fields the report form offers, and only http(s) links (lib/reportUpdate.js).
+    const decided = reportEventUpdate(report.field, value)
+    if (decided.error) return reply.status(400).send({ error: decided.error })
+
     await logAdminAction({ action: 'accept_calendar_event_report', targetTable: 'calendar_event_reports', targetId: id, payload: { field: report.field, suggested_value: value }, req: request.raw })
 
-    const eventUpdate = { updated_at: new Date().toISOString() }
-
-    if (report.field === 'cancelled') {
-      eventUpdate.status = 'cancelled'
-    } else if (report.field === 'distances') {
-      const parts = value.split(',').map(s => s.trim()).filter(Boolean)
-      eventUpdate.distances = parts
-    } else if (report.field === 'event_type') {
-      eventUpdate.event_type = value.split(',').map(s => s.trim()).filter(Boolean)
-    } else {
-      eventUpdate[report.field] = value
-    }
+    const eventUpdate = { updated_at: new Date().toISOString(), ...decided.update }
 
     // The correction is a person's, so it locks the field (lib/reportLock.js).
     const { data: ce, error: ceErr } = await supabase

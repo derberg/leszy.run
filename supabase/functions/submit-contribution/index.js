@@ -37,7 +37,11 @@ async function findAnonymousDuplicate(supabaseAdmin, type, referenceId, payload)
       .is('user_id', null).eq('status', 'pending')
       .eq('calendar_event_id', referenceId)
       .eq('field', payload.field ?? 'general')
-    query = payload.suggested_value == null ? query.is('suggested_value', null) : query.eq('suggested_value', payload.suggested_value)
+    // Every text the sender gave must match, so a second report with a different
+    // note or source is stored, not swallowed.
+    for (const col of ['suggested_value', 'source_url', 'note']) {
+      query = payload[col] == null ? query.is(col, null) : query.eq(col, payload[col])
+    }
   } else if (type === 'event_submission') {
     query = supabaseAdmin.from('calendar_events').select('id')
       .is('submitted_by', null).eq('source', 'community').eq('status', 'pending')
@@ -202,6 +206,8 @@ Deno.serve(async (req) => {
     // a duplicate must answer exactly as a new row does.
     return json({ data: userId ? result : null }, 200, req)
   } catch (err) {
-    return json({ error: err.message }, 500, req)
+    // The database's own text stays in the log, never in an answer anybody can read.
+    console.error('submit-contribution:', err?.message)
+    return json({ error: 'Nie udało się zapisać zgłoszenia.' }, 500, req)
   }
 })

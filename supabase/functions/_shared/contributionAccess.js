@@ -14,12 +14,15 @@
 // because whoever exhausts it locks out every anonymous sender until the window
 // rolls (logged-in people spend their own counter and are never affected). The
 // address comes from clientIp() (a missing one is the shared 'unknown' bucket,
-// never a skipped limit).
+// never a skipped limit). An IPv6 address counts by its /64, the block one
+// subscriber holds, so cycling addresses inside it does not reset the counters.
+// Reports and submissions have separate shared caps, so a flood of one never
+// locks out the other.
 
 export const CONTRIBUTION_LIMIT = 20
 export const ANON_IP_HOURLY_LIMIT = 5
 export const ANON_IP_LIMIT = 10
-export const ANON_GLOBAL_LIMIT = 500
+export const ANON_GLOBAL_LIMIT = 250
 export const HOUR_SECONDS = 60 * 60
 export const DAY_SECONDS = 24 * HOUR_SECONDS
 
@@ -29,6 +32,20 @@ export const ANONYMOUS_TYPES = Object.freeze(['event_report', 'event_submission'
  * @param {{ type: string, userId?: string|null, ip?: string|null }} args
  * @returns {{ allowed: false } | { allowed: true, throttles: { key: string, limit: number, windowSeconds: number }[] }}
  */
+/** The address a counter keys on: an IPv4 address as is, an IPv6 address as its /64. */
+export function ipBucket(ip) {
+  if (!ip) return 'unknown'
+  if (!ip.includes(':')) return ip
+  // An IPv4-mapped IPv6 address (::ffff:1.2.3.4) is that IPv4 address.
+  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i)
+  if (mapped) return mapped[1]
+  let [head, tail] = ip.toLowerCase().split('::')
+  const left = head ? head.split(':') : []
+  const right = tail !== undefined && tail ? tail.split(':') : []
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+  return groups.slice(0, 4).map((g) => (g || '0').replace(/^0+(?=.)/, '')).join(':') + '::/64'
+}
+
 export function contributionAccess({ type, userId, ip }) {
   if (userId) {
     return { allowed: true, throttles: [{ key: `contribution:${userId}`, limit: CONTRIBUTION_LIMIT, windowSeconds: DAY_SECONDS }] }
@@ -37,9 +54,9 @@ export function contributionAccess({ type, userId, ip }) {
   return {
     allowed: true,
     throttles: [
-      { key: `contribution-anon-ip-hour:${ip || 'unknown'}`, limit: ANON_IP_HOURLY_LIMIT, windowSeconds: HOUR_SECONDS },
-      { key: `contribution-anon-ip:${ip || 'unknown'}`, limit: ANON_IP_LIMIT, windowSeconds: DAY_SECONDS },
-      { key: 'contribution-anon', limit: ANON_GLOBAL_LIMIT, windowSeconds: DAY_SECONDS },
+      { key: `contribution-anon-ip-hour:${ipBucket(ip)}`, limit: ANON_IP_HOURLY_LIMIT, windowSeconds: HOUR_SECONDS },
+      { key: `contribution-anon-ip:${ipBucket(ip)}`, limit: ANON_IP_LIMIT, windowSeconds: DAY_SECONDS },
+      { key: `contribution-anon:${type}`, limit: ANON_GLOBAL_LIMIT, windowSeconds: DAY_SECONDS },
     ],
   }
 }

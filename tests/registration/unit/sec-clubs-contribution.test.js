@@ -103,12 +103,32 @@ test('event reports and submissions are open to anonymous senders, feedback is n
       throttles: [
         { key: 'contribution-anon-ip-hour:1.2.3.4', limit: ANON_IP_HOURLY_LIMIT, windowSeconds: HOUR_SECONDS },
         { key: 'contribution-anon-ip:1.2.3.4', limit: ANON_IP_LIMIT, windowSeconds: DAY_SECONDS },
-        { key: 'contribution-anon', limit: ANON_GLOBAL_LIMIT, windowSeconds: DAY_SECONDS },
+        { key: `contribution-anon:${type}`, limit: ANON_GLOBAL_LIMIT, windowSeconds: DAY_SECONDS },
       ],
     })
   }
 
   // A missing address is the shared bucket, never a skipped limit.
   const keys = contributionAccess({ type: 'event_report', userId: null, ip: null }).throttles.map((t) => t.key)
-  assert.deepEqual(keys, ['contribution-anon-ip-hour:unknown', 'contribution-anon-ip:unknown', 'contribution-anon'])
+  assert.deepEqual(keys, ['contribution-anon-ip-hour:unknown', 'contribution-anon-ip:unknown', 'contribution-anon:event_report'])
+})
+
+test('an IPv6 sender counts by its /64, an IPv4-mapped one as IPv4', async () => {
+  const { ipBucket } = await import('../../../supabase/functions/_shared/contributionAccess.js')
+  assert.equal(ipBucket('1.2.3.4'), '1.2.3.4')
+  assert.equal(ipBucket('2001:db8:abcd:12:1::5'), '2001:db8:abcd:12::/64')
+  assert.equal(ipBucket('2001:0db8:0000:0012:ffff:ffff:ffff:ffff'), '2001:db8:0:12::/64')
+  assert.equal(ipBucket('2001:db8::1'), '2001:db8:0:0::/64')
+  assert.equal(ipBucket('::ffff:9.8.7.6'), '9.8.7.6')
+  assert.equal(ipBucket(null), 'unknown')
+})
+
+test('a report names a field the form offers, and a suggested link is http(s)', () => {
+  const report = (payload) => validateContribution({ type: 'event_report', reference_id: UUID, payload })
+  assert.match(report({ field: 'status', suggested_value: 'active' }), /^field: unknown field/)
+  assert.match(report({ field: 'locked_fields' }), /^field: unknown field/)
+  assert.match(report({ field: 'website', suggested_value: 'javascript:alert(1)' }), /^suggested_value:/)
+  assert.equal(report({ field: 'website', suggested_value: 'https://bieg.pl' }), null)
+  assert.equal(report({ field: 'cancelled', suggested_value: 'cancelled' }), null)
+  assert.equal(report({ field: 'location_map', suggested_value: '54.1,18.2' }), null)
 })
