@@ -55,10 +55,10 @@ show a concrete failure, not a preference for the alternative:
   panel runs in a non-secure context);
 - Polish UI strings, no i18n layer;
 - deletes are not synced between hosts; rows are hidden, cancelled or marked;
-- constants with a documented reason in CLAUDE.md (60 s volunteer mismatch,
+- constants with a documented reason in CLAUDE.md or its topic skills (60 s volunteer mismatch,
   500 ms chip tie, 300 s min finish, -9000 cdbm floor, 30-day purge).
 
-### Always a finding here (Important at least; cite the CLAUDE.md rule)
+### Always a finding here (Important at least; cite the CLAUDE.md or topic-skill rule)
 - A user value interpolated into a PostgREST `.or()` / `.filter()` / `.not()`.
 - A URL placed in an e-mail that comes from a request header.
 - An edge function that does not start with `guardRequest(req)`, or reads a

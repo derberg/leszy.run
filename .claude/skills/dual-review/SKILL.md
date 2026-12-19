@@ -115,8 +115,8 @@ VERDICT is PASS only when nothing is blocking.
 - Amounts are integer grosze end to end; no amount is taken from the client;
   `orders_amounts_add_up_check` still holds; nothing is payable by a runner to
   LESZY.RUN.
-- Every RPC takes its locks as a prefix of the documented lock order (CLAUDE.md,
-  Plan 7 list) and never takes an earlier lock after a later one.
+- Every RPC takes its locks as a prefix of the documented lock order (the `race-registration`
+  skill, `pricing-vouchers-transfers.md`, "Lock order") and never takes an earlier lock after a later one.
 - A slot, voucher use or stock unit is claimed and released only where the
   rules say (P3-R15: an unpaid order holds no slot; the voucher invariant
   `used` = live registrations holding it).
@@ -136,7 +136,7 @@ VERDICT is PASS only when nothing is blocking.
 
 ## Rubric: legal and GDPR text
 
-- Every factual statement about the system matches the code and CLAUDE.md:
+- Every factual statement about the system matches the code and CLAUDE.md (with its topic skills: `gdpr-data-rights`, `race-registration`):
   what is stored, for how long, who sees it, what is purged when. Quote the
   code or the CLAUDE.md line for each claim you check.
 - The legal basis named for each processing matches the ROPA and DPIA

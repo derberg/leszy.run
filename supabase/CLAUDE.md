@@ -1,0 +1,1 @@
+Registration functions and migrations: invoke the `race-registration` skill first. Personal data (export-my-data, delete-my-account, retention): `gdpr-data-rights`. Sync, PINs, anon lockdown, check-in writers: `supabase-sync`. The cross-cutting edge-function and migration rules stay in the root CLAUDE.md ("Backend conventions").
