@@ -134,6 +134,8 @@ These are only set by LLM enricher or manual admin edits:
 
 ## API Endpoints
 
+Served by the leszy.run admin API (`backend/src/adminServer.js`, http://127.0.0.1:3004, `cd backend && npm run dev:admin`), not by the race timing backend on :3001.
+
 | Endpoint | What it does |
 |----------|-------------|
 | `POST /api/scrapers/run` | Scrape raw data into `scraper_*` tables |

@@ -103,42 +103,6 @@ export default function Navbar() {
             Czytnik
           </Link>
 
-          <Link
-            to="/calendar-events"
-            className={cn(
-              'px-2 sm:px-3 py-1 text-xs font-bold uppercase tracking-wider sm:tracking-widest transition-all duration-150 border',
-              location.pathname === '/calendar-events'
-                ? 'border-apex-yellow text-black bg-apex-yellow'
-                : 'border-transparent text-apex-muted hover:text-apex-text hover:border-apex-border-bright',
-            )}
-          >
-            Kalendarz
-          </Link>
-
-          <Link
-            to="/clubs"
-            className={cn(
-              'px-2 sm:px-3 py-1 text-xs font-bold uppercase tracking-wider sm:tracking-widest transition-all duration-150 border',
-              location.pathname === '/clubs'
-                ? 'border-apex-yellow text-black bg-apex-yellow'
-                : 'border-transparent text-apex-muted hover:text-apex-text hover:border-apex-border-bright',
-            )}
-          >
-            Kluby
-          </Link>
-
-          <Link
-            to="/stats"
-            className={cn(
-              'px-2 sm:px-3 py-1 text-xs font-bold uppercase tracking-wider sm:tracking-widest transition-all duration-150 border',
-              location.pathname === '/stats'
-                ? 'border-apex-yellow text-black bg-apex-yellow'
-                : 'border-transparent text-apex-muted hover:text-apex-text hover:border-apex-border-bright',
-            )}
-          >
-            Statystyki
-          </Link>
-
           {syncStatus && (syncStatus.status === 'online' || syncStatus.status === 'error' || syncStatus.pendingCount > 0) && (
             <div className="relative ml-2">
               <div

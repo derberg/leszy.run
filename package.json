@@ -2,16 +2,26 @@
   "name": "leszyrun",
   "license": "AGPL-3.0-only",
   "private": true,
-  "workspaces": ["backend", "frontend", "public", "packages/ui", "scheduler", "checkpoint-agent"],
+  "workspaces": [
+    "backend",
+    "frontend",
+    "leszy-admin",
+    "public",
+    "packages/ui",
+    "scheduler",
+    "checkpoint-agent"
+  ],
   "scripts": {
     "dev": "./scripts/dev.sh",
     "dev:backend": "npm run dev --workspace=backend",
     "dev:frontend": "npm run dev --workspace=frontend",
+    "dev:admin": "npm run dev --workspace=leszyrun-leszy-admin",
     "db:generate": "npm run db:generate --workspace=backend",
     "db:migrate": "npm run db:migrate --workspace=backend",
     "db:push": "npm run db:push --workspace=backend",
     "db:studio": "npm run db:studio --workspace=backend",
     "dev:public": "npm run dev --workspace=leszyrun-public",
-    "test:ui": "npm test --workspace=@leszyrun/ui"
+    "test:ui": "npm test --workspace=@leszyrun/ui",
+    "dev:admin-api": "npm run dev:admin --workspace=backend"
   }
 }

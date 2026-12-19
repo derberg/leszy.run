@@ -1,4 +1,4 @@
-// Run: node --test frontend/src/lib/reviewUndo.test.js
+// Run: node --test leszy-admin/src/lib/reviewUndo.test.js
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { undoRequest, UNDO_MS } from './reviewUndo.js'

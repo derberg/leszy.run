@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs URL resolver repeatedly until no more events need URLs.
 
-API="http://localhost:3001"
+# The scraper routes live in the leszy-admin backend (cd backend && npm run dev:admin).
+API="${ADMIN_API:-http://127.0.0.1:3004}"
 ROUND=1
 
 while true; do

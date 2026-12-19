@@ -1,0 +1,1 @@
+leszy.run admin (Kalendarz, Kluby, Statystyki), local only on 127.0.0.1:3003. Its API is `backend/src/adminServer.js` (127.0.0.1:3004), which refuses any browser origin but this app's. Nothing here runs on a timing host. Calendar rules: the `calendar-pipeline` skill.
