@@ -74,3 +74,41 @@ test('an event on both pages comes from the upcoming-events page', async () => {
   assert.equal(events.length, 1)
   assert.equal(events[0].registration_url, 'https://biegnijmy.pl/index.php?kat=zapisy/20261011-2-swidwin&plik=zapisy')
 })
+
+// The event page, not the listing, carries the sign-up deadline. Line taken from
+// https://biegnijmy.pl/gramy-i-biegamy-dla-wosp-kepice-2027 as served on 2026-12-19.
+const KEPICE_ROW = ROW
+  .replaceAll('20261011-2-swidwin', '20270131-1-kepice')
+  .replace('ID#20261011-2', 'ID#20270131-1')
+  .replace('2026-10-11, Świdwin', '2027-01-31, Kępice')
+  .replace('/nordic-walking-wokol-jeziora-bukowiec-swidwin-2026', '/gramy-i-biegamy-dla-wosp-kepice-2027')
+  .replace('Nordic Walking wokół jeziora Bukowiec (jez. Bukowiec)', 'Gramy i Biegamy dla WOŚP – II etap Grand Prix Gminy Kępice 2026/2027')
+const KEPICE_PAGE = `<ul class="bnj-z-facts"><li>Bezpłatny</li><li>Limit: 200 osób</li>
+<li class="bnj-z-signup-date"><svg class="bnj-z-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 3h14"/></svg><span>Zapisy do <strong>31 stycznia 2027</strong></span></li></ul>`
+
+test('the registration deadline is read from the event page', async () => {
+  const fetchHtml = async (url) => {
+    if (/plik=zapowiedzi/.test(url)) return KEPICE_ROW
+    if (url === 'https://biegnijmy.pl/gramy-i-biegamy-dla-wosp-kepice-2027') return KEPICE_PAGE
+    return ''
+  }
+  const { scrape } = await import('../src/scrapers/sources/biegnijmy.js')
+  const events = await scrape({ fetchHtml, now: new Date('2026-12-19T12:00:00Z'), delayMs: 0 })
+  assert.equal(events.length, 1)
+  assert.equal(events[0].registration_deadline, '2027-01-31')
+})
+
+test('an event page without a sign-up date leaves the deadline null', async () => {
+  const fetchHtml = async (url) => (/plik=zapowiedzi/.test(url) ? KEPICE_ROW : '<p>no date</p>')
+  const { scrape } = await import('../src/scrapers/sources/biegnijmy.js')
+  const events = await scrape({ fetchHtml, now: new Date('2026-12-19T12:00:00Z'), delayMs: 0 })
+  assert.equal(events[0].registration_deadline, null)
+})
+
+test('a past event page is not fetched', async () => {
+  const fetched = []
+  const fetchHtml = async (url) => { fetched.push(url); return /co=2026-/.test(url) ? ROW : '' }
+  const { scrape } = await import('../src/scrapers/sources/biegnijmy.js')
+  await scrape({ fetchHtml, now: new Date('2026-12-19T12:00:00Z'), delayMs: 0 })
+  assert.ok(!fetched.includes('https://biegnijmy.pl/nordic-walking-wokol-jeziora-bukowiec-swidwin-2026'))
+})

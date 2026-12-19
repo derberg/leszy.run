@@ -5,7 +5,7 @@
 // Data source: the upcoming-events page index.php?plik=zapowiedzi and the archive
 // index.php?plik=imprezy&co=<YEAR>- (see listingUrls) render one
 // `<tr class="bieg">` per event, fully server-side. Each row carries everything we
-// need — no detail-page fetches:
+// need except the sign-up deadline (see below):
 //   - td.czarny            → event name
 //   - a "YYYY-MM-DD, City"  → clean ISO date + city
 //   - "Dystans:" row        → distances (with bieg/NW/kids qualifiers inline)
@@ -43,7 +43,13 @@
 // dropped by name keyword — cycling ("rowerowy"/"kolarski"/MTB), triathlon/duathlon,
 // swimming, skiing — and CANCELLED events ("odwołane"). Mixed bieg+marsz+rower events
 // keep their running distances (cycling segments stripped from the distances string).
-// voivodeship left null → geocoded from city. prices/deadline → enricher.
+// voivodeship left null → geocoded from city. prices → enricher.
+//
+// registration_deadline: the listings carry none. Each future event's page
+// (source_url) shows it as <li class="bnj-z-signup-date"> "Zapisy do
+// <strong>31 stycznia 2027</strong>" (seen 2026-12-19 on the Kępice WOŚP 2027
+// page; the zapowiedzi listing had no such line). One fetch per future event,
+// same delay as the listings. No line → null.
 
 import * as cheerio from 'cheerio'
 
@@ -237,6 +243,25 @@ async function defaultFetchHtml(url) {
   return res.text()
 }
 
+const MONTHS = {
+  stycznia: '01', lutego: '02', marca: '03', kwietnia: '04', maja: '05', czerwca: '06',
+  lipca: '07', sierpnia: '08', września: '09', października: '10', listopada: '11', grudnia: '12',
+}
+
+// "31 stycznia 2027" → "2027-01-31"
+function parsePolishDate(text) {
+  const m = (text || '').toLowerCase().match(/(\d{1,2})\s+([a-ząćęłńóśźż]+)\s+(\d{4})/)
+  if (!m || !MONTHS[m[2]]) return null
+  const d = `${m[3]}-${MONTHS[m[2]]}-${m[1].padStart(2, '0')}`
+  return isValidDate(d) ? d : null
+}
+
+function parseSignupDeadline(html) {
+  if (!html) return null
+  const $ = cheerio.load(html)
+  return parsePolishDate($('.bnj-z-signup-date strong').first().text())
+}
+
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 
 export async function scrape({ knownIds, fetchHtml = defaultFetchHtml, now = new Date(), delayMs = 1100 } = {}) {
@@ -249,11 +274,18 @@ export async function scrape({ knownIds, fetchHtml = defaultFetchHtml, now = new
     }
   }
 
+  const today = now.toISOString().slice(0, 10)
   const events = []
   for (const r of byId.values()) {
     if (!isValidDate(r.date)) continue
     if (CANCELLED.test(r.name)) continue
     if (NON_RUNNING_NAME.test(r.name)) continue
+
+    let registration_deadline = null
+    if (r.date >= today && r.source_url) {
+      if (delayMs) await sleep(delayMs)
+      registration_deadline = parseSignupDeadline(await fetchHtml(r.source_url))
+    }
 
     const blob = `${r.name} ${r.distances || ''}`
     events.push({
@@ -262,7 +294,7 @@ export async function scrape({ knownIds, fetchHtml = defaultFetchHtml, now = new
       location: r.city || null,
       distances: cleanDistances(r.distances),
       registration_url: r.registration_url,
-      registration_deadline: null,
+      registration_deadline,
       regulamin_url: r.regulamin_url || null,
       website: r.website || null,
       is_kids: hasKidsSignal(blob),
@@ -278,4 +310,4 @@ export async function scrape({ knownIds, fetchHtml = defaultFetchHtml, now = new
   return events
 }
 
-export { parseListing }
+export { parseListing, parseSignupDeadline }
