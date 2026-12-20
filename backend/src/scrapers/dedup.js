@@ -9,7 +9,6 @@ const SOURCE_PRIORITY = {
   elektronicznezapisy: 4,
   datasport: 7,
   maratonypolskie: 9,
-  pomiarczasuatelier: 8,
   b4sport: 8,
   supersport: 5,
   zmierzymyczas: 6,
@@ -47,21 +46,6 @@ const SOURCE_PRIORITY = {
   zapisyinfo: 3,
   etiming: 3,
 }
-
-// Fields only set by LLM enricher or manual edits — scrapers never touch these
-const PROTECTED_FIELDS = new Set([
-  'id', 'created_at', 'status', 'enriched_at', 'leszyrun_event_id',
-  'registration_deadline', 'price_from', 'price_to',
-])
-
-// Fields that come from scraper_all (normalized) and can be written to calendar_events
-const SCRAPER_FIELDS = [
-  'name', 'date', 'registration_deadline', 'location', 'voivodeship',
-  'lat', 'lng', 'event_type', 'distances',
-  'registration_url', 'regulamin_url', 'website',
-  'price_from', 'price_to',
-  'is_kids',
-]
 
 // Polish adjective/noun suffixes for rough stemming
 const SUFFIXES = ['owski', 'ewski', 'owska', 'ewska', 'ński', 'ńska', 'ski', 'ska', 'owy', 'owa', 'owe', 'iego', 'ego', 'ach', 'iem']
@@ -441,64 +425,4 @@ async function findExistingMatch(event) {
   return null
 }
 
-/**
- * Upsert a normalized event (from scraper_all) into calendar_events.
- * Since scraper_all already has the best-priority data merged, this always
- * overwrites scraper fields and preserves LLM/manual fields.
- */
-async function upsertEvent(event) {
-  if (!supabase) return { action: 'skipped', id: null, error: { message: 'Supabase not configured' } }
-
-  const existing = await findExistingMatch(event)
-  const now = new Date().toISOString()
-
-  if (existing) {
-    if (existing.status === 'rejected') {
-      return { action: 'skipped', id: existing.id, error: null }
-    }
-
-    // scraper_all already resolved priority — overwrite all scraper fields
-    const updates = {}
-    for (const key of SCRAPER_FIELDS) {
-      const newVal = event[key]
-      if (newVal === null || newVal === undefined) continue
-      if (Array.isArray(newVal) && newVal.length === 0) continue
-      updates[key] = newVal
-    }
-
-    updates.source = event.source
-    updates.source_id = event.source_id
-    updates.source_url = event.source_url
-    updates.source_links = event.source_links || []
-    updates.last_verified_at = now
-    updates.updated_at = now
-
-    const { error } = await supabase
-      .from('calendar_events')
-      .update(updates)
-      .eq('id', existing.id)
-
-    return { action: 'updated', id: existing.id, error }
-  } else {
-    const row = {}
-    // Only copy non-protected fields
-    for (const [key, value] of Object.entries(event)) {
-      if (!PROTECTED_FIELDS.has(key)) {
-        row[key] = value
-      }
-    }
-    row.source_links = event.source_links || []
-    row.last_verified_at = now
-    row.scraped_at = now
-
-    const { data, error } = await supabase
-      .from('calendar_events')
-      .insert(row)
-      .select('id')
-      .single()
-
-    return { action: 'created', id: data?.id, error }
-  }
-}
-
-export { findExistingMatch, upsertEvent, jaccardSimilarity, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict }
+export { findExistingMatch, jaccardSimilarity, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict }
