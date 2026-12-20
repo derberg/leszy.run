@@ -3,7 +3,7 @@
 **Administrator:** Wookiee Łukasz Górnicki, ul. Wierzbowa 2, 44-144 Nieborowice, NIP 6292248418, REGON 385416140, prowadzący serwis Leszy.run
 **Kontakt:** lukasz@leszy.run
 **Data ostatniej aktualizacji:** 2026-12-20
-**Wersja:** 1.14
+**Wersja:** 1.15
 
 ## Rola Leszy.run
 
@@ -260,10 +260,22 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Prawa osób:** eksport (`export-my-data`) zawiera `email_delivery`: rodzaj e-maila, wynik i czas dla e-maili wysłanych na adres zapisany w zgłoszeniu tej osoby (e-mail, który trafił do innej osoby, np. do płacącego, do osoby zaproszonej do przejęcia pakietu albo do nowego posiadacza pakietu, nie jest w jej eksporcie) i e-maili na jej bieżący adres, bez powodu, skrótu adresu i identyfikatorów SendGrid. Usunięcie konta (`delete-my-account`) usuwa wszystkie wiersze zgłoszeń, które są anonimizowane (także kopie wysłane do innych osób, np. do płacącego — zgłoszenie po anonimizacji nie wskazuje już nikogo), oraz wiersze e-maili wysłanych na jej adres (np. jako płacącej albo opiekuna).
 - **Środki bezpieczeństwa:** tabela z RLS i `REVOKE ALL … FROM anon, authenticated`; webhook przyjmuje tylko żądania z poprawnym podpisem SendGrid (ECDSA, klucz w sekretach funkcji) i znacznikiem czasu nie starszym niż 10 minut; ponowne wysłanie i poprawienie adresu tylko dla właściciela i administratora klubu, z limitem 3 na zgłoszenie (lub zamówienie) na dobę, przy awarii licznika odmawiane; poprawiony adres przechodzi tę samą walidację co formularz zapisów i nie może być adresem usuniętego konta.
 
+## 17. Obserwowane biegi i cotygodniowe podsumowanie e-mailem (`event_favorites`, `profiles.weekly_digest`)
+
+- **Cel:** Lista biegów obserwowanych przez użytkownika (gwiazdka; bieg, na który zapisuje się przez LESZY.RUN, dodawany automatycznie) i powiadomienia o nich: w aplikacji oraz w poniedziałkowym podsumowaniu e-mailem, gdy ruszyły zapisy albo do końca zapisów zostało mniej niż 7 dni.
+- **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy (funkcja obserwowania biegów). Podsumowanie jest włączone dla każdego konta od 2026-12-20 (wcześniej za zgodą, Art. 6(1)(a)); wyłączenie jednym kliknięciem w każdej wiadomości (link i nagłówek `List-Unsubscribe`) albo w ustawieniach profilu.
+- **Kategorie danych:** identyfikator konta, e-mail, nazwa użytkownika, obserwowane biegi z datą dodania, data ostatniego podsumowania (`digest_sent_at`), ustawienie `weekly_digest`.
+- **Kategorie osób:** zarejestrowani użytkownicy serwisu.
+- **Odbiorcy:** Supabase (baza, funkcje `weekly-digest` i `digest-unsubscribe`), Twilio / SendGrid (wysyłka, bez śledzenia kliknięć).
+- **Transfery poza EOG:** USA pod EU SCC (SendGrid).
+- **Okres przechowywania:** do usunięcia gwiazdki albo konta; obserwowane biegi są w eksporcie danych i usuwane przy usunięciu konta.
+- **Środki bezpieczeństwa:** link wypisania to identyfikator konta i jego podpis HMAC (klucz tylko w funkcjach), który pozwala wyłącznie wyłączyć podsumowanie; parametry linku nie trafiają do analityki.
+
 ## Historia zmian
 
 | Wersja | Data | Opis |
 |---|---|---|
+| 1.15 | 2026-12-20 | Dodano sekcję 17 (obserwowane biegi i cotygodniowe podsumowanie e-mailem: podstawa Art. 6(1)(b) zamiast zgody, włączone dla każdego konta, wypisanie jednym kliknięciem). |
 | 1.14 | 2026-12-20 | Korekty zgodne z kodem: pkt 2 (kopia `gate_crossings` w Supabase nie jest usuwana po 90 dniach), pkt 3 (treść SMS), pkt 9 (zadanie scheduler bez dostępu do zdjęć), pkt 10 (usuwane także `buyer_name` i `offline_note`), pkt 11 (klucze limitów, limit 200 zapisów na IP), pkt 12 (nazwa drużyny odczytywana przez host bez zapisu), pkt 13 (kolumny i filtry eksportu CSV), pkt 14 (limit 300 na IP). |
 | 1.13 | 2026-11-30 | Dodano sekcję 16 (wynik doręczenia e-maili zapisów zgłaszany przez SendGrid: bez adresu, tylko skrót SHA-256, usuwany 30 dni po zawodach; ponowne wysłanie i poprawienie adresu przez Organizatora; eksport i usuwanie konta). |
 | 1.12 | 2026-11-25 | Dodano sekcję 15 (zmiana konkurencji przez Organizatora lub zawodnika, poprawianie danych przez zawodnika, dziennik `registration_changes` z nazwami pól bez wartości, zamówienia dopłat, `refunds.requested_by` z kontem zawodnika); retencja zamówień dopłat jak dowodów płatności. |

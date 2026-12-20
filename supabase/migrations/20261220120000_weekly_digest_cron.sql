@@ -34,8 +34,8 @@ SELECT cron.schedule('weekly-digest', '0 8-11 * * 1', $$SELECT net.http_post(
 )$$);
 
 -- The digest is on for everyone (owner decision 2026-12-20). It reports only on races the person
--- stars, so it is part of the following feature they use (Art. 6(1)(b)/(f) GDPR; the privacy
--- policy says so from POLICY_VERSION 2026-12-20), with a one-click unsubscribe in every e-mail and
+-- stars, so it is part of the following feature they use (Art. 6(1)(b) GDPR; the privacy policy
+-- says so, and that a digest switched off before is switched on again, from POLICY_VERSION 2026-12-20), with a one-click unsubscribe in every e-mail and
 -- in its List-Unsubscribe headers (_shared/digestUnsubscribe.js, the digest-unsubscribe function).
 -- Until now it was opt-in and off by default: 1 of 217 profiles had it on, and no digest had ever
 -- been sent. An off switch cannot be told apart from the default, so every profile is switched on.
