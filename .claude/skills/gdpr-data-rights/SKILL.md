@@ -97,7 +97,7 @@ Every accept or reject choice on the cookie banner is stored in the browser (`lo
 
 The scheduler container runs these crons in Europe/Warsaw time, on the host that runs it through `docker compose`. The Pi deployment in `deploy/pi/` has no scheduler. The 03:00 and 03:20 jobs act on that host's local database. The 03:40 job acts on Supabase.
 
-- 03:00: `backend/scripts/purge-rfid-logs.js` deletes the `gate_events` and `gate_crossings` of race runs finished or cancelled more than 90 days ago, in the local database only. The sync worker also pushes `gate_crossings` to Supabase, and nothing purges that copy.
+- 03:00: `backend/scripts/purge-rfid-logs.js` deletes the `gate_events` and `gate_crossings` of race runs finished or cancelled more than 90 days ago, in the local database only. The sync worker also pushes `gate_crossings` to Supabase; the pg_cron job `purge-gate-crossings` below deletes that copy.
 - 03:20: `backend/scripts/purge-vision-evidence.js --apply` deletes the camera frames and crops of sessions started more than 30 days ago (`VISION_RETENTION_DAYS`), then their `vision_sessions` rows (sightings go by cascade). The one-shot container mounts none of the frame directories, so it skips every session whose frames it cannot reach and exits 1, which e-mails a failure. Run the script on the machine where the frames are.
 - 03:40: `backend/scripts/purge-auth-tables.js --apply` deletes, in Supabase, `auth_sessions` more than 7 days past expiry, `auth_codes` more than a day past expiry, `otp_throttle` windows older than a day and `pin_attempts` (wrong event PINs) older than a day. Before this job nothing deleted them, so every session token and code hash ever issued piled up, and `auth_sessions` rows carry the plaintext e-mail of accounts since deleted. Run it by hand without `--apply` to see the counts.
 
@@ -120,11 +120,13 @@ So once the event is 30 days past, the operator runs `cd backend && node --env-f
 
 Host team names: the job `purge-host-team-names` (01:40 UTC, `purge_host_team_names()`) replaces a `host_teams.name` with `team_neutral_name()` once the event's Warsaw day (`registration_settings.event_date`, else an ISO `events.date`) is at least 30 days past. configSync carries it to clean host rows, and the same host script replaces it on the host (dirty or offline rows).
 
+Gate crossings: the job `purge-gate-crossings` (01:50 UTC, `purge_gate_crossings()`) deletes the Supabase copy of `gate_crossings` with the same rule as the local script: race runs finished or cancelled with `finished_at` more than 90 days ago. `results` stays. Hosts never push a purged row again, because `gate_crossings` has no `synced_at` reset trigger. The Pi hosts keep their local copy until someone runs `purge-rfid-logs.js` there by hand.
+
 Expired and cancelled orders: the job `registration-purge-expired` (01:45 UTC, `purge_expired_registrations()`, D3-8 / P3-R12) handles orders that expired unpaid or were cancelled more than 30 days ago. It anonymises their registrations: personal fields, `profile_id` and guardian, and their acceptances lose `ip`/`user_agent`. It gives a captain's team a neutral name. When no money ever moved, it also nulls `buyer_email` and `buyer_name` on the order.
 
 Payment records (`orders` with money moved, `payment_attempts`, `payment_events`, `refunds`) are kept 5 years from the end of the calendar year of the payment (tax law), also after the buyer deletes their account. Nothing purges them yet, and that purge must be built before the first records reach that age.
 
-The other registration jobs (`registration-expire-orders`, `registration-release-orphan-orders`, `registration-jobs`) delete nothing. These three and `registration-purge-expired` stamp `registration_job_heartbeats`, and the `registration-watchdog` edge function (pg_cron, hourly; a daily GitHub Actions run checks the watchdog itself) e-mails the operator when one stops. The two 30-day purges, `purge-registration-contact` and `purge-host-team-names`, stamp no heartbeat. There are no other automatic retention purges.
+The other registration jobs (`registration-expire-orders`, `registration-release-orphan-orders`, `registration-jobs`) delete nothing. These three and `registration-purge-expired` stamp `registration_job_heartbeats`, and the `registration-watchdog` edge function (pg_cron, hourly; a daily GitHub Actions run checks the watchdog itself) e-mails the operator when one stops. The purges `purge-registration-contact`, `purge-host-team-names` and `purge-gate-crossings` stamp no heartbeat. There are no other automatic retention purges.
 
 ## Audit logs
 
