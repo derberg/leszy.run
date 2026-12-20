@@ -186,7 +186,8 @@ DELETE FROM cron.job_run_details WHERE end_time < now() - interval '7 days';
 ### 4. Rotation
 
 Set the function secret first, then Vault. Runs between the two steps answer
-404 and do nothing, and the next run after both are set catches up.
+404 and do nothing, and the next run after both are set catches up. The same secret also
+authorizes the `weekly-digest` call (Weekly digest, below).
 
 ```bash
 supabase secrets set REGISTRATION_JOBS_SECRET='<new>' --project-ref kojoxazlnxncrpxmnxiq
@@ -282,6 +283,38 @@ supabase secrets set REGISTRATION_WATCHDOG_SECRET='<new>' --project-ref kojoxazl
 
 ```sql
 SELECT vault.update_secret((SELECT id FROM vault.secrets WHERE name = 'registration_watchdog_secret'), '<new>');
+```
+
+## Weekly digest of watched races
+
+The `weekly-digest` pg_cron job (`20261220120000_weekly_digest_cron.sql`) POSTs to the
+`weekly-digest` edge function every Monday at 08:00, 09:00, 10:00 and 11:00 UTC through pg_net (a later call finishes a run that ran out of time or failed; nobody is mailed twice within six days). The function mails every
+profile with `weekly_digest = true` what happened on the races they star (registration opened,
+registration closing within 7 days) since their last digest, at most 30 days back
+(`supabase/functions/_shared/weeklyDigest.js`). It needs nothing new from the operator: it reuses
+`registration_jobs_url` (with the function name replaced) and `registration_jobs_secret` from
+Vault, and `REGISTRATION_JOBS_SECRET` in the function. A finished run stamps the `weekly-digest`
+heartbeat, so the registration watchdog alerts when a Monday run is missed (stale after 10.5 days).
+It ran on the operator's Mac in the scheduler container until 2026-12 and never sent a digest.
+Since 2026-12-20 the digest is on for every profile (`weekly_digest` default true; the privacy
+policy bases it on Art. 6(1)(b)). Every e-mail carries a one-click unsubscribe: the link opens
+`/wypisz-podsumowanie`, and the `List-Unsubscribe` header points mail clients at
+`/edge/digest-unsubscribe`. Both carry the profile id and an HMAC of it keyed on
+`SUPABASE_SERVICE_ROLE_KEY` (`_shared/digestUnsubscribe.js`), so rotating that key breaks the
+links already sent; the switch in Profil → Ustawienia keeps working.
+
+### Check
+
+```sql
+SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'weekly-digest';  -- '0 8-11 * * 1', active = true
+SELECT job, last_ok_at FROM registration_job_heartbeats WHERE job = 'weekly-digest';  -- under 8 days old after a Monday
+```
+
+A dry run builds the digests and sends nothing:
+
+```bash
+curl -sS -X POST https://kojoxazlnxncrpxmnxiq.supabase.co/functions/v1/weekly-digest \
+  -H "x-jobs-secret: $REGISTRATION_JOBS_SECRET" -H 'Content-Type: application/json' -d '{"dryRun":true}'
 ```
 
 ## SendGrid delivery events: webhook and secret (operator, once)

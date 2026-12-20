@@ -710,7 +710,7 @@ LeszyRun/
 │       └── lib/                 positionEstimation.js, teamResults.js, …
 ├── checkpoint-agent/            Raspberry Pi checkpoint agent (+ ui/)
 ├── supabase/                    migrations and edge functions
-├── scheduler/                   cron daemon (purges, weekly digest)
+├── scheduler/                   cron daemon (purges)
 ├── enricher/                    Python LLM enricher
 ├── vision/                      finish-gate camera pipeline
 ├── deploy/pi/                   race Pi setup

@@ -77,7 +77,8 @@ export function tagsForAddress(tags, address) {
   return Object.keys(out).length ? out : undefined
 }
 
-export function buildSendGridBody({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', noTracking = false, tags }, fromEmail) {
+// headers: extra message headers, e.g. List-Unsubscribe on the weekly digest (digestUnsubscribe.js).
+export function buildSendGridBody({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', noTracking = false, tags, headers }, fromEmail) {
   const body = {
     personalizations: (Array.isArray(to) ? to : [to]).map((email) => {
       const custom_args = tagsForAddress(tags, email)
@@ -92,6 +93,7 @@ export function buildSendGridBody({ to, subject, text, html, replyTo, fromName =
     ],
   }
   if (replyTo) body.reply_to = { email: replyTo }
+  if (headers && Object.keys(headers).length) body.headers = headers
   const tracking = trackingSettings(noTracking)
   if (tracking) body.tracking_settings = tracking
   return body
@@ -108,14 +110,14 @@ function captureTags(to, tags) {
   return out
 }
 
-async function send({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', noTracking = false, tags }) {
+async function send({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', noTracking = false, tags, headers }) {
   const captureUrl = Deno.env.get('EMAIL_CAPTURE_URL')
   if (captureUrl) {
     try {
       const res = await postToCapture(captureUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to, subject, text, html, replyTo, fromName, noTracking, tags: captureTags(to, tags) }),
+        body: JSON.stringify({ to, subject, text, html, replyTo, fromName, noTracking, tags: captureTags(to, tags), headers }),
       })
       if (!res.ok) console.error('Email capture error:', res.status)
       return { ok: res.ok, status: res.status }
@@ -135,7 +137,7 @@ async function send({ to, subject, text, html, replyTo, fromName = 'LESZY.RUN', 
   if (real.length === 0) return { ok: true, status: 202 }
   to = Array.isArray(to) ? real : real[0]
 
-  const body = buildSendGridBody({ to, subject, text, html, replyTo, fromName, noTracking, tags }, Deno.env.get('SENDGRID_FROM_EMAIL'))
+  const body = buildSendGridBody({ to, subject, text, html, replyTo, fromName, noTracking, tags, headers }, Deno.env.get('SENDGRID_FROM_EMAIL'))
 
   const sgRes = await postToSendGrid(body, apiKey)
   if (!sgRes.ok) console.error('SendGrid error:', await sgRes.text())

@@ -24,16 +24,15 @@ function FirstStarModal({ onClose }) {
           Obserwujesz ten bieg
         </h3>
         <p className="font-sans text-sm text-apex-text mb-3">
-          Dostaniesz powiadomienie (w profilu), gdy:
+          Dostaniesz powiadomienie w profilu i w poniedziałkowym podsumowaniu e-mailem, gdy:
         </p>
         <ul className="font-sans text-sm text-apex-text list-disc pl-5 space-y-1 mb-4">
-          <li>bieg zostanie odwołany,</li>
           <li>pojawi się link do zapisów,</li>
-          <li>zostanie 7 dni do końca zapisów.</li>
+          <li>do końca zapisów zostanie 7 dni lub mniej.</li>
         </ul>
         <p className="font-sans text-xs text-apex-muted mb-4">
-          Chcesz też cotygodniowe podsumowanie e-mailem? Włącz je w{' '}
-          <a href="/profil" className="text-apex-yellow underline">swoim profilu</a>.
+          Podsumowanie wyłączysz linkiem „Wypisz się” w każdej wiadomości albo w{' '}
+          <a href="/profil/ustawienia" className="text-apex-yellow underline">ustawieniach profilu</a>.
           Członkowie Twojego klubu widzą, które biegi obserwujesz — możesz to wyłączyć
           w ustawieniach prywatności w profilu.
         </p>

@@ -326,6 +326,14 @@ entrypoint = "./functions/registration-jobs/index.js"
 verify_jwt = false
 entrypoint = "./functions/registration-watchdog/index.js"
 
+[functions.weekly-digest]
+verify_jwt = false
+entrypoint = "./functions/weekly-digest/index.js"
+
+[functions.digest-unsubscribe]
+verify_jwt = false
+entrypoint = "./functions/digest-unsubscribe/index.js"
+
 [functions.update-event-payout]
 verify_jwt = false
 entrypoint = "./functions/update-event-payout/index.js"

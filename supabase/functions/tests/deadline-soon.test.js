@@ -41,3 +41,14 @@ describe('deadlineSoonFor', () => {
     assert.equal(deadlineSoonFor(null, TODAY), null)
   })
 })
+
+describe('deadlineSoonSeenFrom', () => {
+  it('keeps the window date for someone who starred before it opened', async () => {
+    const { deadlineSoonSeenFrom } = await import('../_shared/deadlineSoon.js')
+    assert.equal(deadlineSoonSeenFrom('2026-09-25T00:00:00.000Z', '2026-09-01T00:00:00Z'), '2026-09-25T00:00:00.000Z')
+  })
+  it('moves it just after the star for someone who starred inside the window', async () => {
+    const { deadlineSoonSeenFrom } = await import('../_shared/deadlineSoon.js')
+    assert.equal(deadlineSoonSeenFrom('2026-09-25T00:00:00.000Z', '2026-09-27T10:00:00.000Z'), '2026-09-27T10:00:00.001Z')
+  })
+})

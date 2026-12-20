@@ -15,9 +15,6 @@
 
 export const DEADLINE_WINDOW_DAYS = 7
 
-// Only these have a public page to link to; `cancelled` stays because someone
-// following a race wants to hear it was called off.
-const NOTIFIABLE_STATUSES = new Set(['active', 'cancelled'])
 
 function shiftDays(isoDate, days) {
   const d = new Date(`${isoDate}T00:00:00Z`)
@@ -32,7 +29,7 @@ function shiftDays(isoDate, days) {
  */
 export function deadlineSoonFor(event, todayIso) {
   if (!event) return null
-  if (!NOTIFIABLE_STATUSES.has(event.status)) return null
+  if (event.status !== 'active') return null // a cancelled race has no entries to close
   if (!event.registration_deadline) return null
   if (!event.date || event.date < todayIso) return null // already run
   if (event.registration_deadline < todayIso) return null // already closed
@@ -48,4 +45,20 @@ export function deadlineSoonFor(event, todayIso) {
     // looked at their notifications.
     created_at: windowOpens.toISOString(),
   }
+}
+
+/**
+ * The moment a follower learns a deadline_soon fact: when its window opened, or, for someone who
+ * starred the race inside the window, just after their star. Every reader drops what predates the
+ * star, and the window's own date did exactly that to the person who starred a race two days
+ * before entries close, the one who needs the warning most.
+ *
+ * @param createdAtIso deadlineSoonFor(...).created_at
+ * @param starredAtIso when this person starred the race
+ */
+export function deadlineSoonSeenFrom(createdAtIso, starredAtIso) {
+  const opened = Date.parse(createdAtIso)
+  const starred = Date.parse(starredAtIso)
+  if (!Number.isFinite(starred) || starred < opened) return createdAtIso
+  return new Date(starred + 1).toISOString()
 }
