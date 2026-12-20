@@ -1,6 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { reloadActiveRaces } from '../src/lib/reloadActiveRaces.js'
+import { settings } from '../src/db/schema.js'
+
+// The reader settings read (`readerTopics`) answers with no rows: the default topics.
+const DEFAULT_TOPICS = { rfidTopicMain: 'leszyrun', rfidTopicFinish: 'leszyrun/finish' }
+const noSettings = () => ({ from: () => ({ where: async () => [] }) })
 
 test('restart reload leaves removed participants out of the detector start list', async () => {
   const event = { id: 'e1' }
@@ -16,7 +21,7 @@ test('restart reload leaves removed participants out of the detector start list'
       ],
     },
   }
-  const db = { query: { raceRuns: { findMany: async () => [run] } } }
+  const db = { query: { raceRuns: { findMany: async () => [run] } }, select: noSettings }
   const calls = []
   const detector = { startRace: async (...args) => { calls.push(args) } }
 
@@ -25,7 +30,7 @@ test('restart reload leaves removed participants out of the detector start list'
   assert.equal(n, 1)
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], run)
-  assert.equal(calls[0][1], event)
+  assert.deepEqual(calls[0][1], { ...event, ...DEFAULT_TOPICS })
   assert.deepEqual(calls[0][2].map((p) => p.id), ['p1', 'p3'])
 })
 
@@ -44,7 +49,7 @@ test('a relay in any order reloads with the event\'s tagged batons, whatever tea
     let selected = 0
     const db = {
       query: { raceRuns: { findMany: async () => [run] } },
-      select: () => ({ from: () => ({ where: async () => { selected++; return batons } }) }),
+      select: () => ({ from: (table) => ({ where: async () => { if (table === settings) return []; selected++; return batons } }) }),
     }
     const calls = []
     await reloadActiveRaces(db, { startRace: async (...args) => { calls.push(args) } })
@@ -57,9 +62,40 @@ test('a relay in any order reloads with the event\'s tagged batons, whatever tea
 test('a fixed-order relay never reads team_batons', async () => {
   const event = { id: 'e1' }
   const run = { id: 'r1', status: 'active', category: { event, teamMode: 'relay', participants: [] } }
-  const db = { query: { raceRuns: { findMany: async () => [run] } }, select: () => { throw new Error('no team_batons read') } }
+  const db = {
+    query: { raceRuns: { findMany: async () => [run] } },
+    select: () => ({ from: (table) => { if (table !== settings) throw new Error('no team_batons read'); return { where: async () => [] } } }),
+  }
   const calls = []
   await reloadActiveRaces(db, { startRace: async (...args) => { calls.push(args) } })
   assert.equal(calls[0][1].teamMode, 'relay')
   assert.equal(calls[0][1].batons, undefined)
+})
+
+test('reload listens on the reader settings\' topics, as race start does, not the event\'s rfid_topic_* columns', async () => {
+  const event = { id: 'e1', rfidMode: 'separate', rfidTopicMain: 'leszyrun', rfidTopicFinish: 'leszyrun/finish' }
+  const run = { id: 'r1', status: 'active', category: { event, participants: [] } }
+  const rows = [{ key: 'mqtt_topic_main', value: 'gate/start' }, { key: 'mqtt_topic_finish', value: 'gate/meta' }]
+  const db = {
+    query: { raceRuns: { findMany: async () => [run] } },
+    select: () => ({ from: (table) => ({ where: async () => { assert.equal(table, settings); return rows } }) }),
+  }
+  const calls = []
+  await reloadActiveRaces(db, { startRace: async (...args) => { calls.push(args) } })
+  assert.equal(calls[0][1].rfidTopicMain, 'gate/start')
+  assert.equal(calls[0][1].rfidTopicFinish, 'gate/meta')
+  assert.equal(calls[0][1].rfidMode, 'separate')
+})
+
+test('reload falls back to the default topics when the reader settings hold none', async () => {
+  const event = { id: 'e1', rfidMode: 'separate', rfidTopicMain: 'old', rfidTopicFinish: 'old/finish' }
+  const run = { id: 'r1', status: 'active', category: { event, participants: [] } }
+  const db = {
+    query: { raceRuns: { findMany: async () => [run] } },
+    select: () => ({ from: () => ({ where: async () => [] }) }),
+  }
+  const calls = []
+  await reloadActiveRaces(db, { startRace: async (...args) => { calls.push(args) } })
+  assert.equal(calls[0][1].rfidTopicMain, 'leszyrun')
+  assert.equal(calls[0][1].rfidTopicFinish, 'leszyrun/finish')
 })

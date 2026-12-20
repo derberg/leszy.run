@@ -120,8 +120,8 @@ events (
   club_id     uuid,                            -- set = registration event; clubs live only in Supabase
   -- RFID configuration (Ustawienia RFID tab)
   rfid_mode              text DEFAULT 'single',          -- 'single' | 'separate'
-  rfid_topic_main        text DEFAULT 'leszyrun',        -- race start passes the reader settings' topics instead
-  rfid_topic_finish      text DEFAULT 'leszyrun/finish', -- (settings.mqtt_topic_main / mqtt_topic_finish)
+  rfid_topic_main        text DEFAULT 'leszyrun',        -- unused: race start and the restart reload pass the reader
+  rfid_topic_finish      text DEFAULT 'leszyrun/finish', -- settings' topics (mqtt_topic_main / mqtt_topic_finish)
   rssi_threshold         int  DEFAULT -9000,             -- cdbm tracking floor; -9000 follows every read
   confirm_rssi_cdbm      int,                            -- cdbm crossing bar for a pass's peak; NULL = off
   gone_window_seconds    int  DEFAULT 3,                 -- start: silence (s) that confirms the start
