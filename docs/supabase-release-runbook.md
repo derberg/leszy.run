@@ -296,6 +296,12 @@ registration closing within 7 days) since their last digest, at most 30 days bac
 Vault, and `REGISTRATION_JOBS_SECRET` in the function. A finished run stamps the `weekly-digest`
 heartbeat, so the registration watchdog alerts when a Monday run is missed (stale after 10.5 days).
 It ran on the operator's Mac in the scheduler container until 2026-12 and never sent a digest.
+Since 2026-12-20 the digest is on for every profile (`weekly_digest` default true; the privacy
+policy bases it on Art. 6(1)(b)). Every e-mail carries a one-click unsubscribe: the link opens
+`/wypisz-podsumowanie`, and the `List-Unsubscribe` header points mail clients at
+`/edge/digest-unsubscribe`. Both carry the profile id and an HMAC of it keyed on
+`SUPABASE_SERVICE_ROLE_KEY` (`_shared/digestUnsubscribe.js`), so rotating that key breaks the
+links already sent; the switch in Profil → Ustawienia keeps working.
 
 ### Check
 
