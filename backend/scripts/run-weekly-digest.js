@@ -1,9 +1,8 @@
 // Usage: cd backend && node --env-file=../.env scripts/run-weekly-digest.js [--apply]
 //
-// For every profile with weekly_digest=true, collects event_notifications from
-// the last 7 days on their starred events (only notifications created AFTER the
-// star) and sends one summary email via SendGrid. The 7-day deadline_soon
-// window guarantees the weekly cadence always catches deadlines in time.
+// For every profile with weekly_digest=true, collects event_notifications on
+// their starred events created after the star and after that user's last
+// digest (at most LOOKBACK_DAYS back) and sends one summary email via SendGrid.
 // Dry run by default (prints would-send summaries) — use --apply to send.
 import { createClient } from '@supabase/supabase-js'
 
@@ -120,8 +119,13 @@ const favs = await fetchAll(() =>
 )
 
 // 3. Notifications from the last 7 days on any of those events — paginate past cap
-const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
-const since = sevenDaysAgo
+// Not just the last 7 days: the Monday run is sometimes missed (the host
+// sleeps) or fails, and a fixed week-wide window then dropped that week's news
+// for good. digest_sent_at keeps anything from being mailed twice; the cap
+// keeps a first digest from reaching back to stale news.
+const LOOKBACK_DAYS = 30
+const lookbackStart = new Date(Date.now() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString()
+const since = lookbackStart
 const todayIso = new Date().toISOString().slice(0, 10)
 const eventIds = [...new Set(favs.map((f) => f.event_id))]
 let notifs = []
@@ -165,10 +169,9 @@ let failed = 0
 for (const user of users) {
   const myFavs = favsByUser.get(user.id)
   if (!myFavs) continue
-  // Never before this user's last successful digest: the 7-day window alone
-  // meant that re-running the job after a partial failure mailed everyone who
-  // had already been served the same week a second time.
-  const since = user.digest_sent_at && user.digest_sent_at > sevenDaysAgo ? user.digest_sent_at : sevenDaysAgo
+  // Never before this user's last successful digest, so a re-run (or the
+  // scheduler's catch-up after a missed Monday) does not mail the same news twice.
+  const since = user.digest_sent_at && user.digest_sent_at > lookbackStart ? user.digest_sent_at : lookbackStart
   const mine = pickDigestNotifications(notifs, myFavs, since, todayIso)
   if (!mine.length) continue
 
@@ -218,7 +221,7 @@ for (const user of users) {
                 Cześć${user.username ? ` ${escapeHtml(user.username)}` : ''}! Co nowego w Twoich biegach
               </h1>
               <p style="margin:0;font-size:14px;line-height:1.6;color:#525266;">
-                W obserwowanych przez Ciebie biegach w ostatnim tygodniu wydarzyło się to:
+                Od ostatniego podsumowania w obserwowanych przez Ciebie biegach wydarzyło się to:
               </p>
             </td>
           </tr>

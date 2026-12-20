@@ -101,9 +101,12 @@ services:
     volumes:
       # docker socket so the scheduler can shell out to sibling services
       - /var/run/docker.sock:/var/run/docker.sock
-      # mount compose context so `docker compose exec/run` resolves services
-      - ./docker-compose.yml:/workspace/docker-compose.yml:ro
-      - ./.env:/workspace/.env:ro
+      # The repo directory, not the two files: a single-file bind mount pins the
+      # inode, so when git replaced docker-compose.yml the container kept seeing
+      # "no such file" and the 2026-11-09 digest and purges failed. A directory
+      # mount follows the replacement. Read-only; `docker compose run` resolves
+      # services from /workspace/docker-compose.yml and /workspace/.env.
+      - .:/workspace:ro
       # writable: pipeline log + heartbeat
       - ./logs:/app/logs
     depends_on:
