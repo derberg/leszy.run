@@ -8,14 +8,16 @@
 //   node scripts/review-preview.mjs --check          # CI: e-mail builders render, exit 1 if not
 //
 // Writes index.html into --out (default: <tmp>/leszyrun-review-preview) and prints its path.
+// Agents share one scratchpad: give each branch its own --out (<scratchpad>/review-<branch>).
 // --serve PORT binds 127.0.0.1 first (a busy port fails at once), builds, then serves --out
 // until Ctrl+C. --serve-only serves an existing --out. Nothing is sent anywhere.
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { changedFiles, git, mergeBase, ROOT } from './review-preview/items.mjs'
 import { buildPage, sortItems } from './review-preview/page.mjs'
+import { resolveSetup } from './review-preview/screens.mjs'
 import { bind } from './review-preview/serve.mjs'
 
 const HELP = `Usage: node scripts/review-preview.mjs [options]
@@ -24,7 +26,7 @@ const HELP = `Usage: node scripts/review-preview.mjs [options]
   --serve-only       serve what --out already holds, no build (needs --serve, default 8777)
   --base REF         compare with REF (default: merge-base of HEAD and origin/main)
   --page SPEC        a page to screenshot: public:/path, admin:/path or leszy-admin:/path, e.g. public:/regulamin (repeatable)
-  --pages FILE.json  a JSON array of page specs
+  --pages FILE.json  a JSON array of page specs; a relative "setup" path is relative to this file
   --admin-api URL    admin backend the admin pages talk to
   --all-emails       every e-mail, not only those whose modules changed
   --no-emails | --no-screens | --no-texts   skip a kind
@@ -172,7 +174,8 @@ function readPages() {
       fail(`cannot read --pages ${file}: ${error.message}`)
     }
     if (!Array.isArray(list)) fail(`--pages ${file} must hold a JSON array`)
-    pages.push(...list)
+    // A relative setup path is relative to the pages file, like an import, not to the cwd.
+    pages.push(...list.map((p) => (p && typeof p === 'object' && typeof p.setup === 'string' ? { ...p, setup: resolveSetup(p.setup, dirname(file)) } : p)))
   }
   return pages
 }

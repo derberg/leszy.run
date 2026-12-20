@@ -1,8 +1,9 @@
 // UI page screenshots, before (the merge base, in a temporary detached worktree) and after
-// (this working tree). One Vite dev server per side per requested app; Playwright Chromium
+// (this working tree). One Vite dev server per side per requested app, each with a deps cache
+// of its own; Playwright Chromium
 // takes full-page shots at a desktop and a mobile viewport, in dark mode by default.
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -69,6 +70,61 @@ export function shotKeys(viewports, scheme) {
   return viewports.flatMap((v) => schemes.map((s) => ({ key: scheme === 'both' ? `${v}-${s}` : v, viewport: v, scheme: s })))
 }
 
+/** Where a setup module is: absolute as given, else relative to `dir` (default: the cwd). */
+export function resolveSetup(setup, dir = process.cwd()) {
+  return isAbsolute(setup) ? setup : resolve(dir, setup)
+}
+
+/**
+ * One id per page spec, in the order given: 'screen:<app>:<path>', and '#2', '#3'… for a
+ * repeat (the same path with another setup), so an id names the same page on every run.
+ */
+export function screenIds(specs) {
+  const seen = new Map()
+  return specs.map((spec) => {
+    const id = `screen:${spec.app}:${spec.path}`
+    const n = (seen.get(id) ?? 0) + 1
+    seen.set(id, n)
+    return n > 1 ? `${id}#${n}` : id
+  })
+}
+
+/** A shot's file: the spec's index leads, so two specs with one slug never share a file. */
+export function shotFile(dir, index, slug, side, key) {
+  return join(dir, `${index}-${slug}-${side}-${key}.png`)
+}
+
+/** The port in Vite's "Local: http://127.0.0.1:5173/" line, or null while it has not printed one. */
+export function parseVitePort(output) {
+  // eslint-disable-next-line no-control-regex
+  const plain = String(output ?? '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+  const m = /Local:\s+https?:\/\/[^\s/:]+:(\d+)\//.exec(plain)
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * A Vite config that is the app's own with only `cacheDir` replaced: a review server never
+ * shares node_modules/.vite with the developer's own `npm run dev` (two servers on one cache
+ * answer each other's pages with "504 Outdated Optimize Dep"). `appConfig` null: no config.
+ */
+export function viteConfigSource(appConfig, cacheDir) {
+  return `${appConfig ? `import base from ${JSON.stringify(appConfig)}` : 'const base = {}'}
+export default async (env) => {
+  const config = (await (typeof base === 'function' ? base(env) : base)) ?? {}
+  return { ...config, cacheDir: ${JSON.stringify(cacheDir)} }
+}
+`
+}
+
+/**
+ * The item status when a side could not start at all. A page of an app the base commit does
+ * not have is new; anything else falls to the screenshots (shotStatus).
+ */
+export function statusFor(before, after, { missingBefore = false } = {}, readBytes = readFileSync) {
+  if (missingBefore) return after && !after.error && Object.keys(after.shots).length ? 'new' : 'failed'
+  return shotStatus(before, after, readBytes)
+}
+
 /**
  * changed / same / failed from the two sides; readBytes(path) → Buffer (injected for tests).
  * A key present on only one side counts as changed.
@@ -117,17 +173,37 @@ function freePort() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function waitHttp(url, child, timeoutMs = 60000) {
+/**
+ * Waits until the Vite `child` answers, and returns the URL it serves: the port Vite printed
+ * (it moves to the next one when the port we asked for was taken meanwhile), else `fallback`.
+ * `state` is { out, error }: its stdout so far and a spawn error, kept by the caller.
+ */
+export async function waitVite(child, state, fallback, timeoutMs = 60000) {
   const until = Date.now() + timeoutMs
-  while (Date.now() < until) {
-    if (child.exitCode != null) throw new Error(`Vite exited with code ${child.exitCode}`)
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(2000) })
-      if (res.status < 500) return
-    } catch { /* not up yet */ }
-    await sleep(300)
+  const gone = () => {
+    if (state.error) throw new Error(`Vite could not start: ${state.error.message}`)
+    if (child.exitCode != null || child.signalCode != null) throw new Error(`Vite exited with ${child.exitCode != null ? `code ${child.exitCode}` : child.signalCode}`)
   }
-  throw new Error(`Vite did not answer ${url} within ${timeoutMs / 1000} s`)
+  while (Date.now() < until) {
+    gone()
+    const port = parseVitePort(state.out)
+    // Before Vite prints its port the fallback is only probed after a while: whatever answers
+    // there in the first seconds may be somebody else's server.
+    const url = port ? `http://127.0.0.1:${port}` : Date.now() > until - timeoutMs + 15000 ? fallback : null
+    if (url) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(2000) })
+        if (res.status < 500) {
+          // An answer proves nothing if our Vite died meanwhile: it came from another process.
+          await sleep(50)
+          gone()
+          return url
+        }
+      } catch { /* not up yet */ }
+    }
+    await sleep(200)
+  }
+  throw new Error(`Vite did not answer within ${timeoutMs / 1000} s`)
 }
 
 /** The .env the repo's Vite configs read: this checkout's, else the main checkout's. */
@@ -215,6 +291,8 @@ export function cookieConsent(root) {
 export const isStaleDeps = (line) => /Outdated Optimize Dep/i.test(line)
 
 /**
+ * A relative `setup` path is read against the cwd (review-preview.mjs resolves those of a
+ * --pages file against that file's directory first).
  * @param {{ base: string, pages: Array<string|object>, out: string, log?: Function,
  *   adminApi?: string, scheme?: 'dark'|'light'|'both' }} opts
  * @returns {Promise<import('./items.mjs').Item[]>}
@@ -223,10 +301,12 @@ export async function screenItems({ base, pages, out, log = console.error, admin
   if (!SCHEMES.includes(scheme)) throw new Error(`scheme must be one of ${SCHEMES.join(', ')}`)
   const specs = pages.map(parsePage)
   if (!specs.length) return []
-  const shotsDir = join(out, 'shots')
+  // The shots as taken; the page copies each into <out>/shots under a name made of its content.
+  const shotsDir = join(out, 'raw-shots')
   mkdirSync(shotsDir, { recursive: true })
 
-  const servers = [] // { child, pgid }
+  const servers = [] // { child }
+  const scratch = [] // config + deps cache directories of the review Vite servers
   let tmpWorktree = null
   let browser = null
   let cleaned = false
@@ -236,6 +316,9 @@ export async function screenItems({ base, pages, out, log = console.error, admin
     cleaned = true
     for (const s of servers) {
       try { process.kill(-s.child.pid, 'SIGTERM') } catch { /* gone */ }
+    }
+    for (const d of scratch) {
+      try { rmSync(d, { recursive: true, force: true }) } catch { /* ignore */ }
     }
     if (tmpWorktree) {
       try { git('worktree', 'remove', '--force', tmpWorktree) } catch (e) { log(`[screens] worktree remove failed: ${e.message}`) }
@@ -278,41 +361,66 @@ export async function screenItems({ base, pages, out, log = console.error, admin
     }
 
     const vite = join(ROOT, 'node_modules', '.bin', 'vite')
-    const start = async (root, app) => {
-      const port = await freePort()
+    const start = async (root, app, side) => {
       const cwd = join(root, APPS[app])
-      const child = spawn(vite, ['--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
-        cwd, env, detached: true, stdio: ['ignore', 'ignore', 'pipe'],
+      if (!existsSync(cwd)) {
+        throw Object.assign(new Error(`app ${APPS[app]}/ does not exist ${side === 'before' ? 'at the base commit' : 'in this checkout'}`), { missingApp: true })
+      }
+      if (!existsSync(vite)) throw new Error(`${app} dev server: no Vite at ${vite} (npm install at the repo root)`)
+      // Its own deps cache, inside a node_modules so the dev server may read it.
+      const modules = [join(cwd, 'node_modules'), join(root, 'node_modules')].find((d) => existsSync(d))
+      const own = modules ? join(modules, `.vite-review-${process.pid}-${side}-${app}`) : mkdtempSync(join(tmpdir(), 'review-vite-'))
+      scratch.push(own)
+      mkdirSync(own, { recursive: true })
+      const appConfig = ['vite.config.js', 'vite.config.mjs'].map((f) => join(cwd, f)).find((f) => existsSync(f)) ?? null
+      const config = join(own, 'vite.config.mjs')
+      writeFileSync(config, viteConfigSource(appConfig, join(own, 'cache')))
+      const port = await freePort()
+      const child = spawn(vite, ['--config', config, '--port', String(port), '--host', '127.0.0.1'], {
+        cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
       })
+      const state = { out: '', error: null }
       let stderr = ''
+      // Without this listener a failed spawn (ENOENT) is an uncaught exception that ends the run.
+      child.once('error', (e) => { state.error = e })
+      child.stdout.on('data', (d) => { state.out = (state.out + d).slice(-8000) })
       child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-2000) })
       servers.push({ child })
-      const url = `http://127.0.0.1:${port}`
       try {
-        await waitHttp(url, child)
+        return await waitVite(child, state, `http://127.0.0.1:${port}`)
       } catch (e) {
         throw new Error(`${app} dev server (${cwd}): ${e.message}${stderr ? `\n${stderr}` : ''}`)
       }
-      return url
     }
 
+    // One side of one app failing to start costs only that side of that app's pages.
     const apps = [...new Set(specs.map((s) => s.app))]
     const urls = { before: {}, after: {} }
-    await Promise.all(apps.flatMap((app) => [
-      start(tmpWorktree, app).then((u) => { urls.before[app] = u }),
-      start(ROOT, app).then((u) => { urls.after[app] = u }),
-    ]))
+    const down = { before: {}, after: {} }
+    await Promise.all(apps.flatMap((app) => [['before', tmpWorktree], ['after', ROOT]].map(([side, root]) =>
+      start(root, app, side).then((u) => { urls[side][app] = u }, (e) => { down[side][app] = e }))))
     log(`[screens] servers: ${JSON.stringify(urls)}`)
+    for (const side of ['before', 'after']) for (const [app, e] of Object.entries(down[side])) log(`[screens] ${side} ${app}: ${e.message.split('\n')[0]}`)
 
     // Our own SIGINT handler closes the browser; Playwright's would race it.
     browser = await loadChromium().launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
     const consent = { before: cookieConsent(tmpWorktree), after: cookieConsent(ROOT) }
     const items = []
-    for (const spec of specs) {
+    const ids = screenIds(specs)
+    for (const [index, spec] of specs.entries()) {
       const viewports = spec.viewports || Object.keys(VIEWPORTS)
       const keys = shotKeys(viewports, spec.scheme || scheme)
       const slug = slugFor(spec.app, spec.path)
-      const setup = spec.setup ? (await import(pathToFileURL(resolve(ROOT, spec.setup)).href)).default : null
+      let setup = null
+      let setupError = null
+      if (spec.setup) {
+        try {
+          setup = (await import(pathToFileURL(resolveSetup(spec.setup)).href)).default
+          if (typeof setup !== 'function') throw new Error('it has no default export function')
+        } catch (e) {
+          setupError = `setup ${spec.setup}: ${e.message.split('\n')[0]}`
+        }
+      }
       const sides = {}
       const consoles = {}
       let unstable = false
@@ -320,8 +428,16 @@ export async function screenItems({ base, pages, out, log = console.error, admin
         const shots = {}
         const errors = []
         const lines = []
+        consoles[side] = lines
+        const cannot = setupError ?? down[side][spec.app]?.message
+        if (cannot) {
+          // No picture of an earlier run may stand in for a side that was not rendered.
+          for (const { key } of keys) rmSync(shotFile(shotsDir, index, slug, side, key), { force: true })
+          sides[side] = { shots, error: cannot }
+          continue
+        }
         for (const { key, viewport, scheme: s } of keys) {
-          const file = join(shotsDir, `${slug}-${side}-${key}.png`)
+          const file = shotFile(shotsDir, index, slug, side, key)
           const opts = { url: urls[side][spec.app] + spec.path, viewport, scheme: s, setup, app: spec.app, side, consent: spec.app === 'public' ? consent[side] : null }
           const err = await shoot(browser, { ...opts, file, lines })
           if (existsSync(file)) shots[key] = file
@@ -335,11 +451,10 @@ export async function screenItems({ base, pages, out, log = console.error, admin
           }
         }
         sides[side] = errors.length ? { shots, error: errors.join('; ') } : { shots }
-        consoles[side] = lines
       }
-      const status = shotStatus(sides.before, sides.after)
+      const status = statusFor(sides.before, sides.after, { missingBefore: !setupError && !!down.before[spec.app]?.missingApp })
       const item = {
-        id: `screen:${spec.app}:${spec.path}`,
+        id: ids[index],
         group: 'Pages',
         kind: 'screen',
         title: spec.name,
@@ -350,7 +465,7 @@ export async function screenItems({ base, pages, out, log = console.error, admin
       }
       const notes = []
       if (unstable) notes.push(UNSTABLE_NOTE)
-      const cnote = consoleNote(consoles.before, consoles.after)
+      const cnote = sides.before.error && !Object.keys(sides.before.shots).length ? undefined : consoleNote(consoles.before, consoles.after)
       if (cnote) notes.push(cnote)
       if (notes.length) item.note = notes.join('\n\n')
       log(`[screens] ${item.id}: ${status}`)

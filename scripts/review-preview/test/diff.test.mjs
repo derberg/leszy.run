@@ -123,3 +123,16 @@ test('visibleText and changeSummary describe the change in words', () => {
   assert.deepEqual(s.examples, [{ before: '', after: 'właśnie' }, { before: '80', after: '90' }])
   assert.equal(changeSummary(diffTokens('a b', 'a  b')).count, 0)
 })
+
+test('a numeric no-break space is whitespace like &nbsp;, not a changed word', async () => {
+  const { htmlKey, markHtml } = await import('../diff.mjs')
+  for (const t of [' ', '\n\t', '&nbsp;', '&NBSP;', '&#160;', '&#xA0;', '&#xa0;', '&#32;']) assert.equal(htmlKey(t), ' ', t)
+  assert.equal(htmlKey('&amp;'), '&')
+  assert.equal(htmlKey('&#243;'), 'ó')
+  assert.equal(htmlKey('słowo'), 'słowo')
+  for (const nbsp of ['&nbsp;', '&#160;', '&#xA0;']) {
+    const m = markHtml('<p>10 km</p>', `<p>10${nbsp}km</p>`)
+    assert.equal(m.count, 0, nbsp)
+    assert.equal(m.after, `<p>10${nbsp}km</p>`)
+  }
+})

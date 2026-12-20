@@ -1,4 +1,5 @@
-// E-mails for the review page: every fixture in fixtures/emails.mjs rendered with the base
+// E-mails for the review page: every fixture in fixtures/emails.mjs (this checkout's, plus those
+// only the base commit has, so a removed builder shows as removed) rendered with the base
 // revision's builders (before) and the working tree's (after). Each side runs in its own child
 // Node process, so the two module graphs never share a cache and a hanging import can be killed.
 import { execFile, execFileSync } from 'node:child_process'
@@ -6,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { ROOT, changedFiles } from './items.mjs'
+import { ROOT, changedFiles, showAt } from './items.mjs'
 
 const SHARED = 'supabase/functions/_shared'
 const FIXTURES_PATH = 'scripts/review-preview/fixtures/emails.mjs'
@@ -32,10 +33,56 @@ function untrack(kind, value) {
   if (hooked && !live.children.size && !live.dirs.size) { hooked = false; for (const s of SIGNALS) process.removeListener(s, onSignal) }
 }
 
-/** The fixtures and NOT_BUILDERS, always from the working tree. */
+/** The fixtures and NOT_BUILDERS of the working tree. */
 export async function loadFixtures() {
   const mod = await import(`${pathToFileURL(join(ROOT, FIXTURES_PATH)).href}?t=${Date.now()}`)
   return { fixtures: mod.default, notBuilders: mod.NOT_BUILDERS ?? [] }
+}
+
+/**
+ * The fixtures a fixtures file's source text exports, read in a child process (the base
+ * commit's file may not even parse). → fixtures[], or null when it cannot be read.
+ */
+export async function fixturesFromSource(source, timeoutMs = CHILD_TIMEOUT_MS) {
+  const dir = mkdtempSync(join(tmpdir(), 'review-fixtures-'))
+  track('dirs', dir)
+  const file = join(dir, 'fixtures.mjs')
+  const output = join(dir, 'out.json')
+  writeFileSync(file, source)
+  const code = `import { writeFileSync } from 'node:fs'
+const mod = await import(${JSON.stringify(pathToFileURL(file).href)})
+writeFileSync(${JSON.stringify(output)}, JSON.stringify(mod.default ?? null))
+process.exit(0)`
+  try {
+    await new Promise((resolve, reject) => {
+      const child = execFile(process.execPath, ['--no-warnings', '--input-type=module', '-e', code],
+        { cwd: dir, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 },
+        (err) => { untrack('children', child); if (err) reject(err); else resolve() })
+      track('children', child)
+    })
+    const list = JSON.parse(readFileSync(output, 'utf8'))
+    return Array.isArray(list) ? list.filter((f) => f && typeof f.id === 'string' && typeof f.module === 'string' && typeof f.export === 'string') : null
+  } catch {
+    return null
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    untrack('dirs', dir)
+  }
+}
+
+/**
+ * The working tree's fixtures plus those only the base has (marked baseOnly): a builder the
+ * branch removes loses its fixture too, and would otherwise never be shown as removed.
+ */
+export function unionFixtures(head, base = []) {
+  const ids = new Set(head.map((f) => f.id))
+  const extra = []
+  for (const f of base) {
+    if (ids.has(f.id)) continue
+    ids.add(f.id)
+    extra.push({ ...f, baseOnly: true })
+  }
+  return [...head, ...extra]
 }
 
 /**
@@ -163,7 +210,9 @@ export async function emailItems({ base, all = false }) {
   const sharedChanged = changed.filter((p) => p.startsWith(`${SHARED}/`))
   if (!all && !sharedChanged.length && !changed.includes(FIXTURES_PATH)) return notes
 
-  const { fixtures } = await loadFixtures()
+  const { fixtures: own } = await loadFixtures()
+  const baseSource = showAt(base, FIXTURES_PATH)
+  const fixtures = unionFixtures(own, baseSource === null ? [] : (await fixturesFromSource(baseSource)) ?? [])
   const baseTree = extractBase(base)
   let before, after
   try {
@@ -174,6 +223,13 @@ export async function emailItems({ base, all = false }) {
   } finally {
     baseTree.cleanup()
   }
+  return [...itemsFrom({ fixtures, before, after, all, sharedChanged }), ...notes]
+}
+
+export const REMOVED_SAMPLE_NOTE = 'The branch removes this sample from the fixtures, but its builder still exists: the e-mail is still sent.'
+
+/** The e-mail items from both sides' render results (see renderEmails). */
+export function itemsFrom({ fixtures, before, after, all = false, sharedChanged = [] }) {
   const byId = (rs) => new Map(rs.map((r) => [r.id, r]))
   const b = byId(before)
   const a = byId(after)
@@ -186,12 +242,13 @@ export async function emailItems({ base, all = false }) {
     const bs = rb.missing ? null : side(rb)
     let as = ra.missing ? null : side(ra)
     if (rb.missing && ra.missing) as = { subject: '', text: '', html: '', error: ra.error }
+    const notes = [f.note, f.baseOnly && !ra.missing ? REMOVED_SAMPLE_NOTE : null].filter(Boolean)
     items.push({
-      id: `email:${f.id}`, group: 'E-mails', kind: 'email', title: f.title, detail: `${f.module} · ${f.export}`,
-      status, before: bs, after: as, ...(f.note ? { note: f.note } : {}),
+      id: `email:${f.id}`, group: 'E-mails', kind: 'email', title: f.title ?? f.id, detail: `${f.module} · ${f.export}`,
+      status, before: bs, after: as, ...(notes.length ? { note: notes.join('\n\n') } : {}),
     })
   }
-  return [...items, ...notes]
+  return items
 }
 
 function walkJs(dir, out = []) {

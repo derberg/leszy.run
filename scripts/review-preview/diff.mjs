@@ -279,12 +279,21 @@ export function visibleText(html) {
 // could be read as part of a tag.
 const markable = (seg) => seg.type === 'text' && !seg.s.includes('<')
 
+/**
+ * What a token is compared by: its decoded text, and one space for anything a reader sees as
+ * whitespace, so &nbsp;, &#160; and &#xA0; are the same token as a space.
+ */
+export function htmlKey(token) {
+  const text = decode(token)
+  return /^\s+$/.test(text) ? ' ' : text
+}
+
 function tokenize(segs) {
   const toks = []
   segs.forEach((seg, n) => {
     if (!markable(seg)) return
     seg.first = toks.length
-    for (const t of seg.s.match(HTML_TOKEN) ?? []) toks.push({ seg: n, text: t, key: /^\s+$/.test(t) || /^&nbsp;$/i.test(t) ? ' ' : decode(t) })
+    for (const t of seg.s.match(HTML_TOKEN) ?? []) toks.push({ seg: n, text: t, key: htmlKey(t) })
     seg.last = toks.length
   })
   return toks
