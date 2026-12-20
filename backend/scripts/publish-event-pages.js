@@ -165,6 +165,13 @@ async function main() {
   const registry = await readSeriesRegistry(cfg)
   const reslugArg = process.argv.find(a => a.startsWith('--reslug='))
   const reslug = reslugArg ? reslugArg.slice('--reslug='.length).split(',').map(x => x.trim()).filter(Boolean) : []
+  if (process.argv.includes('--reslug')) {
+    console.error('Write --reslug=<slug>,<slug> (with "="), not --reslug <slug>.')
+    process.exit(1)
+  }
+  const published = new Set(Object.values(oldManifest).map(e => e.series).filter(Boolean))
+  const unknown = reslug.filter(s => !published.has(s))
+  if (unknown.length) console.warn(`Warning: --reslug names slug(s) no published race has: ${unknown.join(', ')}`)
   if (reslug.length) console.log(`Giving up ${reslug.length} series slug(s): ${reslug.join(', ')}\n`)
   const reseries = assignSeries(oldManifest, newManifest, registry, { reslug })
   const seriesCount = new Set(Object.values(newManifest).map(e => e.series)).size

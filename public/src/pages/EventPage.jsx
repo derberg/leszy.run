@@ -222,8 +222,16 @@ function RaceTabs({ page, onReport }) {
     const i = page.races.findIndex(r => raceTabId(r) === hash)
     return i >= 0 ? i : 0
   }
-  const [selected, setSelected] = useState(initial)
-  useEffect(() => { setSelected(initial()) }, [page.path]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [chosen, setSelected] = useState(initial)
+  // Another page, or the address's #<race> changed (a link on the page, the back button).
+  useEffect(() => {
+    setSelected(initial())
+    const onHash = () => setSelected(initial())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [page.path]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Never a frame with every panel hidden while a page with fewer races takes over.
+  const selected = Math.min(chosen, page.races.length - 1)
 
   const select = (i) => {
     setSelected(i)

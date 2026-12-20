@@ -267,6 +267,10 @@ test('stages of a series are its editions, and "etap"/"runda" never stays in the
   assert.equal(seriesName('IX Sokołowska RUNda'), 'sokolowska runda')
   assert.equal(seriesName('IV BIEG RUNda 29 - 5 km'), 'bieg runda 29 5 km')
   assert.equal(seriesName('I TRÓJBIEG DĘBICKI - ETAP GMINNY'), 'trojbieg debicki etap gminny')
+  assert.equal(seriesName('VI RUNda KAMPINOS'), 'runda kampinos')
+  assert.equal(seriesName('V RUNda Żubra'), 'runda zubra')
+  assert.equal(seriesName('II RUNda przez Pulwy'), 'runda przez pulwy')
+  assert.equal(seriesName('I etap XVI Jurajski Puchar Nordic Walking'), 'jurajski puchar nordic walking')
 })
 
 test('a published slug given up on purpose gets a new slug and becomes a redirect', () => {
@@ -285,4 +289,18 @@ test('a published slug given up on purpose gets a new slug and becomes a redirec
   const stubs = seriesRedirects(pages, next, pathBySlug)
   assert.equal(stubs.get('/kalendarz/wesole-biegi-gorskie-etap-2')?.target, '/kalendarz/wesole-biegi-gorskie')
   assert.equal(pathBySlug['b-slug'], '/kalendarz/wesole-biegi-gorskie/2026-06-01')
+})
+
+test('a slug given up with reslug is never handed to another series later', () => {
+  const registry = {}
+  const p0 = manifestOf(e('a', 'Bieg Zająca', '2026-05-01', 'Wisła'))
+  assignSeries({}, p0, registry)
+  assert.equal(p0['a-slug'].series, 'bieg-zajaca')
+  const p1 = manifestOf(e('a', 'Bieg Zająca', '2026-05-01', 'Wisła'))
+  assignSeries(p0, p1, registry, { reslug: ['bieg-zajaca'] })
+  assert.equal(p1['a-slug'].series, 'bieg-zajaca-wisla')
+  const p2 = manifestOf(e('a', 'Bieg Zająca', '2026-05-01', 'Wisła'), e('k', 'Bieg Zająca', '2026-06-01', 'Kraków'))
+  assignSeries(p1, p2, registry)
+  assert.notEqual(p2['k-slug'].series, 'bieg-zajaca')
+  assert.deepEqual(p2['a-slug'].former_series, ['bieg-zajaca'])
 })
