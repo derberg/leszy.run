@@ -371,7 +371,28 @@ ${buildRelatedEvents(event, page, manifest, pathBySlug, today)}
 </html>`
 }
 
-function buildSitemap(pages, today) {
+/**
+ * The day a page last changed, for <lastmod>: the latest `changed_at` of its races (publish
+ * stamps it when what a race's page shows changes). The series page shows the series' whole
+ * edition list and switches to the next edition the day after one ends, so it counts every
+ * race of the series and that switch. Null when no race carries a date.
+ */
+export function pageLastmod(page, pages, manifest, today) {
+  const slugs = page.isMain ? pages.filter(p => p.series === page.series).flatMap(p => p.slugs) : page.slugs
+  const days = slugs.map(s => manifest[s]?.changed_at || String(manifest[s]?.created_at || '').slice(0, 10)).filter(Boolean)
+  if (page.isMain) {
+    const ended = (page.editions || []).map(e => e.lastDate).filter(d => d && d < today).sort().at(-1)
+    if (ended) {
+      const next = new Date(`${ended}T00:00:00Z`)
+      next.setUTCDate(next.getUTCDate() + 1)
+      days.push(next.toISOString().slice(0, 10))
+    }
+  }
+  const latest = days.filter(d => d <= today).sort().at(-1)
+  return latest || null
+}
+
+export function buildSitemap(pages, today, manifest = {}) {
   const staticEntries = [
     { loc: `${BASE_URL}/`, priority: '1.0', changefreq: 'weekly' },
     { loc: `${BASE_URL}/kalendarz`, priority: '0.9', changefreq: 'daily' },
@@ -386,11 +407,12 @@ function buildSitemap(pages, today) {
     // Every series page (its address is permanent) and every edition still to come. A past
     // edition is noindex: keeps Google's crawl budget on indexable URLs.
     if (pageRobots(page, today) !== 'index, follow') { skipped++; continue }
-    // No <lastmod>: the manifest has no updated_at, and the race date (used until
-    // 2026-11) told Google most pages change in the future, which teaches it to ignore
-    // lastmod for the whole sitemap.
+    // <lastmod> only from when what the page shows changed (pageLastmod). The race date,
+    // used until 2026-11, told Google most pages change in the future, which teaches it to
+    // ignore lastmod for the whole sitemap.
+    const lastmod = pageLastmod(page, pages, manifest, today)
     entries.push(
-      `  <url>\n    <loc>${BASE_URL}${page.path}</loc>\n    <changefreq>weekly</changefreq>\n    <priority>${page.isMain ? '0.7' : '0.5'}</priority>\n  </url>`
+      `  <url>\n    <loc>${BASE_URL}${page.path}</loc>\n${lastmod ? `    <lastmod>${lastmod}</lastmod>\n` : ''}    <changefreq>weekly</changefreq>\n    <priority>${page.isMain ? '0.7' : '0.5'}</priority>\n  </url>`
     )
   }
 
@@ -526,7 +548,7 @@ function main() {
   console.log(`Generated kalendarz/index.html shell and kalendarz/events.json (${upcoming.length} upcoming races).`)
 
   // 4. Generate sitemap (past events excluded)
-  const { xml, included, skipped } = buildSitemap(pages, TODAY)
+  const { xml, included, skipped } = buildSitemap(pages, TODAY, manifest)
   writeFileSync(resolve(DIST, 'sitemap.xml'), xml)
   console.log(`Generated sitemap.xml with ${included} entries (${skipped} past editions excluded).`)
 }

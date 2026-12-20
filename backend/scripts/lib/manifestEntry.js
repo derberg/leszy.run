@@ -38,7 +38,7 @@ export function buildManifestEntry(event) {
 
 // Fields that change what the share image shows. A change limited to the others must not
 // regenerate it: adding created_at to every entry would otherwise redraw 3,000 images.
-export const NOT_ON_SHARE_IMAGE = ['created_at', 'leszyrun_event_id', 'atest', 'former_slugs', 'series', 'former_series']
+export const NOT_ON_SHARE_IMAGE = ['created_at', 'leszyrun_event_id', 'atest', 'former_slugs', 'series', 'former_series', 'changed_at']
 
 /** The entry as the share-image diff sees it. */
 export function shareImageView(entry) {
@@ -46,4 +46,37 @@ export function shareImageView(entry) {
   const view = { ...entry }
   for (const f of NOT_ON_SHARE_IMAGE) delete view[f]
   return view
+}
+
+// Bookkeeping fields: not something a reader of the race's page sees.
+const NOT_ON_PAGE = ['created_at', 'former_slugs', 'former_series', 'changed_at']
+const pageView = (entry) => {
+  const view = { ...entry }
+  for (const f of NOT_ON_PAGE) delete view[f]
+  return JSON.stringify(view)
+}
+
+/**
+ * Stamp `changed_at` (YYYY-MM-DD) on every entry of `next`: the day what its page shows last
+ * changed, the sitemap's <lastmod>. Kept from the published entry (matched by event id) when
+ * nothing visible changed; a race published before this field existed starts at its
+ * created_at day, a new or changed one at `today`.
+ * @param {Record<string, object>} prev the published manifest
+ * @param {Record<string, object>} next the manifest being built (mutated)
+ * @param {string} today YYYY-MM-DD
+ * @returns {number} entries stamped today
+ */
+export function stampChangedAt(prev, next, today) {
+  const prevById = new Map(Object.values(prev || {}).filter(e => e?.id).map(e => [e.id, e]))
+  let stamped = 0
+  for (const entry of Object.values(next)) {
+    const before = prevById.get(entry.id)
+    if (before && pageView(before) === pageView(entry)) {
+      entry.changed_at = before.changed_at || String(before.created_at || today).slice(0, 10)
+    } else {
+      entry.changed_at = today
+      stamped++
+    }
+  }
+  return stamped
 }
