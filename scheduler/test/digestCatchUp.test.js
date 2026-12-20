@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lastSlot, isDigestDue, RETRY_AFTER_MS } from '../src/digestCatchUp.js';
+import { lastSlot, isDigestDue, recordAttempt, RETRY_AFTER_MS } from '../src/digestCatchUp.js';
 
 // Local-time constructors: lastSlot works in the process's time zone.
 const at = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi);
@@ -39,4 +39,22 @@ test('a failed attempt is retried, but not every hour', () => {
   const later = new Date(failedAt.getTime() + RETRY_AFTER_MS);
   assert.equal(isDigestDue({ slot, now: soon, lastAttemptAt: failedAt.toISOString() }), false);
   assert.equal(isDigestDue({ slot, now: later, lastAttemptAt: failedAt.toISOString() }), true);
+});
+
+test('a slot that keeps failing stops after the attempt cap', () => {
+  const slot = at(2026, 12, 14, 9);
+  let state = {};
+  const t = (h) => at(2026, 12, 14, h).toISOString();
+  state = recordAttempt(state, slot, t(9), false);
+  state = recordAttempt(state, slot, t(15), false);
+  assert.equal(state.attempts, 2);
+  assert.equal(isDigestDue({ slot, now: at(2026, 12, 14, 22), ...state }), true);
+  state = recordAttempt(state, slot, t(22), false);
+  assert.equal(isDigestDue({ slot, now: at(2026, 12, 15, 12), ...state }), false, 'cap reached');
+  // next week's slot starts a fresh count
+  const next = at(2026, 12, 21, 9);
+  assert.equal(isDigestDue({ slot: next, now: at(2026, 12, 21, 10), ...state }), true);
+  state = recordAttempt(state, next, at(2026, 12, 21, 9, 1).toISOString(), true);
+  assert.equal(state.attempts, 1);
+  assert.equal(isDigestDue({ slot: next, now: at(2026, 12, 21, 12), ...state }), false, 'ok');
 });

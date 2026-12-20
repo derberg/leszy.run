@@ -12,6 +12,9 @@ import path from 'node:path';
 // After a failed attempt, wait this long before trying again, so a broken
 // SendGrid key does not send a failure e-mail every hour.
 export const RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
+// And give up on a slot after this many attempts: each failed run sends a
+// failure e-mail, and one address SendGrid keeps refusing fails every run.
+export const MAX_ATTEMPTS_PER_SLOT = 3;
 
 /**
  * The most recent moment at or before `now` that a "M H * * D" cron expression
@@ -32,13 +35,23 @@ export function lastSlot(expr, now) {
 }
 
 /**
- * @param {{ slot: Date|null, now: Date, lastOkAt?: string|null, lastAttemptAt?: string|null }} s
+ * @param {{ slot: Date|null, now: Date, lastOkAt?: string|null, lastAttemptAt?: string|null,
+ *           slotAt?: string|null, attempts?: number }} s  slotAt/attempts: the slot the
+ *           attempt count belongs to, and how many runs it has had
  */
-export function isDigestDue({ slot, now, lastOkAt, lastAttemptAt }) {
+export function isDigestDue({ slot, now, lastOkAt, lastAttemptAt, slotAt, attempts }) {
   if (!slot) return false;
   if (lastOkAt && new Date(lastOkAt) >= slot) return false;
+  if (slotAt === slot.toISOString() && (attempts ?? 0) >= MAX_ATTEMPTS_PER_SLOT) return false;
   if (lastAttemptAt && new Date(lastAttemptAt) >= slot && now - new Date(lastAttemptAt) < RETRY_AFTER_MS) return false;
   return true;
+}
+
+/** The state after one more run for `slot` (null: a cron we cannot read). */
+export function recordAttempt(state, slot, startedAt, ok) {
+  const slotAt = slot ? slot.toISOString() : null;
+  const attempts = state.slotAt === slotAt ? (state.attempts ?? 0) + 1 : 1;
+  return { ...state, slotAt, attempts, lastAttemptAt: startedAt, ...(ok ? { lastOkAt: startedAt } : {}) };
 }
 
 export function stateFile(logDir) {

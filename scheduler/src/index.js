@@ -4,7 +4,7 @@ import { runWatchdog } from './watchdog.js';
 import { purgeRfidLogs } from './jobs/purgeRfidLogs.js';
 import { purgeVisionEvidence } from './jobs/purgeVisionEvidence.js';
 import { runPurgeAuthTables, runWeeklyDigest } from './notifications.js';
-import { lastSlot, isDigestDue, readState, writeState } from './digestCatchUp.js';
+import { lastSlot, isDigestDue, recordAttempt, readState, writeState } from './digestCatchUp.js';
 
 const TZ = process.env.TZ || 'Europe/Warsaw';
 const PIPELINE_CRON = process.env.PIPELINE_CRON || '0 8 * * *';
@@ -122,17 +122,18 @@ async function runDigest(reason) {
   digestRunning = true;
   const startedAt = new Date().toISOString();
   console.log(`[cron] weekly-digest trigger (${reason}) at ${startedAt}`);
-  const state = await readState(LOG_DIR);
+  let ok = false;
   try {
     const result = await runWeeklyDigest();
     console.log(`[cron] weekly-digest finished:`, JSON.stringify({ exitCode: result.exitCode, durationMs: result.durationMs }));
-    state.lastAttemptAt = startedAt;
-    if (result.exitCode === 0) state.lastOkAt = startedAt;
+    ok = result.exitCode === 0;
   } catch (err) {
     console.error(`[cron] weekly-digest threw:`, err);
-    state.lastAttemptAt = startedAt;
   } finally {
-    try { await writeState(LOG_DIR, state); } catch (err) { console.error(`[cron] weekly-digest state not saved:`, err); }
+    try {
+      const state = await readState(LOG_DIR);
+      await writeState(LOG_DIR, recordAttempt(state, lastSlot(DIGEST_CRON, new Date(startedAt)), startedAt, ok));
+    } catch (err) { console.error(`[cron] weekly-digest state not saved:`, err); }
     digestRunning = false;
   }
 }

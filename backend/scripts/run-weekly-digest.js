@@ -221,7 +221,7 @@ for (const user of users) {
                 Cześć${user.username ? ` ${escapeHtml(user.username)}` : ''}! Co nowego w Twoich biegach
               </h1>
               <p style="margin:0;font-size:14px;line-height:1.6;color:#525266;">
-                Od ostatniego podsumowania w obserwowanych przez Ciebie biegach wydarzyło się to:
+                Ostatnio w obserwowanych przez Ciebie biegach wydarzyło się to:
               </p>
             </td>
           </tr>
