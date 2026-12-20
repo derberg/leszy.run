@@ -54,13 +54,13 @@ export async function buyVoucher(event, opts) {
 
 /**
  * A voucher order bought, a dpay attempt and its confirmation → { orderId, voucher } (the vouchers row
- * the payment issued; issuing is task 3's confirm_order branch).
+ * the payment issued, confirm_order's voucher branch). No e-mail: the settle path is not run.
  */
 export async function paidVoucher(event, opts) {
   const { orderId, total } = await buyVoucher(event, opts)
   const att = await attemptFor(orderId, total)
   const r = await confirmOk(orderId, att.txn, total)
-  if (r.outcome !== 'confirmed') throw new Error(`paidVoucher: ${r.outcome}`)
+  if (r.outcome !== 'voucher_issued') throw new Error(`paidVoucher: ${r.outcome}`)
   return { orderId, voucher: await one('vouchers', { gift_order_id: orderId }) }
 }
 

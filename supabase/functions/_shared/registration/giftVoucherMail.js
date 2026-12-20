@@ -1,0 +1,159 @@
+// The gift voucher e-mails to its buyer: the voucher issued (after payment), the reminder before it
+// expires, and a refund of its payment. Pure, like emails.js: every input is passed in, amounts are
+// integer grosze shown through formatPln. The voucher is sold by the organizer: its price is collected
+// on the organizer's behalf, as an entry fee is, and nothing is payable to LESZY.RUN.
+import { formatPln } from './money.js'
+import { escapeHtml, htmlBlock, isoDay, link, textBlock } from './emails.js'
+import { forfeitSentence, giftValidUntilLabel } from './giftVouchers.js'
+
+const dateTimeFmt = new Intl.DateTimeFormat('pl-PL', {
+  timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
+const paidAtLabel = (iso) => {
+  const d = iso ? new Date(iso) : null
+  return d && !Number.isNaN(d.getTime()) ? dateTimeFmt.format(d) : null
+}
+
+function whenOf(event) {
+  const when = [isoDay(event.eventDate), event.place].filter(Boolean).join(', ')
+  return when ? ` (${when})` : ''
+}
+
+/** The voucher's facts: the code, its competition and the last day it works. */
+function voucherFacts(voucher) {
+  return [
+    ['Kod vouchera', voucher.code],
+    ['Konkurencja', voucher.competition],
+  ]
+}
+const validLine = (voucher) => `Ważny do ${giftValidUntilLabel(voucher.validUntil)}`
+
+/**
+ * „Twój voucher na <wydarzenie>”, after payment. event { name, eventDate?, place? }, order { total,
+ * paidTransactionId?, paidAt? }, voucher { code, competition, validUntil, dedication?, from? },
+ * organizer { name } (the seller), orderUrl (the order page, where „Pobierz PDF” is), eventUrl (where
+ * the code is used).
+ */
+export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { name: 'Organizator' }, orderUrl, eventUrl }) {
+  const seller = organizer?.name ?? 'Organizator'
+  const personal = [
+    ...(voucher.dedication ? [['Dedykacja', voucher.dedication]] : []),
+    ...(voucher.from ? [['Od', voucher.from]] : []),
+  ]
+  const money = [[`Cena vouchera (pobrana w imieniu i na rzecz Organizatora: ${seller})`, formatPln(order.total)]]
+  const payment = [
+    ...(order.paidTransactionId ? [['Transakcja dpay', order.paidTransactionId]] : []),
+    ...(paidAtLabel(order.paidAt) ? [['Data płatności', paidAtLabel(order.paidAt)]] : []),
+  ]
+  const forfeit = forfeitSentence(voucher.validUntil)
+  const how = 'Osoba, której podarujesz voucher, zapisuje się na stronie zawodów i wpisuje kod w formularzu zgłoszenia. '
+    + 'Kod pokrywa opłatę startową w tej konkurencji.'
+  const note = 'To potwierdzenie płatności, nie jest paragonem ani fakturą.'
+
+  const text = [
+    'Cześć,',
+    '',
+    `płatność za voucher na zawody ${event.name}${whenOf(event)} została przyjęta. Voucher sprzedaje Organizator: ${seller}.`,
+    '',
+    ...textBlock(voucherFacts(voucher)),
+    validLine(voucher),
+    ...(personal.length ? ['', ...textBlock(personal)] : []),
+    '',
+    forfeit,
+    '',
+    how,
+    `Strona zawodów: ${eventUrl}`,
+    '',
+    `Pobierz PDF (voucher do wydruku lub wysłania): ${orderUrl}`,
+    '',
+    ...textBlock(money),
+    ...(payment.length ? textBlock(payment) : []),
+    '',
+    note,
+    '',
+    'LESZY.RUN',
+  ].join('\n')
+
+  const html = [
+    '<p>Cześć,</p>',
+    `<p>płatność za voucher na zawody <strong>${escapeHtml(event.name)}</strong>${escapeHtml(whenOf(event))} została przyjęta. `
+      + `Voucher sprzedaje Organizator: ${escapeHtml(seller)}.</p>`,
+    htmlBlock(voucherFacts(voucher)).replace(/<\/p>$/, `<br>${escapeHtml(validLine(voucher))}</p>`),
+    personal.length ? htmlBlock(personal) : '',
+    `<p><strong>${escapeHtml(forfeit)}</strong></p>`,
+    `<p>${escapeHtml(how)}</p>`,
+    link(eventUrl, `Strona zawodów: ${eventUrl}`),
+    `<p><a href="${escapeHtml(orderUrl)}">Pobierz PDF</a> (voucher do wydruku lub wysłania): ${escapeHtml(orderUrl)}</p>`,
+    htmlBlock(money),
+    payment.length ? htmlBlock(payment) : '',
+    `<p>${escapeHtml(note)}</p>`,
+    '<p>LESZY.RUN</p>',
+  ].join('')
+
+  return { subject: `Twój voucher na ${event.name}`, text, html }
+}
+
+/**
+ * The reminder 7 or 2 days before an unused voucher expires. event { name }, voucher { code,
+ * competition, validUntil }, daysLeft 7 | 2, eventUrl.
+ */
+export function giftVoucherReminderEmail({ event, voucher, daysLeft, eventUrl }) {
+  if (daysLeft !== 7 && daysLeft !== 2) throw new Error(`giftVoucherReminderEmail: daysLeft ${daysLeft}`)
+  const lead = `Twój voucher na zawody ${event.name} wygasa za ${daysLeft} dni i nie został jeszcze wykorzystany.`
+  const after = 'Niewykorzystany voucher wygasa bez zwrotu. Aby z niego skorzystać, zapisz się na stronie zawodów i wpisz kod w formularzu zgłoszenia.'
+  const text = [
+    'Cześć,',
+    '',
+    lead,
+    '',
+    ...textBlock(voucherFacts(voucher)),
+    validLine(voucher),
+    '',
+    after,
+    `Strona zawodów: ${eventUrl}`,
+    '',
+    'LESZY.RUN',
+  ].join('\n')
+  const html = [
+    '<p>Cześć,</p>',
+    `<p>${escapeHtml(lead)}</p>`,
+    htmlBlock(voucherFacts(voucher)).replace(/<\/p>$/, `<br>${escapeHtml(validLine(voucher))}</p>`),
+    `<p>${escapeHtml(after)}</p>`,
+    link(eventUrl, `Strona zawodów: ${eventUrl}`),
+    '<p>LESZY.RUN</p>',
+  ].join('')
+  return { subject: `Twój voucher na ${event.name} wygasa za ${daysLeft} dni`, text, html }
+}
+
+// Why the payment comes back: confirm_order's late refund reasons, its double payment, and an
+// organizer's refund. 'late' is the neutral sentence for a reason with none of its own.
+const REFUND_REASONS = {
+  late: 'Płatność dotarła, gdy voucher nie mógł już zostać wydany.',
+  full: 'Zanim płatność dotarła, inne osoby zajęły ostatnie wolne miejsca w tej konkurencji, więc voucher nie mógł zostać wydany.',
+  closed: 'Płatność dotarła później niż 7 dni przed zamknięciem zapisów, a voucher musi być ważny co najmniej tydzień, więc nie mógł zostać wydany.',
+  unavailable: 'Płatność dotarła, gdy zapisy na tę konkurencję nie były już prowadzone, więc voucher nie mógł zostać wydany.',
+  cancelled: 'Płatność dotarła po anulowaniu zamówienia vouchera.',
+  double_payment: 'Voucher był już opłacony, a ta płatność była kolejną. Twój voucher pozostaje ważny.',
+  organizer: 'Organizator zwrócił płatność za voucher.',
+}
+
+/**
+ * A refund of a voucher payment. event { name }, order { id? }, amount (grosze, this refund), reason
+ * (a key of REFUND_REASONS; any other throws). An automatic refund is the whole payment; the
+ * organizer's may be part of it.
+ */
+export function giftVoucherRefundedEmail({ event, order, amount, reason }) {
+  const why = REFUND_REASONS[reason]
+  if (!why) throw new Error(`unknown refund reason: ${reason}`)
+  const facts = [['Kwota zwrotu', formatPln(amount)], ...(order?.id ? [['Zamówienie', order.id]] : [])]
+  const lead = reason === 'organizer'
+    ? { text: `${why} Dotyczy zawodów ${event.name}.`, html: `${escapeHtml(why)} Dotyczy zawodów <strong>${escapeHtml(event.name)}</strong>.` }
+    : {
+        text: `zwracamy w całości Twoją płatność za voucher na zawody ${event.name}. ${why}`,
+        html: `zwracamy w całości Twoją płatność za voucher na zawody <strong>${escapeHtml(event.name)}</strong>. ${escapeHtml(why)}`,
+      }
+  const back = 'Pieniądze wrócą tą samą drogą, którą zostały wysłane, zwykle w ciągu kilku dni roboczych.'
+  const text = ['Cześć,', '', lead.text, '', ...textBlock(facts), '', back, '', 'LESZY.RUN'].join('\n')
+  const html = ['<p>Cześć,</p>', `<p>${lead.html}</p>`, htmlBlock(facts), `<p>${escapeHtml(back)}</p>`, '<p>LESZY.RUN</p>'].join('')
+  return { subject: `Zwrot płatności za voucher — ${event.name}`, text, html }
+}

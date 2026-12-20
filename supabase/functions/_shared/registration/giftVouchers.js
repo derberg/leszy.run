@@ -108,6 +108,22 @@ export function forfeitSentence(validUntil) {
 }
 
 /**
+ * A gift voucher's status word, as the buyer and the organizer see it. Checked in this order:
+ * „zwrócony” (its line refunded in full), „wykorzystany” (redeemed, or its one use taken by an entry
+ * awaiting payment), „wygasły” (expired by the job, or past valid_until, the exclusive end), else
+ * „aktywny”.
+ * @param {{ used: number, redeemedAt?: string|null, expiredAt?: string|null, validUntil: string, refunded?: boolean }} v
+ * @param {Date} now
+ * @returns {'aktywny'|'wykorzystany'|'wygasły'|'zwrócony'}
+ */
+export function giftVoucherStatus(v, now) {
+  if (v.refunded === true) return 'zwrócony'
+  if (v.redeemedAt != null || v.used > 0) return 'wykorzystany'
+  if (v.expiredAt != null || now.getTime() >= Date.parse(v.validUntil)) return 'wygasły'
+  return 'aktywny'
+}
+
+/**
  * Can a voucher be bought for this registration_raw competition? Individual, adult, paid, with a free place.
  * @param {{ kind: string, isKids: boolean, priceGrosze: number|null, capacity: number, taken: number, held?: number }} c
  */

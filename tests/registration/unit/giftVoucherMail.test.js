@@ -1,0 +1,89 @@
+// Gift voucher, task 3: the three e-mails of a gift voucher (giftVoucherMail.js). Pure builders.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  giftVoucherIssuedEmail, giftVoucherRefundedEmail, giftVoucherReminderEmail,
+} from '../../../supabase/functions/_shared/registration/giftVoucherMail.js'
+import { forfeitSentence, giftVoucherStatus } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
+
+// The guard of noParticipantFees.test.js (G-76), word for word.
+const FORBIDDEN = /wspieram|nie tym razem|wesprzesz|wspierasz|wsparci|obsługa płatności|opłat\p{L}* za obsług|doliczamy/iu
+
+const EVENT = { name: 'Bieg Łosia', slug: 'bieg-losia', eventDate: '2027-03-06', place: 'Puszcza, Polana' }
+const VALID_UNTIL = '2027-02-10T23:00:00.000Z' // exclusive end: the last day is 10.02.2027
+const ORDER = { id: '00000000-0000-4000-8000-0000000000aa', total: 6000, paidTransactionId: 'TXN-1', paidAt: '2027-01-11T10:00:00Z' }
+const VOUCHER = {
+  code: 'BLS-7Q4M-X2PA', competition: 'Bieg 9 km', validUntil: VALID_UNTIL,
+  occasion: 'urodziny', dedication: 'Sto lat, <Aniu>!', from: 'Tata',
+}
+const ORDER_URL = 'https://www.leszy.run/zamowienie/00000000-0000-4000-8000-0000000000aa'
+const EVENT_URL = 'https://www.leszy.run/events/bieg-losia'
+
+const issued = () => giftVoucherIssuedEmail({
+  event: EVENT, order: ORDER, voucher: VOUCHER, organizer: { name: 'Klub Łosia' }, orderUrl: ORDER_URL, eventUrl: EVENT_URL,
+})
+
+test('the issued voucher e-mail: subject, code, validity, forfeit sentence, the PDF link and the seller', () => {
+  const m = issued()
+  assert.equal(m.subject, 'Twój voucher na Bieg Łosia')
+  for (const body of [m.text, m.html]) {
+    assert.ok(body.includes('BLS-7Q4M-X2PA'), 'the code')
+    assert.ok(body.includes('Bieg 9 km'), 'the competition')
+    assert.ok(body.includes('Ważny do 10.02.2027'), 'valid until')
+    assert.ok(body.includes(forfeitSentence(VALID_UNTIL)), 'the forfeit sentence')
+    assert.ok(body.includes(ORDER_URL), 'the order page')
+    assert.ok(body.includes('Pobierz PDF'))
+    assert.ok(body.includes('Klub Łosia'), 'the organizer sells it')
+    assert.ok(body.includes(EVENT_URL), 'where the code is used')
+  }
+  assert.ok(m.text.includes('60,00 zł'))
+  assert.ok(m.html.includes('Sto lat, &lt;Aniu&gt;!'), 'the dedication is escaped')
+  assert.ok(!m.html.includes('<Aniu>'))
+})
+
+test('the reminder names the days left in its subject', () => {
+  const two = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 2, eventUrl: EVENT_URL })
+  assert.equal(two.subject, 'Twój voucher na Bieg Łosia wygasa za 2 dni')
+  const seven = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, eventUrl: EVENT_URL })
+  assert.equal(seven.subject, 'Twój voucher na Bieg Łosia wygasa za 7 dni')
+  for (const body of [two.text, two.html]) {
+    assert.ok(body.includes('BLS-7Q4M-X2PA'))
+    assert.ok(body.includes('Ważny do 10.02.2027'))
+    assert.ok(body.includes(EVENT_URL))
+  }
+  assert.throws(() => giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 3, eventUrl: EVENT_URL }))
+})
+
+test('the refund e-mail has a sentence for every late refund reason and for the organizer', () => {
+  const seen = new Set()
+  for (const reason of ['full', 'closed', 'unavailable', 'cancelled', 'double_payment', 'organizer', 'late']) {
+    const m = giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason })
+    assert.ok(m.subject.includes('Bieg Łosia'), reason)
+    assert.ok(m.text.includes('60,00 zł'), reason)
+    seen.add(m.text)
+  }
+  assert.equal(seen.size, 7, 'each reason its own wording')
+  assert.throws(() => giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'nope' }))
+})
+
+test('no gift voucher e-mail words a charge payable to LESZY.RUN', () => {
+  const all = [
+    issued(),
+    giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, eventUrl: EVENT_URL }),
+    ...['full', 'closed', 'unavailable', 'cancelled', 'double_payment', 'organizer'].map((reason) =>
+      giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason })),
+  ]
+  for (const m of all) for (const s of [m.subject, m.text, m.html]) assert.doesNotMatch(s, FORBIDDEN)
+})
+
+test('giftVoucherStatus: zwrócony, wykorzystany, wygasły, aktywny', () => {
+  const now = new Date('2027-02-01T12:00:00Z')
+  const v = { used: 0, redeemedAt: null, expiredAt: null, validUntil: VALID_UNTIL, refunded: false }
+  assert.equal(giftVoucherStatus(v, now), 'aktywny')
+  assert.equal(giftVoucherStatus({ ...v, used: 1 }, now), 'wykorzystany')
+  assert.equal(giftVoucherStatus({ ...v, redeemedAt: '2027-01-20T10:00:00Z', used: 1 }, now), 'wykorzystany')
+  assert.equal(giftVoucherStatus(v, new Date(VALID_UNTIL)), 'wygasły', 'valid_until is the exclusive end')
+  assert.equal(giftVoucherStatus({ ...v, expiredAt: '2027-01-30T00:00:00Z' }, now), 'wygasły')
+  assert.equal(giftVoucherStatus({ ...v, refunded: true }, now), 'zwrócony')
+  assert.equal(giftVoucherStatus({ ...v, refunded: true, used: 1 }, now), 'zwrócony')
+})

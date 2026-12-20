@@ -21,6 +21,7 @@ const RUNNER_FACING = [
   'supabase/functions/create-order/index.js',
   'supabase/functions/create-voucher-order/index.js',
   'supabase/functions/_shared/registration/giftVouchers.js',
+  'supabase/functions/_shared/registration/giftVoucherMail.js',
   'supabase/functions/register-team/index.js',
   'supabase/functions/team-squad/index.js',
   'supabase/functions/order-status/index.js',

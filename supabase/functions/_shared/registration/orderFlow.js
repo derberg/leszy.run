@@ -18,6 +18,8 @@ import { transferredRegistrationIds } from './transfers.js'
 import { registrationRole } from './group.js'
 import { kidsGroupLabels } from './kidsGroupLabels.js'
 import { deliverSurchargeChange, sendSurchargeRefunded } from './competitionChangeMail.js'
+import { giftVoucherIssuedEmail, giftVoucherRefundedEmail } from './giftVoucherMail.js'
+import { giftVoucherStatus } from './giftVouchers.js'
 
 /**
  * Inserts an operator_alerts row → true when it is stored (or already was, by its key).
@@ -178,6 +180,10 @@ export async function ownPendingOrder(admin, eventId, people, profileId) {
  * A competition change's surcharge (orders.kind = 'surcharge') owns no entry: → { kind: 'surcharge',
  *   order, settings, club, lines: [], surcharge: { registrationId, fromCompetition, toCompetition,
  *   startTime } }, with no consent or transfer block (the entry already went through both).
+ * A gift voucher order (orders.kind = 'voucher') owns no entry either: → { kind: 'voucher', order,
+ *   settings, club, lines: [], voucher: { id, code, status, validUntil, competition, occasion,
+ *   dedication, from } | null }, the voucher null until the payment issued it (and for good when the
+ *   payment was refunded instead).
  */
 export async function loadOrderView(admin, orderId) {
   const { data: order, error } = await admin.from('orders').select('*').eq('id', orderId).maybeSingle()
@@ -192,6 +198,7 @@ export async function loadOrderView(admin, orderId) {
   if (settingsRow.error) throw settingsRow.error
   const settings = settingsRow.data
   if (order.kind === 'surcharge') return surchargeView(admin, order, settings)
+  if (order.kind === 'voucher') return voucherView(admin, order, settings, lineRows)
   const regIds = lineRows.filter((l) => l.registration_id).map((l) => l.registration_id)
   const regs = regIds.length
     ? await rows(admin.from('registrations')
@@ -297,6 +304,60 @@ async function surchargeView(admin, order, settings) {
       toCompetition: to.name ?? null,
       startTime: (to.start_time ?? settings?.first_start_time)?.slice(0, 5) ?? null,
     },
+  }
+}
+
+// loadOrderView of a gift voucher order: the voucher its payment issued, with its status word
+// („zwrócony” once accepted refunds of its line reach the line's amount).
+async function voucherView(admin, order, settings, lineRows) {
+  const [voucherRow, compRow, clubRow] = await Promise.all([
+    admin.from('vouchers').select('id, code, used, valid_until, redeemed_at, expired_at')
+      .eq('gift_order_id', order.id).maybeSingle(),
+    admin.from('competitions').select('name').eq('category_id', order.gift_category_id).maybeSingle(),
+    settings?.club_id
+      ? admin.from('clubs').select('name').eq('id', settings.club_id).maybeSingle()
+      : { data: null },
+  ])
+  if (voucherRow.error) throw voucherRow.error
+  if (compRow.error) throw compRow.error
+  const v = voucherRow.data
+  let voucher = null
+  if (v) {
+    const line = lineRows.find((l) => l.kind === 'voucher')
+    const refunds = line
+      ? await rows(admin.from('refunds').select('amount').eq('order_line_id', line.id).eq('dpay_status', 'accepted'))
+      : []
+    const refunded = line != null && line.amount > 0 && refunds.reduce((n, r) => n + r.amount, 0) >= line.amount
+    voucher = {
+      id: v.id,
+      code: v.code,
+      status: giftVoucherStatus({
+        used: v.used, redeemedAt: v.redeemed_at, expiredAt: v.expired_at, validUntil: v.valid_until, refunded,
+      }, new Date()),
+      validUntil: v.valid_until,
+      competition: compRow.data?.name ?? null,
+      occasion: order.gift_occasion,
+      dedication: order.gift_dedication ?? null,
+      from: order.gift_from ?? null,
+    }
+  }
+  return { kind: 'voucher', order, settings, club: clubRow.data ?? null, lines: [], voucher }
+}
+
+/** „Twój voucher na …” for a paid voucher order's view, with its tags. */
+function voucherIssuedMail(view) {
+  const args = orderEmailArgs(view)
+  const slug = view.settings?.slug
+  return {
+    ...giftVoucherIssuedEmail({
+      event: args.event,
+      order: args.order,
+      voucher: view.voucher,
+      organizer: args.organizer,
+      orderUrl: args.orderUrl,
+      eventUrl: slug ? `${publicSite()}/events/${encodeURIComponent(slug)}` : publicSite(),
+    }),
+    tags: mailTags({ kind: 'voucher_confirmation', toRole: 'buyer', eventId: view.order.event_id, orderId: view.order.id }),
   }
 }
 
@@ -454,6 +515,14 @@ async function deliverConfirmation(admin, orderId) {
   // A surcharge's confirmation is the change notice (the first send and the job's resend alike).
   if (view?.kind === 'surcharge') return deliverSurchargeChange(admin, orderId)
   if (!view?.order.buyer_email) return false
+  if (view.kind === 'voucher') {
+    // A voucher the payment did not issue (refunded instead) has nothing to confirm.
+    if (!view.voucher) return false
+    const { tags, ...mail } = voucherIssuedMail(view)
+    const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
+    if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
+    return true
+  }
   const { tags, ...mail } = await confirmationMail(admin, view)
   const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
   if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
@@ -553,6 +622,16 @@ async function sendRefundNotice(admin, orderId, grosze, reason) {
     }
     if (!view?.order.buyer_email) return
     const args = orderEmailArgs(view)
+    if (view.kind === 'voucher') {
+      // A voucher's own wording: never „zgłoszenie”.
+      const build = (r) => giftVoucherRefundedEmail({ event: args.event, order: args.order, amount: grosze, reason: r })
+      let mail
+      try { mail = build(reason) } catch { mail = build('late') }
+      const tags = mailTags({ kind: 'voucher_refunded', toRole: 'buyer', eventId: view.order.event_id, orderId: view.order.id })
+      const res = await sendEmail({ to: view.order.buyer_email, ...mail, tags })
+      if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
+      return
+    }
     const build = (r) => paymentRefundedEmail({ event: args.event, order: args.order, amount: grosze, reason: r })
     let mail
     try { mail = build(reason) } catch { mail = build('late') } // a reason the e-mail has no sentence for
@@ -630,6 +709,7 @@ async function verifyRefund(admin, cfg, { attemptId, txn, refundId, grosze }) {
 /**
  * Acts on one confirm_order result. `outcome` is that result ({ outcome, refund? }) plus
  * the `orderId` and `txn` it was called with.
+ *   voucher_issued → „Twój voucher na …” (the gift voucher's confirmation), claimed the same way
  *   confirmed / late_confirmed  → the confirmation e-mail, then the consent requests to the
  *     group's added adults (issueOrderConsentRequests, at most once each)
  *   double_payment / late_refund → the full refund at dpay (no value: everything left),
@@ -649,6 +729,12 @@ export async function settleConfirmOutcome(admin, cfg, outcome) {
   // consent requests (the entry had both when it was registered). The change notice goes here, claimed
   // on the surcharge order's confirmation_sent_at like a confirmation (the job resends a lost one).
   if (kind === 'surcharge_moved') {
+    await sendOrderConfirmation(admin, orderId)
+    return { emailed: true }
+  }
+  // A gift voucher was issued: „Twój voucher na …” to the buyer, claimed like a confirmation (the job
+  // resends a lost one). Nobody is registered, so there are no consent requests.
+  if (kind === 'voucher_issued') {
     await sendOrderConfirmation(admin, orderId)
     return { emailed: true }
   }

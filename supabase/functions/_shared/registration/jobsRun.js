@@ -12,6 +12,7 @@ import { notifyRefundRunner, refundNoticeArgs } from './refundNotice.js'
 import { resendTransferEmails } from './transfers.js'
 import { sendSurchargeEmail, sendSurchargeExpired } from './competitionChangeMail.js'
 import { sendAgreementNotices } from './agreementNotices.js'
+import { isEmailRetired } from '../deletedEmails.js'
 
 // The payment window jobs (plan 3, task 7). pg_cron POSTs here every 15 minutes through pg_net
 // (job `registration-jobs`) with the header x-jobs-secret = REGISTRATION_JOBS_SECRET; anything
@@ -40,7 +41,9 @@ import { sendAgreementNotices } from './agreementNotices.js'
 //      hands out orders with that proof, with no unpaid transaction, or expired over 2 h ago
 //   7. lost confirmations (P3-R10): a paid order with no confirmation_sent_at 10 min after payment
 //      and at least one entry still confirmed (an order whose entries were all cancelled or
-//      refunded meanwhile is stamped and gets nothing, migration 20261102130000)
+//      refunded meanwhile is stamped and gets nothing, migration 20261102130000). A gift voucher's
+//      „Twój voucher na …” rides the same step (claim_voucher_confirmations): never claimed for an
+//      erased buyer address, and claimed but not sent to an address isEmailRetired reports.
 //   7b. refund e-mails (Plan 6, D6-23; no dpay, so it runs under P3-R16): an accepted organizer
 //      refund whose runner_notified_at is still null (organizer-refund gave its claim back after a
 //      failed send, or died, or the operator resolved an `unknown` refund to accepted) gets the
@@ -92,7 +95,7 @@ import { sendAgreementNotices } from './agreementNotices.js'
 // secrets yet) steps 3, 5 and 8b are skipped and reported in `skipped` as dpay_not_configured, with
 // no alert; everything else runs and the heartbeat is still stamped.
 // POST body: {} from cron; { budgetMs } may only shorten the budget (tests).
-// → 200 { data: { checked, confirmed, reminders, expiredNotices, confirmationsResent,
+// → 200 { data: { checked, confirmed, reminders, expiredNotices, confirmationsResent, voucherConfirmationsResent,
 //   refundEmails, refundRetries, stalledRefunds, consentRequestsIssued, consentEmailsResent, consentReminders,
 //   transferEmailsResent, agreementNotices, agreementNoticeEmails, externalRefundsChecked, externalRefundAlerts, externalRefundErrors,
 //   alertsEmailed, deferred: [step…], skipped: { step: reason } } }
@@ -190,6 +193,20 @@ async function mailClaimed(admin, orderId, kind, build) {
     console.error(`registration-jobs: ${kind} e-mail failed:`, err?.message)
     await raiseAlert(admin, 'email_failed', orderId, { template: kind, error: String(err?.message ?? err) })
     return false
+  }
+}
+
+// Whether the claimed order's buyer address belongs to a deleted account (deleted_email_hashes). A
+// read that fails is alerted and counts as retired: the claim is kept and nothing is sent.
+async function buyerRetired(admin, orderId) {
+  try {
+    const { data, error } = await admin.from('orders').select('buyer_email').eq('id', orderId).single()
+    if (error) throw error
+    return data.buyer_email == null || await isEmailRetired(admin, data.buyer_email)
+  } catch (err) {
+    console.error('registration-jobs: buyer address check failed:', err?.message)
+    await raiseAlert(admin, 'confirmation_email_failed', orderId, { error: String(err?.message ?? err) })
+    return true
   }
 }
 
@@ -346,7 +363,7 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
   const time = clock(budgetMs)
   const counts = {
     checked: 0, confirmed: 0, reminders: 0, expiredNotices: 0, confirmationsResent: 0, refundEmails: 0,
-    surchargeReminders: 0, surchargeExpiredNotices: 0, surchargeConfirmationsResent: 0,
+    surchargeReminders: 0, surchargeExpiredNotices: 0, surchargeConfirmationsResent: 0, voucherConfirmationsResent: 0,
     refundRetries: 0, stalledRefunds: 0, consentRequestsIssued: 0, consentEmailsResent: 0, consentReminders: 0,
     transferEmailsResent: 0, agreementNotices: 0, agreementNoticeEmails: 0, externalRefundsChecked: 0, externalRefundAlerts: 0, externalRefundErrors: 0,
     alertsEmailed: 0, deferred: [], skipped: {},
@@ -437,6 +454,14 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
       const changes = await rpcRows(admin, 'claim_surcharge_confirmations', { p_limit: LIMIT.confirmations })
       await eachLimited(changes, (id) => sendOrderConfirmation(admin, id, { claimed: true }))
       counts.surchargeConfirmationsResent = changes.length
+      // A lost „Twój voucher na …”. An address retired meanwhile (a deleted account) keeps the claim
+      // and gets nothing: never resent, and no alert, since nothing failed.
+      const gifts = await rpcRows(admin, 'claim_voucher_confirmations', { p_limit: LIMIT.confirmations })
+      await eachLimited(gifts, async (id) => {
+        if (await buyerRetired(admin, id)) return
+        await sendOrderConfirmation(admin, id, { claimed: true })
+        counts.voucherConfirmationsResent++
+      })
     }],
     ['refund_emails', 2_000, async () => {
       const { data: due, error } = await admin.from('refunds').select('id, order_id, order_line_id, amount')

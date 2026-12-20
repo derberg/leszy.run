@@ -325,6 +325,51 @@ export default [
     args: [{ event: EVENT, holderFirstName: 'Anna', organizer: { name: ORGANIZER.name, contactEmail: 'zawody@example.com' } }],
   },
 
+  // ---- registration/giftVoucherMail.js
+  {
+    id: 'giftVoucherIssuedEmail',
+    title: 'Gift voucher — issued after payment, to the buyer',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftVoucherIssuedEmail',
+    args: [{
+      event: EVENT,
+      order: PAID_ORDER,
+      voucher: {
+        code: 'BGT-7Q4M-X2PA', competition: 'Bieg na 10 km', validUntil: '2027-05-02T22:00:00Z',
+        occasion: 'urodziny', dedication: 'Sto lat! Do zobaczenia na mecie.', from: 'Ewa i Jan',
+      },
+      organizer: ORGANIZER,
+      orderUrl: ORDER_URL,
+      eventUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie',
+    }],
+  },
+  {
+    id: 'giftVoucherReminderEmail',
+    title: 'Gift voucher — reminder 2 days before it expires',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftVoucherReminderEmail',
+    args: [{
+      event: EVENT,
+      voucher: { code: 'BGT-7Q4M-X2PA', competition: 'Bieg na 10 km', validUntil: '2027-05-02T22:00:00Z' },
+      daysLeft: 2,
+      eventUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie',
+    }],
+  },
+  {
+    id: 'giftVoucherRefundedEmail/full',
+    title: 'Gift voucher — late payment refunded, the competition was full',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftVoucherRefundedEmail',
+    args: [{ event: EVENT, order: { id: PAID_ORDER.id }, amount: 12000, reason: 'full' }],
+  },
+  {
+    id: 'giftVoucherRefundedEmail/organizer',
+    title: 'Gift voucher — refunded by the organizer',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftVoucherRefundedEmail',
+    args: [{ event: EVENT, order: { id: PAID_ORDER.id }, amount: 12000, reason: 'organizer' }],
+  },
+
   // ---- registration/agreementNotices.js
   {
     id: 'agreementNoticeEmail',

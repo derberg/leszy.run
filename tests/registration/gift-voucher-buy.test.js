@@ -9,10 +9,9 @@ import { acceptAgreement, createPublishedFreeEvent, createPublishedPaidEvent } f
 import { dpayReset, startDpayMock } from './helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from './helpers/dpayMock.js'
 import { competitionOf, db, one, paidOrderOk, rows, runnerEmail, setSettings } from './helpers/orders.js'
-import { code as voucherCode } from './helpers/cart.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import {
-  GIFT_FROM_PAST, assertHeldInvariant, buyVoucher, createVoucherOrder, enableGiftVouchers,
+  GIFT_FROM_PAST, assertHeldInvariant, buyVoucher, createVoucherOrder, enableGiftVouchers, paidVoucher,
 } from './helpers/giftVouchers.js'
 import { GIFT_FORFEIT_VERSION, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS } from '../../supabase/functions/_shared/registration/giftVouchers.js'
 import { GIFT_FROM_TEST_HEADER } from '../../supabase/functions/_shared/registration/moneyLive.js'
@@ -112,25 +111,6 @@ test('GV-B1 a signed-in buyer gets a pending voucher order with one voucher line
   assert.deepEqual([after_.taken, after_.held], [before.taken, before.held], 'a pending voucher order holds no place')
 })
 
-/** A paid gift voucher holding a place, written directly: confirming a voucher order issues one only from task 3. */
-async function holdPlace(event, categoryId) {
-  const { orderId } = await buyVoucher(event, { categoryId })
-  const txn = `TXN-${crypto.randomUUID()}`
-  let r = await db().from('orders').update({ status: 'paid', paid_at: new Date().toISOString(), paid_transaction_id: txn }).eq('id', orderId)
-  if (r.error) throw r.error
-  r = await db().from('vouchers').insert({
-    event_id: event.eventId, code: voucherCode('GIFT'), percent: 100, max_uses: 1,
-    valid_until: new Date(Date.now() + 20 * 86400_000).toISOString(), gift_order_id: orderId, holds_slot: true,
-  }).select('id').single()
-  if (r.error) throw r.error
-  const voucherId = r.data.id
-  r = await db().from('voucher_competitions').insert({ voucher_id: voucherId, category_id: categoryId })
-  if (r.error) throw r.error
-  const comp = await competitionOf(categoryId)
-  r = await db().from('competitions').update({ held: comp.held + 1 }).eq('category_id', categoryId)
-  if (r.error) throw r.error
-}
-
 test('GV-B2 refusals: off, kids, team, free event, 6 days 23 h before close, full (taken + held), stale price, third pending order, before the start date', async () => {
   const event = await giftEvent({
     competitions: [
@@ -169,7 +149,7 @@ test('GV-B2 refusals: off, kids, team, free event, 6 days 23 h before close, ful
   await setSettings(event.eventId, { closes_at: rs.closes_at })
 
   // capacity 3: two paid entries and one place held by a gift voucher.
-  await holdPlace(event, main)
+  await paidVoucher(event, { categoryId: main })
   await paidOrderOk(event, { categoryId: main })
   await paidOrderOk(event, { categoryId: main })
   await set(main, { capacity: 3 })
