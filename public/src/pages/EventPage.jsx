@@ -245,7 +245,7 @@ function RaceTabs({ page, onReport }) {
         aria-label="Biegi"
         data-testid="race-tabs"
         onKeyDown={onKey}
-        className="flex overflow-x-auto border-b-2 border-apex-border mb-6 -mx-6 px-6 md:mx-0 md:px-0"
+        className="flex overflow-x-auto mb-6 -mx-6 px-6 md:mx-0 md:px-0 shadow-[inset_0_-2px_0_var(--color-apex-border)]"
       >
         {tabs.map((t, i) => (
           <button
@@ -258,7 +258,7 @@ function RaceTabs({ page, onReport }) {
             tabIndex={i === selected ? 0 : -1}
             title={t.title}
             onClick={() => select(i)}
-            className={`font-display font-bold text-[12px] tracking-widest uppercase px-4 py-3 whitespace-nowrap border-b-2 -mb-[2px] transition-colors ${i === selected
+            className={`font-display font-bold text-[13px] tracking-widest uppercase px-5 py-3.5 whitespace-nowrap border-b-2 transition-colors ${i === selected
               ? 'border-apex-yellow text-apex-yellow'
               : 'border-transparent text-apex-muted hover:text-apex-text-bright'}`}
           >
