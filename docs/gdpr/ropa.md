@@ -3,7 +3,7 @@
 **Administrator:** Wookiee Łukasz Górnicki, ul. Wierzbowa 2, 44-144 Nieborowice, NIP 6292248418, REGON 385416140, prowadzący serwis Leszy.run
 **Kontakt:** lukasz@leszy.run
 **Data ostatniej aktualizacji:** 2026-12-20
-**Wersja:** 1.14
+**Wersja:** 1.15
 
 ## Rola Leszy.run
 
@@ -28,7 +28,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Kategorie osób:** uczestnicy biegów zaimportowani z list startowych organizatorów (w tym małoletni — patrz DPIA).
 - **Odbiorcy:** Supabase, Inc. (baza danych), Vercel (serwowanie publicznych wyników).
 - **Transfery poza EOG:** jak w pkt 1.
-- **Okres przechowywania:** dane uczestników i wyniki — bezterminowo (archiwum sportowe); surowe `gate_events` i `gate_crossings` w lokalnej bazie hosta, na którym działa kontener scheduler — 90 dni od zakończenia biegu (purge automatyczny); kopia `gate_crossings` w Supabase oraz bazy hostów bez kontenera scheduler nie są obecnie automatycznie czyszczone (do wdrożenia).
+- **Okres przechowywania:** dane uczestników i wyniki — bezterminowo (archiwum sportowe); surowe `gate_events` i `gate_crossings` w lokalnej bazie hosta, na którym działa kontener scheduler — 90 dni od zakończenia biegu (purge automatyczny); kopia `gate_crossings` w Supabase — 90 dni od zakończenia biegu (purge automatyczny, zadanie pg_cron `purge-gate-crossings`); bazy hostów bez kontenera scheduler (Raspberry Pi) — czyszczone ręcznie skryptem `purge-rfid-logs.js`.
 - **Środki bezpieczeństwa:** jak w pkt 1; dodatkowo automatyczna anonimizacja danych uczestnika w wynikach po usunięciu konta (jeśli uczestnik miał konto).
 
 ## 3. SMS check-in
@@ -264,6 +264,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 
 | Wersja | Data | Opis |
 |---|---|---|
+| 1.15 | 2026-12-20 | Pkt 2: kopia `gate_crossings` w Supabase usuwana automatycznie po 90 dniach (pg_cron `purge-gate-crossings`), bazy na Raspberry Pi czyszczone ręcznie; surowe przejścia nie są już dostępne publicznym kluczem. |
 | 1.14 | 2026-12-20 | Korekty zgodne z kodem: pkt 2 (kopia `gate_crossings` w Supabase nie jest usuwana po 90 dniach), pkt 3 (treść SMS), pkt 9 (zadanie scheduler bez dostępu do zdjęć), pkt 10 (usuwane także `buyer_name` i `offline_note`), pkt 11 (klucze limitów, limit 200 zapisów na IP), pkt 12 (nazwa drużyny odczytywana przez host bez zapisu), pkt 13 (kolumny i filtry eksportu CSV), pkt 14 (limit 300 na IP). |
 | 1.13 | 2026-11-30 | Dodano sekcję 16 (wynik doręczenia e-maili zapisów zgłaszany przez SendGrid: bez adresu, tylko skrót SHA-256, usuwany 30 dni po zawodach; ponowne wysłanie i poprawienie adresu przez Organizatora; eksport i usuwanie konta). |
 | 1.12 | 2026-11-25 | Dodano sekcję 15 (zmiana konkurencji przez Organizatora lub zawodnika, poprawianie danych przez zawodnika, dziennik `registration_changes` z nazwami pól bez wartości, zamówienia dopłat, `refunds.requested_by` z kontem zawodnika); retencja zamówień dopłat jak dowodów płatności. |
