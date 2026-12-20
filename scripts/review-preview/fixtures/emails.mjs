@@ -1,0 +1,418 @@
+// Fixtures for the e-mail preview: one row per pure e-mail builder under
+// supabase/functions/_shared, plus a variant row wherever the builder branches into a visibly
+// different e-mail. `module` is relative to supabase/functions/_shared/, `export` the function
+// name, `args` the argument list it is called with.
+//
+// Every value is invented (this repository is public): fake names, example.com and leszy.run
+// addresses, fixed dates. Never Date.now(): the before and after sides must render the same input.
+
+const EVENT = { name: 'Bieg Testowy po Lesie', slug: 'bieg-testowy-po-lesie', eventDate: '2027-05-15', place: 'Testowo, Polana Leśna' }
+const ORGANIZER = { name: 'Klub Biegowy Testowo' }
+const ORDER_URL = 'https://www.leszy.run/zamowienie/00000000-0000-4000-8000-000000000001'
+const PAID_ORDER = {
+  id: '00000000-0000-4000-8000-000000000001',
+  entryTotal: 12000,
+  total: 12000,
+  paidTransactionId: 'TEST-TXN-0001',
+  paidAt: '2027-04-02T09:15:00Z',
+}
+const LINE_ANNA = { firstName: 'Anna', lastName: 'Testowa', competition: 'Bieg na 10 km', ageGroupLabel: 'K30', startTime: '10:00' }
+const LINE_JAN = { firstName: 'Jan', lastName: 'Przykładowy', competition: 'Bieg na 5 km', ageGroupLabel: 'M40', startTime: '11:00' }
+const CONSENT_LINK = 'https://www.leszy.run/zgoda#TEST-TOKEN-NOT-REAL'
+const DATA_INFO_URL = 'https://www.leszy.run/events/bieg-testowy-po-lesie/informacja-o-danych'
+const SQUAD_URL = 'https://www.leszy.run/druzyna/00000000-0000-4000-8000-000000000002'
+const TEAM = { name: 'Leśne Sarenki', competition: 'Sztafeta 4 x 5 km' }
+const MEMBERS = [
+  { firstName: 'Anna', lastName: 'Testowa', role: 'self', ageGroupLabel: 'K30' },
+  { firstName: 'Jan', lastName: 'Przykładowy', role: 'adult', ageGroupLabel: 'M40' },
+  { firstName: 'Ola', lastName: 'Testowa', role: 'minor', ageGroupLabel: 'D12', parentName: 'Ewa Rodzicowa', consentState: 'awaiting' },
+]
+const NOW = Date.parse('2027-04-02T10:00:00Z')
+
+export default [
+  // ---- registration/emails.js
+  {
+    id: 'orderConfirmationEmail/paid',
+    title: 'Order confirmation — paid online',
+    module: 'registration/emails.js',
+    export: 'orderConfirmationEmail',
+    args: [{ event: EVENT, order: PAID_ORDER, lines: [LINE_ANNA, LINE_JAN], organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'orderConfirmationEmail/free',
+    title: 'Order confirmation — 0 zł order (registration confirmed, no payment wording)',
+    module: 'registration/emails.js',
+    export: 'orderConfirmationEmail',
+    args: [{ event: EVENT, order: { ...PAID_ORDER, entryTotal: 0, total: 0, paidTransactionId: null }, lines: [LINE_ANNA], organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'orderConfirmationEmail/offline',
+    title: 'Order confirmation — marked paid outside the system by the organizer',
+    module: 'registration/emails.js',
+    export: 'orderConfirmationEmail',
+    args: [{ event: EVENT, order: { ...PAID_ORDER, paidTransactionId: null, paidAt: null, paidOffline: true }, lines: [LINE_ANNA], organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'orderConfirmationEmail/transferred',
+    title: 'Order confirmation — re-send with transferred lines (runner and organizer transfer)',
+    module: 'registration/emails.js',
+    export: 'orderConfirmationEmail',
+    args: [{
+      event: EVENT,
+      order: PAID_ORDER,
+      lines: [
+        LINE_ANNA,
+        { firstName: 'Piotr', lastName: 'Nowotestowy', transferred: true, transferredBy: 'runner' },
+        { transferred: true, transferredBy: 'organizer' },
+      ],
+      organizer: ORGANIZER,
+      orderUrl: ORDER_URL,
+    }],
+  },
+  {
+    id: 'paymentReminderEmail',
+    title: 'Payment reminder — order still unpaid',
+    module: 'registration/emails.js',
+    export: 'paymentReminderEmail',
+    args: [{ event: EVENT, order: { total: 12000, expiresAt: '2027-04-05T21:59:00Z' }, payUrl: ORDER_URL }],
+  },
+  {
+    id: 'orderExpiredEmail',
+    title: 'Order expired — not paid in time',
+    module: 'registration/emails.js',
+    export: 'orderExpiredEmail',
+    args: [{ event: EVENT, order: { total: 12000 }, eventUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie' }],
+  },
+  {
+    id: 'paymentRefundedEmail/full',
+    title: 'Automatic refund — the last places were paid first',
+    module: 'registration/emails.js',
+    export: 'paymentRefundedEmail',
+    args: [{ event: EVENT, order: { id: PAID_ORDER.id }, amount: 12000, reason: 'full' }],
+  },
+  {
+    id: 'paymentRefundedEmail/double',
+    title: 'Automatic refund — double payment',
+    module: 'registration/emails.js',
+    export: 'paymentRefundedEmail',
+    args: [{ event: EVENT, order: { id: PAID_ORDER.id }, amount: 12000, reason: 'double' }],
+  },
+  {
+    id: 'organizerRefundEmail/partial',
+    title: 'Organizer refund — part of the fee, entry stays (plain text only)',
+    module: 'registration/emails.js',
+    export: 'organizerRefundEmail',
+    args: [{ event: EVENT, person: { firstName: 'Anna', lastName: 'Testowa' }, grosze: 3000, cancelled: false, organizer: ORGANIZER }],
+  },
+  {
+    id: 'organizerRefundEmail/cancelled',
+    title: 'Organizer refund — full fee, entry cancelled, package paid by somebody else',
+    module: 'registration/emails.js',
+    export: 'organizerRefundEmail',
+    args: [{ event: EVENT, person: { firstName: 'Anna', lastName: 'Testowa' }, grosze: 12000, cancelled: true, organizer: ORGANIZER, paidByOther: true }],
+  },
+  {
+    id: 'operatorAlertEmail',
+    title: 'Operator digest — payment alerts with hints',
+    module: 'registration/emails.js',
+    export: 'operatorAlertEmail',
+    args: [{
+      alerts: [
+        { kind: 'refund_unknown', orderId: PAID_ORDER.id, payload: { reason: 'organizer', txn: 'TEST-TXN-0001', grosze: 3000 }, createdAt: '2027-04-02T09:30:00Z' },
+        { kind: 'refund_blocked', orderId: PAID_ORDER.id, payload: { txn: 'TEST-TXN-0001' }, createdAt: '2027-04-02T09:45:00Z' },
+      ],
+    }],
+  },
+  {
+    id: 'freeConfirmationEmail/self',
+    title: 'Free registration — one runner who registered themselves, with office hours',
+    module: 'registration/emails.js',
+    export: 'freeConfirmationEmail',
+    args: [{
+      event: { ...EVENT, officePlace: 'Szkoła Podstawowa w Testowie', url: 'https://www.leszy.run/events/bieg-testowy-po-lesie' },
+      people: [{ role: 'self', ...LINE_ANNA }],
+      payerFirstName: 'Anna',
+      officeHours: [{ starts_at: '2027-05-15T06:00:00Z', ends_at: '2027-05-15T07:30:00Z', note: 'odbiór pakietów' }],
+    }],
+  },
+  {
+    id: 'freeConfirmationEmail/group',
+    title: 'Free registration — group with an added adult and a child',
+    module: 'registration/emails.js',
+    export: 'freeConfirmationEmail',
+    args: [{
+      event: { ...EVENT, url: 'https://www.leszy.run/events/bieg-testowy-po-lesie' },
+      people: [
+        { role: 'self', ...LINE_ANNA },
+        { role: 'adult', ...LINE_JAN },
+        { role: 'minor', firstName: 'Ola', lastName: 'Testowa', competition: 'Bieg dzieci 400 m', ageGroupLabel: 'D8', startTime: '09:00' },
+      ],
+      payerFirstName: 'Anna',
+    }],
+  },
+  {
+    id: 'freeConfirmationEmail/other',
+    title: 'Free registration — one other person, the payer does not run',
+    module: 'registration/emails.js',
+    export: 'freeConfirmationEmail',
+    args: [{
+      event: { ...EVENT, url: 'https://www.leszy.run/events/bieg-testowy-po-lesie' },
+      people: [{ role: 'adult', ...LINE_JAN }],
+      payerFirstName: 'Anna',
+    }],
+  },
+  {
+    id: 'consentRequestEmail/adult',
+    title: 'Consent request — adult registered by somebody else',
+    module: 'registration/emails.js',
+    export: 'consentRequestEmail',
+    args: [{ event: EVENT, person: { firstName: 'Jan' }, registeredBy: 'Anna Testowa', competition: { name: 'Bieg na 5 km', startTime: '11:00' }, link: CONSENT_LINK, dataInfoUrl: DATA_INFO_URL }],
+  },
+  {
+    id: 'consentRequestEmail/reminder-team-details',
+    title: 'Consent request — reminder to a team member who owes details',
+    module: 'registration/emails.js',
+    export: 'consentRequestEmail',
+    args: [{ event: EVENT, person: { firstName: 'Jan' }, registeredBy: 'Anna Testowa', competition: { name: TEAM.competition, startTime: '10:00' }, link: CONSENT_LINK, dataInfoUrl: DATA_INFO_URL, reminder: true, team: { name: TEAM.name }, detailsOwed: true }],
+  },
+  {
+    id: 'consentRequestEmail/guardian',
+    title: "Consent request — to a child's parent named by the captain",
+    module: 'registration/emails.js',
+    export: 'consentRequestEmail',
+    args: [{ event: EVENT, person: { firstName: 'Ola' }, registeredBy: 'Anna Testowa', competition: { name: TEAM.competition, startTime: '10:00' }, link: CONSENT_LINK, dataInfoUrl: DATA_INFO_URL, team: { name: TEAM.name }, guardian: { name: 'Ewa Rodzicowa' } }],
+  },
+  {
+    id: 'teamConfirmationEmail/paid',
+    title: 'Team confirmation — paid fee (also the payment confirmation)',
+    module: 'registration/emails.js',
+    export: 'teamConfirmationEmail',
+    args: [{ event: EVENT, team: TEAM, members: MEMBERS, link: SQUAD_URL, paid: { order: PAID_ORDER, organizer: ORGANIZER, orderUrl: ORDER_URL } }],
+  },
+  {
+    id: 'teamConfirmationEmail/free',
+    title: 'Team confirmation — free team',
+    module: 'registration/emails.js',
+    export: 'teamConfirmationEmail',
+    args: [{ event: EVENT, team: TEAM, members: MEMBERS.slice(0, 2), link: SQUAD_URL }],
+  },
+  {
+    id: 'squadRemovedEmail/adult',
+    title: 'Squad change — adult swapped out of a team',
+    module: 'registration/emails.js',
+    export: 'squadRemovedEmail',
+    args: [{ event: EVENT, team: TEAM, firstName: 'Jan' }],
+  },
+  {
+    id: 'squadRemovedEmail/child',
+    title: "Squad change — child swapped out, to the child's parent",
+    module: 'registration/emails.js',
+    export: 'squadRemovedEmail',
+    args: [{ event: EVENT, team: TEAM, firstName: 'Ola', child: true }],
+  },
+  {
+    id: 'squadChangedEmail',
+    title: 'Squad change — to the captain after a swap',
+    module: 'registration/emails.js',
+    export: 'squadChangedEmail',
+    args: [{ event: EVENT, team: TEAM, members: MEMBERS, link: SQUAD_URL, removedName: 'Piotr', addedName: 'Jan', consentAsked: 'Jan' }],
+  },
+  {
+    id: 'surchargeEmail',
+    title: 'Competition change — surcharge request',
+    module: 'registration/emails.js',
+    export: 'surchargeEmail',
+    args: [{ eventName: EVENT.name, from: 'Bieg na 5 km', to: 'Bieg na 10 km', grosze: 4000, url: ORDER_URL, expiresAt: '2027-04-09T21:59:00Z' }],
+  },
+  {
+    id: 'surchargeEmail/reminder',
+    title: 'Competition change — surcharge reminder',
+    module: 'registration/emails.js',
+    export: 'surchargeEmail',
+    args: [{ eventName: EVENT.name, from: 'Bieg na 5 km', to: 'Bieg na 10 km', grosze: 4000, url: ORDER_URL, expiresAt: '2027-04-09T21:59:00Z', reminder: true }],
+  },
+  {
+    id: 'competitionChangedEmail',
+    title: 'Competition change — moved, no money',
+    module: 'registration/emails.js',
+    export: 'competitionChangedEmail',
+    args: [{ eventName: EVENT.name, from: 'Bieg na 5 km', to: 'Bieg na 10 km' }],
+  },
+  {
+    id: 'competitionChangedEmail/refund',
+    title: 'Competition change — cheaper move, difference refunded',
+    module: 'registration/emails.js',
+    export: 'competitionChangedEmail',
+    args: [{ eventName: EVENT.name, from: 'Bieg na 10 km', to: 'Bieg na 5 km', refundGrosze: 4000 }],
+  },
+  {
+    id: 'surchargeExpiredEmail',
+    title: 'Competition change — surcharge expired',
+    module: 'registration/emails.js',
+    export: 'surchargeExpiredEmail',
+    args: [{ eventName: EVENT.name, from: 'Bieg na 5 km' }],
+  },
+  {
+    id: 'surchargeRefundedEmail/full',
+    title: 'Competition change — late surcharge refunded, target full',
+    module: 'registration/emails.js',
+    export: 'surchargeRefundedEmail',
+    args: [{ eventName: EVENT.name, from: 'Bieg na 5 km', to: 'Bieg na 10 km', grosze: 4000, reason: 'full' }],
+  },
+  {
+    id: 'surchargeRefundedEmail/entry-changed',
+    title: 'Competition change — late surcharge refunded, entry changed meanwhile',
+    module: 'registration/emails.js',
+    export: 'surchargeRefundedEmail',
+    args: [{ eventName: EVENT.name, from: 'Bieg na 5 km', to: 'Bieg na 10 km', grosze: 4000, reason: 'entry_changed' }],
+  },
+  {
+    id: 'runnerChangeClubEmail/change',
+    title: 'To the club — runner changed competition (surcharge requested)',
+    module: 'registration/emails.js',
+    export: 'runnerChangeClubEmail',
+    args: [{ eventName: EVENT.name, person: 'Anna Testowa', url: 'https://www.leszy.run/klub/klub-testowo/wydarzenia', change: { from: 'Bieg na 5 km', to: 'Bieg na 10 km', outcome: 'surcharge', grosze: 4000 } }],
+  },
+  {
+    id: 'runnerChangeClubEmail/data',
+    title: 'To the club — runner edited their data',
+    module: 'registration/emails.js',
+    export: 'runnerChangeClubEmail',
+    args: [{ eventName: EVENT.name, person: 'Anna Testowa', url: 'https://www.leszy.run/klub/klub-testowo/wydarzenia', fields: ['phone', 'city', 'icePhone'] }],
+  },
+
+  // ---- registration/transferEmails.js
+  {
+    id: 'transferInviteEmail',
+    title: 'Package transfer — invite to the recipient',
+    module: 'registration/transferEmails.js',
+    export: 'transferInviteEmail',
+    args: [{ event: EVENT, senderFirstName: 'Anna', competition: { name: 'Bieg na 10 km', startTime: '10:00' }, link: 'https://www.leszy.run/przekazanie#TEST-TOKEN-NOT-REAL', until: '2027-05-14' }],
+  },
+  {
+    id: 'transferAcceptedEmail',
+    title: 'Package transfer — to the sender, package taken',
+    module: 'registration/transferEmails.js',
+    export: 'transferAcceptedEmail',
+    args: [{ event: EVENT, senderFirstName: 'Anna', recipient: { firstName: 'Piotr', lastName: 'Nowotestowy' } }],
+  },
+  {
+    id: 'transferCancelledEmail/named',
+    title: 'Package transfer — invite withdrawn by the sender',
+    module: 'registration/transferEmails.js',
+    export: 'transferCancelledEmail',
+    args: [{ event: EVENT, senderFirstName: 'Anna' }],
+  },
+  {
+    id: 'transferCancelledEmail/nameless',
+    title: 'Package transfer — invite withdrawn, sender deleted the account (names nobody)',
+    module: 'registration/transferEmails.js',
+    export: 'transferCancelledEmail',
+    args: [{ event: EVENT }],
+  },
+  {
+    id: 'transferConfirmationEmail',
+    title: 'Package transfer — recipient is on the list',
+    module: 'registration/transferEmails.js',
+    export: 'transferConfirmationEmail',
+    args: [{ event: { ...EVENT, url: 'https://www.leszy.run/events/bieg-testowy-po-lesie' }, person: { firstName: 'Piotr', ageGroupLabel: 'M30' }, competition: { name: 'Bieg na 10 km', startTime: '10:00' } }],
+  },
+  {
+    id: 'transferByOrganizerEmail',
+    title: 'Package transfer — to the old holder after an organizer transfer',
+    module: 'registration/transferEmails.js',
+    export: 'transferByOrganizerEmail',
+    args: [{ event: EVENT, holderFirstName: 'Anna', organizer: { name: ORGANIZER.name, contactEmail: 'zawody@example.com' } }],
+  },
+
+  // ---- registration/agreementNotices.js
+  {
+    id: 'agreementNoticeEmail',
+    title: 'Organizer agreement updated — notice to club owners and admins',
+    module: 'registration/agreementNotices.js',
+    export: 'agreementNoticeEmail',
+    args: [{
+      clubName: ORGANIZER.name,
+      version: '2027-01-v1',
+      changes: ['Doprecyzowano termin wypłaty środków.', 'Dodano opis zwrotów przy zmianie konkurencji.'],
+      url: 'https://www.leszy.run/klub/klub-testowo/wydarzenia/umowa',
+    }],
+  },
+
+  // ---- registration/watchdog.js
+  {
+    id: 'watchdogAlertEmail',
+    title: 'Watchdog — registration jobs stopped (operator)',
+    module: 'registration/watchdog.js',
+    export: 'watchdogAlertEmail',
+    args: [{
+      jobs: [
+        { job: 'registration-jobs', intervalSeconds: 900, lastOkAt: '2027-04-02T08:00:00Z', ageMinutes: 120 },
+        { job: 'registration-watchdog', intervalSeconds: 3600, lastOkAt: '2027-04-02T05:00:00Z', ageMinutes: 300 },
+      ],
+      now: NOW,
+    }],
+  },
+  {
+    id: 'watchdogRecoveryEmail',
+    title: 'Watchdog — registration jobs running again (operator)',
+    module: 'registration/watchdog.js',
+    export: 'watchdogRecoveryEmail',
+    args: [{ jobs: [{ job: 'registration-jobs', lastOkAt: '2027-04-02T09:45:00Z' }], now: NOW }],
+  },
+  {
+    id: 'watchdogErrorEmail',
+    title: 'Watchdog — the watchdog itself failing (operator)',
+    module: 'registration/watchdog.js',
+    export: 'watchdogErrorEmail',
+    args: [{ kind: 'heartbeats_unreadable', message: 'connection refused', now: NOW }],
+  },
+
+  // ---- requestCode.js
+  {
+    id: 'loginCodeEmail/link',
+    title: 'Login code — with the one-click link',
+    module: 'requestCode.js',
+    export: 'loginCodeEmail',
+    args: ['123456', 'https://www.leszy.run/login?email=anna%40example.com&code=123456'],
+  },
+  {
+    id: 'loginCodeEmail/code-only',
+    title: 'Login code — code only (consent page waits for it)',
+    module: 'requestCode.js',
+    export: 'loginCodeEmail',
+    args: ['123456', null],
+  },
+
+  // ---- registration/organizerMessageHtml.js
+  {
+    id: 'renderOrganizerMessage',
+    title: 'Organizer message to runners — text, link and an image',
+    module: 'registration/organizerMessageHtml.js',
+    export: 'renderOrganizerMessage',
+    note: 'The subject is typed by the club, so this builder returns none.',
+    args: [{
+      body: 'Dzień dobry,\n\nprzypominamy o starcie w sobotę o 10:00.\nMapa dojazdu: https://www.leszy.run/events/bieg-testowy-po-lesie\n\n[obraz: trasa.jpg]\n\nDo zobaczenia na trasie!',
+      images: [{ name: 'trasa.jpg', url: 'https://example.com/trasa.jpg', width: 1200, height: 800 }],
+      clubName: ORGANIZER.name,
+      eventName: EVENT.name,
+    }],
+  },
+]
+
+/** Exports named like a builder (`*Email`) that are not one, so the coverage check can tell. */
+export const NOT_BUILDERS = [
+  { name: 'isLoginEmail', reason: 'validates an address' },
+  { name: 'clubContactEmail', reason: 'validates a club form field' },
+  { name: 'normalizeEmail', reason: 'lower-cases an address' },
+  { name: 'hashEmail', reason: 'hashes an address' },
+  { name: 'retireEmail', reason: 'database write' },
+  { name: 'sendEmail', reason: 'sends mail' },
+  { name: 'sendBulkEmail', reason: 'sends mail' },
+  { name: 'isValidEmail', reason: 'validates an address' },
+  { name: 'suggestEmail', reason: 'suggests a typo fix' },
+  { name: 'claimTransferEmail', reason: 'database claim' },
+  { name: 'sendTransferEmail', reason: 'sends mail' },
+  { name: 'sendAcceptedTransferEmail', reason: 'sends mail' },
+  { name: 'sendSurchargeEmail', reason: 'reads the database and sends surchargeEmail' },
+]

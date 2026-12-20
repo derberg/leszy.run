@@ -30,7 +30,7 @@ finds it). **New area-specific rules go into the topic skill, not here: keep thi
 Other skills: `dev-workflow` (any change), `race-day-relay` (live relay monitoring, lap
 threshold, post-race audit), `registration-operator` (enable a club, waitlist, agreement version),
 `resetting-race-test-data` (wipe a test run), `dual-review` (money, RLS, GDPR, legal text before
-merge), `review-calibration` (append to every reviewer prompt), `exploring-admin-ui` (admin e2e stack).
+merge), `review-calibration` (append to every reviewer prompt), `exploring-admin-ui` (admin e2e stack), `review-preview` (before/after page of e-mails, pages, legal texts).
 
 ## Development workflow (worktree → PR → merge — enforced)
 
@@ -66,6 +66,9 @@ not a state to leave the repo in.
   endpoints or legal wording also gets `.claude/skills/dual-review/SKILL.md`
   after the final review: two independent reviewers must both pass.
   `.claude/skills/skill-comply/` measures whether agents follow a skill.
+- **Show what a person reads or sees:** a change to an e-mail builder, a page of `public/`,
+  `frontend/`, `leszy-admin/` or `packages/ui`, or a legal text gets the `review-preview` skill
+  (one local before/after page) before it is called done.
 
 ## GDPR compliance
 
