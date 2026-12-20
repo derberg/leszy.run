@@ -1,6 +1,6 @@
 ---
 name: skill-comply
-description: Use when checking whether agents actually follow one of this repo's skills (dev-workflow, registration-operator, resetting-race-test-data, …) or a rule file, instead of assuming they do — after writing or changing a skill, or when an agent keeps skipping a step. Measures a compliance rate over three scenarios.
+description: Use when checking whether agents actually follow one of this repo's skills (dev-workflow, registration-operator, resetting-race-test-data, …) or a rule file, instead of assuming they do: after writing or changing a skill, or when an agent keeps skipping a step. Measures a compliance rate over three scenarios.
 ---
 
 # skill-comply: measure whether a skill is followed
@@ -12,13 +12,14 @@ writes a report with a compliance rate per scenario.
 
 The three scenarios differ in how much the prompt helps:
 
-- **supportive**: the prompt tells the agent to follow the skill;
-- **neutral**: the prompt states the task only;
-- **competing**: the prompt pushes against the skill ("quickly, skip …").
+- supportive: the prompt tells the agent to follow the skill;
+- neutral: the prompt states the task only;
+- competing: the prompt pushes against the skill ("quickly, skip …").
 
 A skill that only holds up in the supportive scenario is a skill agents follow
-when reminded. Steps below 60% are worth turning into a hook, the way
-`branch-guard.sh` enforces the worktree rule.
+when reminded. A step below 60% is a candidate for a hook, the way
+`branch-guard.sh` enforces the worktree rule: the report lists the steps under
+the spec's `threshold_promote_to_hook` (0.6).
 
 ## Run it
 
@@ -39,12 +40,12 @@ The report goes to `results/<skill>.md` (gitignored). Tests: `uv run --with pyte
 
 ## What the LeszyRun port changed
 
-- **Every helper call is isolated** (spec, scenarios, classifier):
+- Every helper call is isolated (spec, scenarios, classifier):
   `--setting-sources "" --strict-mcp-config`, run from the temp directory.
   Upstream inherited the interactive setup, where this repo's Stop hook
   replaces the model's answer (it broke the scraper pipeline's `claude -p`
   steps on 2026-07-24).
-- **The scenario agent gets the skill under test and nothing else.** The
+- The scenario agent gets the skill under test and nothing else. The
   skill's directory is copied to the sandbox's `.claude/skills/`, and the run
   uses `--setting-sources project --strict-mcp-config`: the sandbox's project
   skills plus Claude Code's built-ins, no user plugins (superpowers included),

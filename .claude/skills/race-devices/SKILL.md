@@ -36,6 +36,6 @@ the gun until the RTC battery is fitted (`deploy/pi/README.md`, "Clock").
 
 ## Hardware documentation
 
-- `docs/impinj-r700-api/endpoints.md` — known R700 REST API endpoints (system status, antennas, MQTT, inventory presets)
-- `docs/impinj-r700-api/mqtt.md` — full `MqttConfiguration` schema with all field names, types, constraints, and common wrong-name mistakes
-- `docs/impinj-r700-api/inventory-preset-fields.md` — inventory preset field reference: `transmitPowerCdbm` range, `inventorySession` values, `inventorySearchMode` options, `estimatedTagPopulation` sizing, `rfMode` IDs (note: R700 does NOT support mode 1000)
+- `docs/impinj-r700-api/endpoints.md`: the known R700 REST API endpoints (status, system info, antenna hub, MQTT, inventory presets)
+- `docs/impinj-r700-api/mqtt.md`: the full `MqttConfiguration` schema with every field name, type and constraint, and the wrong field names that are easy to guess
+- `docs/impinj-r700-api/inventory-preset-fields.md`: the inventory preset fields, with the `transmitPowerCdbm` range, `inventorySession` values, `inventorySearchMode` options, `estimatedTagPopulation` sizing and `rfMode` IDs (the R700 does not support mode 1000)

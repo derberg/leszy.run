@@ -9,7 +9,7 @@ field down four layers: the projected `calendar_events` row, `scraper_all`,
 `scraper_<source>`, and the live source page. The layer where the field
 disappears is the layer with the defect.
 
-**A diagnosis answers per field, not per event.** An event missing four fields
+A diagnosis answers per field. An event missing four fields
 gets four verdicts, because those fields usually have four different causes. The
 older schema asked for one verdict per event, and on 2026-09-18 an agent looking
 at X-RUN Wielki Finał explained `price_from` and said nothing at all about
@@ -28,7 +28,7 @@ even when it fixes only part of the reported defect, naming the rest in
 See `.claude/skills/auditing-event-data/SKILL.md` for the method
 itself.
 
-**A reviewer asking for changes gets one revision round.** The concerns go back
+A reviewer asking for changes gets one revision round. The concerns go back
 to the fix agent in the worktree it already has, and the diff is reviewed again.
 If it still does not pass, the pull request and its worktree are LEFT IN PLACE
 and named in the closing log line, because deleting the worktree throws away the
@@ -36,35 +36,37 @@ only checkout where the change can be revised. #163 and #164 were orphaned that
 way.
 
 A branch name is derived from the defect, so the same defect asks for the same
-branch every run. **A defect whose pull request is already open is skipped, not
-re-fixed** — the previous run already offered a fix and a revision and a reviewer
+branch every run. A defect whose pull request is already open is skipped, not
+re-fixed. The previous run already offered a fix and a revision and a reviewer
 objected to both, so a third agent would spend money repeating the argument. A
 leftover branch with no open pull request is deleted before the new worktree is
 made.
 
-**Whether a pull request exists is GitHub's answer, not the agent's.** The
+Whether a pull request exists is GitHub's answer, not the agent's. The
 orchestrator runs `gh pr list --head <branch>`. #161 was pushed and opened by an
 agent that then reported failure, and it appeared in no report at all.
 
-**A merged fix is propagated to the rows it was measured against.** A scraper fix
-re-scrapes that source with `--force` and clears `merged_at` so `run-merge`
-reconsiders the rows. An **enricher** fix clears `enriched_at`,
+A merged fix is propagated to the rows it was measured against. A scraper fix
+re-scrapes that source with `--force`, clears `merged_at` on its future rows and
+runs `run-merge` and `run-normalize` again. An enricher fix clears `enriched_at`,
 `enriched_search_at` and `enriched_regulamin_at` on the rows in its blast radius,
 because the enricher only reads rows it has not enriched yet and so never
-revisits its own mistakes — on 2026-09-18 a merged enricher fix measured at 60
+revisits its own mistakes. On 2026-09-18 a merged enricher fix measured at 60
 rows repaired none of them, because only `sources/<name>.js` was recognised. A
 fix to shared code (`backend/src/lib/`, the merge) is left to the nightly
 re-scrape and said so in the log rather than silently skipped.
 
-**`absent-at-source` and `needs-human` verdicts are recorded in the
-`prepublish_verdicts` Supabase table** (`source`, `source_id`, `field`,
-`verdict`, `summary`, `evidence`, `decided_at`), one row per field of an event.
-Two things read it: the step itself skips a field settled within the last 30 days
-instead of paying an agent to re-derive it, and `GET /api/calendar-events`
+`absent-at-source` and `needs-human` verdicts are recorded in the
+`prepublish_verdicts` Supabase table (`source`, `source_id`, `field`,
+`verdict`, `summary`, `evidence`, `decided_at`, among others), one row per field
+of an event, and only with `--apply`. Two things read it: the step itself skips a
+field whose `absent-at-source` verdict is less than 30 days old
+(`VERDICT_RECHECK_DAYS` in `reviewAgents.js`) instead of paying an agent to
+re-derive it, and `GET /api/calendar-events`
 attaches the verdicts to each row as `field_verdicts` so the admin list shows
 *organizator nie podał* next to the blank column. The verdict expires after 30
 days because an organizer who has published nothing today may publish next month.
-It NEVER writes `locked_fields` — a field is still locked by a person pressing
+It NEVER writes `locked_fields`. A field is still locked by a person pressing
 "brak", since an automatic lock would block the real value forever once the
 organizer published it.
 
@@ -88,7 +90,7 @@ report-only. launchd also needs Full Disk Access to reach a repository under
 The step reports and changes nothing unless you pass `--apply`. Nothing opens a
 pull request or merges one without it. Measured on 2026-09-11, one diagnose agent costs
 about $1, so a queue of forty events is a real amount of money and of plan
-usage. `--limit` bounds it.
+usage. `--limit` (default 40 events) bounds it.
 
 The orchestrator enforces four limits itself rather than asking an agent to
 respect them, because the step merges without a person reading first:

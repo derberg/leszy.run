@@ -7,8 +7,8 @@ description: Use when a scraped calendar event published without full details, w
 
 One event that published without its price, its regulamin or its distances is
 almost never one event. The same scraper drops the same field on every race it
-reads. So the question "why is this event incomplete" is a probe, and the answer
-worth having is a fix to the code plus a count of how many rows it repairs.
+reads. So answer the question "why is this event incomplete" with a fix to the
+code and a count of how many rows that fix repairs.
 
 This is the method that produced pull requests #104 to #118. The automated
 version runs as `backend/scripts/run-prepublish-review.js`. Use this document
@@ -28,7 +28,7 @@ not, because silence about a field reads as "nothing wrong with it".
 
 ## Record what you proved
 
-"Nobody published it" is an expensive answer to buy twice. Write it to
+Proving "nobody published it" costs an agent run, so do not pay for it twice. Write it to
 `prepublish_verdicts` (source, source_id, field, verdict, summary, evidence) so
 the next run skips the field for 30 days and the admin calendar can tell the
 operator why the column is blank. Do not lock the field on `calendar_events`
@@ -90,28 +90,29 @@ merge, the enricher.
 Write the test first and watch it fail. Tests live in `backend/test/` and use
 `node:test`. Then make the smallest change, and run `npm test --workspace=backend`.
 
-## Step 4. Propagate the fix into the data
+## Step 4. Carry the fix into the data
 
 A fixed scraper does not repair `scraper_all` on its own, because `run-merge`
-only reads raw rows where `merged_at IS NULL`.
+only reads raw rows where `merged_at IS NULL`. `--force` empties
+`scraper_<source>` and inserts every row again with `merged_at` NULL, so the
+merge reconsiders all of them.
 
 ```bash
 cd backend && node --env-file=../.env scripts/run-scrapers.js --only <source> --force <source>
-# then clear the stamp so the merge reconsiders those rows:
-#   UPDATE scraper_<source> SET merged_at = NULL WHERE date >= current_date;
 cd backend && node --env-file=../.env scripts/run-merge.js --apply
-cd backend && node --env-file=../.env scripts/run-enrich-flags.js --apply   # sole writer of is_kids
+cd backend && node --env-file=../.env scripts/run-enrich-flags.js --apply   # sets is_kids from distances and name
 cd backend && node --env-file=../.env scripts/run-normalize.js --apply
 cd backend && node --env-file=../.env scripts/run-publish.js --source <source>   # dry run, then --apply
 ```
 
-`--force` is required. Without it the scraper skips ids it already knows, and
-the rows you are trying to repair are never re-fetched.
+`--force` is required. Without it most scrapers skip the ids they already know,
+and a re-emitted row keeps its `merged_at` unless one of the source's
+`knownColumns` changed, so the rows you are trying to repair never reach the merge.
 
 ## Defect classes already found
 
-New investigations keep landing on these. Check them before assuming something
-new.
+New investigations often find one of these again. Check them before you assume
+something new.
 
 | Class | What it looked like | Where it was |
 |---|---|---|
@@ -136,7 +137,7 @@ new.
 | An institution's statute as the regulamin | A school page with a race poster: its STATUT pdf matched the town via the host and scored as a full regulamin | city tier reads `ownPath`; `INSTITUTION_STATUTE` in `looksLikeRegulamin.js` |
 | A platform demo event | etiming's "Marathon Przykładowy" in "Przykładowo" | `lib/placeholderEvent.js` |
 | A page that belongs to the event but is not the thing asked for | A Suwałki news article and a Nałęczów announcement as `registration_url`, Świebodzin's previous-edition page, a list of every regulamin of one organizer as `regulamin_url` (2026-12-14). Both verifiers only asked "does this page belong to the event" | `verify.py` / `verify-url.js` pre-checks: sign-up offered, edition numeral, event year, regulamin listing |
-| Another event's regulamin via the wrapper hop | Turbacz Summer Trail got the Winter Trail regulamin on 2 of 3 name words, then 8.1 mined its distances, prices and "nocny" | `registration-page-regulamin.js` variant words; `editionCheck` in step 8.1 |
+| Another event's regulamin via the wrapper hop | Turbacz Summer Trail got the Winter Trail regulamin on 2 of 3 name words, then 8.1 mined its distances, prices and "nocny" | `labelWords` in `registration-page-regulamin.js` (the words that tell another edition apart); `editionCheck` in step 8.1 |
 | A model default written as data | Both prompts called `uliczny` the default, and step 7 wrote types with no regulamin read: 177 future rows held only `uliczny`, incl. forest, park and military courses | prompts; `_merge_event_types` needs `had_content` |
 | A team or family fee as the entry price | 3 x Śnieżka: relay team 1350 zł as `price_to`, RODZINA category as a kids' race | price hints, `regex_prepass.py`, IS_KIDS wording |
 | A non-race only the URL reveals | b4sport `rajdy_piesze` (Letnie Gorce) and `turbacz_trail_wolontariat` (a volunteer form, published) | `isNonRunningEvent` reads the organizer segment for those words |

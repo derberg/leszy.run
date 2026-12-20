@@ -1,6 +1,7 @@
 # DPA Checklist — Operator action items
 
-> This file is git-ignored (see `.gitignore`). It tracks personal action items
+> This file is listed in `.gitignore`, but it was committed before that entry
+> was added, so git still tracks it. It tracks personal action items
 > for the operator. Update as items are completed.
 
 ## Email + identity

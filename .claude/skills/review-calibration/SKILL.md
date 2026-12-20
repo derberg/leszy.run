@@ -19,9 +19,9 @@ the controller rules on findings in the review loop. A finding without
 evidence moves to a section of its own, where the controller can still see
 it.
 
-**How to use it:** when you fill a reviewer template, paste the block below,
-verbatim, at the end of the reviewer's prompt. When you review a diff
-yourself, hold your own findings to it.
+When you fill a reviewer template, paste the block below, verbatim, at the
+end of the reviewer's prompt. When you review a diff yourself, hold your own
+findings to it.
 
 ## The block
 

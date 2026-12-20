@@ -7,7 +7,7 @@
 #   ./scripts/dev.sh --public     # also start the public app on :3002
 #   ./scripts/dev.sh --no-admin   # race timing only (what a race day needs)
 #
-# Each piece can still be started on its own — see README "Running locally".
+# Each piece can still be started on its own: see CLAUDE.md, "Running locally".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

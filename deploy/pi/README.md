@@ -44,12 +44,15 @@ its gateway and every HTTPS dial timed out) and the hotspot was back in range.
   cannot ask the database: a switch drops the uplink and the LAN panel for
   seconds, and results queue locally anyway;
 - leaves a network that failed the internet check 3 minutes in a row for the
-  best other known network in range (priority first, then signal), and keeps it
-  only if it reaches the internet;
+  best other known network in range (priority first, then signal), keeps the
+  first one that reaches the internet, and goes back to the one it left if none
+  does;
 - moves to a known network of higher priority once it has been in range two
-  minutes in a row, at least 10 minutes after the last switch, and moves back if
-  it does not reach the internet;
+  minutes in a row with a signal of at least 40, at least 10 minutes after the
+  last switch, and moves back if it does not reach the internet;
 - skips a network that failed the check for 30 minutes.
+
+The thresholds are the defaults in `leszyrun-wifi-uplink.default`.
 
 It uses each profile's `autoconnect-priority`, so the preferred network is set
 in NetworkManager, not in the script:
@@ -105,6 +108,7 @@ Until then, before the gun check `timedatectl` says
 ~/leszyrun/scripts/update-pi.sh
 ```
 
-It pulls main, runs `npm install`, rebuilds the panel and restarts both units.
-It does not reinstall the unit files: after a change to one of them, run the
-install block above (and the Wi-Fi uplink block for its units).
+On the timing host it pulls main (`git pull --ff-only`), runs `npm install` in
+the repository root, rebuilds the panel and restarts both units. It does not
+reinstall the unit files: after a change to one of them, run the install block
+above (and the Wi-Fi uplink block for its units).

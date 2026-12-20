@@ -1,17 +1,17 @@
 ---
 name: dual-review
-description: Use before merging a branch, or publishing a text, that touches runners' money or legal and GDPR wording — payment, refund, order, transfer or competition-change code and RPCs, registration migrations, RLS and grants, export-my-data / delete-my-account, the regulamin, privacy policy, runner data information or organizer agreement. Two fresh reviewers with one rubric must both pass; fix and re-review at most three rounds, then the user decides.
+description: Use before merging a branch, or publishing a text, that touches runners' money or legal and GDPR wording: payment, refund, order, transfer or competition-change code and RPCs, registration migrations, RLS and grants, export-my-data / delete-my-account, the regulamin, privacy policy, runner data information or organizer agreement. Two fresh reviewers with one rubric must both pass; fix and re-review at most three rounds, then the user decides.
 ---
 
 # Dual review
 
-One reviewer shares blind spots with nobody, but it also catches what it
-happens to look at. On the changes where a miss costs a runner money or puts
-a wrong sentence into a signed document, two reviewers that cannot see each
-other's verdict, given the same rubric, must both pass. Adapted from ECC's
+One reviewer catches only what it happens to look at. On the changes where a
+miss costs a runner money or puts a wrong sentence into a signed document, two
+reviewers that cannot see each other's verdict, given the same rubric, must
+both pass. Adapted from ECC's
 `santa-method` (MIT, Ronald Skelton / Affaan Mustafa).
 
-It runs **in addition to** superpowers, never instead of any of its reviews:
+It runs in addition to superpowers, never instead of any of its reviews:
 the per-task reviews and the final whole-branch review (`final-review.md`:
 plan alignment, the parked and deferred ledger lines, "Declined to judge")
 all stay. Dual review is one more gate after the final review for a branch in
@@ -49,10 +49,10 @@ dual review is for what they cannot see.
 
 ## Procedure
 
-1. **Pick the rubric** below for the domain (a branch can need both). Copy it
+1. Pick the rubric below for the domain (a branch can need both). Copy it
    verbatim; add the branch's own binding requirements from its spec or plan
    ("Global Constraints") under it.
-2. **Dispatch two reviewers in one message**, in parallel, with identical
+2. Dispatch two reviewers in one message, in parallel, with identical
    prompts (template below). Use `general-purpose` subagents, set the model
    explicitly to the most capable one, and give each the same inputs: the
    spec or plan, the rubric, and the diff (`git diff <base>..<head>` written
@@ -60,24 +60,24 @@ dual review is for what they cannot see.
    `review-calibration` skill: BLOCKING means a Critical or Important finding
    under it, and its "Low confidence" items go to NON-BLOCKING. Never pass
    one reviewer's output to the other, and never include your own assessment.
-3. **Gate.** Both `PASS` → done; record it in the plan ledger or PR body
+3. Gate: both `PASS` → done; record it in the plan ledger or PR body
    ("dual review: pass, round N"). Otherwise merge the two lists of blocking
    issues, de-duplicate them, and treat every issue either reviewer raised as
    real unless you can show it is wrong from the code or text (then say why
    in the ledger). One reviewer missing an issue the other found is the blind
    spot this exists to catch, not a tie.
-4. **Fix only the flagged issues** (a fix subagent, or yourself for a text),
+4. Fix only the flagged issues (a fix subagent, or yourself for a text),
    with the instruction "fix only these issues; no refactors, no unrequested
    changes", and re-run the tests.
-5. **Re-review with two fresh reviewers**, never the previous ones, and never
+5. Re-review with two fresh reviewers, never the previous ones, and never
    tell them it is a second round.
-6. **After three rounds without a double pass, stop** and bring the user the
+6. After three rounds without a double pass, stop and bring the user the
    open issues, each with both reviewers' words. For a legal text, show the
    disputed sentences as a table: current wording, proposed wording.
 
 This loop deliberately differs from the superpowers final review's "one fix
 wave, one scoped re-review, then rulings": on money and legal text a full
-fresh re-review is worth its cost, and an issue still open after three rounds
+fresh re-review pays for itself, and an issue still open after three rounds
 is the user's decision, not a ruling the controller makes. Issues you
 rejected as wrong in step 3 go into the finish step's "Rulings I made" list.
 

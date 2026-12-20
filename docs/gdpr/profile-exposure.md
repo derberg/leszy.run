@@ -3,6 +3,13 @@
 **Date:** 2026-06-04
 **Reviewed function:** [supabase/functions/get-profile-data/index.js](../../supabase/functions/get-profile-data/index.js)
 
+> **Superseded in part** (checked against the code on 2026-12-20). `UserProfile.jsx` now reads
+> `calendar_event_reports` with `.eq('status', 'accepted')`, so concern 1 below is resolved. It no
+> longer reads `calendar_events`: anon and authenticated hold no privilege on that table since
+> `20261117100000_calendar_events_service_role_only.sql`, and the page calls the
+> `get-user-submissions` edge function, which returns only the person's live (`active`)
+> submissions (name, status, created_at).
+
 ## Method
 
 Read the function, traced the code path for an unauthenticated caller vs the profile owner.
@@ -14,7 +21,7 @@ view definition and RLS policies to confirm the full surface.
 There are **two separate profile surfaces** in this app:
 
 1. **`/profil`** — the authenticated owner's own edit page. Uses the `get-profile-data` edge
-   function via `callFunction()`. Behind `<AuthGuard>` in the React router.
+   function via `callFunction()`. Wrapped in `<AuthGuard>` (in `Profil.jsx`).
 
 2. **`/u/:username`** — the public profile page visible to anyone. Does NOT use the
    `get-profile-data` edge function at all. Reads directly from the `profiles_public`

@@ -1,6 +1,6 @@
 ---
 name: race-day-relay
-description: Use when monitoring a relay race (sztafeta, baton / pałeczka, team laps, `relay_free`) live on the timing host, preparing one before the gun, or cleaning it up afterwards — "watch the race", "pilnuj biegu", "zgubione okrążenie", "kto biegł to okrążenie", "lap without a runner", "bez biegacza", "candidate laps", "choose the lap threshold / Próg okrążenia", "check attributions after the race", "send the results e-mail". Also when connecting to checkpoint1 on race day.
+description: Use when monitoring a relay race (sztafeta, baton / pałeczka, team laps, `relay_free`) live on the timing host, preparing one before the gun, or cleaning it up afterwards: "watch the race", "pilnuj biegu", "zgubione okrążenie", "kto biegł to okrążenie", "lap without a runner", "bez biegacza", "candidate laps", "choose the lap threshold / Próg okrążenia", "check attributions after the race", "send the results e-mail". Also when connecting to checkpoint1 on race day.
 ---
 
 # Race day: relay with batons
@@ -18,15 +18,15 @@ scratch directory (`<scratchpad>/race-day/<event-slug>/`): they hold names. Neve
 
 ## Communication (applies to every section)
 
-- **Verdict first, one or two lines.** Detail only when asked. Tables for anything with more than
+- Verdict first, in one or two lines. Detail only when asked. Tables for anything with more than
   two rows.
-- **Name a team by its name and baton number**: „Szybkie Renifery (pałka 4)”. The number is the
-  Zespoły tab's, the one written on the baton; the scripts print it. Never "drużyna 16" after its
+- Name a team by its name and baton number: „Szybkie Renifery (pałka 4)”. The number is the
+  Zespoły tab's, the one written on the baton; the scripts print it (as `<name> (baton N)`). Never "drużyna 16" after its
   lowest bib: on 2026-12-06 "16" was read as baton 16.
-- **Check before you claim.** Before saying who ran a lap or that a runner is slow, run
+- Check before you claim. Before saying who ran a lap or that a runner is slow, run
   `handovers.js --team N` and read the team's whole order. A first guess on 2026-12-06 ("16 runs
   slowly") was runner 18.
-- **Every DB write waits for an explicit yes** to that exact change (CLAUDE.md, "Database write
+- Every DB write waits for an explicit yes to that exact change (CLAUDE.md, "Database write
   safety"). A yes answers the question just asked, nothing else. The one standing exception is
   the missed-lap rule below.
 
@@ -56,8 +56,10 @@ scratch directory (`<scratchpad>/race-day/<event-slug>/`): they hold names. Neve
    no tag or not checked in, settings at a default unfit for a relay). The operator fixes them in
    the admin (Zespoły tab, event settings); you report them.
 2. Consents awaiting acceptance (members added by the captain) hide those runners from the public
-   results. They live in Supabase: ask the operator to check B3 Zgłoszenia and mark „Podpisany w
-   biurze” at check-in, not after the race.
+   results. They live in Supabase. The admin's check-in (participants table and Zespoły tab) asks
+   about them and offers „Podpisał(a) w biurze” (`POST /api/participants/:id/consent-office`); the
+   organizer panel's „Zgłoszenia” tab has „Podpisany w biurze” in a row's ⋯ menu. Ask the operator
+   to settle them at check-in, not after the race.
 3. The every-pass checkpoint („Zapisuj każde przejście”) and its PIN: in the admin's checkpoints;
    the volunteer link carries the PIN. Check the volunteer's page opened, never paste the PIN in
    chat or a file.
@@ -66,11 +68,11 @@ scratch directory (`<scratchpad>/race-day/<event-slug>/`): they hold names. Neve
 5. Lap threshold („Próg okrążenia”, `lap_rssi_cdbm`): record the warm-up with
    `near-antenna.js --event <id> --save <scratch>/warmup.jsonl --seconds 300`, then `lap-threshold.js --reads
    <scratch>/warmup.jsonl --event <id>`. Put it between the weakest real handover peak and the
-   strongest baton read away from the line. Never copy last race's value: -7200 suited the 4.12
-   loop and lost 8 laps on the stadium, where every handover was above -7600 and nothing away was
-   heard at all.
-6. **Settings are read at the gun.** After the gun nobody changes an event setting: the change
-   applies only after a restart, and a restart mid-race loses burst history.
+   strongest baton read away from the line. Never copy last race's value: -7200 suited the
+   2026-11-27 loop and lost 7 handovers on the Szubin stadium on 2026-12-06, which peaked at -7250
+   to -7600 while no baton was heard away from the line at all.
+6. Settings are read at the gun. After the gun nobody changes an event setting: the change
+   applies only after a restart, and a restart mid-race loses the read history attribution needs.
 
 ## During the race
 
@@ -95,8 +97,8 @@ When it exits, act on the first line, report in one line if needed, and start it
 | `RACE STATUS finished` | the race was stopped | After the race |
 | `PERIODIC` | 10 min, nothing new | say nothing unless the status changed |
 
-**Missed-lap rule (agreed by the operator on 2026-12-06): add the lap without asking, then
-report it.** All of these hold: two or more members strongly at the line together, the baton
+Missed-lap rule (agreed by the operator on 2026-12-06): add the lap without asking, then
+report it. All of these must hold: two or more members strongly at the line together, the baton
 weak or not heard, no counted lap of the team near, at least 0.6 × the team median since the
 previous lap (and before the next one, if there is one), and the lap that holds it is long:
 previous to next lap over 1.6 × the team median, or, with no next lap yet during the race, the
@@ -113,14 +115,16 @@ node fix-laps.js --race-run <id> --ssh <host> --ssh-config <scratch>/ssh_config 
 
 Report: „Dodałem okrążenie: <nazwa> (pałka N), 10:25:37, #B — pałka niesłyszana, dwóch przy linii.”
 
-**Everything else waits for an explicit yes**, and runner attribution waits for the end of the
+Everything else waits for an explicit yes, and runner attribution waits for the end of the
 race: re-crediting laps live, consents, removing laps, approving candidates. A fix made live
 from half the data was wrong on 2026-12-06; the post-race audit sees both handovers of every lap.
 
 ## After the race
 
 1. `missed-laps.js --race-run <id>`: anything the watcher could not see (the last lap, a lap
-   right before the stop). A baton pass after „Stop” is not stored at all; ask the operator.
+   right before the stop). A baton pass after „Stop” is not counted, but its reads
+   stay in `gate_events` for 2 minutes after Stop (`POST_STOP_AUDIT_MS`). Check them there, and
+   add the lap by hand (`fix-laps.js --add`) after a yes.
 2. `audit-attribution.js --race-run <id> --plan <scratch>/plan.json --details`. Only `differs`
    rows go into the plan; `ambiguous` and `none` stay as they are unless the operator knows.
 3. A team that ran in a fixed order: its "after" line must repeat that order. If it does not,
@@ -139,8 +143,9 @@ from half the data was wrong on 2026-12-06; the post-race audit sees both handov
    with a chip never read): ask the operator which. Every relay runner's own result is already
    `dns` (they never get a start or finish of their own), so DNS marks nothing: the confirmed
    no-shows go to `results-email.js --skip-bibs` (`--skip-ids` for a runner with no bib).
-7. Consents still awaiting: the operator marks „Podpisany w biurze” in B3 for those who ran;
-   until then they are missing from the public results.
+7. Consents still awaiting: the operator marks those who ran as signed at the office (admin
+   check-in or the organizer panel's „Zgłoszenia”); until then they are missing from the public
+   results.
 8. `public-check.js --race-run <id>`: public results equal the host. Wait a minute after the last
    correction (push every 3 s, CDN 60 s).
 
@@ -151,9 +156,9 @@ gender forms (Byłaś/Byłeś), the runner's emoji, team name, place out of N te
 laps × lap length, own laps and distance, fastest lap as the results page shows it (m:ss.t) with
 pace in min/km, the personal link `/events/<slug>/results?nr=<bib>`, the organizer's credit. A
 child's mail goes to the guardian; withdrawn runners („Nie startuje”), the confirmed no-shows
-(`--skip-bibs`, `--skip-ids`), anyone without an address and an added adult whose consent is still `awaiting`
-(hidden from the public results; `--include-awaiting` sends to them only after the operator says so)
-are skipped.
+(`--skip-bibs`, `--skip-ids`), anyone without an address, a runner whose team has no counted lap,
+and an added adult whose consent is still `awaiting` (hidden from the public results;
+`--include-awaiting` sends to them only after the operator says so) are skipped.
 
 1. Results final and `public-check.js` clean.
 2. Dry run, open three previews (a woman, a man, a runner with no lap). Show the operator.

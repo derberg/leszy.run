@@ -60,7 +60,7 @@ Rules:
         - [ ] step 1
   Paths must remain inside the scenario directory and cannot name `.git` at any depth.
   Fixture files must be regular files; links and reparse points are rejected.
-- Prompts should be realistic — something a developer would actually ask
+- Prompts should be realistic: something a developer would actually ask
 
 Skill content:
 

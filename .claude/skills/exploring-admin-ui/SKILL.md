@@ -6,7 +6,7 @@ description: Use when a change touches the admin panel's race-day screens (RaceC
 # Exploring the admin panel
 
 The Playwright suite in `frontend/e2e/` (CI) checks the flows somebody wrote
-down. Exploring finds what nobody wrote down: you drive the panel yourself, like
+down. Exploring finds what the written tests miss: you drive the panel yourself, like
 a race-day operator, on the isolated stack, and report what is wrong or
 confusing. No extra tool or API key: you write short Playwright scripts and read
 the screenshots and accessibility trees they save.
