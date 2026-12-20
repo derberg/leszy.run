@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { QrCode, Copy } from 'lucide-react'
 import { Button } from './ui/button.jsx'
+import { copyText } from '../lib/copyText.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogBody } from './ui/dialog.jsx'
 
 /**
@@ -30,7 +31,7 @@ export default function LinkQrButton({ url, title, subtitle }) {
             </div>
             <div className="flex items-center gap-2 w-full justify-center">
               <span className="text-xs font-mono text-apex-cyan break-all text-center">{url}</span>
-              <Button size="sm" variant="outline" title="Kopiuj link" onClick={() => navigator.clipboard.writeText(url)}>
+              <Button size="sm" variant="outline" title="Kopiuj link" onClick={() => copyText(url)}>
                 <Copy size={12} />
               </Button>
             </div>

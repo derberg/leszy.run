@@ -51,8 +51,8 @@ Important findings is a valid, expected result: approve it.
 These are project decisions, not defects. A finding that touches one must
 show a concrete failure, not a preference for the alternative:
 - plain JS with JSDoc (no TypeScript), Fastify, Drizzle, `ws`, Vite;
-- no `crypto.randomUUID()` / `navigator.clipboard` in `frontend/` (the admin
-  panel runs in a non-secure context);
+- no `crypto.randomUUID()` / direct `navigator.clipboard` in `frontend/` (the admin
+  panel runs in a non-secure context; copy through `lib/copyText.js`);
 - Polish UI strings, no i18n layer;
 - deletes are not synced between hosts; rows are hidden, cancelled or marked;
 - constants with a documented reason in CLAUDE.md or its topic skills (60 s volunteer mismatch,
