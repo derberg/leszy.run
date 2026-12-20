@@ -3,17 +3,13 @@ import { runPipeline } from './pipeline.js';
 import { runWatchdog } from './watchdog.js';
 import { purgeRfidLogs } from './jobs/purgeRfidLogs.js';
 import { purgeVisionEvidence } from './jobs/purgeVisionEvidence.js';
-import { runPurgeAuthTables, runWeeklyDigest } from './notifications.js';
-import { lastSlot, isDigestDue, recordAttempt, readState, writeState } from './digestCatchUp.js';
+import { runPurgeAuthTables } from './notifications.js';
 
 const TZ = process.env.TZ || 'Europe/Warsaw';
 const PIPELINE_CRON = process.env.PIPELINE_CRON || '0 8 * * *';
 const WATCHDOG_CRON = process.env.WATCHDOG_CRON || '0 10 * * *';
 const PURGE_RFID_CRON = process.env.PURGE_RFID_CRON || '0 3 * * *';
-const DIGEST_CRON = process.env.DIGEST_CRON || '0 9 * * 1';       // Monday 09:00
 const PURGE_AUTH_CRON = process.env.PURGE_AUTH_CRON || '40 3 * * *';   // daily 03:40, after the RFID purge
-const DIGEST_CATCHUP_CRON = process.env.DIGEST_CATCHUP_CRON || '17 * * * *'; // hourly: runs a missed digest
-const LOG_DIR = process.env.LOG_DIR || '/app/logs';
 const PURGE_VISION_CRON = process.env.PURGE_VISION_CRON || '20 3 * * *'; // daily 03:20, between the RFID and auth purges
 
 // PIPELINE_CRON / WATCHDOG_CRON set to "off" skip the job. docker-compose sets
@@ -22,7 +18,7 @@ const PURGE_VISION_CRON = process.env.PURGE_VISION_CRON || '20 3 * * *'; // dail
 const isOff = (v) => v.trim().toLowerCase() === 'off';
 
 // A bad expression must not crash the process: node-cron throws on it, and the
-// restart loop would take the purges and the digest down with the one bad job.
+// restart loop would take the purges down with the one bad job.
 function schedule(name, expr, task) {
   if (isOff(expr)) {
     console.log(`[scheduler] ${name} is off`);
@@ -37,7 +33,6 @@ function schedule(name, expr, task) {
 
 let pipelineRunning = false;
 let watchdogRunning = false;
-let digestRunning = false;
 
 schedule('pipeline', PIPELINE_CRON, async () => {
     if (pipelineRunning) {
@@ -114,48 +109,13 @@ schedule('purge-auth-tables', PURGE_AUTH_CRON, async () => {
     }
   });
 
-async function runDigest(reason) {
-  if (digestRunning) {
-    console.log(`[cron] weekly-digest already running, skipping ${new Date().toISOString()}`);
-    return;
-  }
-  digestRunning = true;
-  const startedAt = new Date().toISOString();
-  console.log(`[cron] weekly-digest trigger (${reason}) at ${startedAt}`);
-  let ok = false;
-  try {
-    const result = await runWeeklyDigest();
-    console.log(`[cron] weekly-digest finished:`, JSON.stringify({ exitCode: result.exitCode, durationMs: result.durationMs }));
-    ok = result.exitCode === 0;
-  } catch (err) {
-    console.error(`[cron] weekly-digest threw:`, err);
-  } finally {
-    try {
-      const state = await readState(LOG_DIR);
-      await writeState(LOG_DIR, recordAttempt(state, lastSlot(DIGEST_CRON, new Date(startedAt)), startedAt, ok));
-    } catch (err) { console.error(`[cron] weekly-digest state not saved:`, err); }
-    digestRunning = false;
-  }
-}
-
-schedule('weekly-digest', DIGEST_CRON, () => runDigest('schedule'));
-
-// The Mac sleeps, and node-cron does not run a trigger it slept through: the
-// digest fired on 9 of 22 Mondays from July to December 2026. This runs the
-// week's digest later the same week instead of dropping it.
-async function digestCatchUp() {
-  if (isOff(DIGEST_CRON) || digestRunning) return;
-  const now = new Date();
-  const state = await readState(LOG_DIR);
-  if (isDigestDue({ slot: lastSlot(DIGEST_CRON, now), now, ...state })) await runDigest('catch-up');
-}
-schedule('weekly-digest-catch-up', DIGEST_CATCHUP_CRON, digestCatchUp);
-// Not right at boot: give Docker a minute to settle after the Mac wakes.
-setTimeout(() => { digestCatchUp().catch((err) => console.error('[cron] weekly-digest catch-up threw:', err)); }, 60_000);
+// The weekly digest of watched races runs in Supabase since 2026-12 (pg_cron → the weekly-digest
+// edge function, migration 20261220120000_weekly_digest_cron.sql): this container lives on a Mac
+// that sleeps, and node-cron fired the Monday digest on 9 of 22 Mondays.
 
 console.log(
   `[scheduler] up. pipeline="${PIPELINE_CRON}" watchdog="${WATCHDOG_CRON}" purge="${PURGE_RFID_CRON}" ` +
-  `digest="${DIGEST_CRON}" purge-auth="${PURGE_AUTH_CRON}" purge-vision="${PURGE_VISION_CRON}" tz=${TZ} ` +
+  `purge-auth="${PURGE_AUTH_CRON}" purge-vision="${PURGE_VISION_CRON}" tz=${TZ} ` +
   `now=${new Date().toLocaleString('sv-SE', { timeZone: TZ })}`
 );
 

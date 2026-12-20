@@ -56,7 +56,3 @@ export async function runBackendScript(name, scriptArgs, { timeoutMs = 10 * 60 *
 export function runPurgeAuthTables() {
   return runBackendScript('purge-auth-tables', ['scripts/purge-auth-tables.js', '--apply']);
 }
-
-export function runWeeklyDigest() {
-  return runBackendScript('weekly-digest', ['scripts/run-weekly-digest.js', '--apply']);
-}

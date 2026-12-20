@@ -339,6 +339,21 @@ export default [
     }],
   },
 
+  // ---- weeklyDigest.js
+  {
+    id: 'digestEmail',
+    title: 'Weekly digest of watched races',
+    module: 'weeklyDigest.js',
+    export: 'digestEmail',
+    args: [{
+      username: 'anna_testowa',
+      items: [
+        { type: 'registration_opened', calendar_events: { name: EVENT.name, date: EVENT.eventDate } },
+        { type: 'deadline_soon', calendar_events: { name: 'Nocny Bieg Testowy', date: '2027-05-22' } },
+      ],
+      siteUrl: 'https://www.leszy.run',
+    }],
+  },
   // ---- registration/watchdog.js
   {
     id: 'watchdogAlertEmail',

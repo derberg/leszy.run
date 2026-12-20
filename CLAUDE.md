@@ -123,7 +123,7 @@ LeszyRun/
   leszy-admin/  React + Vite (leszy.run admin: Kalendarz, Kluby, Statystyki; local only, 127.0.0.1:3003, never on a timing host)
   public/       React + Vite (public-facing: live results, volunteer bib entry, self-service check-in)
   packages/ui/  Shared UI components (@leszyrun/ui)
-  scheduler/    Node.js + node-cron daemon: the purges (03:00, 03:20, 03:40) and the weekly digest (Monday 09:00), Europe/Warsaw. Its daily pipeline (08:00) and watchdog (10:00) are off by default (`PIPELINE_CRON` / `WATCHDOG_CRON` = `off` in docker-compose), because Orca automations on the host run the scrape and the data audit. Sends SendGrid alerts on failure.
+  scheduler/    Node.js + node-cron daemon: the purges (03:00, 03:20, 03:40), Europe/Warsaw. The weekly digest of watched races runs in Supabase (pg_cron → the `weekly-digest` edge function), not here. Its daily pipeline (08:00) and watchdog (10:00) are off by default (`PIPELINE_CRON` / `WATCHDOG_CRON` = `off` in docker-compose), because Orca automations on the host run the scrape and the data audit. Sends SendGrid alerts on failure.
   enricher/     Python (Crawl4AI + pypdf + local Ollama) for LLM enrichment, run-once container in compose
   vision/       Python finish-gate camera reader (bib recognition); writes files that backend/src/vision/ tails (see vision/CLAUDE.md)
   supabase/     Supabase migrations, edge functions (supabase/functions/) and config.toml (see supabase/CLAUDE.md)
@@ -188,7 +188,7 @@ PostgreSQL: localhost:5432
 Public app: http://localhost:3002
 
 The compose `backend`/`frontend` services sit behind `profiles: [docker]` and do not start
-by default. Every scheduler job (the purges, the weekly digest, and the pipeline when it is on)
+by default. Every scheduler job (the purges, and the pipeline when it is on)
 runs as a one-shot backend container (`docker compose --profile docker run --rm backend …`),
 so after backend code changes rebuild its image: `docker compose --profile docker build backend`.
 
