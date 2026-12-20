@@ -11,8 +11,7 @@ Official docs (login required):
 "LeszyRun default" below is the value in `backend/src/inventory-preset.json`.
 That file seeds the `inventory_preset` setting, which the reader page edits and
 the backend uploads to the reader. The checkpoint agent uploads its own
-`checkpoint-agent/src/inventory-preset.json`, which differs only in
-`inventorySession` (2).
+`checkpoint-agent/src/inventory-preset.json`, which has the same values.
 
 ## transmitPowerCdbm
 
@@ -57,7 +56,9 @@ times as many chances per pass.
 Use session 2 or 3 only where tags stay in the field for many seconds
 (equipment check-in, bag drop), not at a gate people run through.
 
-LeszyRun default: 1 (the checkpoint agent's preset still uses 2).
+LeszyRun default: 1 (both presets). The checkpoint agent used 2 until
+2026-12: its confirmer times a pass at its peak read, the same rule as the
+finish, so it needs several reads per pass too.
 
 ## inventorySearchMode
 

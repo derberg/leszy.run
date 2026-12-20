@@ -89,3 +89,18 @@ test('createR700 without timeoutMs still works (defaults to 15000, not the old 5
   await r.start()
   assert.equal(calls.length, 3)
 })
+
+// Session 2 keeps a tag quiet for about 2 s after each read, so a 1-2 s pass
+// past the antenna gets one read and the confirmer has no peak to pick.
+// Session 1 (about 500 ms) is what the timing gates use (backend preset).
+test('the uploaded preset uses inventory session 1 on every port, like the timing gates', async () => {
+  const { calls, fetchImpl } = capture()
+  const r = createR700({ address: '10.0.0.5', username: 'root', password: 'pw', fetchImpl })
+  await r.configure({ mqttHost: '10.0.0.1', topic: 'leszyrun/checkpoint', clientId: 'LeszyRunCheckpoint' })
+  const upload = calls.find(c => c.method === 'PUT' && c.url.endsWith('/profiles/inventory/presets/leszyrun'))
+  assert.ok(upload, 'preset uploaded')
+  assert.equal(upload.body.antennaConfigs.length, 4)
+  for (const a of upload.body.antennaConfigs) {
+    assert.equal(a.inventorySession, 1, `port ${a.antennaPort}`)
+  }
+})

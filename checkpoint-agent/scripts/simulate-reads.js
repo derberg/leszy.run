@@ -2,7 +2,8 @@
 // full agent pipeline can be exercised without an R700. Usage:
 //   node scripts/simulate-reads.js --epc AABBCC01 [--topic leszyrun/checkpoint] [--url mqtt://localhost:1883]
 // Emits a realistic approach curve (rising then falling RSSI, 200 ms apart),
-// then goes silent — the agent should confirm ~3 s later at the peak.
+// then goes silent. The agent confirms about 2 s after the peak read (the
+// confirmer's quiet rule), timed at the peak.
 import mqtt from 'mqtt'
 import { parseArgs } from 'node:util'
 
@@ -25,6 +26,6 @@ client.on('connect', async () => {
     }))
     await new Promise(r => setTimeout(r, 200))
   }
-  console.log(`published ${curve.length} reads for EPC ${values.epc.toUpperCase()} — expect confirm in ~3 s`)
+  console.log(`published ${curve.length} reads for EPC ${values.epc.toUpperCase()}, expect a confirm about 2 s after the peak`)
   client.end()
 })
