@@ -8,7 +8,7 @@ import {
 } from '../_shared/registration/registrationRequest.js'
 import { cartIsEmpty } from '../_shared/registration/cart.js'
 
-// Throttles (claim_throttle_slot): requests per address, 10 per hour, and per client IP, 20 per
+// Throttles (claim_throttle_slot): requests per address, 10 per hour, and per client IP, 200 per
 // hour (fix round 1, I-2). prepareRegistration adds the buyer's 30 people a day.
 const REGISTER_LIMIT = 10
 // Per client IP. 200, not 20: a carrier's CGNAT or an office puts many people on one address; the

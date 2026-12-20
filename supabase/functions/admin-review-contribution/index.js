@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
     }
 
     await logAdminAction(supabaseAdmin, {
-      userId: session.userId,
+      profileId: session.userId,
       action: `admin_review_contribution_${action}`,
       targetTable: type,
       targetId: id,
