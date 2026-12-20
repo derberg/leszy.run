@@ -1,0 +1,114 @@
+// Gift voucher („Voucher w prezencie”): the one home of the rules shared by the edge functions, the
+// public app (through the @registration alias) and the tests. Plain ESM, no runtime APIs beyond Intl.
+//
+// SQL twins, kept equal by tests/registration/gift-voucher-parity.test.js:
+//   giftValidUntil ↔ registration_gift_valid_until, validateGift ↔ create_voucher_order's invalid_gift,
+//   GIFT_VOUCHERS_FROM ↔ p_meta.giftFrom (SQL holds no copy of the date: create-voucher-order passes it).
+import { warsawDayAfter, warsawToday } from './dates.js'
+
+export const GIFT_OCCASIONS = ['prezent', 'swieta', 'urodziny', 'walentynki']
+export const GIFT_OCCASION_LABELS = { prezent: 'Prezent', swieta: 'Święta', urodziny: 'Urodziny', walentynki: 'Walentynki' }
+export const GIFT_DEDICATION_MAX = 120
+export const GIFT_FROM_MAX = 40
+// registration_settings.gift_voucher_days: CHECK 7..90, default 30.
+export const GIFT_DAYS_MIN = 7
+export const GIFT_DAYS_MAX = 90
+export const GIFT_DAYS_DEFAULT = 30
+// Buying needs at least this many days before the registration closes (owner decision 2026-12-20).
+export const GIFT_MIN_DAYS_LEFT = 7
+// order_acceptances.text_version of the forfeit tick („Niewykorzystany wygasa bez zwrotu”).
+export const GIFT_FORFEIT_VERSION = 'gift-voucher-forfeit-2026-12'
+// The service regulamin's effective date (Warsaw midnight): no voucher is sold before it (owner ruling).
+// A far-future placeholder until the regulamin change ships (Task 15 sets the real date).
+export const GIFT_VOUCHERS_FROM = '2099-01-01T00:00:00+01:00'
+
+const DAY_MS = 24 * 3600 * 1000
+// C0 and C1 control characters, DEL, and the Unicode line and paragraph separators: the dedication
+// and „Od kogo” are one line each on the PDF. The SQL twin refuses the same set.
+const CONTROL = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/
+const codePoints = (s) => [...s].length
+
+function giftText(value, max, field, fields) {
+  if (value == null) return null
+  if (typeof value !== 'string') {
+    fields[field] = 'Nieprawidłowa wartość.'
+    return null
+  }
+  const s = value.trim()
+  if (s === '') return null
+  if (CONTROL.test(s)) fields[field] = 'Bez znaków nowej linii i znaków sterujących.'
+  else if (codePoints(s) > max) fields[field] = `Najwyżej ${max} znaków.`
+  return s
+}
+
+/**
+ * The buyer's choices for the voucher: occasion, dedication (optional), „Od kogo” (optional).
+ * Trims; an empty text is null; a line break or control character is refused; length counts code points.
+ * @param {{ occasion?: unknown, dedication?: unknown, from?: unknown }} input
+ * @returns {{ value: { occasion: string, dedication: string|null, from: string|null } } | { fields: Record<string, string> }}
+ */
+export function validateGift(input) {
+  const g = input && typeof input === 'object' ? input : {}
+  const fields = {}
+  if (!GIFT_OCCASIONS.includes(g.occasion)) fields.occasion = 'Wybierz okazję.'
+  const dedication = giftText(g.dedication, GIFT_DEDICATION_MAX, 'dedication', fields)
+  const from = giftText(g.from, GIFT_FROM_MAX, 'from', fields)
+  if (Object.keys(fields).length) return { fields }
+  return { value: { occasion: g.occasion, dedication, from } }
+}
+
+/**
+ * When a voucher paid at `paidAt` stops working: the Warsaw midnight after the Warsaw day of
+ * paidAt + days (days of 24 h, as SQL adds them in a UTC session), never later than the close.
+ * @param {{ paidAt: Date, days: number, closesAt: Date }} p
+ * @returns {Date}
+ */
+export function giftValidUntil({ paidAt, days, closesAt }) {
+  const end = warsawDayAfter(warsawToday(new Date(paidAt.getTime() + days * DAY_MS)))
+  return end.getTime() > closesAt.getTime() ? new Date(closesAt.getTime()) : end
+}
+
+/** The last Warsaw day a voucher works, 'DD.MM.RRRR' (valid_until is the exclusive end). */
+export function giftValidUntilLabel(validUntil) {
+  const [y, m, d] = warsawToday(new Date(new Date(validUntil).getTime() - 1)).split('-')
+  return `${d}.${m}.${y}`
+}
+
+/** The forfeit sentence the buyer ticks before paying. */
+export function forfeitSentence(validUntil) {
+  return `Voucher ważny do ${giftValidUntilLabel(validUntil)}. Niewykorzystany wygasa bez zwrotu.`
+}
+
+/**
+ * Can a voucher be bought for this registration_raw competition? Individual, adult, paid, with a free place.
+ * @param {{ kind: string, isKids: boolean, priceGrosze: number|null, capacity: number, taken: number, held?: number }} c
+ */
+export function giftEligible(c) {
+  const free = c.capacity - c.taken - (c.held ?? 0)
+  return c.kind === 'individual' && !c.isKids && Number(c.priceGrosze) > 0 && free > 0
+}
+
+/**
+ * Whether the event page offers „Kup voucher w prezencie”, and for which competitions.
+ * The reasons are checked in this order: not_yet (before `from`), off, closed (window not open),
+ * too_late (under GIFT_MIN_DAYS_LEFT before the close), full (no eligible competition).
+ * @param {object} raw registration_raw / /api/event
+ * @param {Date} now
+ * @param {string} [from] GIFT_VOUCHERS_FROM
+ * @returns {{ open: boolean, competitions: object[], reason: 'not_yet'|'off'|'closed'|'too_late'|'full'|null }}
+ */
+export function giftOffer(raw, now, from = GIFT_VOUCHERS_FROM) {
+  const shut = (reason) => ({ open: false, competitions: [], reason })
+  const t = now.getTime()
+  const start = Date.parse(from)
+  // An unparsable start date fails closed, as create_voucher_order does.
+  if (!Number.isFinite(start) || t < start) return shut('not_yet')
+  if (raw?.giftVouchers?.enabled !== true) return shut('off')
+  const opens = Date.parse(raw.opensAt)
+  const closes = Date.parse(raw.closesAt)
+  if (!(opens <= t && t < closes)) return shut('closed')
+  if (closes - t < GIFT_MIN_DAYS_LEFT * DAY_MS) return shut('too_late')
+  const competitions = (raw.competitions ?? []).filter(giftEligible)
+  if (competitions.length === 0) return shut('full')
+  return { open: true, competitions, reason: null }
+}

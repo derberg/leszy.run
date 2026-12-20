@@ -703,3 +703,28 @@ test('Plan 8 form: runnerDataEdit is a boolean, alone or beside the fields', () 
     }
   }
 })
+
+// ---------------------------------------------------------------- gift vouchers (Task 1)
+
+test('GV payments: giftVouchersEnabled is a boolean, giftVoucherDays a whole number 7..90; both map to snake_case', () => {
+  for (const ctx of [DRAFT, PUBLISHED]) {
+    assert.deepEqual(validateSection('payments', { giftVouchersEnabled: true, giftVoucherDays: 21 }, ctx),
+      { ok: true, value: { gift_vouchers_enabled: true, gift_voucher_days: 21 } })
+    assert.deepEqual(validateSection('payments', { giftVouchersEnabled: false }, ctx),
+      { ok: true, value: { gift_vouchers_enabled: false } })
+    for (const days of [7, 30, 90]) {
+      assert.deepEqual(validateSection('payments', { giftVoucherDays: days }, ctx), { ok: true, value: { gift_voucher_days: days } })
+    }
+  }
+  for (const days of [6, 91, 0, 30.5, '30', null, true]) {
+    const r = validateSection('payments', { giftVoucherDays: days }, DRAFT)
+    assert.equal(r.ok, false, String(days))
+    assert.equal(r.errors.giftVoucherDays, 'Ważność vouchera: od 7 do 90 dni.', String(days))
+  }
+  for (const v of ['yes', 1, null, 'true']) {
+    const r = validateSection('payments', { giftVouchersEnabled: v }, DRAFT)
+    assert.equal(r.ok, false, String(v))
+    assert.ok(r.errors.giftVouchersEnabled, String(v))
+  }
+  assert.equal(validateSection('payments', { gift_voucher_days: 30 }, DRAFT).errors.gift_voucher_days, 'Nieznane pole.')
+})

@@ -99,8 +99,10 @@ describe('moneyLiveFor(req) (edge, V-98)', () => {
 
 describe('the preview\'s strip (NB-3, V-97)', () => {
   it('rawWithoutMoneyFeatures is the public page\'s withoutMoneyFeatures', () => {
-    const raw = { isCharity: true, donationsEnabled: true, extras: [{ id: 'x', name: 'Koszulka' }], name: 'Bieg' }
+    const raw = { isCharity: true, donationsEnabled: true, extras: [{ id: 'x', name: 'Koszulka' }], name: 'Bieg',
+      giftVouchers: { enabled: true, days: 30 } }
     assert.deepEqual(rawWithoutMoneyFeatures(raw), withoutMoneyFeatures(raw))
+    assert.equal(rawWithoutMoneyFeatures(raw).giftVouchers.enabled, false)
     assert.equal(raw.extras.length, 1, 'the input is not changed')
     assert.equal(rawWithoutMoneyFeatures(null), null)
   })
@@ -118,6 +120,10 @@ describe('the preview\'s strip (NB-3, V-97)', () => {
     assert.equal(payload.basics.donations_enabled, true, 'the input is not changed')
     assert.ok(payload.extras)
     assert.deepEqual(payloadWithoutMoneyFeatures({ office: { hours: [] } }), { office: { hours: [] } })
+    // A staged gift voucher switch goes; the rest of the payments section stays.
+    const pay = { payments: { gift_vouchers_enabled: true, gift_voucher_days: 21, payment_window_hours: 24 } }
+    assert.deepEqual(payloadWithoutMoneyFeatures(pay), { payments: { gift_voucher_days: 21, payment_window_hours: 24 } })
+    assert.equal(pay.payments.gift_vouchers_enabled, true, 'the input is not changed')
     assert.equal(payloadWithoutMoneyFeatures(null), null)
   })
 })
