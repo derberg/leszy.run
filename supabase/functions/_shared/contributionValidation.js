@@ -16,6 +16,16 @@ export const LIMITS = {
   price: 100000,
 }
 
+// The fields „Zgłoś problem” offers (public/src/components/ReportEventModal.jsx). A report names
+// the calendar_events column an accepted correction writes, so any other name is refused here
+// and again by the admin's accept (backend/src/lib/reportUpdate.js keeps the same list).
+export const REPORT_FIELDS = Object.freeze([
+  'name', 'date', 'location', 'voivodeship', 'distances', 'event_type',
+  'registration_url', 'website', 'regulamin_url', 'price_from', 'price_to',
+  'registration_deadline', 'location_map', 'cancelled',
+])
+export const REPORT_URL_FIELDS = Object.freeze(['registration_url', 'website', 'regulamin_url'])
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -82,7 +92,7 @@ function stringArray(v, maxItems, maxLen) {
 
 const RULES = {
   event_report: {
-    field: (v) => str(v, LIMITS.short),
+    field: (v) => str(v, LIMITS.short) ?? (given(v) && !REPORT_FIELDS.includes(v) ? 'unknown field' : null),
     old_value: (v) => str(v, LIMITS.text),
     suggested_value: (v) => str(v, LIMITS.text),
     source_url: url,
@@ -129,6 +139,11 @@ export function validateContribution({ type, reference_id, payload }) {
   for (const [field, check] of Object.entries(rules)) {
     const problem = check(p[field])
     if (problem) return `${field}: ${problem}`
+  }
+  // A suggested link becomes a clickable href once accepted.
+  if (type === 'event_report' && REPORT_URL_FIELDS.includes(p.field)) {
+    const problem = url(p.suggested_value)
+    if (problem) return `suggested_value: ${problem}`
   }
   return null
 }

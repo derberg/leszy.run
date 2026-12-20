@@ -159,40 +159,11 @@ export default function DodajWydarzenie() {
       })
       setSubmitted(true)
     } catch (err) {
-      setError('Nie udało się wysłać. Spróbuj ponownie.')
+      setError(err.status === 429 ? err.message : 'Nie udało się wysłać. Spróbuj ponownie.')
       console.error('Submit error:', err.message)
     } finally {
       setSubmitting(false)
     }
-  }
-
-  if (!loading && !user) {
-    return (
-      <>
-        <Navbar />
-        <main className="relative">
-          <div className="fixed inset-0 flex items-center justify-center pointer-events-none z-0" aria-hidden="true">
-            <img src="/logo-bez-napisu.svg" alt="" className={`w-[80vh] max-w-[90vw] h-auto ${isDark ? 'opacity-[0.04] bg-logo-dark' : 'opacity-[0.06]'}`}
-              style={{ filter: isDark ? undefined : 'drop-shadow(0 0 20px rgba(45,90,39,0.1))' }} />
-          </div>
-          <div className="pt-24 pb-16 px-6 max-w-[600px] mx-auto relative z-10 text-center">
-            <div className="text-apex-yellow text-4xl mb-4">🔒</div>
-            <h1 className="font-display font-extrabold text-2xl md:text-3xl tracking-wider uppercase text-apex-text-bright mb-3">
-              Wymagane logowanie
-            </h1>
-            <p className="text-apex-muted text-sm mb-6 max-w-md mx-auto">
-              Aby dodać nowe wydarzenie do kalendarza, musisz się zalogować. Dzięki temu możemy weryfikować zgłoszenia i przypisać je do Twojego profilu.
-            </p>
-            <Link
-              to="/login?from=%2Fkalendarz%2Fdodaj"
-              className="inline-block font-display font-bold text-sm tracking-widest uppercase px-6 py-3 bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright transition-all"
-            >
-              Zaloguj się
-            </Link>
-          </div>
-        </main>
-      </>
-    )
   }
 
   if (submitted) {
@@ -229,7 +200,12 @@ export default function DodajWydarzenie() {
           <Link to="/kalendarz" className="inline-block font-mono text-[11px] text-apex-muted hover:text-apex-yellow-dim transition-colors mb-4">&larr; Kalendarz</Link>
           <p className="font-mono text-[11px] font-semibold tracking-widest uppercase text-apex-yellow-dim mb-2">Dodaj wydarzenie</p>
           <h1 className="font-display font-extrabold text-2xl md:text-3xl tracking-wider uppercase text-apex-text-bright mb-1">Zgłoś nowy bieg</h1>
-          <p className="text-sm text-apex-muted mb-8">Wypełnij formularz. Wydarzenie pojawi się po zatwierdzeniu przez moderatora.</p>
+          <p className={`text-sm text-apex-muted ${!loading && !user ? 'mb-2' : 'mb-8'}`}>Wypełnij formularz. Wydarzenie pojawi się po zatwierdzeniu przez moderatora.</p>
+          {!loading && !user && (
+            <p className="text-xs text-apex-muted mb-8">
+              <Link to="/login?from=%2Fkalendarz%2Fdodaj" className="text-apex-yellow-dim hover:text-apex-yellow underline">Zaloguj się</Link>, aby śledzić swoje zgłoszenia i zdobywać odznaki.
+            </p>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="absolute -left-[9999px]" aria-hidden="true">
