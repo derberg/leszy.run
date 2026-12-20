@@ -1,7 +1,8 @@
 import { eq, and, inArray, isNull, isNotNull } from 'drizzle-orm'
-import { raceRuns, results, participants, categories, events, settings, checkpoints, checkins } from '../db/schema.js'
+import { raceRuns, results, participants, categories, events, checkpoints, checkins } from '../db/schema.js'
 import { startListFor, seedStatus } from '../lib/registrationGuards.js'
 import { batonsForCategory } from '../lib/batonConfig.js'
+import { readerTopics } from '../lib/readerTopics.js'
 import { getDetector } from '../mqtt/client.js'
 import { broadcast } from '../ws/broadcaster.js'
 
@@ -73,12 +74,9 @@ export async function racesRoutes(fastify) {
     // Register with crossing detector — use global MQTT topics from reader config
     const detector = getDetector()
     if (detector) {
-      const [rowMain, rowFinish] = await Promise.all([
-        db.select().from(settings).where(eq(settings.key, 'mqtt_topic_main')).then(r => r[0]?.value ?? 'leszyrun'),
-        db.select().from(settings).where(eq(settings.key, 'mqtt_topic_finish')).then(r => r[0]?.value ?? 'leszyrun/finish'),
-      ])
+      const topics = await readerTopics(db)
       const batons = await batonsForCategory(db, category, category.eventId)
-      await detector.startRace(run, { ...category.event, rfidTopicMain: rowMain, rfidTopicFinish: rowFinish, teamMode: category.teamMode, teamLapCount: category.teamLapCount, teamTimeLimitSeconds: category.teamTimeLimitSeconds, batons }, allParticipants)
+      await detector.startRace(run, { ...category.event, ...topics, teamMode: category.teamMode, teamLapCount: category.teamLapCount, teamTimeLimitSeconds: category.teamTimeLimitSeconds, batons }, allParticipants)
     }
 
     broadcast('race:update', { raceRunId: run.id, status: 'active', categoryId: run.categoryId })

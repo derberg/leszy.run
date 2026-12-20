@@ -40,7 +40,7 @@ import {
  * Lowering a first-read floor only moves the finish earlier, to wherever the tag
  * is first heard. Taking the peak of the pass makes the floor harmless.
  *
- * Guard: finish reads within minFinishSeconds (per event, default 30 s) of the gun
+ * Guard: finish reads within minFinishSeconds (per event, default 300 s) of the gun
  * are ignored — ghost reads near the start line right after the gun.
  *
  * Flow:
