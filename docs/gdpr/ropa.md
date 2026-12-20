@@ -262,7 +262,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 
 ## 17. Obserwowane biegi i cotygodniowe podsumowanie e-mailem (`event_favorites`, `profiles.weekly_digest`)
 
-- **Cel:** Lista biegów obserwowanych przez użytkownika (gwiazdka; bieg, na który zapisuje się przez LESZY.RUN, dodawany automatycznie) i powiadomienia o nich: w aplikacji oraz w poniedziałkowym podsumowaniu e-mailem, gdy ruszyły zapisy albo do końca zapisów zostało mniej niż 7 dni.
+- **Cel:** Lista biegów obserwowanych przez użytkownika (gwiazdka; bieg, na który zapisuje przez LESZY.RUN siebie, inną osobę albo dziecko, dodawany automatycznie po potwierdzeniu zgłoszenia) i powiadomienia o nich: w aplikacji oraz w poniedziałkowym podsumowaniu e-mailem, gdy ruszyły zapisy albo do końca zapisów zostało mniej niż 7 dni (to drugie pomijane w e-mailu dla osoby już zapisanej i dla biegu odwołanego).
 - **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy (funkcja obserwowania biegów). Podsumowanie jest włączone dla każdego konta od 2026-12-20 (wcześniej za zgodą, Art. 6(1)(a)); wyłączenie jednym kliknięciem w każdej wiadomości (link i nagłówek `List-Unsubscribe`) albo w ustawieniach profilu.
 - **Kategorie danych:** identyfikator konta, e-mail, nazwa użytkownika, obserwowane biegi z datą dodania, data ostatniego podsumowania (`digest_sent_at`), ustawienie `weekly_digest`.
 - **Kategorie osób:** zarejestrowani użytkownicy serwisu.

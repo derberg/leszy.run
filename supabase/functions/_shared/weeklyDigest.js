@@ -13,7 +13,7 @@
 // registration watchdog alerts when the Monday run stops.
 //
 // Plain JS, no Deno globals: the node:test suite imports it as is.
-import { deadlineSoonFor } from './deadlineSoon.js'
+import { deadlineSoonFor, deadlineSoonSeenFrom } from './deadlineSoon.js'
 import { digestUnsubscribeToken, digestUnsubscribeUrls, listUnsubscribeHeaders } from './digestUnsubscribe.js'
 
 // Not just the last week: a run that failed or never happened must not lose that week's news.
@@ -32,8 +32,8 @@ const IN_CHUNK = 100
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-// `cancelled` stays: a runner who follows a race wants to hear it was called off. `pending` and
-// `rejected` have no public page to link to.
+// `cancelled` keeps a race whose registration had opened before it was called off (its page says
+// so); `pending` and `rejected` have no public page to link to. There is no cancellation notice.
 const NOTIFIABLE_STATUSES = new Set(['active', 'cancelled'])
 
 export function eventIsStillAhead(event, todayIso) {
@@ -55,8 +55,10 @@ export function pickDigestNotifications(notifs, favMap, sinceIso, todayIso) {
   return (notifs ?? []).filter((n) => {
     const starredAt = favMap?.get(n.event_id)
     if (!starredAt) return false
-    if (new Date(n.created_at) <= new Date(starredAt)) return false
-    if (sinceIso && new Date(n.created_at) <= new Date(sinceIso)) return false
+    // A deadline_soon is dated from its window: someone who starred inside it still gets it once.
+    const createdAt = n.type === 'deadline_soon' ? deadlineSoonSeenFrom(n.created_at, starredAt) : n.created_at
+    if (new Date(createdAt) <= new Date(starredAt)) return false
+    if (sinceIso && new Date(createdAt) <= new Date(sinceIso)) return false
     return eventIsStillAhead(n.calendar_events, todayIso)
   })
 }
@@ -283,6 +285,7 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl =
 
   const lookbackStart = new Date(now - LOOKBACK_DAYS * DAY_MS).toISOString()
   let notifs = []
+  const entered = new Set() // `${profile id}|${calendar event id}` of races the person is entered in
   if (eventIds.length) {
     notifs = await fetchAllIn(eventIds, IN_CHUNK, (ids) => admin
       .from('event_notifications')
@@ -296,12 +299,33 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl =
     // who starred the race after it was written would never be warned (deadlineSoon.js).
     const events = await fetchAllIn(eventIds, IN_CHUNK, (ids) => admin
       .from('calendar_events')
-      .select('id, name, date, status, registration_deadline')
+      .select('id, name, date, status, registration_deadline, source, source_id')
       .in('id', ids)
       .order('id'))
     for (const ev of events) {
+      // "Registration closes soon" means nothing for a race that was called off.
+      if (ev.status === 'cancelled') continue
       const hit = deadlineSoonFor(ev, todayIso)
       if (hit) notifs.push({ ...hit, calendar_events: ev })
+    }
+
+    // Nor for someone already on its start list: a LESZY.RUN entry stars the race by itself
+    // (registration_auto_follow), so without this every runner would be told to hurry up and enter
+    // the race they entered.
+    const leszyrunIds = new Map(events.filter((ev) => ev.source === 'leszyrun' && ev.source_id).map((ev) => [ev.source_id, ev.id]))
+    if (leszyrunIds.size) {
+      const regs = await fetchAllIn([...leszyrunIds.keys()], IN_CHUNK, (ids) => admin
+        .from('registrations')
+        .select('id, event_id, profile_id, registered_by_profile_id, guardian_profile_id')
+        .in('event_id', ids)
+        .in('status', ['confirmed', 'pending_payment'])
+        .order('id'))
+      for (const r of regs) {
+        const calendarId = leszyrunIds.get(r.event_id)
+        for (const p of [r.profile_id, r.registered_by_profile_id, r.guardian_profile_id]) {
+          if (p) entered.add(`${p}|${calendarId}`)
+        }
+      }
     }
   }
 
@@ -316,6 +340,7 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl =
     if (!mine) continue
     if (digestTooSoon(user.digest_sent_at, now)) { out.skipped++; continue }
     const items = pickDigestNotifications(notifs, mine, digestSince(user.digest_sent_at, now), todayIso)
+      .filter((n) => !(n.type === 'deadline_soon' && entered.has(`${user.id}|${n.event_id}`)))
     if (!items.length) continue
 
     if (clock() - startedAt > budgetMs) { out.deferred++; continue }

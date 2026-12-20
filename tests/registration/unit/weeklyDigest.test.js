@@ -50,8 +50,16 @@ describe('pickDigestNotifications', () => {
   })
 
   it('drops one raised before the user starred it — they were told nothing new', () => {
-    const out = pickDigestNotifications([notif()], new Map([['e1', '2026-09-29T00:00:00Z']]), '2026-09-22T00:00:00Z', TODAY)
+    const out = pickDigestNotifications([notif({ type: 'registration_opened' })], new Map([['e1', '2026-09-29T00:00:00Z']]), '2026-09-22T00:00:00Z', TODAY)
     assert.deepEqual(out, [])
+  })
+
+  it('keeps a deadline_soon for someone who starred the race inside its window, once', () => {
+    // window opened 2026-09-28 08:00, starred 2026-09-29: the warning matters most now
+    const fav = new Map([['e1', '2026-09-29T00:00:00Z']])
+    assert.equal(pickDigestNotifications([notif()], fav, '2026-09-22T00:00:00Z', TODAY).length, 1)
+    // mailed after the star: not again
+    assert.deepEqual(pickDigestNotifications([notif()], fav, '2026-09-29T06:00:00Z', TODAY), [])
   })
 
   it('drops a race that has already been run', () => {
@@ -297,5 +305,44 @@ describe('one-click unsubscribe', () => {
     const base = { to: 'a@example.pl', subject: 's', text: 't' }
     assert.equal(buildSendGridBody(base, 'from@example.pl').headers, undefined)
     assert.deepEqual(buildSendGridBody({ ...base, headers: { 'List-Unsubscribe': '<https://x>' } }, 'from@example.pl').headers, { 'List-Unsubscribe': '<https://x>' })
+  })
+})
+
+describe('deadline_soon in the digest', () => {
+  const now = Date.parse('2027-04-12T08:00:00Z')
+  const ev = (over = {}) => ({ id: 'c1', name: 'NieboCross', date: '2027-04-18', status: 'active', registration_deadline: '2027-04-17', source: 'leszyrun', source_id: 'ev-1', ...over })
+  const world = (event, registrations = []) => ({
+    profiles: [
+      { id: 'runner', email: 'r@example.pl', digest_sent_at: null, weekly_digest: true, deleted_at: null },
+      { id: 'fan', email: 'f@example.pl', digest_sent_at: null, weekly_digest: true, deleted_at: null },
+    ],
+    event_favorites: ['runner', 'fan'].map((u) => ({ user_id: u, event_id: 'c1', created_at: '2027-01-01T10:00:00Z' })),
+    event_notifications: [],
+    calendar_events: [event],
+    registrations,
+  })
+  const run = async (t) => {
+    const sent = []
+    await runWeeklyDigest(fakeAdmin(t), { signingKey: KEY, send: async (m) => { sent.push(m.to); return { ok: true } }, now })
+    return sent
+  }
+
+  it('is not mailed to someone already entered in the race, only to who still can enter', async () => {
+    const t = world(ev(), [{ id: 'r1', event_id: 'ev-1', status: 'confirmed', profile_id: 'runner', registered_by_profile_id: null, guardian_profile_id: null }])
+    assert.deepEqual(await run(t), ['f@example.pl'])
+  })
+
+  it('counts an entry awaiting payment, and the person who registered or is the guardian', async () => {
+    const t = world(ev(), [{ id: 'r1', event_id: 'ev-1', status: 'pending_payment', profile_id: null, registered_by_profile_id: 'fan', guardian_profile_id: 'runner' }])
+    assert.deepEqual(await run(t), [])
+  })
+
+  it('a cancelled entry does not count', async () => {
+    const t = world(ev(), [{ id: 'r1', event_id: 'ev-1', status: 'cancelled', profile_id: 'runner', registered_by_profile_id: null, guardian_profile_id: null }])
+    assert.deepEqual(await run(t), ['r@example.pl', 'f@example.pl'])
+  })
+
+  it('is never mailed for a cancelled race', async () => {
+    assert.deepEqual(await run(world(ev({ status: 'cancelled' }))), [])
   })
 })
