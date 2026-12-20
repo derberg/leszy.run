@@ -28,10 +28,10 @@ function FirstStarModal({ onClose }) {
         </p>
         <ul className="font-sans text-sm text-apex-text list-disc pl-5 space-y-1 mb-4">
           <li>pojawi się link do zapisów,</li>
-          <li>zostanie mniej niż 7 dni do końca zapisów.</li>
+          <li>do końca zapisów zostanie 7 dni lub mniej.</li>
         </ul>
         <p className="font-sans text-xs text-apex-muted mb-4">
-          Podsumowanie wyłączysz jednym kliknięciem w każdej wiadomości albo w{' '}
+          Podsumowanie wyłączysz linkiem „Wypisz się” w każdej wiadomości albo w{' '}
           <a href="/profil/ustawienia" className="text-apex-yellow underline">ustawieniach profilu</a>.
           Członkowie Twojego klubu widzą, które biegi obserwujesz — możesz to wyłączyć
           w ustawieniach prywatności w profilu.

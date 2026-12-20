@@ -132,7 +132,7 @@ export default function Ustawienia() {
           />
           <span className="font-sans text-xs text-apex-text">
             Cotygodniowe podsumowanie e-mailem
-            <span className="block text-[10px] text-apex-muted">Zmiany w obserwowanych biegach, raz w tygodniu.</span>
+            <span className="block text-[10px] text-apex-muted">W poniedziałek, gdy w obserwowanych biegach ruszą zapisy albo zbliża się ich koniec.</span>
           </span>
         </label>
         <label className="flex items-start gap-2 cursor-pointer">

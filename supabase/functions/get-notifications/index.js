@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { getSession } from '../_shared/session.js'
 import { deadlineSoonFor, deadlineSoonSeenFrom } from '../_shared/deadlineSoon.js'
+import { enteredRaceKeys } from '../_shared/enteredRaces.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -70,11 +71,14 @@ Deno.serve(async (req) => {
 
     const { data: eventRows, error: evErr } = await supabaseAdmin
       .from('calendar_events')
-      .select('id, name, date, status, registration_deadline')
+      .select('id, name, date, status, registration_deadline, source, source_id')
       .in('id', eventIds)
     if (evErr) throw evErr
 
+    // Not "closes soon" for a race this person already holds a place in (the digest agrees).
+    const entered = await enteredRaceKeys(supabaseAdmin, eventRows, [session.userId])
     const derived = (eventRows ?? [])
+      .filter((ev) => !entered.has(`${session.userId}|${ev.id}`))
       .map((ev) => {
         const hit = deadlineSoonFor(ev, todayIso)
         // Dated no earlier than this person's star, or whoever starred inside the window never sees it.

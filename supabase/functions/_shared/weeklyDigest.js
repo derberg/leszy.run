@@ -14,6 +14,7 @@
 //
 // Plain JS, no Deno globals: the node:test suite imports it as is.
 import { deadlineSoonFor, deadlineSoonSeenFrom } from './deadlineSoon.js'
+import { enteredRaceKeys } from './enteredRaces.js'
 import { digestUnsubscribeToken, digestUnsubscribeUrls, listUnsubscribeHeaders } from './digestUnsubscribe.js'
 
 // Not just the last week: a run that failed or never happened must not lose that week's news.
@@ -26,7 +27,7 @@ export const DIGEST_JOB = 'weekly-digest'
 // Stop claiming new users after this long, well inside the edge function's wall-clock limit. The
 // users left are not claimed, and pg_cron calls again every hour of Monday morning (migration
 // 20261220120000), so the next call mails them; MIN_GAP_DAYS keeps those already mailed out.
-export const BUDGET_MS = 100_000
+export const BUDGET_MS = 45_000 // under the 60 s pg_net timeout of the cron call
 // A UUID costs 39 characters of URL once encoded: 100 of them keep a request under 4 KB.
 const IN_CHUNK = 100
 
@@ -89,7 +90,7 @@ export function calendarSlug(name, date) {
 
 const TYPE_LABELS = {
   registration_opened: 'Zapisy ruszyły',
-  deadline_soon: 'Zostało mniej niż 7 dni do końca zapisów',
+  deadline_soon: 'Do końca zapisów zostało 7 dni lub mniej',
 }
 // A left stripe on each row: acid yellow for good news, amber for deadlines.
 const TYPE_ACCENT = { registration_opened: '#BBDD00', deadline_soon: '#F59E0B' }
@@ -128,7 +129,7 @@ export function digestEmail({ username, items, siteUrl = 'https://www.leszy.run'
     `Zarządzaj obserwowanymi: ${profileUrl}`,
     '',
     'Dostajesz tę wiadomość, bo obserwujesz te biegi na LESZY.RUN.',
-    `Wypisz się jednym kliknięciem: ${unsubscribeUrl}`,
+    `Wypisz się: ${unsubscribeUrl}`,
   ].join('\n')
 
   const itemsHtml = rows.map((r) => `
@@ -199,7 +200,7 @@ export function digestEmail({ username, items, siteUrl = 'https://www.leszy.run'
             <td style="padding:16px 32px 32px 32px;">
               <p style="margin:0;font-size:12px;line-height:1.5;color:#8886a0;border-top:1px solid #e5e5ea;padding-top:16px;">
                 Dostajesz tę wiadomość, bo obserwujesz te biegi na LESZY.RUN.
-                <a href="${escapeHtml(unsubscribeUrl)}" style="color:#525266;font-weight:700;">Wypisz się jednym kliknięciem</a>.
+                <a href="${escapeHtml(unsubscribeUrl)}" style="color:#525266;font-weight:700;">Wypisz się</a>.
               </p>
             </td>
           </tr>
@@ -303,30 +304,12 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl =
       .in('id', ids)
       .order('id'))
     for (const ev of events) {
-      // "Registration closes soon" means nothing for a race that was called off.
-      if (ev.status === 'cancelled') continue
       const hit = deadlineSoonFor(ev, todayIso)
       if (hit) notifs.push({ ...hit, calendar_events: ev })
     }
 
-    // Nor for someone already on its start list: a LESZY.RUN entry stars the race by itself
-    // (registration_auto_follow), so without this every runner would be told to hurry up and enter
-    // the race they entered.
-    const leszyrunIds = new Map(events.filter((ev) => ev.source === 'leszyrun' && ev.source_id).map((ev) => [ev.source_id, ev.id]))
-    if (leszyrunIds.size) {
-      const regs = await fetchAllIn([...leszyrunIds.keys()], IN_CHUNK, (ids) => admin
-        .from('registrations')
-        .select('id, event_id, profile_id, registered_by_profile_id, guardian_profile_id')
-        .in('event_id', ids)
-        .in('status', ['confirmed', 'pending_payment'])
-        .order('id'))
-      for (const r of regs) {
-        const calendarId = leszyrunIds.get(r.event_id)
-        for (const p of [r.profile_id, r.registered_by_profile_id, r.guardian_profile_id]) {
-          if (p) entered.add(`${p}|${calendarId}`)
-        }
-      }
-    }
+    // Nor for someone who already holds a place in it (enteredRaces.js).
+    for (const k of await enteredRaceKeys(admin, events)) entered.add(k)
   }
 
   const favsByUser = new Map()

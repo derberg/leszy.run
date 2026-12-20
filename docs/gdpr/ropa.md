@@ -262,8 +262,8 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 
 ## 17. Obserwowane biegi i cotygodniowe podsumowanie e-mailem (`event_favorites`, `profiles.weekly_digest`)
 
-- **Cel:** Lista biegów obserwowanych przez użytkownika (gwiazdka; bieg, na który zapisuje przez LESZY.RUN siebie, inną osobę albo dziecko, dodawany automatycznie po potwierdzeniu zgłoszenia) i powiadomienia o nich: w aplikacji oraz w poniedziałkowym podsumowaniu e-mailem, gdy ruszyły zapisy albo do końca zapisów zostało mniej niż 7 dni (to drugie pomijane w e-mailu dla osoby już zapisanej i dla biegu odwołanego).
-- **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy (funkcja obserwowania biegów). Podsumowanie jest włączone dla każdego konta od 2026-12-20 (wcześniej za zgodą, Art. 6(1)(a)); wyłączenie jednym kliknięciem w każdej wiadomości (link i nagłówek `List-Unsubscribe`) albo w ustawieniach profilu.
+- **Cel:** Lista biegów obserwowanych przez użytkownika (gwiazdka; bieg, na który zapisuje przez LESZY.RUN siebie, inną osobę albo dziecko, dodawany automatycznie po potwierdzeniu zgłoszenia) i powiadomienia o nich: w aplikacji oraz w poniedziałkowym podsumowaniu e-mailem, gdy ruszyły zapisy albo do końca zapisów zostało 7 dni lub mniej (to drugie pomijane dla osoby z potwierdzonym zgłoszeniem na ten bieg i dla biegu odwołanego, w aplikacji i w e-mailu).
+- **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy (funkcja obserwowania biegów). Podsumowanie jest włączone dla każdego konta od 2026-12-20 (wcześniej za zgodą, Art. 6(1)(a)); wyłączenie linkiem w każdej wiadomości albo przyciskiem programu pocztowego (nagłówek `List-Unsubscribe`) albo w ustawieniach profilu.
 - **Kategorie danych:** identyfikator konta, e-mail, nazwa użytkownika, obserwowane biegi z datą dodania, data ostatniego podsumowania (`digest_sent_at`), ustawienie `weekly_digest`.
 - **Kategorie osób:** zarejestrowani użytkownicy serwisu.
 - **Odbiorcy:** Supabase (baza, funkcje `weekly-digest` i `digest-unsubscribe`), Twilio / SendGrid (wysyłka, bez śledzenia kliknięć).
@@ -275,7 +275,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 
 | Wersja | Data | Opis |
 |---|---|---|
-| 1.15 | 2026-12-20 | Dodano sekcję 17 (obserwowane biegi i cotygodniowe podsumowanie e-mailem: podstawa Art. 6(1)(b) zamiast zgody, włączone dla każdego konta, wypisanie jednym kliknięciem). |
+| 1.15 | 2026-12-20 | Dodano sekcję 17 (obserwowane biegi i cotygodniowe podsumowanie e-mailem: podstawa Art. 6(1)(b) zamiast zgody, włączone dla każdego konta, wypisanie linkiem w każdej wiadomości). |
 | 1.14 | 2026-12-20 | Korekty zgodne z kodem: pkt 2 (kopia `gate_crossings` w Supabase nie jest usuwana po 90 dniach), pkt 3 (treść SMS), pkt 9 (zadanie scheduler bez dostępu do zdjęć), pkt 10 (usuwane także `buyer_name` i `offline_note`), pkt 11 (klucze limitów, limit 200 zapisów na IP), pkt 12 (nazwa drużyny odczytywana przez host bez zapisu), pkt 13 (kolumny i filtry eksportu CSV), pkt 14 (limit 300 na IP). |
 | 1.13 | 2026-11-30 | Dodano sekcję 16 (wynik doręczenia e-maili zapisów zgłaszany przez SendGrid: bez adresu, tylko skrót SHA-256, usuwany 30 dni po zawodach; ponowne wysłanie i poprawienie adresu przez Organizatora; eksport i usuwanie konta). |
 | 1.12 | 2026-11-25 | Dodano sekcję 15 (zmiana konkurencji przez Organizatora lub zawodnika, poprawianie danych przez zawodnika, dziennik `registration_changes` z nazwami pól bez wartości, zamówienia dopłat, `refunds.requested_by` z kontem zawodnika); retencja zamówień dopłat jak dowodów płatności. |

@@ -4,7 +4,7 @@ import Navbar from '../components/Navbar.jsx'
 import useSeo from '../hooks/useSeo.js'
 import { callFunction } from '../lib/auth.js'
 
-// The page the weekly digest's „Wypisz się jednym kliknięciem” opens: one button switches the
+// The page the weekly digest's „Wypisz się” opens: one button switches the
 // digest off, no login (supabase/functions/digest-unsubscribe, token in _shared/digestUnsubscribe.js).
 export default function WypiszPodsumowanie() {
   useSeo({ title: 'Wypisanie z podsumowania — LESZY.RUN', noindex: true })

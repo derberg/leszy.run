@@ -15,9 +15,6 @@
 
 export const DEADLINE_WINDOW_DAYS = 7
 
-// Only these have a public page to link to; `cancelled` stays because someone
-// following a race wants to hear it was called off.
-const NOTIFIABLE_STATUSES = new Set(['active', 'cancelled'])
 
 function shiftDays(isoDate, days) {
   const d = new Date(`${isoDate}T00:00:00Z`)
@@ -32,7 +29,7 @@ function shiftDays(isoDate, days) {
  */
 export function deadlineSoonFor(event, todayIso) {
   if (!event) return null
-  if (!NOTIFIABLE_STATUSES.has(event.status)) return null
+  if (event.status !== 'active') return null // a cancelled race has no entries to close
   if (!event.registration_deadline) return null
   if (!event.date || event.date < todayIso) return null // already run
   if (event.registration_deadline < todayIso) return null // already closed

@@ -111,8 +111,8 @@ describe('digestEmail', () => {
       siteUrl: 'https://www.leszy.run',
       unsubscribeUrl: 'https://www.leszy.run/wypisz-podsumowanie?u=x&t=y',
     })
-    assert.match(m.html, /Wypisz się jednym kliknięciem/)
-    assert.match(m.text, /Wypisz się jednym kliknięciem: https:\/\/www\.leszy\.run\/wypisz-podsumowanie\?u=x&t=y/)
+    assert.match(m.html, />Wypisz się</)
+    assert.match(m.text, /Wypisz się: https:\/\/www\.leszy\.run\/wypisz-podsumowanie\?u=x&t=y/)
     assert.doesNotMatch(m.html, /<b>ola<\/b>/)
     assert.match(m.html, /&lt;b&gt;ola&lt;\/b&gt;/)
     assert.match(m.html, /Bieg &lt;Łosia&gt;/)
@@ -332,9 +332,14 @@ describe('deadline_soon in the digest', () => {
     assert.deepEqual(await run(t), ['f@example.pl'])
   })
 
-  it('counts an entry awaiting payment, and the person who registered or is the guardian', async () => {
-    const t = world(ev(), [{ id: 'r1', event_id: 'ev-1', status: 'pending_payment', profile_id: null, registered_by_profile_id: 'fan', guardian_profile_id: 'runner' }])
+  it('counts the person who registered the entry and the guardian', async () => {
+    const t = world(ev(), [{ id: 'r1', event_id: 'ev-1', status: 'confirmed', profile_id: null, registered_by_profile_id: 'fan', guardian_profile_id: 'runner' }])
     assert.deepEqual(await run(t), [])
+  })
+
+  it('an unpaid entry holds no place: its holder still gets the nudge', async () => {
+    const t = world(ev(), [{ id: 'r1', event_id: 'ev-1', status: 'pending_payment', profile_id: 'runner', registered_by_profile_id: null, guardian_profile_id: null }])
+    assert.deepEqual(await run(t), ['r@example.pl', 'f@example.pl'])
   })
 
   it('a cancelled entry does not count', async () => {
