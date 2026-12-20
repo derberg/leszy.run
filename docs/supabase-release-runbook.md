@@ -287,7 +287,7 @@ SELECT vault.update_secret((SELECT id FROM vault.secrets WHERE name = 'registrat
 
 ## Weekly digest of watched races
 
-The `weekly-digest` pg_cron job (`20261220120000_weekly_digest_cron.sql`) POSTs to the
+The `weekly-digest` pg_cron job (`20261221090000_weekly_digest_cron.sql`) POSTs to the
 `weekly-digest` edge function every Monday at 08:00, 09:00, 10:00 and 11:00 UTC through pg_net (a later call finishes a run that ran out of time or failed; nobody is mailed twice within six days). The function mails every
 profile with `weekly_digest = true` what happened on the races they star (registration opened,
 registration closing within 7 days) since their last digest, at most 30 days back
