@@ -2,7 +2,7 @@
 
 **Administrator:** Wookiee Łukasz Górnicki, ul. Wierzbowa 2, 44-144 Nieborowice, NIP 6292248418, REGON 385416140, prowadzący serwis Leszy.run
 **Kontakt:** lukasz@leszy.run
-**Data ostatniej aktualizacji:** 2026-12-20
+**Data ostatniej aktualizacji:** 2026-12-21
 **Wersja:** 1.16
 
 ## Rola Leszy.run
