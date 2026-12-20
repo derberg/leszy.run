@@ -11,7 +11,7 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { CALENDAR_FIELDS } from '../src/lib/calendarData.js'
 import { buildRedirectHtml } from './lib/formerSlugs.js'
-import { seriesPages, seriesRedirects } from './lib/eventSeries.js'
+import { seriesPages, seriesRedirects, resultsPathOf } from './lib/eventSeries.js'
 import { buildJsonLd, formatPolishDate, editionLabel, pageIndexable } from '../src/lib/racePageSeo.js'
 import { raceTabLabels, raceTabId, racesCount } from '../src/lib/raceTabs.js'
 import { TYPE_LABELS, typeTagClass, distTagClass, atestDistTagClass, atestDistances, eventTypes, formatDateWithWeekday, infoCells } from '../src/lib/eventFacts.js'
@@ -187,6 +187,7 @@ function buildRaceBlock(event, primary, { inTabs = false, index = 0, hidden = fa
     event.status !== 'cancelled' && event.registration_url ? button(event.registration_url, 'Zapisy', true) : '',
     event.website ? button(event.website, 'Strona wydarzenia', false) : '',
     event.regulamin_url ? button(event.regulamin_url, 'Regulamin', false) : '',
+    event.results_path ? `<a href="${escapeHtml(event.results_path)}" class="font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-yellow text-apex-yellow hover:bg-apex-yellow hover:text-apex-ink transition-all no-underline whitespace-nowrap">Wyniki</a>` : '',
   ].join('')
 
   const grid = cells.length
@@ -274,10 +275,9 @@ function buildEventBody(page, races) {
 
 /** What a page embeds for EventPage (#event-data): the edition, its races and the series' editions. */
 export function pageData(page, races) {
-  return { path: page.path, series: page.series, edition: page.edition, lastDate: page.lastDate, isMain: page.isMain, races, editions: page.editions }
+  return { path: page.path, series: page.series, edition: page.edition, lastDate: page.lastDate, isMain: page.isMain, hasResults: !!page.hasResults, races, editions: page.editions }
 }
 
-// Index a series page always (its address is the series'), an edition page until its race is over.
 // Read by Vercel at deploy time (vercel.json `bulkRedirectsPath`), relative to the project root (public/).
 export const BULK_REDIRECTS_FILE = resolve(__dirname, '..', 'generated', 'kalendarz-redirects.json')
 
@@ -512,6 +512,15 @@ function main() {
   const unassigned = slugs.filter(s => !manifest[s].series).length
   if (unassigned) console.warn(`Warning: ${unassigned} race(s) have no series slug in the manifest; run publish-event-pages.js --apply. Their addresses are provisional.`)
   const { pages, pathBySlug } = seriesPages(manifest, TODAY)
+  // Races LESZY.RUN timed get a „Wyniki” link, and their past edition stays indexed.
+  const eventsPath = resolve(__dirname, '..', 'public', 'events', '.manifest.json')
+  const leszyEvents = existsSync(eventsPath) ? Object.values(JSON.parse(readFileSync(eventsPath, 'utf-8'))) : []
+  for (const race of Object.values(manifest)) {
+    const path = resultsPathOf(race, leszyEvents.filter(e => String(e.date) < TODAY))
+    if (path) race.results_path = path
+  }
+  for (const page of pages) page.hasResults = page.slugs.some(s => manifest[s]?.results_path)
+  console.log(`Linked ${Object.values(manifest).filter(r => r.results_path).length} race(s) to their LESZY.RUN results.`)
   const writePage = (path, html) => {
     const dir = resolve(DIST, path.replace(/^\//, ''))
     mkdirSync(dir, { recursive: true })

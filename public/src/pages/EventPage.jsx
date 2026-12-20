@@ -148,6 +148,11 @@ function RaceBlock({ event, primary, onReport, inTabs = false, panelId, tabId, h
             Regulamin
           </a>
         )}
+        {event.results_path && (
+          <Link to={event.results_path} className="font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-yellow text-apex-yellow hover:bg-apex-yellow hover:text-apex-ink transition-all no-underline whitespace-nowrap">
+            Wyniki
+          </Link>
+        )}
         <StarButton eventId={event.id} labeled />
       </div>
 

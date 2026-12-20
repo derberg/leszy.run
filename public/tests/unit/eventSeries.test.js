@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
+import { resultsPathOf,
   seriesName, townKey, isKidsRace, groupSeries, assignSeries, seriesPages, isGenericName, seriesRedirects,
 } from '../../scripts/lib/eventSeries.js'
 
@@ -365,4 +365,11 @@ test('a merge survives the target giving up its slug, and the target leaving and
   assert.equal(q2['a-slug'].series, 'beta-mountain-race')
   const q3 = both(); assignSeries(q2, q3, reg)
   assert.deepEqual([q3['a-slug'].series, q3['b-slug'].series], ['beta-mountain-race', 'beta-mountain-race'])
+})
+
+test('a race LESZY.RUN timed links to its results page: by event id, else by date, name and town', () => {
+  const events = [{ id: 'ev1', slug: 'niebocross-pamieci-marka-nowakowskiego', name: 'NieboCross - Pamięci Marka Nowakowskiego', date: '2026-04-12', location: 'Nieborowice' }]
+  assert.equal(resultsPathOf({ leszyrun_event_id: 'ev1', name: 'x', date: '2026-01-01' }, events), '/events/niebocross-pamieci-marka-nowakowskiego')
+  assert.equal(resultsPathOf({ name: 'NieboCross – Pamięci Marka Nowakowskiego', date: '2026-04-12', location: 'Nieborowice' }, events), '/events/niebocross-pamieci-marka-nowakowskiego')
+  assert.equal(resultsPathOf({ name: 'NieboCross', date: '2026-04-13', location: 'Nieborowice' }, events), null)
 })

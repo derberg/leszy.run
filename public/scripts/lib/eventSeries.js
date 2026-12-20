@@ -452,3 +452,17 @@ export function seriesRedirects(pages, manifest, pathBySlug) {
   }
   return stubs
 }
+
+/**
+ * The results page of a race LESZY.RUN timed: the past public event of
+ * public/events/.manifest.json linked by leszyrun_event_id, else the one with the race's
+ * date, series name and town (a calendar row not linked to its event). Null otherwise.
+ * @param {object} race a kalendarz manifest entry
+ * @param {{ id: string, slug: string, name: string, date: string, location?: string }[]} events
+ */
+export function resultsPathOf(race, events) {
+  const ev = (events || []).find(e => e.id && e.id === race.leszyrun_event_id)
+    || (events || []).find(e => dayOf(e.date) === dayOf(race.date)
+      && seriesName(e.name) === seriesName(race.name) && townKey(e.location) === townKey(race.location))
+  return ev?.slug ? `/events/${ev.slug}` : null
+}

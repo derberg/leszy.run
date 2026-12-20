@@ -30,3 +30,8 @@ test('the structured data has one SportsEvent per race and a breadcrumb to the s
     'https://www.leszy.run', 'https://www.leszy.run/kalendarz', 'https://www.leszy.run/kalendarz/bieg', 'https://www.leszy.run/kalendarz/bieg/2026-05-01',
   ])
 })
+
+test('a past edition is indexed only when it has LESZY.RUN results', () => {
+  assert.equal(pageIndexable({ isMain: false, lastDate: '2026-04-12' }, '2026-12-20'), false)
+  assert.equal(pageIndexable({ isMain: false, lastDate: '2026-04-12', hasResults: true }, '2026-12-20'), true)
+})

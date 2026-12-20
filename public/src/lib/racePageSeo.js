@@ -28,8 +28,13 @@ export function editionLabel(e) {
   return `${from[0]}–${to.join(' ')}`
 }
 
-/** Index a series page always (its address is the series'), an edition page until it is over. */
-export const pageIndexable = (page, today) => !!page && (page.isMain || String(page.lastDate) >= today)
+/**
+ * Index a series page always (its address is the series'), an edition page until it is over,
+ * and a past edition with LESZY.RUN results: that one has content of its own (a search with
+ * the year, „… 2026 wyniki”, lands on it). A past edition without results is a near copy of
+ * the series page, so it stays noindex.
+ */
+export const pageIndexable = (page, today) => !!page && (page.isMain || String(page.lastDate) >= today || !!page.hasResults)
 
 function buildDescription(event) {
   const parts = []
