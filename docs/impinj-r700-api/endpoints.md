@@ -99,8 +99,7 @@ The backend's preset is `backend/src/inventory-preset.json`. It seeds the
 `inventory_preset` setting on the first `GET /api/reader/preset`, and from then
 on the backend uploads the stored setting, which the reader page edits
 (`backend/src/routes/reader.js`). The checkpoint agent uploads its own
-`checkpoint-agent/src/inventory-preset.json`, which is the same except
-`inventorySession: 2`.
+`checkpoint-agent/src/inventory-preset.json`, which has the same values.
 
 ## Antenna hub
 
