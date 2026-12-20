@@ -1,5 +1,6 @@
 {
   "regions": ["dub1"],
+  "bulkRedirectsPath": "generated/kalendarz-redirects.json",
   "routes": [
     {
       "src": "/(.*)",
