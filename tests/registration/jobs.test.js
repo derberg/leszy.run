@@ -807,6 +807,7 @@ const HEARTBEAT_JOBS = {
   'registration-jobs': 900,
   'registration-purge-expired': 86400,
   'registration-watchdog': 3600, // P3-R18, stamped by the watchdog when pg_cron calls it
+  'weekly-digest': 302400, // the weekly digest of watched races, half a week so one missed Monday alerts
 }
 
 async function heartbeat(job) {

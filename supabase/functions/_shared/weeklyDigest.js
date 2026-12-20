@@ -22,6 +22,12 @@ export const LOOKBACK_DAYS = 30
 // Never two digests to one person within this time, whatever calls the function.
 export const MIN_GAP_DAYS = 6
 export const DIGEST_JOB = 'weekly-digest'
+// Stop claiming new users after this long, well inside the edge function's wall-clock limit. The
+// users left are not claimed, and pg_cron calls again every hour of Monday morning (migration
+// 20261220120000), so the next call mails them; MIN_GAP_DAYS keeps those already mailed out.
+export const BUDGET_MS = 100_000
+// A UUID costs 39 characters of URL once encoded: 100 of them keep a request under 4 KB.
+const IN_CHUNK = 100
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -246,12 +252,14 @@ async function fetchAllIn(ids, chunk, buildQuery) {
  * @param opts.now   ms since epoch
  * @param opts.siteUrl
  * @param opts.dryRun  build the digests, send and stamp nothing
- * @returns {{ subscribers, sent, failed, unknown, skipped, wouldSend? }}
+ * @param opts.budgetMs  stop claiming users after this long (clock: opts.clock)
+ * @returns {{ subscribers, sent, failed, unknown, skipped, deferred, wouldSend? }}
  */
-export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl, dryRun = false }) {
+export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl, dryRun = false, budgetMs = BUDGET_MS, clock = Date.now }) {
+  const startedAt = clock()
   const todayIso = new Date(now).toISOString().slice(0, 10)
-  const out = { subscribers: 0, sent: 0, failed: 0, unknown: 0, skipped: 0 }
-  if (dryRun) out.wouldSend = []
+  const out = { subscribers: 0, sent: 0, failed: 0, unknown: 0, skipped: 0, deferred: 0 }
+  if (dryRun) out.wouldSend = 0
 
   const users = await fetchAll(() => admin
     .from('profiles')
@@ -263,7 +271,7 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl, 
   out.subscribers = users.length
   if (!users.length) return out
 
-  const favs = await fetchAllIn(users.map((u) => u.id), 200, (ids) => admin
+  const favs = await fetchAllIn(users.map((u) => u.id), IN_CHUNK, (ids) => admin
     .from('event_favorites')
     .select('user_id, event_id, created_at')
     .in('user_id', ids)
@@ -273,7 +281,7 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl, 
   const lookbackStart = new Date(now - LOOKBACK_DAYS * DAY_MS).toISOString()
   let notifs = []
   if (eventIds.length) {
-    notifs = await fetchAllIn(eventIds, 200, (ids) => admin
+    notifs = await fetchAllIn(eventIds, IN_CHUNK, (ids) => admin
       .from('event_notifications')
       .select('event_id, type, created_at, calendar_events(name, date, status)')
       .eq('type', 'registration_opened')
@@ -283,7 +291,7 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl, 
 
     // deadline_soon is derived, never read: a stored row could exist once per event, and anyone
     // who starred the race after it was written would never be warned (deadlineSoon.js).
-    const events = await fetchAllIn(eventIds, 200, (ids) => admin
+    const events = await fetchAllIn(eventIds, IN_CHUNK, (ids) => admin
       .from('calendar_events')
       .select('id, name, date, status, registration_deadline')
       .in('id', ids)
@@ -307,8 +315,9 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl, 
     const items = pickDigestNotifications(notifs, mine, digestSince(user.digest_sent_at, now), todayIso)
     if (!items.length) continue
 
+    if (clock() - startedAt > budgetMs) { out.deferred++; continue }
     const mail = digestEmail({ username: user.username, items, siteUrl })
-    if (dryRun) { out.wouldSend.push({ userId: user.id, items: items.length }); continue }
+    if (dryRun) { out.wouldSend++; continue }
 
     const prev = user.digest_sent_at ?? null
     const stampedAt = new Date(now).toISOString()

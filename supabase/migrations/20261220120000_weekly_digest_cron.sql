@@ -5,7 +5,9 @@
 -- 2026-07-20 to 2026-12-14 the trigger fired on 9 of 22 Mondays, six of those runs failed, and no
 -- digest was ever sent (profiles.digest_sent_at null on every row on 2026-12-20).
 --
---   pg_cron `weekly-digest` (Monday 08:00 UTC: 09:00 in Warsaw in winter, 10:00 in summer)
+--   pg_cron `weekly-digest` (Monday 08:00 to 11:00 UTC, hourly: from 09:00 in Warsaw in winter,
+--   10:00 in summer). The later calls finish a run that hit its time budget or failed; a person
+--   mailed by an earlier call is skipped (six days between digests)
 --   → pg_net POST to the weekly-digest edge function. It reuses the registration-jobs Vault
 --   secrets: the URL is registration_jobs_url with the function name replaced, the header is
 --   x-jobs-secret = registration_jobs_secret (REGISTRATION_JOBS_SECRET in the function). So the
@@ -20,7 +22,7 @@ ON CONFLICT (job) DO NOTHING;
 
 -- net.http_post only queues the request; the outcome is in net._http_response, and the heartbeat
 -- tells the watchdog whether the function finished.
-SELECT cron.schedule('weekly-digest', '0 8 * * 1', $$SELECT net.http_post(
+SELECT cron.schedule('weekly-digest', '0 8-11 * * 1', $$SELECT net.http_post(
   url := replace(
     (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'registration_jobs_url'),
     '/registration-jobs', '/weekly-digest'),

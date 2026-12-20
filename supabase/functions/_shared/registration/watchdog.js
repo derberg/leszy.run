@@ -27,6 +27,8 @@
 
 export const STALE_FACTOR = 3
 export const WATCHDOG_JOB = 'registration-watchdog'
+// The weekly digest of watched races (_shared/weeklyDigest.js) stamps a heartbeat here too.
+const DIGEST_JOB = 'weekly-digest'
 const TABLE = 'registration_job_heartbeats'
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -41,22 +43,26 @@ export function staleJobs(rows, now = Date.now()) {
 }
 
 const CHECKS = [
-  "SELECT jobname, schedule, active FROM cron.job WHERE jobname LIKE 'registration-%';",
+  "SELECT jobname, schedule, active FROM cron.job WHERE jobname LIKE 'registration-%' OR jobname = 'weekly-digest';",
   'SELECT job, interval_seconds, last_ok_at, alerted_at FROM registration_job_heartbeats ORDER BY job;',
   'SELECT jobid, status, return_message, start_time FROM cron.job_run_details ORDER BY start_time DESC LIMIT 20;',
   'SELECT created, status_code, left(content, 300) FROM net._http_response ORDER BY created DESC LIMIT 10;',
 ]
 
 function jobLine(j) {
-  const every = j.intervalSeconds >= 3600 ? `${Math.round(j.intervalSeconds / 3600)} h` : `${Math.round(j.intervalSeconds / 60)} min`
-  const what = j.job === WATCHDOG_JOB ? ' — pg_cron is not calling the watchdog (pg_cron, pg_net or the Vault secrets)' : ''
-  return `${j.job}: last run ${j.lastOkAt} (${j.ageMinutes} min ago, runs every ${every})${what}`
+  const every = j.job === DIGEST_JOB ? 'Mondays'
+    : j.intervalSeconds >= 3600 ? `every ${Math.round(j.intervalSeconds / 3600)} h` : `every ${Math.round(j.intervalSeconds / 60)} min`
+  const what = j.job === WATCHDOG_JOB ? ' — pg_cron is not calling the watchdog (pg_cron, pg_net or the Vault secrets)'
+    : j.job === DIGEST_JOB ? ' — no weekly digest of watched races goes out' : ''
+  return `${j.job}: last run ${j.lastOkAt} (${j.ageMinutes} min ago, runs ${every})${what}`
 }
 
 /** [ALERT] for jobs that went stale: [{ job, intervalSeconds, lastOkAt, ageMinutes }]. */
 export function watchdogAlertEmail({ jobs, now = Date.now() }) {
   const lines = jobs.map(jobLine)
-  const consequence = 'While they are stopped no reminders, „Zgłoszenie wygasło” notices, refund retries or operator digests go out, and unpaid orders are not expired.'
+  const consequence = jobs.every((j) => j.job === DIGEST_JOB)
+    ? 'While it is stopped nobody gets the weekly digest of the races they watch.'
+    : 'While they are stopped no reminders, „Zgłoszenie wygasło” notices, refund retries or operator digests go out, and unpaid orders are not expired.'
   const text = [
     `Registration jobs are not running (${jobs.length}):`, '',
     ...lines.map((l) => `- ${l}`), '',
@@ -95,7 +101,7 @@ export function watchdogRecoveryEmail({ jobs, now = Date.now() }) {
 
 const ERROR_CHECKS = [
   'SELECT job, interval_seconds, last_ok_at, alerted_at FROM registration_job_heartbeats ORDER BY job;',
-  "SELECT jobname, schedule, active FROM cron.job WHERE jobname LIKE 'registration-%';",
+  "SELECT jobname, schedule, active FROM cron.job WHERE jobname LIKE 'registration-%' OR jobname = 'weekly-digest';",
 ]
 
 /** [ALERT] the watchdog itself failed: kind (heartbeats_unreadable / no_heartbeats / internal_error) and the error text. */

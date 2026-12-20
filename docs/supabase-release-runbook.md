@@ -186,7 +186,8 @@ DELETE FROM cron.job_run_details WHERE end_time < now() - interval '7 days';
 ### 4. Rotation
 
 Set the function secret first, then Vault. Runs between the two steps answer
-404 and do nothing, and the next run after both are set catches up.
+404 and do nothing, and the next run after both are set catches up. The same secret also
+authorizes the `weekly-digest` call (Weekly digest, below).
 
 ```bash
 supabase secrets set REGISTRATION_JOBS_SECRET='<new>' --project-ref kojoxazlnxncrpxmnxiq
@@ -287,7 +288,7 @@ SELECT vault.update_secret((SELECT id FROM vault.secrets WHERE name = 'registrat
 ## Weekly digest of watched races
 
 The `weekly-digest` pg_cron job (`20261220120000_weekly_digest_cron.sql`) POSTs to the
-`weekly-digest` edge function every Monday at 08:00 UTC through pg_net. The function mails every
+`weekly-digest` edge function every Monday at 08:00, 09:00, 10:00 and 11:00 UTC through pg_net (a later call finishes a run that ran out of time or failed; nobody is mailed twice within six days). The function mails every
 profile with `weekly_digest = true` what happened on the races they star (registration opened,
 registration closing within 7 days) since their last digest, at most 30 days back
 (`supabase/functions/_shared/weeklyDigest.js`). It needs nothing new from the operator: it reuses
@@ -299,7 +300,7 @@ It ran on the operator's Mac in the scheduler container until 2026-12 and never 
 ### Check
 
 ```sql
-SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'weekly-digest';  -- '0 8 * * 1', active = true
+SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'weekly-digest';  -- '0 8-11 * * 1', active = true
 SELECT job, last_ok_at FROM registration_job_heartbeats WHERE job = 'weekly-digest';  -- under 8 days old after a Monday
 ```
 

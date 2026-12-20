@@ -11,7 +11,7 @@ import { DIGEST_JOB, runWeeklyDigest } from '../_shared/weeklyDigest.js'
 // production needs no new secret. Anything else gets 404, as if the function did not exist (also
 // when the secret is not configured). Body { dryRun: true } builds the digests and sends nothing.
 // What a run does: _shared/weeklyDigest.js.
-// → 200 { ok: true, subscribers, sent, failed, unknown, skipped }; 500 when the data could not be read.
+// → 200 { ok: true, subscribers, sent, failed, unknown, skipped, deferred, wouldSend? }; 500 when the data could not be read.
 // A finished run that was not a dry run stamps registration_job_heartbeats ('weekly-digest'), so
 // the registration watchdog e-mails the operator when the Monday run stops.
 
@@ -38,7 +38,7 @@ Deno.serve(async (req) => {
       const { error: beatErr } = await admin.rpc('registration_job_heartbeat', { p_job: DIGEST_JOB })
       if (beatErr) console.error('weekly-digest: heartbeat not stamped:', beatErr.message)
     }
-    console.log('weekly-digest:', JSON.stringify({ ...result, wouldSend: result.wouldSend?.length }))
+    console.log('weekly-digest:', JSON.stringify(result))
     return json({ ok: true, ...result }, 200, req)
   } catch (err) {
     console.error('weekly-digest error:', err?.message)

@@ -217,7 +217,7 @@ describe('runWeeklyDigest', () => {
   it('a dry run sends and stamps nothing', async () => {
     const t = tables()
     const out = await runWeeklyDigest(fakeAdmin(t), { send: async () => { throw new Error('no') }, now, dryRun: true })
-    assert.deepEqual(out.wouldSend, [{ userId: 'u1', items: 1 }])
+    assert.equal(out.wouldSend, 1)
     assert.equal(t.profiles[0].digest_sent_at, null)
   })
 
@@ -227,5 +227,27 @@ describe('runWeeklyDigest', () => {
     const sent = []
     await runWeeklyDigest(fakeAdmin(t), { send: async (m) => { sent.push(m); return { ok: true } }, now })
     assert.equal(sent.length, 1)
+  })
+})
+
+describe('runWeeklyDigest time budget', () => {
+  it('leaves users unclaimed once the budget is spent, for the next hourly call', async () => {
+    const now = Date.parse('2026-12-21T08:00:00Z')
+    const ev = { id: 'e1', name: 'NieboCross', date: '2027-04-18', status: 'active', registration_deadline: null }
+    const t = {
+      profiles: [
+        { id: 'u1', email: 'a@example.pl', digest_sent_at: null, weekly_digest: true, deleted_at: null },
+        { id: 'u2', email: 'b@example.pl', digest_sent_at: null, weekly_digest: true, deleted_at: null },
+      ],
+      event_favorites: ['u1', 'u2'].map((u) => ({ user_id: u, event_id: 'e1', created_at: '2026-11-21T10:00:00Z' })),
+      event_notifications: [{ event_id: 'e1', type: 'registration_opened', created_at: '2026-12-15T10:00:00Z', calendar_events: ev }],
+      calendar_events: [ev],
+    }
+    let tick = 0
+    const clock = () => (tick++ < 2 ? 0 : 200_000) // the first user is inside the budget, the second is not
+    const out = await runWeeklyDigest(fakeAdmin(t), { send: async () => ({ ok: true }), now, budgetMs: 100_000, clock })
+    assert.equal(out.sent, 1)
+    assert.equal(out.deferred, 1)
+    assert.equal(t.profiles[1].digest_sent_at, null, 'not claimed: the next call mails them')
   })
 })
