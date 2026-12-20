@@ -11,7 +11,7 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { CALENDAR_FIELDS } from '../src/lib/calendarData.js'
 import { buildRedirectHtml } from './lib/formerSlugs.js'
-import { seriesPages } from './lib/eventSeries.js'
+import { seriesPages, seriesRedirects } from './lib/eventSeries.js'
 import { buildJsonLd, formatPolishDate, editionLabel, pageIndexable } from '../src/lib/racePageSeo.js'
 import { TYPE_LABELS, typeTagClass, distTagClass, atestDistTagClass, atestDistances, eventTypes, formatDateWithWeekday, infoCells } from '../src/lib/eventFacts.js'
 
@@ -440,9 +440,11 @@ function main() {
 
   console.log(`Extracted ${cssMatches.length} CSS links, ${jsMatches.length} JS scripts from index.html.`)
 
-  // 3. Generate the series and edition pages
+  // 3. Generate the series and edition pages. Series slugs come from publish-event-pages.js;
+  // a race without one gets a slug here that is never stored, so its address can change.
+  const unassigned = slugs.filter(s => !manifest[s].series).length
+  if (unassigned) console.warn(`Warning: ${unassigned} race(s) have no series slug in the manifest; run publish-event-pages.js --apply. Their addresses are provisional.`)
   const { pages, pathBySlug } = seriesPages(manifest, TODAY)
-  const live = new Set()
   const writePage = (path, html) => {
     const dir = resolve(DIST, path.replace(/^\//, ''))
     mkdirSync(dir, { recursive: true })
@@ -452,36 +454,12 @@ function main() {
   for (const page of pages) {
     const races = page.slugs.map(slug => ({ ...manifest[slug], slug }))
     writePage(page.path, buildEventHtml(page, races, cssLinks, jsScripts, manifest, pathBySlug, TODAY))
-    live.add(page.path)
     if (pageRobots(page, TODAY) !== 'index, follow') noindexCount++
   }
   const seriesCount = new Set(pages.map(p => p.series)).size
   console.log(`Generated ${pages.length} race pages for ${seriesCount} series (${noindexCount} past-edition noindex).`)
 
-  // Redirects, never over a live page and never twice (the first claim wins):
-  //  - the current edition's dated address → the series page (it becomes a page when the
-  //    next edition takes over);
-  //  - every race's old address, /kalendarz/<name>-<date> (the manifest key), and every
-  //    address it had before that (former_slugs) → its page;
-  //  - a series address the race left (former_series) → its series page.
-  const stubs = new Map()
-  const addStub = (path, target, event) => {
-    if (!path || path === target || live.has(path) || stubs.has(path)) return
-    stubs.set(path, { target, event })
-  }
-  for (const page of pages) {
-    if (page.isMain) addStub(`/kalendarz/${page.series}/${page.edition}`, page.path, manifest[page.slugs[0]])
-  }
-  for (const [slug, event] of Object.entries(manifest)) {
-    const target = pathBySlug[slug]
-    if (!target) continue
-    addStub(`/kalendarz/${slug}`, target, event)
-    for (const former of event.former_slugs || []) addStub(`/kalendarz/${former}`, target, event)
-  }
-  for (const [slug, event] of Object.entries(manifest)) {
-    if (!pathBySlug[slug]) continue
-    for (const former of event.former_series || []) addStub(`/kalendarz/${former}`, `/kalendarz/${event.series}`, event)
-  }
+  const stubs = seriesRedirects(pages, manifest, pathBySlug)
   for (const [path, { target, event }] of stubs) writePage(path, buildRedirectHtml(event, target, BASE_URL))
   console.log(`Generated ${stubs.size} redirect stub(s) for old and former race addresses.`)
 

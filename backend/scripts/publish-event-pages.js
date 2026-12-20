@@ -17,6 +17,7 @@ import { carryFormerSlugs } from '../../public/scripts/lib/formerSlugs.js'
 import { assignSeries } from '../../public/scripts/lib/eventSeries.js'
 import {
   storageConfig, readManifest, writeManifest, listOgSlugs, uploadOg, removeOgs, mapLimit,
+  readSeriesRegistry, writeSeriesRegistry, SERIES_REGISTRY_OBJECT,
   MANIFEST_BUCKET, OG_BUCKET,
 } from '../../public/scripts/lib/publicData.js'
 
@@ -158,7 +159,8 @@ async function main() {
   const readdressed = carryFormerSlugs(oldManifest, newManifest)
   // Every race's series (public/scripts/lib/eventSeries.js): the permanent address
   // /kalendarz/<series> its page lives under. Kept by event id from the published manifest.
-  const reseries = assignSeries(oldManifest, newManifest)
+  const registry = await readSeriesRegistry(cfg)
+  const reseries = assignSeries(oldManifest, newManifest, registry)
   const seriesCount = new Set(Object.values(newManifest).map(e => e.series)).size
 
   // 7. Diff
@@ -261,6 +263,9 @@ async function main() {
 
   // Write the manifest last: a run that died above leaves the previous one in
   // place, and the next run redraws what it did not finish.
+  // The registry first: a manifest whose series the registry does not know could hand a
+  // returning series' address to another one on the next run.
+  await writeSeriesRegistry(cfg, registry)
   await writeManifest(cfg, 'kalendarz', newManifest)
   const versionFile = stampPublish(PROJECT_ROOT, 'kalendarz', newSlugs.size)
 
@@ -269,6 +274,7 @@ async function main() {
   console.log(`  OG image errors:     ${genErrors}`)
   console.log(`  OG images removed:   ${removedImages.length}`)
   console.log(`  Manifest uploaded:   ${MANIFEST_BUCKET}/kalendarz.json`)
+  console.log(`  Series registry:     ${MANIFEST_BUCKET}/${SERIES_REGISTRY_OBJECT} (${Object.keys(registry).length} series)`)
   if (versionFile) console.log(`  Commit to deploy:    ${versionFile}`)
 
   const logFile = await writeRunLog('publish-event-pages', {

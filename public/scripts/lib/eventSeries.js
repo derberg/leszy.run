@@ -24,7 +24,10 @@
 // entry (`series`). Later runs keep it by event id, so a new race with the same name in
 // another town never renames an existing page: it gets the town in its own slug instead.
 // When a race's series does change, its old series address is kept in `former_series` and
-// becomes a redirect.
+// becomes a redirect. A series whose races all leave the calendar for a while (sent back to
+// pending, rejected and restored) is remembered in the series registry (name|town → slug,
+// kalendarz-series.json in Storage, never pruned), so it returns at its old address, and no
+// other series takes that address meanwhile.
 
 export const EDITION_WINDOW_DAYS = 3
 export const FORMER_SERIES_MAX = 10
@@ -160,25 +163,35 @@ const mostCommon = values => {
 
 /**
  * Give every entry of `next` its series slug (`entry.series`), keeping the slug each event
- * had in `prev` (matched by event id). Mutates `next`. Pass the same manifest twice to fill
- * in only what is missing.
+ * had in `prev` (matched by event id), else the one the registry remembers for its series.
+ * Mutates `next`, and `registry` (name|town → slug), which gains every series of `next`.
+ * Pass the same manifest twice to fill in only what is missing.
+ * @param {Record<string, object>} prev the published manifest
+ * @param {Record<string, object>} next the manifest being built
+ * @param {Record<string, string>} [registry] every series slug ever published, by series key
  * @returns {{ id: string, from: string, to: string }[]} events whose series slug changed
  */
-export function assignSeries(prev, next) {
+export function assignSeries(prev, next, registry = {}) {
   const prevById = new Map()
   for (const entry of Object.values(prev || {})) {
     if (entry?.id && entry.series) prevById.set(entry.id, entry)
   }
   const groups = groupSeries(next)
-  // A series address may never be an edition's own (old-style) address.
+  // A series address may never be an edition's own (old-style) address, nor one the
+  // registry keeps for another series.
+  const reserved = new Map()
+  for (const [key, slug] of Object.entries(registry)) if (!reserved.has(slug)) reserved.set(slug, key)
   const taken = new Set([...RESERVED_SERIES, ...Object.keys(next)])
+  const free = (slug, g) => !taken.has(slug) && (!reserved.has(slug) || reserved.get(slug) === g.key)
   const slugFor = new Map()
 
-  // 1. Groups that had a slug keep it; the most common one among their races wins.
+  // 1. Groups that had a slug keep it: the most common one among their races, else the
+  // one the registry remembers for the series.
   const fresh = []
   for (const g of groups) {
     const had = mostCommon(g.slugs.map(s => prevById.get(next[s].id)?.series).filter(Boolean))
-    const keep = had.find(s => !taken.has(s))
+    if (registry[g.key]) had.push(registry[g.key])
+    const keep = had.find(s => free(s, g))
     if (keep) {
       taken.add(keep)
       slugFor.set(g, keep)
@@ -199,10 +212,10 @@ export function assignSeries(prev, next) {
     const candidates = []
     if (baseCount.get(base) === 1 && !isGenericName(g.name) && !/\d{4}-\d{2}-\d{2}$/.test(base)) candidates.push(base)
     if (town) candidates.push(`${base}-${town}`)
-    let slug = candidates.find(c => !taken.has(c))
+    let slug = candidates.find(c => free(c, g))
     for (let n = 2; !slug; n++) {
       const c = `${town ? `${base}-${town}` : base}-${n}`
-      if (!taken.has(c)) slug = c
+      if (free(c, g)) slug = c
     }
     taken.add(slug)
     slugFor.set(g, slug)
@@ -212,6 +225,7 @@ export function assignSeries(prev, next) {
   const changed = []
   for (const g of groups) {
     const slug = slugFor.get(g)
+    registry[g.key] = slug
     for (const s of g.slugs) {
       const entry = next[s]
       const before = entry.id ? prevById.get(entry.id) : null
@@ -294,4 +308,52 @@ export function seriesPages(manifest, today) {
     }
   }
   return { pages, pathBySlug, mainBySeries }
+}
+
+const DATE_AT_END = /(\d{4}-\d{2}-\d{2})(-[0-9a-f]{4})?$/
+
+/**
+ * The redirect stubs the build writes, path → { target, event }: never over a live page and
+ * never twice (the first claim wins).
+ *  - /kalendarz/<series>/<date> for every date a race of a page has or had (its own, and
+ *    the one in each former address), under its series and every former one → the page:
+ *    the current edition's dated address (a page of its own once the next edition takes
+ *    over), and an edition's old address after its date moved or a race the day before
+ *    joined it;
+ *  - every race's old address /kalendarz/<name>-<date> (the manifest key), and every one it
+ *    had before (former_slugs) → its page;
+ *  - a series address the race left (former_series) → its series page.
+ * @returns {Map<string, { target: string, event: object }>}
+ */
+export function seriesRedirects(pages, manifest, pathBySlug) {
+  const live = new Set(pages.map(p => p.path))
+  const stubs = new Map()
+  const add = (path, target, event) => {
+    if (!path || path === target || live.has(path) || stubs.has(path)) return
+    stubs.set(path, { target, event })
+  }
+  for (const page of pages) {
+    for (const slug of page.slugs) {
+      const event = manifest[slug]
+      const dates = new Set([dayOf(event.date)])
+      for (const former of [slug, ...(event.former_slugs || [])]) {
+        const m = DATE_AT_END.exec(former)
+        if (m) dates.add(m[1])
+      }
+      for (const series of [page.series, ...(event.former_series || [])]) {
+        for (const d of dates) add(`/kalendarz/${series}/${d}`, page.path, event)
+      }
+    }
+  }
+  for (const [slug, event] of Object.entries(manifest)) {
+    const target = pathBySlug[slug]
+    if (!target) continue
+    add(`/kalendarz/${slug}`, target, event)
+    for (const former of event.former_slugs || []) add(`/kalendarz/${former}`, target, event)
+  }
+  for (const [slug, event] of Object.entries(manifest)) {
+    if (!pathBySlug[slug]) continue
+    for (const former of event.former_series || []) add(`/kalendarz/${former}`, `/kalendarz/${event.series}`, event)
+  }
+  return stubs
 }

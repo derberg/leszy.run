@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  seriesName, townKey, isKidsRace, groupSeries, assignSeries, seriesPages, isGenericName,
+  seriesName, townKey, isKidsRace, groupSeries, assignSeries, seriesPages, isGenericName, seriesRedirects,
 } from '../../scripts/lib/eventSeries.js'
 
 const e = (id, name, date, location, extra = {}) => ({ id, name, date, location, ...extra })
@@ -189,4 +189,58 @@ test('a monthly series gets one page per date', () => {
   assert.equal(pathBySlug['b-slug'], '/kalendarz/gliwicka-prowokacja-biegowa')
   assert.equal(pathBySlug['a-slug'], '/kalendarz/gliwicka-prowokacja-biegowa/2026-03-28')
   assert.equal(pathBySlug['c-slug'], '/kalendarz/gliwicka-prowokacja-biegowa/2026-05-30')
+})
+
+test('a series that leaves the calendar for a while returns at its old address', () => {
+  const registry = {}
+  const first = manifestOf(
+    e('a', 'Bieg Papieski', '2027-04-02', 'Warszawa'),
+    e('b', 'Bieg Papieski', '2027-04-02', 'Kraków'),
+  )
+  assignSeries({}, first, registry)
+  assert.equal(first['a-slug'].series, 'bieg-papieski-warszawa')
+  // Kraków's race goes back to pending: Warszawa keeps its slug, and the bare name stays free.
+  const second = manifestOf(e('a', 'Bieg Papieski', '2027-04-02', 'Warszawa'))
+  assignSeries(first, second, registry)
+  assert.equal(second['a-slug'].series, 'bieg-papieski-warszawa')
+  // Warszawa's race leaves too, then both come back.
+  const third = manifestOf(e('c', 'Inny Bieg', '2027-04-02', 'Gdańsk'))
+  assignSeries(second, third, registry)
+  const back = manifestOf(
+    e('a', 'Bieg Papieski', '2027-04-02', 'Warszawa'),
+    e('b', 'Bieg Papieski', '2027-04-02', 'Kraków'),
+  )
+  assignSeries(third, back, registry)
+  assert.equal(back['a-slug'].series, 'bieg-papieski-warszawa')
+  assert.equal(back['b-slug'].series, 'bieg-papieski-krakow')
+})
+
+test('a new series never takes the address the registry keeps for one that is away', () => {
+  const registry = { 'bieg leszego|szubin': 'bieg-leszego' }
+  const next = manifestOf(e('n', 'Bieg Leszego', '2027-05-01', 'Nakło'))
+  assignSeries({}, next, registry)
+  assert.equal(next['n-slug'].series, 'bieg-leszego-naklo')
+  assert.equal(registry['bieg leszego|naklo'], 'bieg-leszego-naklo')
+})
+
+test('an edition keeps its old dated address when its date moves or a race joins the day before', () => {
+  const m = {
+    'cartusia-2026-03-29': e('a', 'IX Cartusia Półmaraton', '2026-03-29', 'Kartuzy'),
+    // moved from 2027-04-11 to 2027-04-04: former_slugs keep the old date
+    'x-cartusia-2027-04-04': e('b', 'X Cartusia Półmaraton', '2027-04-04', 'Kartuzy', { former_slugs: ['x-cartusia-2027-04-11'] }),
+    'xi-cartusia-2028-04-02': e('c', 'XI Cartusia Półmaraton', '2028-04-02', 'Kartuzy'),
+    'xi-cartusia-dzieci-2028-04-01': e('d', 'XI Cartusia Półmaraton - dzieci', '2028-04-01', 'Kartuzy'),
+  }
+  const { pages, pathBySlug } = seriesPages(m, '2026-12-20')
+  const stubs = seriesRedirects(pages, m, pathBySlug)
+  const to = p => stubs.get(p)?.target
+  assert.equal(to('/kalendarz/cartusia-polmaraton/2027-04-04'), '/kalendarz/cartusia-polmaraton')
+  assert.equal(to('/kalendarz/cartusia-polmaraton/2027-04-11'), '/kalendarz/cartusia-polmaraton')
+  // the kids race the day before made 2028-04-01 the edition's key; 2028-04-02 still resolves
+  assert.equal(to('/kalendarz/cartusia-polmaraton/2028-04-02'), '/kalendarz/cartusia-polmaraton/2028-04-01')
+  assert.equal(to('/kalendarz/x-cartusia-2027-04-11'), '/kalendarz/cartusia-polmaraton')
+  assert.equal(to('/kalendarz/cartusia-2026-03-29'), '/kalendarz/cartusia-polmaraton/2026-03-29')
+  // never over a live page, never pointing at itself
+  for (const page of pages) assert.equal(stubs.has(page.path), false)
+  for (const [path, { target }] of stubs) assert.notEqual(path, target)
 })
