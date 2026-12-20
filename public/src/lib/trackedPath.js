@@ -2,8 +2,9 @@
 // that names a person or is a credential. `nr` is a searched bib (results
 // page); `p` and `t` are the check-in link's participant id and token; `pin`
 // is the volunteer link's checkpoint PIN; `email` and `code` arrive on a magic
-// login link (/login?email=&code=).
-export const PRIVATE_PARAMS = ['nr', 'p', 't', 'pin', 'email', 'code']
+// login link (/login?email=&code=). `u` and `t` also carry the weekly digest's unsubscribe link
+// (/wypisz-podsumowanie?u=<profile id>&t=<token>).
+export const PRIVATE_PARAMS = ['nr', 'p', 't', 'pin', 'email', 'code', 'u']
 const PRIVATE = PRIVATE_PARAMS
 
 export function trackedPath(pathname, search) {

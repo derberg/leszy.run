@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
     { auth: { autoRefreshToken: false, persistSession: false } })
   try {
     const siteUrl = (Deno.env.get('PUBLIC_SITE_URL') || 'https://www.leszy.run').replace(/\/+$/, '')
-    const result = await runWeeklyDigest(admin, { send: sendEmail, siteUrl, dryRun })
+    const result = await runWeeklyDigest(admin, { send: sendEmail, siteUrl, dryRun, signingKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') })
     if (!dryRun) {
       const { error: beatErr } = await admin.rpc('registration_job_heartbeat', { p_job: DIGEST_JOB })
       if (beatErr) console.error('weekly-digest: heartbeat not stamped:', beatErr.message)

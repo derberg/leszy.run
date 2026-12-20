@@ -5,6 +5,10 @@ import assert from 'node:assert/strict'
 import {
   eventIsStillAhead, pickDigestNotifications, digestSince, digestTooSoon, digestEmail, runWeeklyDigest, LOOKBACK_DAYS,
 } from '../../../supabase/functions/_shared/weeklyDigest.js'
+import { digestUnsubscribeToken, digestUnsubscribeValid, digestUnsubscribeUrls } from '../../../supabase/functions/_shared/digestUnsubscribe.js'
+import { buildSendGridBody } from '../../../supabase/functions/_shared/email.js'
+
+const KEY = 'test-signing-key-not-real'
 
 const TODAY = '2026-09-29'
 
@@ -97,7 +101,10 @@ describe('digestEmail', () => {
       username: '<b>ola</b>',
       items: [{ type: 'registration_opened', calendar_events: { name: 'Bieg <Łosia>', date: '2027-01-16' } }],
       siteUrl: 'https://www.leszy.run',
+      unsubscribeUrl: 'https://www.leszy.run/wypisz-podsumowanie?u=x&t=y',
     })
+    assert.match(m.html, /Wypisz się jednym kliknięciem/)
+    assert.match(m.text, /Wypisz się jednym kliknięciem: https:\/\/www\.leszy\.run\/wypisz-podsumowanie\?u=x&t=y/)
     assert.doesNotMatch(m.html, /<b>ola<\/b>/)
     assert.match(m.html, /&lt;b&gt;ola&lt;\/b&gt;/)
     assert.match(m.html, /Bieg &lt;Łosia&gt;/)
@@ -167,27 +174,27 @@ describe('runWeeklyDigest', () => {
     const t = tables()
     const admin = fakeAdmin(t)
     const sent = []
-    const out = await runWeeklyDigest(admin, { send: async (m) => { sent.push(m); return { ok: true, status: 202 } }, now })
+    const out = await runWeeklyDigest(admin, { signingKey: KEY, send: async (m) => { sent.push(m); return { ok: true, status: 202 } }, now })
     assert.deepEqual(sent.map((m) => m.to), ['a@example.pl'], 'not u2 (too soon), not u3 (digest off)')
     assert.equal(out.sent, 1)
     assert.equal(out.skipped, 1)
     assert.equal(t.profiles[0].digest_sent_at, new Date(now).toISOString())
 
-    const again = await runWeeklyDigest(fakeAdmin(t), { send: async (m) => { sent.push(m); return { ok: true } }, now: now + 3_600_000 })
+    const again = await runWeeklyDigest(fakeAdmin(t), { signingKey: KEY, send: async (m) => { sent.push(m); return { ok: true } }, now: now + 3_600_000 })
     assert.equal(again.sent, 0, 'a second run the same day mails nobody')
     assert.equal(sent.length, 1)
   })
 
   it('a refused send puts the old stamp back, so the next run tries again', async () => {
     const t = tables()
-    const out = await runWeeklyDigest(fakeAdmin(t), { send: async () => ({ ok: false, status: 400 }), now })
+    const out = await runWeeklyDigest(fakeAdmin(t), { signingKey: KEY, send: async () => ({ ok: false, status: 400 }), now })
     assert.equal(out.failed, 1)
     assert.equal(t.profiles[0].digest_sent_at, null)
   })
 
   it('a send with an unknown outcome keeps the claim: never two copies', async () => {
     const t = tables()
-    const out = await runWeeklyDigest(fakeAdmin(t), { send: async () => { throw Object.assign(new Error('timeout'), { deliveryUnknown: true }) }, now })
+    const out = await runWeeklyDigest(fakeAdmin(t), { signingKey: KEY, send: async () => { throw Object.assign(new Error('timeout'), { deliveryUnknown: true }) }, now })
     assert.equal(out.unknown, 1)
     assert.equal(t.profiles[0].digest_sent_at, new Date(now).toISOString())
   })
@@ -209,14 +216,14 @@ describe('runWeeklyDigest', () => {
       }
       return origFrom(table)
     }
-    const out = await runWeeklyDigest(admin, { send, now })
+    const out = await runWeeklyDigest(admin, { signingKey: KEY, send, now })
     assert.equal(sends, 0)
     assert.equal(out.skipped, 2)
   })
 
   it('a dry run sends and stamps nothing', async () => {
     const t = tables()
-    const out = await runWeeklyDigest(fakeAdmin(t), { send: async () => { throw new Error('no') }, now, dryRun: true })
+    const out = await runWeeklyDigest(fakeAdmin(t), { signingKey: KEY, send: async () => { throw new Error('no') }, now, dryRun: true })
     assert.equal(out.wouldSend, 1)
     assert.equal(t.profiles[0].digest_sent_at, null)
   })
@@ -225,7 +232,7 @@ describe('runWeeklyDigest', () => {
     const t = tables()
     t.event_notifications[0].created_at = '2026-12-02T10:00:00Z'
     const sent = []
-    await runWeeklyDigest(fakeAdmin(t), { send: async (m) => { sent.push(m); return { ok: true } }, now })
+    await runWeeklyDigest(fakeAdmin(t), { signingKey: KEY, send: async (m) => { sent.push(m); return { ok: true } }, now })
     assert.equal(sent.length, 1)
   })
 })
@@ -245,9 +252,50 @@ describe('runWeeklyDigest time budget', () => {
     }
     let tick = 0
     const clock = () => (tick++ < 2 ? 0 : 200_000) // the first user is inside the budget, the second is not
-    const out = await runWeeklyDigest(fakeAdmin(t), { send: async () => ({ ok: true }), now, budgetMs: 100_000, clock })
+    const out = await runWeeklyDigest(fakeAdmin(t), { signingKey: KEY, send: async () => ({ ok: true }), now, budgetMs: 100_000, clock })
     assert.equal(out.sent, 1)
     assert.equal(out.deferred, 1)
     assert.equal(t.profiles[1].digest_sent_at, null, 'not claimed: the next call mails them')
+  })
+})
+
+describe('one-click unsubscribe', () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  it('signs a profile id, and the token opens only that id', async () => {
+    const t = await digestUnsubscribeToken(id, KEY)
+    assert.match(t, /^[A-Za-z0-9_-]{43}$/)
+    assert.equal(await digestUnsubscribeValid(id, t, KEY), true)
+    assert.equal(await digestUnsubscribeValid('00000000-0000-4000-8000-000000000002', t, KEY), false)
+    assert.equal(await digestUnsubscribeValid(id, t, 'another-key'), false)
+    assert.equal(await digestUnsubscribeValid(id, t.slice(0, -1) + (t.endsWith('A') ? 'B' : 'A'), KEY), false)
+    assert.equal(await digestUnsubscribeValid(id, t, ''), false, 'no key, no match')
+    assert.equal(await digestUnsubscribeValid('not-a-uuid', t, KEY), false)
+    assert.equal(await digestUnsubscribeValid(id, undefined, KEY), false)
+  })
+
+  it('every digest carries the link and the List-Unsubscribe headers, with click tracking off', async () => {
+    const now = Date.parse('2026-12-21T08:00:00Z')
+    const ev = { id: 'e1', name: 'NieboCross', date: '2027-04-18', status: 'active', registration_deadline: null }
+    const t = {
+      profiles: [{ id, email: 'a@example.pl', digest_sent_at: null, weekly_digest: true, deleted_at: null }],
+      event_favorites: [{ user_id: id, event_id: 'e1', created_at: '2026-11-21T10:00:00Z' }],
+      event_notifications: [{ event_id: 'e1', type: 'registration_opened', created_at: '2026-12-15T10:00:00Z', calendar_events: ev }],
+      calendar_events: [ev],
+    }
+    const sent = []
+    await runWeeklyDigest(fakeAdmin(t), { signingKey: KEY, send: async (m) => { sent.push(m); return { ok: true } }, now, siteUrl: 'https://www.leszy.run' })
+    const { pageUrl, oneClickUrl } = digestUnsubscribeUrls('https://www.leszy.run', id, await digestUnsubscribeToken(id, KEY))
+    assert.equal(sent.length, 1)
+    assert.ok(sent[0].html.includes(pageUrl.replace(/&/g, '&amp;')))
+    assert.ok(sent[0].text.includes(pageUrl))
+    assert.deepEqual(sent[0].headers, { 'List-Unsubscribe': `<${oneClickUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' })
+    assert.equal(sent[0].noTracking, true)
+    assert.match(oneClickUrl, /^https:\/\/www\.leszy\.run\/edge\/digest-unsubscribe\?u=/)
+  })
+
+  it('the SendGrid body carries extra headers only when given', () => {
+    const base = { to: 'a@example.pl', subject: 's', text: 't' }
+    assert.equal(buildSendGridBody(base, 'from@example.pl').headers, undefined)
+    assert.deepEqual(buildSendGridBody({ ...base, headers: { 'List-Unsubscribe': '<https://x>' } }, 'from@example.pl').headers, { 'List-Unsubscribe': '<https://x>' })
   })
 })

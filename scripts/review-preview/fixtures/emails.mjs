@@ -352,6 +352,7 @@ export default [
         { type: 'deadline_soon', calendar_events: { name: 'Nocny Bieg Testowy', date: '2027-05-22' } },
       ],
       siteUrl: 'https://www.leszy.run',
+      unsubscribeUrl: 'https://www.leszy.run/wypisz-podsumowanie?u=00000000-0000-4000-8000-000000000001&t=TEST-TOKEN-NOT-REAL',
     }],
   },
   // ---- registration/watchdog.js

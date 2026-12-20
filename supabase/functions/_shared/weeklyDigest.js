@@ -14,6 +14,7 @@
 //
 // Plain JS, no Deno globals: the node:test suite imports it as is.
 import { deadlineSoonFor } from './deadlineSoon.js'
+import { digestUnsubscribeToken, digestUnsubscribeUrls, listUnsubscribeHeaders } from './digestUnsubscribe.js'
 
 // Not just the last week: a run that failed or never happened must not lose that week's news.
 // digest_sent_at keeps anything from being mailed twice; the cap keeps a first digest from reaching
@@ -98,10 +99,11 @@ const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (ch) => (
 export const DIGEST_SUBJECT = 'LESZY.RUN — co nowego w obserwowanych biegach'
 
 /**
- * @param {{ username?: string|null, items: Array<{ type, calendar_events }>, siteUrl?: string }} p
+ * @param {{ username?: string|null, items: Array<{ type, calendar_events }>, siteUrl?: string, unsubscribeUrl: string }} p
+ *   unsubscribeUrl: the one-click page (digestUnsubscribe.js), in every digest
  * @returns {{ subject: string, text: string, html: string }}
  */
-export function digestEmail({ username, items, siteUrl = 'https://www.leszy.run' }) {
+export function digestEmail({ username, items, siteUrl = 'https://www.leszy.run', unsubscribeUrl }) {
   const rows = items.map((n) => {
     const name = n.calendar_events?.name ?? 'Wydarzenie'
     return {
@@ -123,8 +125,8 @@ export function digestEmail({ username, items, siteUrl = 'https://www.leszy.run'
     ...rows.map((r) => `${r.label}: ${r.name}\n${r.url}\n`),
     `Zarządzaj obserwowanymi: ${profileUrl}`,
     '',
-    'Dostajesz tę wiadomość, bo masz włączone cotygodniowe podsumowanie na LESZY.RUN.',
-    `Możesz je wyłączyć w swoim profilu: ${profileUrl}`,
+    'Dostajesz tę wiadomość, bo obserwujesz te biegi na LESZY.RUN.',
+    `Wypisz się jednym kliknięciem: ${unsubscribeUrl}`,
   ].join('\n')
 
   const itemsHtml = rows.map((r) => `
@@ -194,8 +196,8 @@ export function digestEmail({ username, items, siteUrl = 'https://www.leszy.run'
           <tr>
             <td style="padding:16px 32px 32px 32px;">
               <p style="margin:0;font-size:12px;line-height:1.5;color:#8886a0;border-top:1px solid #e5e5ea;padding-top:16px;">
-                Dostajesz tę wiadomość, bo masz włączone cotygodniowe podsumowanie na LESZY.RUN.
-                Możesz je wyłączyć w <a href="${profileUrl}" style="color:#525266;">swoim profilu</a>.
+                Dostajesz tę wiadomość, bo obserwujesz te biegi na LESZY.RUN.
+                <a href="${escapeHtml(unsubscribeUrl)}" style="color:#525266;font-weight:700;">Wypisz się jednym kliknięciem</a>.
               </p>
             </td>
           </tr>
@@ -251,11 +253,12 @@ async function fetchAllIn(ids, chunk, buildQuery) {
  * @param opts.send  ({ to, subject, text, html }) => Promise<{ ok, status }> (_shared/email.js)
  * @param opts.now   ms since epoch
  * @param opts.siteUrl
+ * @param opts.signingKey  the key of the unsubscribe token (SUPABASE_SERVICE_ROLE_KEY)
  * @param opts.dryRun  build the digests, send and stamp nothing
  * @param opts.budgetMs  stop claiming users after this long (clock: opts.clock)
  * @returns {{ subscribers, sent, failed, unknown, skipped, deferred, wouldSend? }}
  */
-export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl, dryRun = false, budgetMs = BUDGET_MS, clock = Date.now }) {
+export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl = 'https://www.leszy.run', signingKey, dryRun = false, budgetMs = BUDGET_MS, clock = Date.now }) {
   const startedAt = clock()
   const todayIso = new Date(now).toISOString().slice(0, 10)
   const out = { subscribers: 0, sent: 0, failed: 0, unknown: 0, skipped: 0, deferred: 0 }
@@ -316,7 +319,8 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl, 
     if (!items.length) continue
 
     if (clock() - startedAt > budgetMs) { out.deferred++; continue }
-    const mail = digestEmail({ username: user.username, items, siteUrl })
+    const { pageUrl, oneClickUrl } = digestUnsubscribeUrls(siteUrl, user.id, await digestUnsubscribeToken(user.id, signingKey))
+    const mail = digestEmail({ username: user.username, items, siteUrl, unsubscribeUrl: pageUrl })
     if (dryRun) { out.wouldSend++; continue }
 
     const prev = user.digest_sent_at ?? null
@@ -329,7 +333,9 @@ export async function runWeeklyDigest(admin, { send, now = Date.now(), siteUrl, 
 
     let res
     try {
-      res = await send({ to: user.email, subject: mail.subject, text: mail.text, html: mail.html })
+      res = await send({ to: user.email, subject: mail.subject, text: mail.text, html: mail.html, headers: listUnsubscribeHeaders(oneClickUrl),
+        // The unsubscribe link carries a token: keep it out of SendGrid's click-tracking redirect.
+        noTracking: true })
     } catch (err) {
       // SendGrid may have queued it before the answer was lost: keep the claim, never mail twice.
       console.error(`weekly-digest: send outcome unknown for user ${user.id}: ${err?.message ?? err}`)

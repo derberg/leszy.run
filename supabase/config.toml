@@ -330,6 +330,10 @@ entrypoint = "./functions/registration-watchdog/index.js"
 verify_jwt = false
 entrypoint = "./functions/weekly-digest/index.js"
 
+[functions.digest-unsubscribe]
+verify_jwt = false
+entrypoint = "./functions/digest-unsubscribe/index.js"
+
 [functions.update-event-payout]
 verify_jwt = false
 entrypoint = "./functions/update-event-payout/index.js"

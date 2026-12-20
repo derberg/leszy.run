@@ -53,6 +53,7 @@ const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy.jsx'))
 const Regulamin = lazy(() => import('./pages/Regulamin.jsx'))
 const Reklamacje = lazy(() => import('./pages/Reklamacje.jsx'))
 const PodmiotyPrzetwarzajace = lazy(() => import('./pages/PodmiotyPrzetwarzajace.jsx'))
+const WypiszPodsumowanie = lazy(() => import('./pages/WypiszPodsumowanie.jsx'))
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -100,6 +101,7 @@ export default function App() {
           <Route path="/listy" element={<BieguHub />} />
           <Route path="/listy/*" element={<LandingPage />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/wypisz-podsumowanie" element={<WypiszPodsumowanie />} />
           <Route path="/onboarding" element={<Onboarding />} />
           <Route path="/profil" element={<Profil />}>
             <Route index element={<Navigate to="obserwowane" replace />} />
