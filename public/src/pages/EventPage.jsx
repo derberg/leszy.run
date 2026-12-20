@@ -2,6 +2,7 @@ import { useState, useEffect, lazy, Suspense } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { loadKalendarzPage } from '../lib/calendarQueries.js'
 import { buildJsonLd, editionLabel, formatPolishDate, pageIndexable } from '../lib/racePageSeo.js'
+import { raceTabLabels, raceTabId } from '../lib/raceTabs.js'
 import useSeo from '../hooks/useSeo.js'
 import useTheme from '../hooks/useTheme.js'
 import Navbar from '../components/Navbar.jsx'
@@ -54,8 +55,11 @@ function readEmbeddedPage(path) {
 const BUTTON_PRIMARY = 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright transition-all no-underline whitespace-nowrap'
 const BUTTON = 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-border text-apex-text-bright hover:border-apex-text hover:text-apex-yellow transition-all no-underline whitespace-nowrap'
 
-/** One race of the edition; the first carries the page's h1. */
-function RaceBlock({ event, primary, onReport }) {
+/**
+ * One race of the edition. Alone on its page it carries the h1; in a tab the page header
+ * holds the h1, and the race shows its full name only when that is not the h1.
+ */
+function RaceBlock({ event, primary, onReport, inTabs = false, panelId, tabId, hidden = false }) {
   const types = eventTypes(event)
   const distances = event.distances || []
   const atest = atestDistances(event)
@@ -63,7 +67,14 @@ function RaceBlock({ event, primary, onReport }) {
   const Heading = primary ? 'h1' : 'h2'
 
   return (
-    <section data-testid="race-block" className={primary ? '' : 'mt-12 pt-8 border-t-2 border-apex-border'}>
+    <section
+      data-testid="race-block"
+      id={panelId}
+      role={inTabs ? 'tabpanel' : undefined}
+      aria-labelledby={inTabs ? tabId : undefined}
+      hidden={hidden}
+      className={primary || inTabs ? '' : 'mt-12 pt-8 border-t-2 border-apex-border'}
+    >
       {/* Date badge + countdown */}
       <div className="flex items-center gap-3 mb-4">
         <span className="font-mono text-[13px] font-semibold text-apex-yellow">
@@ -81,14 +92,18 @@ function RaceBlock({ event, primary, onReport }) {
         )}
       </div>
 
-      <Heading className={primary
-        ? 'font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3'
-        : 'font-display font-extrabold text-[22px] md:text-[28px] tracking-[2px] uppercase text-apex-text-bright leading-tight mb-3'}
-      >
-        {event.name}
-      </Heading>
+      {inTabs
+        ? !primary && <h2 className="font-sans text-base font-semibold text-apex-text-bright mb-4">{event.name}</h2>
+        : (
+          <Heading className={primary
+            ? 'font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3'
+            : 'font-display font-extrabold text-[22px] md:text-[28px] tracking-[2px] uppercase text-apex-text-bright leading-tight mb-3'}
+          >
+            {event.name}
+          </Heading>
+        )}
 
-      {event.location && (
+      {event.location && !inTabs && (
         <div className="flex items-center gap-2 text-apex-muted mb-5">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0" aria-hidden="true">
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
@@ -151,22 +166,145 @@ function RaceBlock({ event, primary, onReport }) {
 }
 
 /** The series' editions, newest first; the one on screen is not a link. */
+// More editions than this fold the older ones under „Wszystkie edycje” (a monthly series has 10+).
+const EDITIONS_SHOWN = 4
+
+function EditionItem({ e, page }) {
+  return (
+    <li className={`py-1 ${e.path === page.path ? 'text-apex-text-bright font-semibold' : ''}`}>
+      {e.path === page.path
+        ? editionLabel(e)
+        : <Link to={e.path} className="text-apex-muted hover:text-apex-yellow no-underline">{editionLabel(e)}</Link>}
+      {e.isMain && <span className="text-apex-yellow"> · aktualna</span>}
+    </li>
+  )
+}
+
+/** The series' editions, newest first; the one on screen is not a link. */
 function EditionsNav({ page }) {
   if (!page.editions || page.editions.length < 2) return null
+  const all = [...page.editions].reverse()
+  const fold = all.length > EDITIONS_SHOWN + 1
+  const shown = fold ? all.slice(0, EDITIONS_SHOWN) : all
+  // The edition on screen is always visible, also when it is an old one.
+  const current = all.find(e => e.path === page.path)
+  if (fold && current && !shown.includes(current)) shown.push(current)
+  const rest = all.filter(e => !shown.includes(e))
   return (
     <nav data-testid="editions" className="mt-12 pt-8 border-t-2 border-apex-border" aria-label="Edycje">
       <h2 className="font-display font-extrabold text-sm tracking-widest uppercase text-apex-yellow mb-3">Edycje</h2>
       <ul className="list-none p-0 m-0 font-sans text-sm">
-        {[...page.editions].reverse().map(e => (
-          <li key={e.path} className={`py-1 ${e.path === page.path ? 'text-apex-text-bright font-semibold' : ''}`}>
-            {e.path === page.path
-              ? editionLabel(e)
-              : <Link to={e.path} className="text-apex-muted hover:text-apex-yellow no-underline">{editionLabel(e)}</Link>}
-            {e.isMain && <span className="text-apex-yellow"> · aktualna</span>}
-          </li>
-        ))}
+        {shown.map(e => <EditionItem key={e.path} e={e} page={page} />)}
       </ul>
+      {rest.length > 0 && (
+        <details className="mt-1">
+          <summary className="cursor-pointer font-mono text-[11px] tracking-wide uppercase text-apex-muted hover:text-apex-yellow py-1 whitespace-nowrap">
+            Wszystkie edycje ({all.length})
+          </summary>
+          <ul className="list-none p-0 m-0 font-sans text-sm">
+            {rest.map(e => <EditionItem key={e.path} e={e} page={page} />)}
+          </ul>
+        </details>
+      )}
     </nav>
+  )
+}
+
+/**
+ * The races of an edition as tabs: one race on screen at a time. The others stay in the
+ * page, hidden, so search engines still read every race. The address keeps the tab
+ * (#<race slug>), so a link can open the kids' race.
+ */
+function RaceTabs({ page, onReport }) {
+  const tabs = raceTabLabels(page.races)
+  const initial = () => {
+    const hash = typeof window === 'undefined' ? '' : decodeURIComponent(window.location.hash.slice(1))
+    const i = page.races.findIndex(r => raceTabId(r) === hash)
+    return i >= 0 ? i : 0
+  }
+  const [selected, setSelected] = useState(initial)
+  useEffect(() => { setSelected(initial()) }, [page.path]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const select = (i) => {
+    setSelected(i)
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#${raceTabId(page.races[i])}`)
+  }
+  const onKey = (e) => {
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const i = (selected + step + tabs.length) % tabs.length
+    select(i)
+    document.getElementById(`race-tab-${i}`)?.focus()
+  }
+
+  return (
+    <>
+      <div
+        role="tablist"
+        aria-label="Biegi"
+        data-testid="race-tabs"
+        onKeyDown={onKey}
+        className="flex overflow-x-auto border-b-2 border-apex-border mb-6 -mx-6 px-6 md:mx-0 md:px-0"
+      >
+        {tabs.map((t, i) => (
+          <button
+            key={raceTabId(page.races[i]) || i}
+            id={`race-tab-${i}`}
+            type="button"
+            role="tab"
+            aria-selected={i === selected}
+            aria-controls={`race-panel-${i}`}
+            tabIndex={i === selected ? 0 : -1}
+            title={t.title}
+            onClick={() => select(i)}
+            className={`font-display font-bold text-[12px] tracking-widest uppercase px-4 py-3 whitespace-nowrap border-b-2 -mb-[2px] transition-colors ${i === selected
+              ? 'border-apex-yellow text-apex-yellow'
+              : 'border-transparent text-apex-muted hover:text-apex-text-bright'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {page.races.map((race, i) => (
+        <RaceBlock
+          key={race.id || race.slug}
+          event={race}
+          primary={i === 0}
+          inTabs
+          panelId={`race-panel-${i}`}
+          tabId={`race-tab-${i}`}
+          hidden={i !== selected}
+          onReport={onReport}
+        />
+      ))}
+    </>
+  )
+}
+
+/** Above the tabs: the edition's dates, the main race's name and the place. */
+function PageHeader({ page, event }) {
+  return (
+    <>
+      <div className="flex items-center gap-3 mb-4">
+        <span className="font-mono text-[13px] font-semibold text-apex-yellow">{editionLabel(page)}</span>
+      </div>
+      <h1 className="font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3">
+        {event.name}
+      </h1>
+      {event.location && (
+        <div className="flex items-center gap-2 text-apex-muted mb-6">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0" aria-hidden="true">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+          <span className="font-sans text-base">
+            {event.location}
+            {event.voivodeship && <span className="text-apex-dim">, {event.voivodeship}</span>}
+          </span>
+        </div>
+      )}
+    </>
   )
 }
 
@@ -315,9 +453,14 @@ export default function EventPage() {
           {/* Promoted leszy.run events */}
           <LeszyrunBanner className="mb-8" />
 
-          {page.races.map((race, i) => (
-            <RaceBlock key={race.id || race.slug} event={race} primary={i === 0} onReport={setReported} />
-          ))}
+          {page.races.length > 1
+            ? (
+              <>
+                <PageHeader page={page} event={event} />
+                <RaceTabs page={page} onReport={setReported} />
+              </>
+            )
+            : <RaceBlock event={event} primary onReport={setReported} />}
 
           {/* Map (lazy loaded) */}
           <div className="mt-8">

@@ -13,6 +13,7 @@ import { CALENDAR_FIELDS } from '../src/lib/calendarData.js'
 import { buildRedirectHtml } from './lib/formerSlugs.js'
 import { seriesPages, seriesRedirects } from './lib/eventSeries.js'
 import { buildJsonLd, formatPolishDate, editionLabel, pageIndexable } from '../src/lib/racePageSeo.js'
+import { raceTabLabels, raceTabId } from '../src/lib/raceTabs.js'
 import { TYPE_LABELS, typeTagClass, distTagClass, atestDistTagClass, atestDistances, eventTypes, formatDateWithWeekday, infoCells } from '../src/lib/eventFacts.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -163,7 +164,7 @@ ${items}
 // JavaScript gets every race of the edition (name, date, place, distances, price, deadline,
 // the organizer's links) and the links to the other editions instead of an empty div.
 // Time-dependent bits (the "za N dni" badge, the favourite star, the map) are left to the client.
-function buildRaceBlock(event, primary) {
+function buildRaceBlock(event, primary, { inTabs = false, index = 0, hidden = false } = {}) {
   const now = new Date()
   const types = eventTypes(event)
   const distances = event.distances || []
@@ -204,14 +205,17 @@ function buildRaceBlock(event, primary) {
     ? '<span class="font-mono text-[11px] font-semibold px-2 py-0.5 border border-apex-red/30 text-apex-red bg-apex-red/10 uppercase">Odwołany</span>'
     : ''
 
-  const heading = primary
+  const heading = inTabs
+    ? (primary ? '' : `<h2 class="font-sans text-base font-semibold text-apex-text-bright mb-4">${escapeHtml(event.name)}</h2>`)
+    : primary
     ? `<h1 class="font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3">${escapeHtml(event.name)}</h1>`
     : `<h2 class="font-display font-extrabold text-[22px] md:text-[28px] tracking-[2px] uppercase text-apex-text-bright leading-tight mb-3">${escapeHtml(event.name)}</h2>`
 
-  return `<section class="${primary ? '' : 'mt-12 pt-8 border-t-2 border-apex-border'}">
+  const attrs = inTabs ? ` id="race-panel-${index}" role="tabpanel" aria-labelledby="race-tab-${index}"${hidden ? ' hidden' : ''}` : ''
+  return `<section${attrs} class="${primary || inTabs ? '' : 'mt-12 pt-8 border-t-2 border-apex-border'}">
       <div class="flex items-center gap-3 mb-4"><span class="font-mono text-[13px] font-semibold text-apex-yellow">${escapeHtml(formatDateWithWeekday(event.date))}</span>${cancelled}</div>
       ${heading}
-      ${location}
+      ${inTabs ? '' : location}
       ${tags}
       ${buttons ? `<div class="flex flex-wrap gap-3 mb-8">${buttons}</div>` : ''}
       ${grid}
@@ -219,13 +223,40 @@ function buildRaceBlock(event, primary) {
 }
 
 // The series' editions, newest first. Plain links, so every edition page is reachable
-// from the series page.
+// from the series page; past EDITIONS_SHOWN the older ones fold under „Wszystkie edycje”
+// (still links in the HTML). Mirrors EditionsNav in src/pages/EventPage.jsx.
+const EDITIONS_SHOWN = 4
 function buildEditionsNav(page) {
   if (page.editions.length < 2) return ''
-  const items = [...page.editions].reverse().map(e => e.path === page.path
+  const item = e => e.path === page.path
     ? `<li class="py-1 text-apex-text-bright font-semibold">${escapeHtml(editionLabel(e))}${e.isMain ? ' <span class="text-apex-yellow">· aktualna</span>' : ''}</li>`
-    : `<li class="py-1"><a href="${escapeHtml(e.path)}" class="text-apex-muted hover:text-apex-yellow no-underline">${escapeHtml(editionLabel(e))}</a>${e.isMain ? ' <span class="text-apex-yellow">· aktualna</span>' : ''}</li>`).join('')
-  return `<nav class="mt-12 pt-8 border-t-2 border-apex-border" aria-label="Edycje"><h2 class="font-display font-extrabold text-sm tracking-widest uppercase text-apex-yellow mb-3">Edycje</h2><ul class="list-none p-0 m-0 font-sans text-sm">${items}</ul></nav>`
+    : `<li class="py-1"><a href="${escapeHtml(e.path)}" class="text-apex-muted hover:text-apex-yellow no-underline">${escapeHtml(editionLabel(e))}</a>${e.isMain ? ' <span class="text-apex-yellow">· aktualna</span>' : ''}</li>`
+  const all = [...page.editions].reverse()
+  const fold = all.length > EDITIONS_SHOWN + 1
+  const shown = fold ? all.slice(0, EDITIONS_SHOWN) : all
+  const current = all.find(e => e.path === page.path)
+  if (fold && current && !shown.includes(current)) shown.push(current)
+  const rest = all.filter(e => !shown.includes(e))
+  const more = rest.length
+    ? `<details class="mt-1"><summary class="cursor-pointer font-mono text-[11px] tracking-wide uppercase text-apex-muted hover:text-apex-yellow py-1 whitespace-nowrap">Wszystkie edycje (${all.length})</summary><ul class="list-none p-0 m-0 font-sans text-sm">${rest.map(item).join('')}</ul></details>`
+    : ''
+  return `<nav class="mt-12 pt-8 border-t-2 border-apex-border" aria-label="Edycje"><h2 class="font-display font-extrabold text-sm tracking-widest uppercase text-apex-yellow mb-3">Edycje</h2><ul class="list-none p-0 m-0 font-sans text-sm">${shown.map(item).join('')}</ul>${more}</nav>`
+}
+
+// Several races in one edition: a header (dates, the main race's name, place), a tab per
+// race, and every race's panel, the others hidden. Mirrors RaceTabs in EventPage.jsx.
+function buildTabbedRaces(page, races) {
+  const event = races[0]
+  const tabs = raceTabLabels(races)
+  const location = event.location
+    ? `<div class="flex items-center gap-2 text-apex-muted mb-6"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span class="font-sans text-base">${escapeHtml(event.location)}${event.voivodeship ? `<span class="text-apex-dim">, ${escapeHtml(event.voivodeship)}</span>` : ''}</span></div>`
+    : ''
+  const tablist = `<div role="tablist" aria-label="Biegi" class="flex overflow-x-auto border-b-2 border-apex-border mb-6 -mx-6 px-6 md:mx-0 md:px-0">${tabs.map((t, i) => `<button id="race-tab-${i}" type="button" role="tab" aria-selected="${i === 0}" aria-controls="race-panel-${i}" tabindex="${i === 0 ? 0 : -1}" title="${escapeHtml(t.title)}" data-race="${escapeHtml(raceTabId(races[i]))}" class="font-display font-bold text-[12px] tracking-widest uppercase px-4 py-3 whitespace-nowrap border-b-2 -mb-[2px] transition-colors ${i === 0 ? 'border-apex-yellow text-apex-yellow' : 'border-transparent text-apex-muted hover:text-apex-text-bright'}">${escapeHtml(t.label)}</button>`).join('')}</div>`
+  return `<div class="flex items-center gap-3 mb-4"><span class="font-mono text-[13px] font-semibold text-apex-yellow">${escapeHtml(editionLabel(page))}</span></div>
+      <h1 class="font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3">${escapeHtml(event.name)}</h1>
+      ${location}
+      ${tablist}
+      ${races.map((r, i) => buildRaceBlock(r, i === 0, { inTabs: true, index: i, hidden: i !== 0 })).join('\n      ')}`
 }
 
 function buildEventBody(page, races) {
@@ -236,7 +267,7 @@ function buildEventBody(page, races) {
   return `<main id="main-content" class="relative"><div class="pt-20 md:pt-24 pb-16 px-6 max-w-[900px] mx-auto relative z-10">
       <nav class="mb-6" aria-label="Nawigacja okruszkowa"><ol class="flex items-center gap-2 font-mono text-[11px] tracking-wide text-apex-muted list-none p-0 m-0"><li><a href="/kalendarz" class="hover:text-apex-yellow transition-colors no-underline text-apex-muted">Kalendarz</a></li><li aria-hidden="true">/</li><li class="text-apex-text-bright truncate max-w-[300px]">${escapeHtml(races[0].name)}</li></ol></nav>
       ${notice}
-      ${races.map((r, i) => buildRaceBlock(r, i === 0)).join('\n      ')}
+      ${races.length > 1 ? buildTabbedRaces(page, races) : buildRaceBlock(races[0], true)}
       ${buildEditionsNav(page)}
     </div></main>`
 }

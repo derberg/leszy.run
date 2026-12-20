@@ -5,6 +5,9 @@
 // Dry run by default — use --apply to upload. --apply also stamps
 // public/data-version.json; commit that file to deploy the site.
 // --regen-og: regenerate ALL OG images (use after changing the OG template)
+// --reslug=<slug>,<slug>: give up these published series slugs on purpose (a naming rule
+//   was fixed); their series get a newly computed slug and the old address redirects.
+//   Review the dry run's "moved to another series" list before --apply.
 
 import { createClient } from '@supabase/supabase-js'
 import { resolve, dirname } from 'path'
@@ -160,7 +163,10 @@ async function main() {
   // Every race's series (public/scripts/lib/eventSeries.js): the permanent address
   // /kalendarz/<series> its page lives under. Kept by event id from the published manifest.
   const registry = await readSeriesRegistry(cfg)
-  const reseries = assignSeries(oldManifest, newManifest, registry)
+  const reslugArg = process.argv.find(a => a.startsWith('--reslug='))
+  const reslug = reslugArg ? reslugArg.slice('--reslug='.length).split(',').map(x => x.trim()).filter(Boolean) : []
+  if (reslug.length) console.log(`Giving up ${reslug.length} series slug(s): ${reslug.join(', ')}\n`)
+  const reseries = assignSeries(oldManifest, newManifest, registry, { reslug })
   const seriesCount = new Set(Object.values(newManifest).map(e => e.series)).size
 
   // 7. Diff

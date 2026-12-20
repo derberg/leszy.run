@@ -256,3 +256,33 @@ test('a race whose name or town is corrected keeps its series address', () => {
   assert.equal(fixed['b-slug'].series, slug)
   assert.deepEqual(Object.entries(registry).filter(([, v]) => v === slug).map(([k]) => k), ['bieg leszego|szubin'])
 })
+
+test('stages of a series are its editions, and "etap"/"runda" never stays in the name', () => {
+  assert.equal(seriesName('Wesołe Biegi Górskie - etap 1'), 'wesole biegi gorskie')
+  assert.equal(seriesName('Wesołe Biegi Górskie - etap finałowy'), 'wesole biegi gorskie')
+  assert.equal(seriesName('Bieg Charytatywny CZTERY PORY ROKU - Etap IV'), 'bieg charytatywny cztery pory roku')
+  assert.equal(seriesName('I etap XVI Jurajski Puchar Nordic Walking'), 'jurajski puchar nordic walking')
+  assert.equal(seriesName('Zorientuj się na Ełk 2026 r- I runda'), 'zorientuj sie na elk')
+  // names, not stage marks
+  assert.equal(seriesName('IX Sokołowska RUNda'), 'sokolowska runda')
+  assert.equal(seriesName('IV BIEG RUNda 29 - 5 km'), 'bieg runda 29 5 km')
+  assert.equal(seriesName('I TRÓJBIEG DĘBICKI - ETAP GMINNY'), 'trojbieg debicki etap gminny')
+})
+
+test('a published slug given up on purpose gets a new slug and becomes a redirect', () => {
+  const prev = manifestOf(
+    e('a', 'Wesołe Biegi Górskie - etap 1', '2026-05-01', 'Wisła', { series: 'wesole-biegi-gorskie-etap-1' }),
+    e('b', 'Wesołe Biegi Górskie - etap 2', '2026-06-01', 'Wisła', { series: 'wesole-biegi-gorskie-etap-2' }),
+  )
+  const next = manifestOf(e('a', 'Wesołe Biegi Górskie - etap 1', '2026-05-01', 'Wisła'), e('b', 'Wesołe Biegi Górskie - etap 2', '2026-06-01', 'Wisła'))
+  const registry = {}
+  assignSeries(prev, next, registry, { reslug: ['wesole-biegi-gorskie-etap-1', 'wesole-biegi-gorskie-etap-2'] })
+  assert.equal(next['a-slug'].series, 'wesole-biegi-gorskie')
+  assert.equal(next['b-slug'].series, 'wesole-biegi-gorskie')
+  assert.deepEqual(next['a-slug'].former_series, ['wesole-biegi-gorskie-etap-1'])
+  assert.deepEqual(next['b-slug'].former_series, ['wesole-biegi-gorskie-etap-2'])
+  const { pathBySlug, pages } = seriesPages(next, '2026-01-01')
+  const stubs = seriesRedirects(pages, next, pathBySlug)
+  assert.equal(stubs.get('/kalendarz/wesole-biegi-gorskie-etap-2')?.target, '/kalendarz/wesole-biegi-gorskie')
+  assert.equal(pathBySlug['b-slug'], '/kalendarz/wesole-biegi-gorskie/2026-06-01')
+})

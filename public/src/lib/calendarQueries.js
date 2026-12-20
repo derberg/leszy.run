@@ -12,6 +12,10 @@ const byDate = (a, b) => day(a.date).localeCompare(day(b.date))
 /** Today as YYYY-MM-DD in UTC, which is what the queries compared against. */
 export const todayIso = (now = new Date()) => now.toISOString().slice(0, 10)
 
+// A race of the page's own series (the kids' race, the other day) is already on the page.
+const sameSeries = (e, event) => !!event.series && !!e.path
+  && (e.path === `/kalendarz/${event.series}` || e.path.startsWith(`/kalendarz/${event.series}/`))
+
 /**
  * "W okolicy tego weekendu": active races in the same voivodeship within 3 days of the
  * event, never in the past, the event itself left out, at most 5, soonest first.
@@ -27,7 +31,7 @@ export function nearbyEvents(events, event, today = todayIso()) {
   const toStr = to.toISOString().slice(0, 10)
   const lower = fromStr > today ? fromStr : today
   return events
-    .filter(e => e.status === 'active' && e.voivodeship === event.voivodeship && e.id !== event.id
+    .filter(e => e.status === 'active' && e.voivodeship === event.voivodeship && e.id !== event.id && !sameSeries(e, event)
       && day(e.date) >= lower && day(e.date) <= toStr)
     .sort(byDate)
     .slice(0, 5)
