@@ -1,156 +1,148 @@
-# Scraper Merge Design — Priority-Based Dedup via `scraper_all`
+# Scraper merge design: priority-based dedup through `scraper_all`
 
-> The biegiwpolsce scraper (rank 2 below) was removed on 2026-11-04: the site blocks automated clients and its terms forbid bulk download. It no longer has a priority; this document keeps it as the original design's example.
+How raw scraper rows become one row per race in `scraper_all`, and how `scraper_all` reaches
+`calendar_events`. The code is `mergeIntoScraperAll()` and `publishToCalendar()` in
+`backend/src/scrapers/index.js`, with the source ranks in `SOURCE_PRIORITY`
+(`backend/src/scrapers/dedup.js`). The order of every pipeline step and how to run it are in
+[scrapers.md](scrapers.md) and the `calendar-pipeline` skill.
 
 ## Problem
 
-Current dedup fills empty fields but **never overwrites**. First source to create a row "owns" it.
-This means if maratonypolskie (low quality) creates an event first, dostartu's better data gets ignored.
+The first dedup filled empty fields but never overwrote them, so the first source to create a
+row owned it. If maratonypolskie (low quality) created an event first, dostartu's better data
+was ignored. This design replaced it with a merge where a better source overwrites a worse one.
 
-## Solution
-
-**Two-phase merge with priority-based dedup.**
+## Flow
 
 ```
-scraper_dostartu  ─┐
-scraper_biegiwpolsce ─┤
-scraper_elektronicznezapisy ─┤──► scraper_all ──► (normalize + geocode) ──► calendar_events
-scraper_datasport ─┤
-scraper_maratonypolskie ─┘
+scraper_dostartu ─────────┐
+scraper_elektronicznezapisy ┤
+scraper_datasport ────────┤──► scraper_all ──► (geocode, normalize, enrich) ──► calendar_events
+scraper_maratonypolskie ──┤
+… (43 sources) ───────────┘
 ```
 
-**Phase 1** — Raw `scraper_*` tables → `scraper_all` (priority-based dedup, no normalization)
-**Phase 2** — `scraper_all` → `calendar_events` (normalize, geocode, classify, upsert)
+- Merge: raw `scraper_*` tables → `scraper_all`, priority-based dedup, no normalization
+  (`scripts/run-merge.js`, or `POST /api/scrapers/merge` on the admin API).
+- In between, still on `scraper_all`: `run-dedup.js` (merges duplicate `scraper_all` rows), `run-geocode.js` (lat/lng and
+  voivodeship), `run-normalize.js` (voivodeship casing, event types, distance format) and the
+  enrichers.
+- Publish: `scraper_all` → `calendar_events` (`scripts/run-publish.js`). It has no API
+  endpoint, and the scheduler does not run it.
 
-## Source Priority (highest → lowest)
+## Source priority
 
-| Rank | Source | Why |
-|------|--------|-----|
-| 1 | **dostartu** | Only API source. Has coordinates, structured distances, registration URLs, end_date, regulamin |
-| 2 | **biegiwpolsce** | 1000+ events, has registration URLs, regulamin, voivodeship, event types, kids flag |
-| 3 | **elektronicznezapisy** | Has registration URLs, regulamin PDFs, detects cross-source links |
-| 4 | **datasport** | Good distance extraction, has regulamin PDF, but no registration URL |
-| 5 | **maratonypolskie** | Listing only — name, date, location, single distance. No URLs |
+`SOURCE_PRIORITY` in `backend/src/scrapers/dedup.js`: a lower number wins, and a source missing
+from the map counts as 99. Sources with the same number never overwrite each other. The four
+sources of the original design keep their order:
 
-## `scraper_all` Table Schema
+| Source | Rank | Why |
+|--------|------|-----|
+| dostartu | 1 | Only API source. Has coordinates, structured distances, registration URLs, an end date, regulamin |
+| elektronicznezapisy | 4 | Has registration URLs, regulamin PDFs, detects cross-source links |
+| datasport | 7 | Good distance extraction, has regulamin PDF, but no registration URL |
+| maratonypolskie | 9 | Listing only: name, date, location, single distance. No URLs |
 
-Union of all raw scraper fields + `source_links` for multi-source tracking.
+Most timing-company sources rank 3. superczas (10) ranks below maratonypolskie. The
+biegiwpolsce scraper, rank 2 in the original design, was removed on 2026-11-04: the site
+blocks automated clients and its terms forbid bulk download.
+
+## `scraper_all` table
 
 | Column | Type | Notes |
 |--------|------|-------|
 | id | uuid | PK |
-| name | text | NOT NULL — from highest-priority source |
+| name | text | NOT NULL |
 | date | date | NOT NULL |
-| end_date | date | Only dostartu provides this |
+| registration_deadline | date | From a raw `end_date` or `registration_deadline`, kept only when plausible for the date (`rowDeadline()`) |
 | location | text | |
-| voivodeship | text | Only biegiwpolsce provides this raw |
-| lat | numeric | Only dostartu provides this |
-| lng | numeric | Only dostartu provides this |
-| distances | text | Raw distance string (not yet parsed into array) |
-| event_type | text | Single type from dostartu |
-| event_types | text[] | Type array from biegiwpolsce |
+| voivodeship | text | |
+| lat, lng | numeric(9,6) | |
+| distances | text | Raw distance string (not yet parsed into an array) |
+| event_type | text | Single type (dostartu) |
+| event_types | text[] | Type array |
 | registration_url | text | |
-| regulamin_url | text | Single URL (or first from regulamin_urls) |
-| regulamin_urls | text[] | Array from elektronicznezapisy |
-| website | text | From elektronicznezapisy's external_website |
-| is_kids | boolean | From dostartu or biegiwpolsce |
-| source | text | NOT NULL — highest-priority source name |
-| source_id | text | UNIQUE per source |
+| regulamin_url | text | Single URL (or the first of `regulamin_urls`) |
+| regulamin_urls | text[] | Array (elektronicznezapisy) |
+| website | text | The raw `website` or `external_website` |
+| is_kids | boolean | NOT NULL DEFAULT false |
+| price_from, price_to | integer | Rounded to whole złoty by `toIntPrice()` |
+| source | text | NOT NULL, the source whose data won |
+| source_id | text | |
 | source_url | text | |
-| source_links | jsonb | All sources that matched: `[{source, source_id, source_url}, ...]` |
-| merged_at | timestamptz | |
-| created_at | timestamptz | |
+| source_links | jsonb | Every source that matched: `[{source, source_id, source_url}, ...]` |
+| merged_at, created_at | timestamptz | |
+| enriched_at, enriched_regulamin_at, enriched_search_at | timestamptz | Reset to NULL when a merge changes a field |
+| atest_claim, atest | jsonb | Course atest (`20261116100000_course_atest.sql`) |
 
-**Unique constraint:** `(source, source_id)`
+Unique constraint: `(source, source_id)`.
 
-## Field Mapping: Raw Scraper Tables → `scraper_all`
+## Merge rules (raw → `scraper_all`)
 
-### Legend
-- ✅ = source provides this field
-- ❌ = source never has this field
+Sources run in priority order, and each source reads only its rows with `merged_at IS NULL`.
+A raw row is skipped (and stamped `merged_at`) when it is dated before today, not a running
+event (cycling, swimming, multisport, walking rallies and similar), a volunteer form, a
+training session, a virtual or foreign event, a placeholder, or a known junk listing.
 
-| `scraper_all` column | dostartu (1) | biegiwpolsce (2) | elektronicznezapisy (3) | datasport (4) | maratonypolskie (5) |
-|----------------------|:---:|:---:|:---:|:---:|:---:|
-| `name` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `date` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `end_date` | ✅ | ❌ | ❌ | ❌ | ❌ |
-| `location` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `voivodeship` | ❌ | ✅ | ❌ | ❌ | ❌ |
-| `lat` | ✅ (API) | ❌ | ❌ | ❌ | ❌ |
-| `lng` | ✅ (API) | ❌ | ❌ | ❌ | ❌ |
-| `distances` | ✅ (highest quality) | ✅ (from tags) | ✅ (from pricing) | ✅ (from h4) | ✅ (single value) |
-| `event_type` | ✅ (from API type) | ❌ | ❌ | ❌ | ❌ |
-| `event_types` | ❌ | ✅ (from tags) | ❌ | ❌ | ❌ |
-| `registration_url` | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `regulamin_url` | ✅ | ✅ | ✅ (first of array) | ✅ | ❌ |
-| `regulamin_urls` | ❌ | ❌ | ✅ | ❌ | ❌ |
-| `website` | ❌ | ❌ | ✅ (`external_website`) | ❌ | ❌ |
-| `is_kids` | ✅ | ✅ | ❌ | ❌ | ❌ |
+For each other raw row:
+1. Find its match in `scraper_all`: first a row whose `source_links` holds this
+   `(source, source_id)`, then a fuzzy match on the same date (a similar name, or a less similar name in the same
+   city, and no conflicting distinguishing tags). A row whose city conflicts with the raw row's is never a
+   match, and a raw row linked to such a row is detached from it.
+2. If a match is found:
+   - The incoming row wins when its source has a better rank, or when it is a fresh fetch of
+     the same record (same source and `source_id`).
+   - A winning row overwrites every non-null field and becomes the row's `source`.
+   - A losing row only fills fields that are NULL or empty.
+   - Its link is always added to `source_links`.
+3. If no match: insert a new row.
 
-## Phase 1: Merge Rules (raw → `scraper_all`)
+## Publish rules (`scraper_all` → `calendar_events`)
 
-Sources processed in priority order: dostartu → biegiwpolsce → elektronicznezapisy → datasport → maratonypolskie.
+`publishToCalendar()`, header comment in `backend/scripts/run-publish.js`:
 
-**For each raw event:**
-1. Find match in `scraper_all` (exact `source_links` match, then fuzzy: same date + name similarity + city)
-2. If match found:
-   - Compare incoming source priority vs existing row's `source` priority
-   - **Higher priority wins** → overwrite all non-null fields
-   - **Lower priority** → only fill fields that are currently NULL/empty
-   - Always add to `source_links`
-3. If no match → insert new row
+- A row with no `calendar_events` match is inserted with status `pending`, for the admin's
+  review (or `run-auto-approve.js`).
+- A rejected `calendar_events` row is never touched.
+- A fuzzy match (same date, similar name) is skipped and reported for the admin.
+- An existing row is updated conservatively, and fields in its `locked_fields` are never
+  changed:
+  - location, voivodeship, lat/lng, registration_url, website and registration deadline are
+    only filled when empty;
+  - regulamin_url, prices and the atest follow the row's own source record;
+  - distances are filled when empty, or replaced when the source lists more of them;
+  - event types are merged: existing ones are kept, new ones added (and `dzieci` for kids'
+    events), but a second terrain type is never added;
+  - a name the listing cut with "..." takes the full name, unless the name is locked;
+  - the date moves only when the row's own source record moved the race
+    (`backend/src/lib/publishDateMove.js`).
 
-## Phase 2: Normalize Rules (`scraper_all` → `calendar_events`)
+## Example
 
-For each `scraper_all` row:
-1. **Normalize** via `normalizeEvent()`:
-   - Clean location string
-   - Parse date (ISO/EU/Polish months)
-   - Parse distances from text → array (`["5 km", "10 km", "21.1 km"]`)
-   - Classify event type from keywords (or use raw `event_type`/`event_types`)
-   - Geocode if no lat/lng (Nominatim + cache)
-   - Detect voivodeship (scraper data > geocoder > city map)
-2. **Upsert** into `calendar_events`:
-   - Match by `source_links` jsonb or fuzzy (same as phase 1)
-   - Since `scraper_all` already has best data, always overwrite scraper fields
-   - Never touch protected fields (price, deadline, surface, etc. — LLM/manual only)
-   - Pass through `source_links` from `scraper_all`
+"Bieg Nocny Kraków" exists in 3 sources:
 
-## Protected Fields (never overwritten by merge)
+1. dostartu runs first (rank 1): it creates the `scraper_all` row with name, date, location,
+   `lat/lng`, `distances: "5 km, 10 km, 21.1 km"`, `registration_url`, `regulamin_url`.
+2. elektronicznezapisy matches it (rank 4): it adds `regulamin_urls` and `website` (empty
+   before). It does not overwrite name, distances or registration_url.
+3. maratonypolskie matches it (rank 9): every field it has is already filled, so it adds only
+   its link.
 
-These are only set by LLM enricher or manual admin edits:
+The final `scraper_all` row has dostartu's core data, elektronicznezapisy's regulamin list and
+website, and `source_links` with all 3 sources.
 
-| Field | Set by |
-|-------|--------|
-| `status` | Admin (pending/active/rejected) |
-| `registration_deadline` | LLM enricher |
-| `price_from` / `price_to` | LLM enricher |
-| `surface` | LLM enricher |
-| `elevation_gain_m` | LLM enricher |
-| `max_participants` | LLM enricher |
-| `is_recurring` / `recurring_event_id` / `edition_number` | Manual |
-| `leszyrun_event_id` | Manual |
-| `enriched_at` | LLM enricher |
+The later steps normalize the row (distance format, event types; coordinates already come from
+dostartu), and publish inserts it into `calendar_events` as `pending`, with the distances as
+an array.
 
-## API Endpoints
+## API endpoints
 
-Served by the leszy.run admin API (`backend/src/adminServer.js`, http://127.0.0.1:3004, `cd backend && npm run dev:admin`), not by the race timing backend on :3001.
+Served by the leszy.run admin API (`backend/src/adminServer.js`, http://127.0.0.1:3004,
+`cd backend && npm run dev:admin`), not by the race timing backend on :3001.
 
 | Endpoint | What it does |
 |----------|-------------|
 | `POST /api/scrapers/run` | Scrape raw data into `scraper_*` tables |
-| `POST /api/scrapers/merge` | Phase 1 + Phase 2: raw → `scraper_all` → `calendar_events` |
+| `POST /api/scrapers/merge` | Merge only: raw → `scraper_all` |
 | `POST /api/scrapers/enrich` | LLM enricher on `calendar_events` |
 | `POST /api/scrapers/resolve-urls` | Brave Search for missing registration URLs |
-
-## Example Scenario
-
-"Bieg Nocny Kraków" exists in 3 sources:
-
-1. **dostartu** processed first (rank 1): creates `scraper_all` row with name, date, location, `lat/lng`, `distances: "5 km, 10 km, 21.1 km"`, `registration_url`, `regulamin_url`
-2. **biegiwpolsce** matches it (rank 2): adds `voivodeship` (was empty), `event_types` (was empty). Does NOT overwrite name, distances, registration_url (dostartu's are better)
-3. **maratonypolskie** matches it (rank 5): nothing to add — all fields already filled by higher-priority sources
-
-Final `scraper_all` row has dostartu's core data, biegiwpolsce's voivodeship + event types, and `source_links` tracking all 3.
-
-Phase 2 normalizes this into `calendar_events`: distances parsed to array, event type classified, location geocoded (or uses dostartu's lat/lng).

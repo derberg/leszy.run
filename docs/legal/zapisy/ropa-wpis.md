@@ -31,7 +31,7 @@ Rozszerzenie czynności 1.
 - **Cel:** przyjmowanie opłat w imieniu Organizatorów, zwroty, rozliczenie i wypłata Organizatorom, wykazanie przepływów środków, obowiązki podatkowe Leszy.run, obrona przed roszczeniami.
 - **Podstawa prawna:** art. 6 ust. 1 lit. c RODO (przepisy podatkowe — przechowywanie dokumentacji), art. 6 ust. 1 lit. b RODO (umowa organizatora), art. 6 ust. 1 lit. f RODO (ustalenie, dochodzenie i obrona roszczeń).
 - **Kategorie osób:** płatnicy (osoby zapisujące), osoby, za które zapłacono, przedstawiciele Organizatorów, odbiorcy wypłat (także beneficjenci zbiórek charytatywnych).
-- **Kategorie danych:** `orders` (kwoty, e-mail kupującego, status, identyfikator transakcji dpay, daty), `order_lines`, `refunds` (kwota, kto zlecił), `payment_events` (pełna treść żądań i powiadomień dpay), zestawienia wypłat, dane odbiorcy wypłaty (nazwa, NIP/KRS, adres, IBAN).
+- **Kategorie danych:** `orders` (kwoty, e-mail oraz imię i nazwisko kupującego, status, identyfikator transakcji dpay, daty), `order_lines`, `refunds` (kwota, kto zlecił), `payment_attempts` (identyfikatory transakcji dpay, kwoty, status, daty), `payment_events` (treść żądań i powiadomień dpay; adres e-mail płatnika wyłącznie jako skrót SHA-256), `operator_alerts` (alerty operatora, mogą wskazywać zamówienie), zestawienia wypłat, dane odbiorcy wypłaty (nazwa, NIP/KRS, adres, IBAN).
 - **Odbiorcy:** Payments Lab sp. z o.o. (dpay.pl) — odrębny administrator [DO WERYFIKACJI]; bank Leszy.run; biuro rachunkowe [DO UZUPEŁNIENIA, jeżeli jest]; Supabase, Inc.
 - **Transfery poza EOG:** jak czynność 1 (Supabase).
 - **Okres przechowywania:** 5 lat od końca roku kalendarzowego, w którym dokonano płatności. [DO WERYFIKACJI: termin z art. 86 Ordynacji podatkowej / art. 74 ustawy o rachunkowości dla formy opodatkowania Leszy.run.]
@@ -41,10 +41,10 @@ Rozszerzenie czynności 1.
 - **Cel:** zawarcie i wykonanie umowy organizatora; ochrona środków Organizatorów przed zmianą rachunku przez osobę nieuprawnioną; rozliczalność działań w panelu (zwroty, wiadomości, przekazania, zmiany po publikacji, kody rabatowe); obsługa listy klubów oczekujących na włączenie zapisów.
 - **Podstawa prawna:** art. 6 ust. 1 lit. b RODO (umowa organizatora); art. 6 ust. 1 lit. f RODO (bezpieczeństwo środków, rozliczalność, obrona roszczeń).
 - **Kategorie osób:** właściciele i administratorzy klubów, osoby zgłaszające klub na listę oczekujących.
-- **Kategorie danych:** `organizer_agreements` (konto akceptującego, nazwa klubu, wersja, data, IP, przeglądarka); `club_payout_details` i `club_payout_history` (nazwa, NIP, KRS, adres, IBAN, kto i kiedy zmienił, wartości przed i po); `organizer_actions` (wykonujący, klub, wydarzenie, czynność, cel, treść, IP, przeglądarka); `organizer_messages` (nadawca, treść, liczba odbiorców); `registration_waitlist` (klub, zgłaszający, data).
+- **Kategorie danych:** `organizer_agreements` (konto akceptującego, nazwa klubu, wersja, data, IP, przeglądarka); `club_payout_details` i `club_payout_history` (nazwa, NIP, KRS, adres, IBAN, kto i kiedy zmienił, wartości przed i po); `event_payout_details` i `event_payout_history` (odbiorca wypłaty dla wydarzenia: nazwa, NIP, IBAN, tytuł przelewu, kto i kiedy zmienił, wartości przed i po); `organizer_actions` (wykonujący, klub, wydarzenie, czynność, cel, treść, IP, przeglądarka); `organizer_messages` (nadawca, treść, liczba odbiorców); `registration_waitlist` (klub, zgłaszający, data).
 - **Odbiorcy:** Supabase, Inc.; Twilio Inc. / SendGrid (powiadomienia o zmianie rachunku, zgłoszenia na listę oczekujących).
 - **Transfery poza EOG:** jak czynność 1.
-- **Okres przechowywania:** przez czas trwania umowy i [DO UZUPEŁNIENIA: proponowane 6 lat] po jej rozwiązaniu; lista oczekujących — do włączenia zapisów klubowi lub usunięcia klubu. Eksport danych (`export-my-data`) obejmuje akceptacje umowy, działania, zmiany rachunku i zgłoszenia na listę wykonane przez daną osobę.
+- **Okres przechowywania:** przez czas trwania umowy i [DO UZUPEŁNIENIA: proponowane 6 lat] po jej rozwiązaniu; lista oczekujących — do usunięcia klubu (wpis zostaje także po włączeniu zapisów klubowi). Eksport danych (`export-my-data`) obejmuje akceptacje umowy, działania, zmiany rachunku i zgłoszenia na listę wykonane przez daną osobę.
 
 ### 13. Archiwum wyników zawodów z zapisów online
 
@@ -76,7 +76,7 @@ Rozszerzenie czynności 1.
 - **Kategorie danych:** jak w umowie organizatora §10 ust. 7; brak danych szczególnych kategorii (art. 9) i danych kart płatniczych.
 - **Dalsze podmioty przetwarzające:** Supabase, Inc.; Vercel, Inc.; Twilio Inc. / SendGrid; SMSAPI sp. z o.o. (tylko SMS przed zawodami); Payments Lab sp. z o.o. w zakresie, w jakim działa na polecenie [DO WERYFIKACJI].
 - **Transfery do państw trzecich (art. 30 ust. 2 lit. c):** USA — Supabase, Inc., Vercel, Inc., Twilio Inc. jako podmioty z siedzibą w USA, przy przechowywaniu danych w UE (Supabase eu-west-1, Vercel dub1) i wysyłce e-mail przez infrastrukturę SendGrid. Zabezpieczenie: [DO UZUPEŁNIENIA: SCC / EU-US DPF dla każdego].
-- **Okres przechowywania (informacyjnie, wynika z poleceń administratora):** telefon i kontakt w nagłych wypadkach — 30 dni po zawodach (w Supabase automatycznie, na urządzeniach pomiarowych skryptem uruchamianym przez operatora); dane zgłoszeń wygasłych — 30 dni; pozostałe dane zgłoszenia — 5 lat od końca roku kalendarzowego zawodów, jak dane o płatnościach; surowe odczyty bramek — 90 dni; zdjęcia z kamery na mecie — 30 dni.
+- **Okres przechowywania (informacyjnie, wynika z poleceń administratora):** telefon i kontakt w nagłych wypadkach — 30 dni po zawodach (w Supabase automatycznie, na urządzeniach pomiarowych skryptem uruchamianym przez operatora); raporty SendGrid o doręczeniu wiadomości (`email_delivery_events`, adres tylko jako skrót SHA-256) — 30 dni po zawodach; dane zgłoszeń wygasłych — 30 dni; pozostałe dane zgłoszenia — 5 lat od końca roku kalendarzowego zawodów, jak dane o płatnościach; surowe odczyty bramek — 90 dni; zdjęcia z kamery na mecie — 30 dni.
 - **Środki bezpieczeństwa (art. 30 ust. 2 lit. d):** jak we wstępie.
 
 ---
@@ -95,5 +95,6 @@ Rozszerzenie czynności 1.
 2. **Czynność 2 (pomiar czasu z importów)** — czy zostaje w roli administratora; dwa modele w jednym serwisie wymagają jasnego kryterium (zawody z zapisami w Serwisie vs. lista z importu).
 3. **IOD** — czy przetwarzanie danych osób niepełnoletnich na dużą skalę wymaga wyznaczenia inspektora (art. 37 ust. 1 lit. b RODO; wytyczne WP243).
 4. **Wykaz administratorów w części B** — czy odesłanie do tabel w bazie spełnia art. 30 ust. 3 (forma pisemna, w tym elektroniczna).
-5. **`payment_events` z pełną treścią powiadomień dpay** — sprawdzić, jakie dane płatnika zawiera powiadomienie (np. nazwa rachunku, IBAN płatnika) i czy przechowywanie całości przez 5 lat jest konieczne.
+5. **`payment_events` z treścią powiadomień dpay** (adres e-mail płatnika tylko jako SHA-256) — sprawdzić, jakie dane płatnika zawiera powiadomienie (np. nazwa rachunku, IBAN płatnika) i czy przechowywanie całości przez 5 lat jest konieczne.
 6. **Retencja telefonów na urządzeniach pomiarowych** zależy od ręcznego uruchomienia skryptu przez operatora — czy to wystarczający środek.
+7. **Usuwanie po 5 latach** (płatności i dane zgłoszeń) nie jest jeszcze zautomatyzowane; trzeba je zbudować, zanim pierwsze dane osiągną ten wiek.

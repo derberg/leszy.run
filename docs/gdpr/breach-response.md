@@ -84,9 +84,9 @@ Szablon:
 
 Lista czynności do wykonania (dostosować do typu incydentu):
 - [ ] Rotacja `SUPABASE_SERVICE_ROLE_KEY` w panelu Supabase
-- [ ] Rotacja `SENDGRID_API_KEY`, `SMSAPI_TOKEN`, `BRAVE_SEARCH_API_KEY`
+- [ ] Rotacja `SENDGRID_API_KEY`, `SMSAPI_TOKEN`, `BRAVE_SEARCH_API_KEY`, a przy zapisach online także `DPAY_SECRET`, `EDGE_PROXY_SECRET` (najpierw zmienna w Vercel i ponowne wdrożenie, dopiero potem sekret funkcji Supabase, zob. `supabase/CLAUDE.md`), `REGISTRATION_JOBS_SECRET`, `REGISTRATION_WATCHDOG_SECRET`
 - [ ] Rotacja sekretów GitHub Actions / Vercel
-- [ ] Wymuszone wylogowanie wszystkich sesji (Supabase: signOut all)
+- [ ] Wymuszone wylogowanie wszystkich sesji (usunięcie wierszy tabeli `auth_sessions`; serwis nie używa Supabase Auth, więc „signOut all” w Supabase nie wylogowuje nikogo)
 - [ ] Audyt logów Supabase + Vercel + GitHub (kto, kiedy, skąd)
 - [ ] Wymuszenie 2FA na koncie Supabase/Vercel/GitHub (jeśli wyłączone)
 - [ ] Sprawdzenie polityk RLS pod kątem ewentualnej luki

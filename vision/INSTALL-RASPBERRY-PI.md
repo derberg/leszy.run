@@ -3,13 +3,10 @@
 Written for whoever is sitting in front of the Pi with the parts in a box. You
 do not need to have read any of the code.
 
-English rather than Polish to match `checkpoint-agent/README.md`, which is the
-other hardware reference in this repository. Ask if you would rather have it in
-Polish.
-
-> **Not verified on hardware yet.** Every command here is written from the
-> code and the part numbers, but nobody has followed it end to end on a real
-> Pi. Expect at least one thing to be wrong. Fix it here when you find it.
+> Only partly verified on hardware. The install in section 4 was fixed after
+> it failed on a Raspberry Pi with Raspberry Pi OS (#214, 2026-10-11), but
+> nobody has recorded following the whole guide end to end on a real Pi.
+> Expect at least one thing to be wrong. Fix it here when you find it.
 
 ## 1. What you need
 
@@ -21,7 +18,7 @@ Polish.
 | USB SSD | Not the SD card. See section 8. |
 | Tripod | Anything that holds the camera steady at chest height. |
 
-**The cable is the easy thing to get wrong.** Botland sells two products with
+The cable is the easy thing to get wrong. Botland sells two products with
 the same pin counts and nearly the same name:
 
 - `Taśma Raspberry Pi - kamera 22 żyły raster 0,5mm - 15 żył raster 1mm` is the
@@ -41,11 +38,11 @@ With the Pi powered off:
    `CAM/DISP 1`. Either works. Use `CAM/DISP 0`.
 2. Lift the small plastic latch straight up. It moves about a millimetre and
    it does not come off.
-3. Slide the narrow end of the cable in so the **silver contacts face the HDMI
-   ports**. The blue stiffener faces away from them.
+3. Slide the narrow end of the cable in so the silver contacts face the HDMI
+   ports. The blue stiffener faces away from them.
 4. Press the latch back down. The cable should not pull out with light
    pressure.
-5. Repeat at the camera end. There the contacts face **away** from the lens.
+5. Repeat at the camera end. There the contacts face away from the lens.
 
 Take your time. The connectors are fragile and a cable that is in crooked
 reports as no camera at all.
@@ -86,12 +83,12 @@ python3 -m venv --system-site-packages .venv
 .venv/bin/pip install -e ".[dev]"
 ```
 
-`--system-site-packages` matters. Without it the virtual environment cannot
-see the apt-installed `picamera2` and capture fails on import. It also lets
-pip reuse the apt `numpy`. Raspberry Pi OS runs Python 3.13, which has no
-prebuilt numpy older than 2, so the Pi gets mediapipe 1.x and numpy 2 while
-macOS stays on mediapipe 0.10.21. `pyproject.toml` picks the right pair by
-platform.
+Do not leave out `--system-site-packages`. Without it the virtual
+environment cannot see the apt-installed `picamera2` and capture fails on
+import. It also lets pip reuse the apt `numpy`. Raspberry Pi OS runs Python
+3.13, which has no prebuilt numpy older than 2, so the Pi gets mediapipe 1.x
+and numpy 2 while macOS stays on mediapipe 0.10.21. `pyproject.toml` picks
+the right pair by platform.
 
 Download the person detector, which is not committed:
 
@@ -116,8 +113,8 @@ Check it:
 timedatectl
 ```
 
-`NTPSynchronized: yes` is what you need. Capture refuses to run otherwise,
-deliberately: a Pi with no real-time clock battery boots in 1970, and a 1970
+You need `NTPSynchronized: yes`. Capture refuses to run otherwise, on
+purpose: a Pi with no real-time clock battery boots in 1970, and a 1970
 timestamp in a race record is worse than no record.
 
 If it says no, give it a minute with a network connection. If it stays no,
@@ -125,11 +122,12 @@ fit the RTC battery, the same fix as for the checkpoint agent.
 
 ## 6. Aiming the camera
 
-This decides whether the whole thing works, so it is worth ten minutes.
+Whether any bib gets read depends on the aim, so take ten minutes over it.
 
-**Point the camera down the lane at runners coming towards it.** Not sideways
-across the line. Sideways gives you about four frames per runner and sees the
-bib edge on. Down the lane gives thirty and sees it square.
+Point the camera down the lane at runners coming towards it, not sideways
+across the line. At the default 6 fps, sideways gives you only a couple of
+frames per runner and sees the bib edge on. Down the lane gives about ten and
+sees it square.
 
 1. Tripod at about 1.3 m, roughly chest height.
 2. Stand it about a metre to one side of the finish line.
@@ -141,10 +139,10 @@ bib edge on. Down the lane gives thirty and sees it square.
 
 ## 6a. Verify the shutter is actually locked
 
-Do this before the staged shoot, not after. The whole reason for a fast
-shutter is freezing runners, and if auto exposure is quietly overriding it the
-frames will blur in exactly the dull light the setting was chosen for. Nobody
-has checked this against a real camera yet.
+Do this before the staged shoot, not after. A fast shutter is there to
+freeze runners, and if auto exposure overrides it the frames blur in exactly
+the dull light the setting was chosen for. Nobody has checked this against a
+real camera yet.
 
 Capture a few seconds and read back what the camera actually used:
 
@@ -170,11 +168,13 @@ else, auto exposure is still driving the shutter and `build_controls` in
 
 Capture adapts exposure itself, about once a second, to keep the middle of
 the frame at `--target-luminance` (default 0.4). It raises gain first and
-keeps the shutter at `--exposure-us`. Only when gain reaches the sensor's
-maximum does it lengthen the shutter, up to `--max-exposure-us` (default
-3000). A frame that is still dark at that point needs more light, not
-software. `--gain` is only the starting value. Pass `--manual-exposure` to
-hold `--gain` and `--exposure-us` fixed, as the shutter check above does.
+keeps the shutter at 1200 µs (the `--exposure-us` default). Only when gain
+reaches the sensor's maximum does it lengthen the shutter, up to
+`--max-exposure-us` (default 3000). In bright light the shutter drops below
+1200 µs only once gain is down to 1. A frame that is still dark at the
+maximum needs more light, not software. `--gain` and `--exposure-us` are only
+starting values. Pass `--manual-exposure` to hold them fixed, as the shutter
+check above does.
 
 ## 7. A test recording
 
@@ -194,19 +194,21 @@ Then read what it caught:
 camera were actually wearing. The report separates three things, and they do
 not cost the same:
 
-- **missed** is a runner nobody read. A person can fill that gap from the
+- `missed` is a runner nobody read. A person can fill that gap from the
   photographs.
-- **wrong** is a runner given somebody else's number. Nobody notices. Judge
+- `wrong` is a runner given somebody else's number. Nobody notices. Judge
   this number first.
-- **spurious** is a number nobody was wearing.
+- `spurious` is a number nobody was wearing.
 
 ## 8. Storage
 
 Use a USB SSD, not the SD card.
 
-A two-hour race at fifteen frames a second runs into tens of gigabytes. That
-is more than most cards hold, and sustained writing at that rate wears a card
-out and then fails at the worst possible moment.
+Capture writes several megabytes a second. The reader deletes the frames it
+found nobody in after 10 minutes (`VISION_KEEP_EMPTY_MIN`), but every frame
+with a person in it stays until the retention purge. Sustained writing wears
+a card out, and the SD card also holds the database, so a full card stops
+timing too.
 
 Point `--queue` at a directory on the SSD.
 
@@ -236,9 +238,10 @@ leszyrun-vision-capture leszyrun-vision-reader`. The file is not overwritten by 
 
 Capture is restarted only when it fails. A run that ends because its
 `VISION_SECONDS` are up, or because the disk is down to `VISION_MIN_FREE_GB`
-(1 GB in the template), stays stopped, so a forgotten service cannot fill the card. Before the clock
-syncs, capture refuses to start and is retried every five seconds until it
-does. The reader is always restarted, and with no frames it only waits.
+(1 GB in the template), stays stopped, so a forgotten service cannot fill
+the card. Before the clock syncs, capture refuses to start and is retried
+every five seconds until it does. The reader is always restarted, and with
+no frames it only waits.
 
 Recording is paused and resumed from the **Audyt kamery** tab in the admin
 panel. The panel writes `recording.json` into the queue directory, and capture
@@ -260,30 +263,39 @@ sudo systemctl disable --now leszyrun-vision-capture   # stop recording at boot
 
 ## 9. When it does not work
 
-**The capture log repeats `no frame from the camera in 5 s`, after
-`Failed to queue buffer … Operation already in progress`.** The camera driver
-is wedged, usually because a capture was killed mid-stream, or because two
-captures fought over the camera (one by hand while the service ran). The
-service restarts capture, but a restart does not clear the driver. Reboot the
-Pi. Never start `capture.py` by hand while the service is enabled.
+### The capture log repeats `no frame from the camera in 5 s`
 
-**All frames are black or nearly black.** There is not enough light. The
-Camera Module 3 has an infrared-cut filter and cannot see in the dark, and
-the shutter is deliberately locked fast to freeze runners. A night race needs
-a lit gate. This is not something software can fix.
+It follows `Failed to queue buffer … Operation already in progress`. The
+camera driver is wedged, usually because a capture was killed mid-stream, or
+because two captures fought over the camera (one by hand while the service
+ran). The service restarts capture, but a restart does not clear the driver.
+Reboot the Pi. Never start `capture.py` by hand while the service is enabled.
 
-**`ModuleNotFoundError: No module named 'picamera2'`.** The virtual
-environment was made without `--system-site-packages`. Delete `.venv` and
-redo section 4.
+### All frames are black or nearly black
 
-**Capture exits saying the clock is not synchronized.** Section 5.
+There is not enough light. The Camera Module 3 has an infrared-cut filter and
+cannot see in the dark, and capture never lengthens the shutter past
+`--max-exposure-us` (3 ms) so runners stay sharp. A night race needs a lit
+gate. Software cannot fix this.
 
-**`No detector model at .../efficientdet_lite0.tflite`.** The download in
-section 4 did not run or did not finish.
+### `ModuleNotFoundError: No module named 'picamera2'`
 
-**Numbers read wrong rather than not at all.** Usually the bib is too small in
-frame. Move the camera closer and re-check section 6 before changing anything
-in the code.
+The virtual environment was made without `--system-site-packages`. Delete
+`.venv` and redo section 4.
 
-**Frames blurred despite the fast shutter.** Section 6a. Auto exposure is
-probably still driving the shutter.
+### Capture exits saying the clock is not synchronized
+
+See section 5.
+
+### `No detector model at .../efficientdet_lite0.tflite`
+
+The download in section 4 did not run or did not finish.
+
+### Numbers read wrong rather than not at all
+
+Usually the bib is too small in frame. Move the camera closer and re-check
+section 6 before changing anything in the code.
+
+### Frames blurred despite the fast shutter
+
+See section 6a. Auto exposure is probably still driving the shutter.

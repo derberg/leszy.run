@@ -5,15 +5,16 @@ Tools for watching a relay race on the timing host and cleaning it up afterwards
 to; this page says how.
 
 Plain Node (the Pi has Node 24), built-ins only: no `npm install`. They read the host's database
-with `psql` and write only through the backend API. Two ways to run them:
+with `psql` (read-only sessions) and write only through the backend API; `results-email.js` reads
+Supabase instead and sends through SendGrid. Two ways to run the host scripts:
 
-- **From the Mac**, against a Pi: add `--ssh <host>` (an `~/.ssh/config` alias or `user@address`;
+- From the Mac, against a Pi: add `--ssh <host>` (an `~/.ssh/config` alias or `user@address`;
   addresses are in `readme-internal.md`, never in the repo). The SQL runs in the Pi's `psql` with
   the Pi's `DATABASE_URL` from `~/leszyrun/.env`; API calls run `curl` on the Pi against its own
   `localhost:3001`. The Mac needs no `psql`. `--ssh-config <file>` makes every ssh call
   `ssh -F <file>`: a scratch config holding the alias, so nothing goes into `~/.ssh/config` (see
   the skill's „Connect”). The file must exist; it is passed as one argument, never through a shell.
-- **On the Pi itself**: `cd ~/leszyrun/backend/scripts/race-day && node <script> …` with no `--ssh`
+- On the Pi itself: `cd ~/leszyrun/backend/scripts/race-day && node <script> …` with no `--ssh`
   (`DATABASE_URL` from the environment, else the dev default `leszyrun@localhost:5432`).
 
 `--db <url>` overrides the database, `--api <url>` the backend (e.g. `http://<tailscale ip>:3001`).
@@ -60,7 +61,8 @@ operator added by hand and nothing else.
 
 Lap k was run by the member strongly heard at the handover that started it (gun or the previous
 lap's baton pass), not strongly heard during the lap (from 12 s after the start to 9 s before the
-end), and strongly heard at the handover that ended it (8 s either side). `differs` rows go into
+end), and strongly heard at the handover that ended it. "At a handover" means from 8 s before the
+baton pass's first read to 8 s after the lap's time (at the gun: the gun's first 3 s, ± 8 s). `differs` rows go into
 `--plan`; `ambiguous` and `none` are left for a person. Checked on 2026-12-06: after the
 corrections 996 laps agree and 21 have no answer; on the 2026-11-22 desk test it names the one
 lap the detector left without a runner, with the runner the operator wrote down.
@@ -78,8 +80,8 @@ These are the calls the admin lap panel makes (`PATCH /api/team-laps/:id`,
 Run on the Mac from `backend/` with `node --env-file=../.env` (needs `SUPABASE_URL`,
 `SUPABASE_SERVICE_ROLE_KEY`, and for `--send` `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`). It reads
 Supabase, which is what the public results show, so run it after the host has pushed the last
-correction. Without `--send` it writes `preview-<bib>.html` (`--preview` of them) and
-`recipients.csv` (addresses masked) to `--out`. Keep `--out` and the sent log in your scratch
+correction. Every run writes `preview-<bib>.html` (the first `--preview` recipients, default 3) and
+`recipients.csv` (addresses masked) to `--out`; only `--send` sends. Keep `--out` and the sent log in your scratch
 directory: they hold names, never commit them.
 
 An added adult whose registration consent is still `awaiting` is skipped (`consent awaiting` in
@@ -88,7 +90,8 @@ them. `--include-awaiting` sends to them too; use it only after the operator say
 are marked „Podpisany w biurze” instead, which takes them off the list).
 
 `mail.json` (event copy; the Polish forms that depend on gender are built in, so keep `intro`
-gender-neutral):
+gender-neutral). `subject`, `eventName` and `replyTo` are required; `fromName` (default
+„LESZY.RUN”) and `signature` (default „Ekipa LESZY.RUN”) are optional:
 
 ```json
 {
@@ -108,8 +111,8 @@ gender-neutral):
 
 `lapMeters` defaults to the category's `team_lap_meters`. Who gets what: one e-mail per runner
 of the race run's category; a child's entry goes to the guardian's address; skipped are withdrawn
-or removed runners, `--skip-bibs` (the no-shows the operator confirmed), and anyone without an
-address. A relay runner's own result is always `dns`, so it is not used to find no-shows. A runner
+or removed runners, `--skip-bibs` (the no-shows the operator confirmed), anyone without an
+address, and a runner whose team has no counted lap. A relay runner's own result is always `dns`, so it is not used to find no-shows. A runner
 without a bib is listed under „WITHOUT A BIB” in the dry run and as `NO BIB` in `recipients.csv`
 (with the participant id); their e-mail links the results page instead of a personal result, and
 `--skip-ids <id>,…` skips them (`--skip-bibs` cannot). A runner whose gender is unknown gets

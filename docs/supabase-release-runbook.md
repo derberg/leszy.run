@@ -1,24 +1,27 @@
-# Supabase Release Runbook
+# Supabase release runbook
 
 How Supabase schema and edge functions ship to production, and the one-time setup
-that makes it work. Design: [docs/superpowers/specs/2026-07-16-supabase-ci-release-pipeline-design.md](superpowers/specs/2026-07-16-supabase-ci-release-pipeline-design.md).
+that makes it work. Design: `docs/superpowers/specs/2026-07-16-supabase-ci-release-pipeline-design.md` (local and gitignored, not in the repository).
 
 ## What ships, and when
 
 On every push to `main`, `.github/workflows/supabase-release.yml`:
 
 1. Links the CLI to the project.
-2. `supabase db push` — applies any migration in `supabase/migrations/` not yet applied on the remote.
-3. `supabase functions deploy` — deploys **all** edge functions (settings come from `supabase/config.toml`).
-4. Runs the edge-function integration tests against the just-deployed functions as a smoke check.
+2. Runs `supabase db push`, which applies every migration in `supabase/migrations/` not yet applied on the remote.
+3. Runs `supabase functions deploy`, which deploys every edge function (settings come from `supabase/config.toml`).
+4. Runs a smoke check against the just-deployed functions: the public app's unit tests, `supabase/functions/tests/sweep.js` (removes test data left by interrupted runs) and the edge-function integration tests. The step is advisory (`continue-on-error: true`): a failure shows in its log but does not fail the release.
 
-No approval gate. The control is **branch → PR → review → merge**. This runs alongside Vercel's existing on-`main` frontend deploy, so frontend and backend ship together.
+There is no approval gate. The control is branch, PR, review, merge. Vercel deploys the public app from the same push to `main`, so the public app and Supabase ship together.
 
 ## One-time bootstrap (operator, local)
 
-This must be done **once** before the workflow can run cleanly. It needs credentials the CI/agent session does not hold, so you run it locally where you're authenticated.
+This was done once, in July 2026: the baseline it produced is
+`supabase/migrations/20260717053838_remote_schema.sql`. The steps are kept as the record of how
+the migration history was reconciled with production. They need credentials the CI and agent
+sessions do not hold, so the operator ran them locally.
 
-### 1. Authenticate + link
+### 1. Authenticate and link
 
 ```bash
 # from repo root
@@ -26,40 +29,40 @@ supabase login                       # or: export SUPABASE_ACCESS_TOKEN=<token>
 supabase link --project-ref kojoxazlnxncrpxmnxiq
 ```
 
-### 2. Create the baseline migration from current prod schema
+### 2. Create the baseline migration from the current prod schema
 
-The schema was built ad-hoc via MCP `apply_migration`, so there are no migration
-files yet. Snapshot the current prod schema into a baseline migration:
+The schema had been built ad hoc with MCP `apply_migration`, so there were no migration
+files. The current prod schema was snapshotted into a baseline migration:
 
 ```bash
 supabase db pull                     # writes supabase/migrations/<ts>_remote_schema.sql
 ```
 
-### 3. Verify local history matches remote
+### 3. Verify that local history matches remote
 
 ```bash
 supabase migration list
 ```
 
-Both the `Local` and `Remote` columns should line up. If the `Remote` column shows
-versions (from the old ad-hoc `apply_migration` calls) that have **no local file**,
-mark them as already-applied so `db push` won't try to re-run them:
+The `Local` and `Remote` columns should line up. If the `Remote` column shows
+versions (from the old ad hoc `apply_migration` calls) that have no local file,
+mark them as already applied so `db push` does not try to run them again:
 
 ```bash
 supabase migration repair --status applied <version>   # repeat per orphan version
 ```
 
-### 4. Confirm `db push` is a no-op
+### 4. Confirm that `db push` is a no-op
 
-The success criterion for the bootstrap — nothing should be pending:
+The bootstrap is done when nothing is pending:
 
 ```bash
 supabase db push
 # expected: "Remote database is up to date." (no migrations applied)
 ```
 
-If `db push` tries to apply DDL that already exists, STOP — the history isn't
-reconciled yet. Do not proceed until `db push` is a clean no-op.
+If `db push` tries to apply DDL that already exists, stop: the history is not
+reconciled yet. Do not go on until `db push` is a clean no-op.
 
 ### 5. Commit the baseline
 
@@ -68,9 +71,9 @@ git add supabase/config.toml supabase/migrations
 git commit -m "chore(supabase): baseline migration from current prod schema"
 ```
 
-> The `supabase db pull` may append extra sections to `supabase/config.toml`.
-> Keep the `[functions.*]` blocks already committed here — they carry the
-> load-bearing `verify_jwt = false` + `entrypoint = index.js` settings. Merge,
+> `supabase db pull` may append extra sections to `supabase/config.toml`.
+> Keep the `[functions.*]` blocks already committed there. Their
+> `verify_jwt = false` and `entrypoint` settings are required for every function. Merge,
 > don't overwrite.
 
 ## GitHub secrets (operator)
@@ -88,16 +91,21 @@ Add under **Settings → Secrets and variables → Actions → Repository secret
 ## Registration jobs: secrets and the check (operator, once)
 
 The `registration-jobs` pg_cron job (`20261030125000_registration_jobs_cron.sql`) POSTs to the
-`registration-jobs` edge function every 15 minutes through pg_net. It sends payment reminders,
-„Zgłoszenie wygasło” notices, lost confirmations, refund retries, and the operator alert digest.
+`registration-jobs` edge function every 15 minutes through pg_net. The function sends payment
+reminders, „Zgłoszenie wygasło” notices, lost confirmations, refund e-mails, consent requests and
+agreement notices, retries refunds, checks orders at dpay, and e-mails the operator alert digest.
+The full list of steps is at the top of `supabase/functions/_shared/registration/jobsRun.js`.
 The other three jobs (`registration-expire-orders`, `registration-release-orphan-orders`,
 `registration-purge-expired`) are SQL only and need nothing below.
 
-**1. Function secrets.** `PIPELINE_ALERT_EMAIL` and `REGISTRATION_JOBS_SECRET` are needed from the
+### 1. Function secrets
+
+`PIPELINE_ALERT_EMAIL` and `REGISTRATION_JOBS_SECRET` are needed from the
 day of merge: without the first the function answers 503, without the second 404, and the
 watchdog then alerts once that `registration-jobs` stopped. The `DPAY_*` values are needed only once paid registration is
-switched on (P3-R16): until they are set, a run skips the two steps that call dpay (refund retries
-and the dpay check), reports them as `"skipped": {"refund_retries": "dpay_not_configured", …}`
+switched on (P3-R16). Until they are set, a run skips the three steps that call dpay (refund
+retries, the dpay check of expiring orders, and the check for refunds made in the dpay panel),
+reports them as `"skipped": {"refund_retries": "dpay_not_configured", …}`
 with no alert, does everything else and stamps its heartbeat.
 
 | Secret | Value |
@@ -114,7 +122,9 @@ supabase secrets set REGISTRATION_JOBS_SECRET='<random>' PIPELINE_ALERT_EMAIL='<
   PUBLIC_SITE_URL='https://www.leszy.run' --project-ref kojoxazlnxncrpxmnxiq
 ```
 
-**2. Vault.** The names must be exactly these, because the cron command reads them by name.
+### 2. Vault
+
+The names must be exactly these, because the cron command reads them by name.
 `vault.create_secret` refuses a name that already exists, so run this once, and use step 4 to
 change a value later.
 
@@ -124,7 +134,9 @@ SELECT vault.create_secret('https://kojoxazlnxncrpxmnxiq.supabase.co/functions/v
 SELECT vault.create_secret('<the REGISTRATION_JOBS_SECRET value>', 'registration_jobs_secret');
 ```
 
-**3. Check the HTTP outcome, not only the cron run.** `cron.job_run_details` says `succeeded`
+### 3. Check the HTTP outcome, not only the cron run
+
+`cron.job_run_details` says `succeeded`
 even when the function answered 404 (wrong secret) or 503 (a function secret missing), because
 `net.http_post` only queues the request. After the next quarter hour, read the answer pg_net
 stored. pg_net keeps responses about 6 hours, and other callers share the table, so filter on the
@@ -140,34 +152,40 @@ SELECT created, status_code, left(content, 300)
 ```
 
 In production all five registration jobs (with `registration-watchdog`, next section) must be `active = true`. `supabase/seed.sql` deactivates every
-`registration-*` job, but the seed only runs on a local or CI stack (`supabase start` on a fresh stack, or `supabase db reset`); a
-production job that reads `false` was switched off by hand and nothing expires or gets sent.
+`registration-*` job, but the seed only runs on a local or CI stack (`supabase start` on a fresh stack, or `supabase db reset`). A
+production job that reads `false` was switched off by hand, and then nothing expires or gets sent.
 
 `purge-host-team-names` (`20261121110000_host_teams.sql`, daily 01:40 UTC, SQL only) replaces the name of a
 team made on a timing host (`host_teams`) 30 days after the race. The seed deactivates it on a local or CI
-stack too; in production it must be `active = true`:
+stack too. In production it must be `active = true`:
 
 ```sql
 SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'purge-host-team-names';  -- 1 row, '40 1 * * *', active = true
 ```
 
-Expect `status_code = 200` with a body starting `{"data":{"checked"` (before dpay is configured
-it carries `"skipped"` for the two dpay steps; that is expected). A NULL `status_code` (with
+Expect `status_code = 200` with a body starting `{"data":{"checked"`. Before dpay is configured
+the body also carries `"skipped"` for the three dpay steps, which is expected. A NULL `status_code` (with
 `timed_out` or `error_msg` set) is a failure too: pg_net could not reach the function or gave up. A 404 means the two
 secret values differ, and a 503 means a function secret is missing (the function logs which one).
 
-**Heartbeats and the watchdog.** Every finished run stamps `registration_job_heartbeats.last_ok_at`
+### Heartbeats and the watchdog
+
+Every finished run stamps `registration_job_heartbeats.last_ok_at`
 (the three SQL jobs in their cron command, `registration-jobs` at the end of the function). The
 watchdog runs in Supabase (P3-R18) and is set up in the next section.
 
-**`cron.job_run_details` grows.** The five registration jobs add about 700 rows a day and Supabase
+### Pruning `cron.job_run_details`
+
+The five registration jobs add about 700 rows a day to `cron.job_run_details`, and Supabase
 does not prune the table. Once a quarter, or when it gets large:
 
 ```sql
 DELETE FROM cron.job_run_details WHERE end_time < now() - interval '7 days';
 ```
 
-**4. Rotation.** Set the function secret first, then Vault. Runs between the two steps answer
+### 4. Rotation
+
+Set the function secret first, then Vault. Runs between the two steps answer
 404 and do nothing, and the next run after both are set catches up.
 
 ```bash
@@ -203,8 +221,10 @@ function from outside. The run fails when the function does not answer 200, or w
 older than 3 hours. GitHub then e-mails the repository owner. The workflow is skipped, not failed,
 until its variable is set.
 
-**1. Function secrets** (besides `PIPELINE_ALERT_EMAIL`, set above, and `SENDGRID_API_KEY` /
-`SENDGRID_FROM_EMAIL`, which the login e-mails already use):
+### 1. Function secrets
+
+Besides `PIPELINE_ALERT_EMAIL` (set above) and `SENDGRID_API_KEY` /
+`SENDGRID_FROM_EMAIL` (which the login e-mails already use):
 
 | Secret | Value |
 |---|---|
@@ -214,7 +234,9 @@ until its variable is set.
 supabase secrets set REGISTRATION_WATCHDOG_SECRET='<random>' --project-ref kojoxazlnxncrpxmnxiq
 ```
 
-**2. Vault** (names exactly these, run once):
+### 2. Vault
+
+The names must be exactly these. Run this once:
 
 ```sql
 -- Supabase SQL editor (production)
@@ -222,17 +244,19 @@ SELECT vault.create_secret('https://kojoxazlnxncrpxmnxiq.supabase.co/functions/v
 SELECT vault.create_secret('<the REGISTRATION_WATCHDOG_SECRET value>', 'registration_watchdog_secret');
 ```
 
-**3. GitHub** (repository settings → Secrets and variables → Actions):
+### 3. GitHub
+
+In the repository settings, under **Secrets and variables → Actions**:
 
 | Kind | Name | Value |
 |---|---|---|
 | Repository secret | `REGISTRATION_WATCHDOG_SECRET` | the same value as the function secret |
 | Repository variable | `REGISTRATION_WATCHDOG_URL` | `https://kojoxazlnxncrpxmnxiq.supabase.co/functions/v1/registration-watchdog` |
 
-Then run the workflow once by hand (Actions → Registration watchdog backstop → Run workflow) after
+Then run the workflow once by hand (**Actions → Registration watchdog backstop → Run workflow**) after
 the next minute 17 has passed. It prints the answer and the age of the watchdog's own heartbeat.
 
-**4. Check in production:**
+### 4. Check in production
 
 ```sql
 SELECT jobname, schedule, active FROM cron.job WHERE jobname = 'registration-watchdog';  -- 1 row, '17 * * * *', active = true
@@ -247,8 +271,10 @@ SELECT created, status_code, left(content, 300)
 `net._http_response` means the Vault secret and the function secret differ; a 503 means
 `PIPELINE_ALERT_EMAIL` is missing.
 
-**5. Rotation.** Set the function secret, then Vault, then the GitHub secret. A call between the
-steps answers 404: the hourly one is simply missed, and a GitHub run in that window fails.
+### 5. Rotation
+
+Set the function secret, then Vault, then the GitHub secret. A call between the
+steps answers 404: the hourly one is missed, and a GitHub run in that window fails.
 
 ```bash
 supabase secrets set REGISTRATION_WATCHDOG_SECRET='<new>' --project-ref kojoxazlnxncrpxmnxiq
@@ -263,21 +289,25 @@ SELECT vault.update_secret((SELECT id FROM vault.secrets WHERE name = 'registrat
 The `sendgrid-events` edge function receives SendGrid's Event Webhook and stores what happened to
 each registration e-mail in `email_delivery_events`. The organizer's Zgłoszenia panel reads it to show
 bounced, blocked and dropped mail. Only mail tagged `app = leszyrun` with a registration id is kept.
-zatyrani.pl mail on the same SendGrid account, opens, clicks, `processed` and `deferred` are
-answered 200 and dropped. The function stores no address, only its SHA-256.
+The function answers 200 and drops everything else: mail from zatyrani.pl on the same SendGrid
+account, and the open, click, `processed` and `deferred` events. The function stores no address, only its SHA-256.
 
 The account allows 2 event webhooks and had none on 2026-11-30, so this one takes a free slot.
 
-**1. SendGrid** (Settings → Mail Settings → Event Webhook → Create new webhook):
+### 1. SendGrid
+
+Go to **Settings → Mail Settings → Event Webhook → Create new webhook**:
 
 - Post URL: `https://kojoxazlnxncrpxmnxiq.supabase.co/functions/v1/sendgrid-events`
 - Actions to be posted: **Delivered**, **Bounced** (bounce and blocked) and **Dropped** only. The
   function ignores the others, but posting them costs requests for nothing.
-- Signature verification: **on**. Save, then copy the verification key that SendGrid shows, a base64
+- Signature verification: on. Save, then copy the verification key that SendGrid shows, a base64
   string starting `MFkw…`.
 - OAuth: off. The signature is the only authentication.
 
-**2. Function secret** (the public key from step 1, as one line):
+### 2. Function secret
+
+Set the public key from step 1, as one line:
 
 ```bash
 supabase secrets set SENDGRID_WEBHOOK_PUBLIC_KEY='MFkw…' --project-ref kojoxazlnxncrpxmnxiq
@@ -285,11 +315,13 @@ supabase secrets set SENDGRID_WEBHOOK_PUBLIC_KEY='MFkw…' --project-ref kojoxaz
 
 Until the secret is set the function answers 503 and logs `SENDGRID_WEBHOOK_PUBLIC_KEY is not set`.
 SendGrid retries a non-2xx answer for up to 24 hours, but the function refuses (403) any post whose
-signed timestamp is more than 10 minutes off its clock, so if it answers 503 or another 5xx for longer
-than that, SendGrid's retries may be refused and those events are lost: the panel then simply shows
+signed timestamp is more than 10 minutes off its clock. So if it answers 503 or another 5xx for longer
+than that, SendGrid's retries may be refused and those events are lost: the panel then shows
 nothing for the mail they were about.
 
-**3. Check.** Use „Test Your Integration” on the webhook page. SendGrid's test events carry no
+### 3. Check
+
+Use „Test Your Integration” on the webhook page. SendGrid's test events carry no
 `app` tag, so the function answers 200 `{"stored":0}`. A 403 means the secret is not the key that
 webhook signs with. Then register on a test event and check the row:
 
@@ -304,12 +336,15 @@ The function answers:
   `sg_event_id` + registration), and a registration that no longer exists is skipped;
 - 500 on a database error, which SendGrid retries.
 
-**4. Rotation.** Turning signature verification off and on again in SendGrid issues a new key. Set it
+### 4. Rotation
+
+Turning signature verification off and on again in SendGrid issues a new key. Set it
 as the function secret straight away. Events signed in between answer 403 and are retried.
 
-**5. After a release that touches `sendgrid-events` or the delivery tables** (and once after the first
-one): the webhook must still be enabled in SendGrid, and the function must answer 200, not 403 or
-503 (Edge Functions → `sendgrid-events` → Logs). On a day with registration mail, rows keep arriving:
+### 5. After a release that touches `sendgrid-events` or the delivery tables
+
+Do this once after the first such release too. The webhook must still be enabled in SendGrid, and the function must answer 200, not 403 or
+503 (**Edge Functions → `sendgrid-events` → Logs**). On a day with registration mail, rows keep arriving:
 
 ```sql
 SELECT outcome, count(*), max(created_at) FROM email_delivery_events
@@ -320,37 +355,37 @@ No row while mail went out means the webhook is off, posts elsewhere, or the sec
 
 ## Day-to-day: making a schema change
 
-1. Create a migration file: `supabase migration new <name>` → edit the generated
+1. Create a migration file with `supabase migration new <name>`, then edit the generated
    `supabase/migrations/<ts>_<name>.sql`.
-2. Commit it on your feature branch, open a PR.
-3. On merge to `main`, the workflow applies it via `db push`.
+2. Commit it on your feature branch and open a PR.
+3. On merge to `main`, the workflow applies it with `db push`.
 
-**Retire MCP `apply_migration` for production DDL** — schema changes now go through
-committed migrations + this pipeline. (The Fastify backend's local Postgres/Drizzle
-flow is unchanged and separate.)
+Do not use MCP `apply_migration` for production DDL: schema changes go through
+committed migrations and this pipeline. The Fastify backend's local Postgres and Drizzle
+migrations are a separate flow.
 
 ## Day-to-day: adding an edge function
 
 1. Add `supabase/functions/<name>/index.js`.
-2. **Add a block to `supabase/config.toml`** with `verify_jwt = false` and
-   `entrypoint = "./functions/<name>/index.js"` (see the note in that file — a
-   missing/incorrect block will break the function's auth on deploy).
-3. Commit; merge deploys it.
+2. Add a block to `supabase/config.toml` with `verify_jwt = false` and
+   `entrypoint = "./functions/<name>/index.js"`. The note at the top of that file explains why:
+   without the block, the deploy enables gateway JWT checks and looks for `index.ts`.
+3. Commit. The merge deploys it.
 
 ## Rollback
 
-- **Function:** redeploy the previous version (functions are versioned in Supabase),
-  e.g. revert the commit and let the pipeline redeploy, or deploy the prior source.
-- **Migration:** forward-only — write a new migration that undoes the change. There
-  is no `db push` rollback.
+- A function: redeploy the previous version (functions are versioned in Supabase).
+  Revert the commit and let the pipeline redeploy, or deploy the prior source by hand.
+- A migration: migrations are forward-only, so write a new migration that undoes the change.
+  `db push` has no rollback.
 
 ## Known risks (accepted)
 
-- **No gate, single prod project.** A bad migration reaches prod on merge. Mitigation:
-  PR review, forward-only migrations, the `concurrency` guard.
-- **Deploy-then-test.** A failed smoke test cannot un-ship the deploy; a red run signals
-  a rollback.
-- **First real run.** Because CI specifics (CLI `db push` non-interactivity, `index.js`
-  entrypoint resolution, `verify_jwt` from config) can't be verified from an agent
-  session, watch the FIRST release run closely and keep the manual `supabase functions
-  deploy` / `db push` commands handy as a fallback.
+- There is no gate and only one prod project, so a bad migration reaches prod on merge. The
+  mitigations are PR review, forward-only migrations and the workflow's `concurrency` group,
+  which runs one release at a time.
+- The smoke check runs after the deploy. A failed smoke test cannot undo the deploy, and because the
+  step is advisory it does not turn the run red either: read the step's log after a release that
+  touches edge functions.
+- When the workflow cannot run, the manual `supabase db push` and `supabase functions deploy`
+  commands are the fallback.

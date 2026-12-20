@@ -1,7 +1,7 @@
 # Zmiany Regulaminu serwisu LESZY.RUN — zapisy online
 
 **Status:** projekt do weryfikacji prawnej, nieobowiązujący
-**Dotyczy:** www.leszy.run/regulamin (`public/src/pages/Regulamin.jsx`), wersja opublikowana `2026-10-20`, łącznie ze zmianą z PR #308.
+**Dotyczy:** www.leszy.run/regulamin (`public/src/pages/Regulamin.jsx`), wersja opublikowana `2026-10-28` (`POLICY_VERSION` podbity w PR #317 po zmianie z PR #308), łącznie ze zmianami z PR #343 (2026-11-02).
 **Wejście w życie:** nie wcześniej niż 14 dni po powiadomieniu Użytkowników (§10 Regulaminu) i podbiciu `POLICY_VERSION`. Zmiana nie wchodzi w życie przed uruchomieniem zapisów online.
 
 Podstawy: art. 8 ustawy z dnia 18 lipca 2002 r. o świadczeniu usług drogą elektroniczną (UŚUDE) — obowiązkowa treść regulaminu; art. 8, 10, 12 i 38 ustawy z dnia 30 maja 2014 r. o prawach konsumenta (UPK); art. 6 pkt 2 ustawy z dnia 19 sierpnia 2011 r. o usługach płatniczych (UUP); art. 384 i 385¹ Kodeksu cywilnego (wzorce umowne, klauzule niedozwolone).
@@ -14,7 +14,7 @@ Poniżej: tekst obecny → tekst proponowany, paragraf po paragrafie. Paragrafy 
 
 **Zmienić** definicję Organizatora:
 
-> obecnie: „podmiot organizujący zawody biegowe, korzystający z usług pomiaru czasu Usługodawcy.”
+> obecnie: „podmiot organizujący zawody biegowe, który zawarł z Usługodawcą umowę organizatora lub korzysta z jego usług pomiaru czasu.”
 
 > **Organizator:** podmiot organizujący zawody, który korzysta z usług Usługodawcy, w szczególności z pomiaru czasu lub z przyjmowania zapisów i opłat w Serwisie, na podstawie umowy organizatora zawartej z Usługodawcą.
 
@@ -28,7 +28,7 @@ Poniżej: tekst obecny → tekst proponowany, paragraf po paragrafie. Paragrafy 
 >
 > **Opłata startowa:** opłata za udział w zawodach ustalona przez Organizatora; obejmuje także ceny produktów dodatkowych (np. koszulki) i darowizny na cel zawodów, jeżeli Organizator je oferuje.
 >
-> **Przekazanie pakietu:** przeniesienie opłaconego Zgłoszenia na inną osobę na zasadach §5c.
+> **Przekazanie pakietu:** przeniesienie opłaconego albo bezpłatnego Zgłoszenia na inną osobę na zasadach §5c.
 
 ## §2. Warunki świadczenia usług elektronicznych
 
@@ -75,17 +75,17 @@ Obecne ust. 1–5 **zastąpić** ust. 1–9:
 
 > 1. Płatności obsługuje Operator płatności. Metodę płatności Uczestnik wybiera na stronie Operatora płatności. Usługodawca nie otrzymuje danych kart płatniczych ani danych logowania do banku.
 > 2. Usługodawca nie przyjmuje płatności gotówkowych. Płatność w biurze zawodów, jeżeli regulamin zawodów ją przewiduje, przyjmuje Organizator.
-> 3. O zwrocie Opłaty startowej decyduje Organizator, zgodnie z regulaminem zawodów. Zwrot jest możliwy najpóźniej w dniu zawodów i trafia na rachunek lub instrument, z którego dokonano płatności. Po dniu zawodów rozliczenia prowadzi Organizator bezpośrednio z Uczestnikiem. [DO UZUPEŁNIENIA: termin zgodny z umową organizatora §6 ust. 3.]
-> 4. Usługodawca zwraca automatycznie całą zapłaconą kwotę, jeżeli płatność wpłynęła po terminie, a w konkurencji nie ma już miejsca, albo jeżeli ta sama osoba ma już opłacone zgłoszenie na te zawody.
+> 3. O zwrocie Opłaty startowej decyduje Organizator, zgodnie z regulaminem zawodów. Zwrot jest możliwy do końca dnia poprzedzającego dzień zawodów (do godziny 24:00 czasu polskiego) i trafia na rachunek lub instrument, z którego dokonano płatności. Od dnia zawodów rozliczenia prowadzi Organizator bezpośrednio z Uczestnikiem.
+> 4. Usługodawca zwraca automatycznie całą zapłaconą kwotę, gdy w chwili wpływu płatności nie można przyjąć Zgłoszenia: limit miejsc w konkurencji wyczerpały wcześniej opłacone Zgłoszenia innych osób, konkurencja została ukryta albo zapisy zostały zamknięte; gdy ta sama osoba ma już opłacone Zgłoszenie na te zawody; albo gdy płatności nie można przypisać do Zgłoszenia z innych przyczyn technicznych. Zwrot obejmuje całe zamówienie.
 > 5. Pełny zwrot Opłaty startowej anuluje Zgłoszenie. Zwrot opłaty za drużynę anuluje Zgłoszenie całej drużyny.
 > 6. Usługodawca nie wystawia dokumentów sprzedaży za Opłatę startową — wystawia je Organizator na żądanie Uczestnika.
 
 ## §5c. Przekazanie pakietu (nowy)
 
-> 1. Jeżeli Organizator na to pozwala, Uczestnik z opłaconym Zgłoszeniem może do terminu wskazanego przez Organizatora przekazać pakiet innej osobie, podając jej adres e-mail.
-> 2. Osoba otrzymująca wypełnia formularz zapisu własnymi danymi, akceptuje regulamin zawodów i potwierdza adres e-mail kodem. Może wybrać inną konkurencję wyłącznie w tej samej cenie. Płaci jedynie opłatę za przekazanie, jeżeli Organizator ją ustalił.
+> 1. Jeżeli Organizator na to pozwala, Uczestnik z opłaconym Zgłoszeniem albo ze Zgłoszeniem bezpłatnym może do końca dnia wskazanego przez Organizatora przekazać pakiet innej osobie, która w dniu zawodów będzie pełnoletnia, podając jej adres e-mail.
+> 2. Osoba otrzymująca wypełnia formularz zapisu własnymi danymi, akceptuje regulamin zawodów i potwierdza adres e-mail kodem. Może wybrać inną konkurencję wyłącznie w tej samej cenie. Przekazanie jest bezpłatne.
 > 3. Link do przekazania jest jednorazowy i może z niego skorzystać każdy, kto go otrzyma. Uczestnik przekazujący odpowiada za to, komu przekazuje link, i dostaje e-mail z imieniem i nazwiskiem osoby, która przyjęła pakiet. Do chwili przyjęcia może przekazanie anulować.
-> 4. Z chwilą przyjęcia Zgłoszenie przechodzi na nową osobę, a umowa o udział w zawodach przekazującego wygasa. Przekazanie nie jest możliwe, jeżeli osoba otrzymująca ma już opłacone Zgłoszenie na te zawody. Jej nieopłacone Zgłoszenie zostaje anulowane i zastąpione.
+> 4. Z chwilą przyjęcia Zgłoszenie przechodzi na nową osobę, a umowa o udział w zawodach przekazującego wygasa. Przekazanie nie jest możliwe, jeżeli osoba otrzymująca ma już opłacone Zgłoszenie na te zawody. Jej nieopłacone Zgłoszenie, które jest jedyną pozycją zamówienia, zostaje anulowane; jeżeli należy do zamówienia grupowego lub drużynowego, przekazanie nie jest możliwe.
 > 5. Rozliczenia pieniężne między przekazującym a otrzymującym nie odbywają się w Serwisie i Usługodawca w nich nie uczestniczy.
 
 ## §5d. Wiadomości od Organizatora (nowy)
@@ -108,8 +108,8 @@ Obecne ust. 1–5 **zastąpić** ust. 1–9:
 
 ## Uwagi do obecnego tekstu (niezależne od zapisów online)
 
-- §5 ust. 4 obecnej wersji powołuje „art. 38 pkt 12” ustawy o prawach konsumenta. Od nowelizacji z 2023 r. przepis ma brzmienie „art. 38 ust. 1 pkt 12” — poprawione w proponowanym §5 ust. 9.
-- Zmiana z PR #308 (przyjmowanie opłat w imieniu Organizatora) została wdrożona 25.10.2026 pod wersją `2026-10-20`, a §10 zapowiada powiadomienie 14 dni przed wejściem zmiany w życie. Zob. raport zadania.
+- §5 ust. 5 obecnej wersji powołuje już „art. 38 ust. 1 pkt 12” ustawy o prawach konsumenta (poprawione 2026-11-02 w PR #343, które zmieniło też definicję Organizatora w §1, bez podbicia `POLICY_VERSION`); proponowany §5 ust. 9 brzmi tak samo.
+- Zmiana z PR #308 (przyjmowanie opłat w imieniu Organizatora) została wdrożona 25.10.2026 pod wersją `2026-10-20`; 28.10.2026 `POLICY_VERSION` podbito do `2026-10-28` (PR #317). §10 zapowiada powiadomienie 14 dni przed wejściem zmiany w życie. Zob. raport zadania.
 
 ---
 

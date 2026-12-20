@@ -2,7 +2,7 @@
 
 **Wersja:** 2026-11-v14
 **Status:** obowiązująca
-**Zastosowanie:** domyślna treść dokumentu „Informacja o danych” (`event_consents.kind = 'data_info'`), tworzonego z każdym Wydarzeniem. Organizator może ją zastąpić własną. Pola w nawiasach klamrowych `{…}` Serwis wypełnia danymi Wydarzenia i Organizatora.
+**Zastosowanie:** domyślna treść dokumentu „Informacja o danych” (`event_consents.kind = 'data_info'`), tworzonego z każdym Wydarzeniem. Organizator nie może jej zastąpić własną: formularz zapisu zawsze pokazuje tę treść (`public/src/legal/runnerDataInfo.js`). Pola w nawiasach klamrowych `{…}` Serwis wypełnia danymi Wydarzenia i Organizatora. W tekście wyświetlanym w Serwisie {adres organizatora} i {NIP / KRS} są pominięte (nie ma ich w danych strony zawodów).
 
 Podstawa: art. 13 RODO (dane zbierane od osoby, której dotyczą) i art. 14 RODO (dane osób zapisanych przez kogoś innego oraz osoby do kontaktu w nagłych wypadkach).
 
@@ -100,4 +100,5 @@ Potwierdzając zapis kodem z e-maila, zakładasz konto w serwisie LESZY.RUN (alb
 4. **Rozstrzygnięte 2026-11-22 (wersja 2026-11-v14): miejscowość nie jest publikowana na liście startowej, u nikogo.** Wcześniej (P3-R14) ukrywano ją tylko osobom poniżej 18 lat, a przy wymaganej miejscowości puste pole na dystansie dla dorosłych zdradzało, że zawodnik jest niepełnoletni. Miejscowość zbiera i widzi tylko Organizator. Skrót nazwiska pozostaje do rozważenia. Klub dziecka jest publikowany i jego nazwa może wskazywać miejscowość (przyjęte świadomie, zob. DPIA R2).
 5. **Okres 5 lat** dla danych zgłoszenia (decyzja 2026-11-02, wersja 2026-11-v9): tyle co dane o płatnościach, żeby ustalić, kogo dotyczy płatność, zwrot lub roszczenie. Przy kontroli najtrudniej uzasadnić tym celem miejscowość, klub i narodowość.
 6. **Podstawa dla 16–17-latków.** Formularz traktuje każdą osobę poniżej 18 lat jako zapisywaną przez opiekuna, a Regulamin serwisu pozwala założyć konto od 16 lat. Ustalić, czy 16–17-latek może zapisać się sam (art. 17 i art. 20 KC — umowy w drobnych bieżących sprawach życia codziennego), czy zawsze przez opiekuna.
-7. **Zastępowanie treści przez Organizatora.** Jeżeli Organizator zastąpi tę informację własną, czy LESZY.RUN powinien wymuszać obecność sekcji o odbiorcach i o koncie LESZY.RUN?
+7. **Zastępowanie treści przez Organizatora.** Umowa organizatora (wersja 2026-11-v7, §11 ust. 1) mówi, że Organizator może zastąpić tę informację własną, ale Serwis na to nie pozwala: formularz zawsze pokazuje tę treść. Rozstrzygnąć: zmienić §11 ust. 1 w nowej wersji umowy albo zbudować zastępowanie (wtedy: czy LESZY.RUN powinien wymuszać obecność sekcji o odbiorcach i o koncie LESZY.RUN?).
+8. **Dane Organizatora (art. 13 ust. 1 lit. a RODO).** Wyświetlana informacja podaje nazwę Organizatora i jego adres e-mail, bez adresu i NIP/KRS. Czy to wystarcza do wskazania tożsamości i danych kontaktowych administratora?

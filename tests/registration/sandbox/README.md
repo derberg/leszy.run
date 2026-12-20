@@ -1,11 +1,12 @@
 # dpay sandbox acceptance suite
 
-Real dpay sandbox, the LOCAL Supabase stack, the real edge functions. It proves what the mocked dpay
-(`../helpers/dpayMock.js`) can only assume: the real IPN reaches us, `parseDpayAmount` accepts the real
-`amount`, refunds and `details` answer the way `_shared/dpay.js` reads them. **Never in PR CI.** It runs by
-hand or nightly (`.github/workflows/registration-sandbox.yml`, GitHub environment `dpay-sandbox`).
+The suite runs the real edge functions on the LOCAL Supabase stack against the real dpay sandbox. It proves
+what the mocked dpay (`../helpers/dpayMock.js`) can only assume: the real IPN reaches us, `parseDpayAmount`
+accepts the real `amount`, and refunds and `details` answer the way `_shared/dpay.js` reads them. It never
+runs in PR CI. It runs by hand or nightly (`.github/workflows/registration-sandbox.yml`, GitHub environment
+`dpay-sandbox`).
 
-Without `DPAY_ENV=sandbox` every test is skipped ("DPAY_ENV is not sandbox").
+Without `DPAY_ENV=sandbox` every test is skipped with the reason `DPAY_ENV is not "sandbox"`.
 
 | Test | What it proves |
 |---|---|
@@ -19,10 +20,11 @@ Without `DPAY_ENV=sandbox` every test is skipped ("DPAY_ENV is not sandbox").
 | S-08 | a cart (Plan 7): a 15 % code, a shirt and a donation; the real IPN `amount` equals `orders.total`; an organizer refund of the extra line alone is `accepted` |
 | S-09 | dpay's minimum: bare transactions of 0,01 zł, 0,50 zł, 0,99 zł and 1,00 zł each register, show the payment page and are `paid` in `details` after a simulated success (run log; only the 1,00 zł control is asserted) |
 
-Until S-05 and S-06 pass against the sandbox, the poll path is unproven against dpay.
+S-05 and S-06 passed in the first green run (2026-11-01, run 41349324225), so the poll path works against dpay.
 
-**dpay's minimum transaction amount is 0,01 zł** (closed 2026-11-02). An organizer's price can be 0,01 zł
-(`sections.js` accepts it), and the total is the entry prices alone, so 0,01 zł can reach dpay. S-09 measured
+dpay's minimum transaction amount is 0,01 zł (closed 2026-11-02). An organizer's price can be 0,01 zł
+(`sections.js` accepts it), and an order of one such entry with no extra and no donation totals 0,01 zł, so
+that amount can reach dpay. S-09 measured
 it (run 41386335201): transactions of 0,01 zł, 0,50 zł, 0,99 zł and 1,00 zł each registered, showed the payment
 page and were reported `paid` by `/pbl/details` at exactly that amount. dpay's documentation states the same range for `value`, `0.01-999999.99`,
 with the error „Amount is less than 0.01 PLN” below it
@@ -31,7 +33,9 @@ No minimum is enforced in our code, because any total from 1 grosz up is valid f
 cannot show: test mode skips the payment form, so a real channel (a bank, BLIK, a card) may have a minimum
 of its own that the `transfers` registration does not. The payer would see that on dpay's page as a channel
 they cannot use, and could pick another.
-The run log is `tests/registration/test-results/sandbox-run-log.json` (field names, types and lengths only).
+The suite writes its run log to `tests/registration/test-results/sandbox-run-log.json` (gitignored). dpay's
+`details` responses go into it as their shape only: field names, value types and string lengths (`shapeOf` in
+`guard.js`). Amounts, statuses and the edge functions' answers are logged as they are.
 
 ## Test mode
 
@@ -98,8 +102,9 @@ The unit part needs no sandbox: `node --test tests/registration/sandbox/guard.te
 
 ## Known unknowns
 
-- dpay's payment page markup is undocumented. The locators in `payBlik` / `payCard` (`acceptance.spec.js`)
-  are a first guess and will likely need adjusting on the first run; a trace and screenshot are kept on failure.
+- dpay's payment page markup is undocumented. `payBlik` / `payCard` (`acceptance.spec.js`) click the
+  test-mode simulator when the page shows it. Their BLIK and card form locators, used only when there is no
+  simulator (a service not in test mode), are a first guess. A trace and screenshot are kept on failure.
 - The sandbox may not honour a `localhost` return URL; the suite does not follow the payer's redirect.
 - Playwright cannot import `supabase/functions/_shared/*.js` (read as CommonJS), so `bridge.mjs` runs the real
   `dpay.js` / `money.js` / order helpers in a child Node process.
@@ -109,5 +114,5 @@ The unit part needs no sandbox: `node --test tests/registration/sandbox/guard.te
 - A service in test mode shows dpay's simulator page („Symuluj sukces” / „Symuluj niepowodzenie”), not a BLIK or card form. The pay helpers click it; the BLIK code and card numbers are unused in test mode.
 - The IPN `amount` is a string with a dot and two decimals (`"60.00"`). Its keys are `amount`, `attempt`, `custom`, `id`, `signature`, `type`, `version`.
 - `/pbl/details` reports refunds in `refunded_amount` and `available_refund_amount`.
-- **A refund repeated with the same `DigitalPayments-PSP-Message-ID` is accepted twice** (S-06). dpay does not deduplicate, so our one-claim-per-refund rule (`refunds.requested_at`) is the only guard against a double refund.
+- A refund repeated with the same `DigitalPayments-PSP-Message-ID` is accepted twice (S-06). dpay does not deduplicate, so our one-claim-per-refund rule (`refunds.requested_at`) is the only guard against a double refund.
 - dpay rate-limits its payment page per client and answers „Błąd 429 Za dużo zapytań”; `openGateway` waits a minute and retries.

@@ -7,13 +7,15 @@
 ---
 
 
-> **Superseded in part on 2026-10-25** (migration `20261030020000_anon_lockdown.sql`, security
+> **Superseded in part on 2026-10-29** (migration `20261030020000_anon_lockdown.sql`, security
 > review). The verdicts below that accept anon writes or `get_participant_for_checkin` no longer
 > hold: `get_participant_for_checkin` was dropped (it returned phone and birth date for any id,
-> and the ids are public via `participants_public`), anon INSERT was removed from
+> and the ids are public via `participants_public`), the unused four-argument
+> `checkin_confirm(participant_id, event_id, pin, documents)` overload was dropped (it never checked
+> that the participant belonged to the event), anon INSERT was removed from
 > `checkpoint_observations`, `checkpoint_agents`, `checkins`, `checkin_documents`,
 > `calendar_events`, `calendar_event_reports` and `website_feedback` (writes now go through the
-> `self-checkin` and `checkpoint-write` edge functions), RLS was enabled on `event_partners`,
+> `self-checkin`, `checkpoint-write` and `submit-contribution` edge functions), RLS was enabled on `event_partners`,
 > `badge_definitions`, `gate_events`, `checkpoint_readings`, `checkpoint_imports` and
 > `dismissed_duplicates`, the `partner-logos` storage write policies (`TO public`) were dropped,
 > and TRUNCATE was revoked from anon and authenticated on every public table.
@@ -26,6 +28,25 @@
 > partners; `note`, `is_public` and `logo_path` are never theirs, and they write nothing. The
 > `partner-logos` bucket's public SELECT policy on `storage.objects` was dropped, so the bucket
 > has no client policies: an object is served by its public URL, and nobody can list the bucket.
+
+> **Other later changes** (checked against the migrations on 2026-12-20):
+> - `20260827150000_scraper_tables_service_role_only.sql` enabled RLS on every `scraper_*` table
+>   and revoked all privileges on them from anon and authenticated.
+> - `20260930090000_club_read_scope_and_grants.sql` revoked all privileges on `event_favorites`
+>   and `event_notifications` from anon and authenticated. Favourites are read and written only
+>   through the `get-favorites` and `toggle-favorite` edge functions on the service role.
+> - This app issues no Supabase Auth JWTs (custom cookie sessions, no `auth.users` rows), so
+>   `auth.uid()` is never a profile id for a client and the `auth.uid()` own-row policies below
+>   (`profiles`, `event_favorites`, `consent_log`, `notification_preferences`) admit nothing
+>   (`20261111210000_registration_db_hardening.sql`). That migration also revoked INSERT, UPDATE
+>   and DELETE from anon and authenticated on the tables no client writes (among them
+>   `participants`, `events`, `results`, `race_runs`, `categories`, `consent_log`, `user_badges`,
+>   `notification_preferences`, `gate_crossings`, `checkins`, `checkin_documents`,
+>   `checkpoint_observations`), and new functions no longer get EXECUTE for PUBLIC, anon or
+>   authenticated by default. `consent_log` is written only by the `log-consent` edge function.
+> - `participants_public` (latest definition in `20261118100000_team_timing.sql`) also exposes
+>   `team_id` and `team_leg`, and hides removed participants (`removed_at`) and registrations
+>   still awaiting consent.
 
 ## Supabase Security Advisor findings
 
@@ -49,7 +70,7 @@ These tables have no RLS at all. 40 are scraper tables or internal pipeline tabl
 
 | Table | PII? | Notes |
 |---|---|---|
-| `public.participants` | **YES** — first_name, last_name, phone in local DB; mirrored to Supabase without phone | URGENT — see §Per-table review |
+| `public.participants` | **YES** — first_name, last_name, phone in local DB; mirrored to Supabase with phone, email and birth date | URGENT — see §Per-table review |
 | `public.gate_events` | low | Raw RFID pings; EPC tags are not personal by themselves |
 | `public.checkpoint_imports`, `public.checkpoint_readings` | no | Internal import staging |
 | `public.dismissed_duplicates` | no | Pipeline metadata |
@@ -81,9 +102,9 @@ RLS is ON but there are zero policies. This means **service_role** can still acc
 
 | Table | Policy | Verdict |
 |---|---|---|
-| `calendar_event_reports` | "Anyone can create reports" | **Accepted** — anonymous event correction is a feature, no PII stored |
-| `checkpoint_observations` | "anon insert observations" | **Accepted** — volunteer checkpoint taps, no PII |
-| `website_feedback` | "anon_insert_feedback" | **Accepted** — feedback form, email is optional and user-provided |
+| `calendar_event_reports` | "Anyone can create reports" (policy dropped 2026-10-29) | **Accepted** — anonymous event correction is a feature, no PII stored |
+| `checkpoint_observations` | "anon insert observations" (policy dropped 2026-10-29) | **Accepted** — volunteer checkpoint taps, no PII |
+| `website_feedback` | "anon_insert_feedback" (policy dropped 2026-10-29) | **Accepted** — feedback form, email is optional and user-provided |
 
 ### WARN — anon/authenticated_security_definer_function_executable (20 warnings, 10 functions)
 
@@ -135,14 +156,14 @@ HaveIBeenPwned integration in Supabase Auth. This project uses **magic-link / OT
 - INSERT: `auth.uid() = id` (own row only). With check `auth.uid() = id`.
 - No DELETE policy needed (use `deleted_at` soft-delete, not hard delete).
 
-**Status:** TIGHTEN — adding SELECT/UPDATE/INSERT own-row policies. *Awaiting user confirmation before applying.*
+**Status:** TIGHTEN — adding SELECT/UPDATE/INSERT own-row policies. *Applied 2026-06-04 (see Actions taken).*
 
 ---
 
 ### public.participants
 
 - **RLS enabled:** NO
-- **Columns with PII:** id, first_name, last_name, bib_number, club, category_id, emoji, gender, deleted_at, rfid_epc (EPC tag number), status, phone (sync from local DB)
+- **Columns with PII:** id, first_name, last_name, bib_number, club, category_id, emoji, gender, deleted_at, rfid_epc (EPC tag number), phone, email, birth_date (sync from local DB)
 
 **Threat model:** Anon client can `SELECT * FROM participants` and get first/last names, bib numbers, and crucially **rfid_epc** (which enables replay attacks against RFID gates).
 
@@ -157,7 +178,7 @@ The `participants_public` view comment in `rls-policies.sql` says "Direct table 
 
 **Required fix:** Enable RLS on `participants` with a read policy scoped to non-PII columns, OR (preferred) enable RLS with no anon SELECT policy (forcing all anon access through the `participants_public` view via its SECURITY DEFINER).
 
-**Status:** URGENT — enable RLS with no anon SELECT policy. The view stays as the access path. *Awaiting user confirmation.*
+**Status:** URGENT — enable RLS with no anon SELECT policy. The view stays as the access path. *Applied 2026-06-04 (see Actions taken).*
 
 ---
 
@@ -235,7 +256,7 @@ The `participants_public` view comment in `rls-policies.sql` says "Direct table 
 
 | Name | Operation | USING | WITH CHECK | Threat model | Verdict |
 |---|---|---|---|---|---|
-| Anyone can create reports | INSERT | — | `true` | Anyone submits corrections | Accepted |
+| Anyone can create reports (dropped 2026-10-29) | INSERT | — | `true` | Anyone submits corrections | Accepted |
 
 **Columns with PII:** `user_id` (nullable UUID), `note` (free text, may contain personal info), `source_url`.
 
@@ -250,13 +271,13 @@ The `participants_public` view comment in `rls-policies.sql` says "Direct table 
 
 | Name | Operation | USING | WITH CHECK | Threat model | Verdict |
 |---|---|---|---|---|---|
-| anon_insert_feedback | INSERT | — | `true` | Anyone submits feedback | Accepted |
+| anon_insert_feedback (dropped 2026-10-29) | INSERT | — | `true` | Anyone submits feedback | Accepted |
 | service_select_feedback | SELECT | `true` | — | Only service_role reads | OK |
 | service_update_feedback | UPDATE | `true` | — | Only service_role updates (status changes) | OK |
 
 **Columns with PII:** `email` (optional), `message` (free text), `user_id` (nullable).
 
-**Assessment:** Anon can insert their own feedback. No anon SELECT = users cannot read each other's submissions. Service_role = admin review only. **OK.**
+**Assessment:** Anon could insert feedback until 2026-10-29; since then feedback is written only by the `submit-contribution` edge function on the service role. No anon SELECT = users cannot read each other's submissions. Service_role = admin review only. **OK.**
 
 ---
 
@@ -274,7 +295,7 @@ The `participants_public` view comment in `rls-policies.sql` says "Direct table 
 | Name | Operation | USING | WITH CHECK | Threat model | Verdict |
 |---|---|---|---|---|---|
 | public_read | SELECT | `true` | — | Anyone reads all events incl. pending | Review |
-| Anyone can submit pending events | INSERT | — | `status = 'pending'` | Anon can add events (pending only) | OK |
+| Anyone can submit pending events (dropped 2026-10-29) | INSERT | — | `status = 'pending'` | Anon can add events (pending only) | OK |
 
 **Columns with PII:** None — event data only (name, date, city, distances, etc.).
 
@@ -290,7 +311,7 @@ The `participants_public` view comment in `rls-policies.sql` says "Direct table 
 | Name | Operation | USING | WITH CHECK | Threat model | Verdict |
 |---|---|---|---|---|---|
 | Public read | SELECT | `true` | — | Anyone reads all check-ins | REVIEW |
-| Anon insert once | INSERT | — | dedup check on participant_id | One check-in per participant | OK |
+| Anon insert once (dropped 2026-10-29) | INSERT | — | dedup check on participant_id | One check-in per participant | OK |
 
 **Columns with PII:** `participant_id` (UUID), `event_id`, `checked_in_at`, `created_at`.
 
@@ -306,7 +327,7 @@ The `participants_public` view comment in `rls-policies.sql` says "Direct table 
 | Name | Operation | USING | WITH CHECK | Threat model | Verdict |
 |---|---|---|---|---|---|
 | Public read | SELECT | `true` | — | Anyone reads document completion status | Accepted |
-| Anon insert | INSERT | — | checkin must exist | Only valid checkin rows | OK |
+| Anon insert (dropped 2026-10-29) | INSERT | — | checkin must exist | Only valid checkin rows | OK |
 
 **Columns:** `checkin_id` (UUID FK → checkins), `document_id`, `completed_at`, `completed_by` (text), `status`.
 
@@ -323,7 +344,7 @@ The `participants_public` view comment in `rls-policies.sql` says "Direct table 
 
 **Assessment:** RLS on, no policy = fully blocked to anon and authenticated. But this means the feature cannot work from the client. The backend must be inserting/reading via service_role. **Need to add user-scoped policies for this feature to work from the frontend.**
 
-**Status:** TIGHTEN — add SELECT/INSERT/DELETE own-row policies. *Awaiting user confirmation.*
+**Status:** TIGHTEN — add SELECT/INSERT/DELETE own-row policies. *Applied 2026-06-04 (see Actions taken).*
 
 ---
 
@@ -360,9 +381,9 @@ These 10 functions are flagged by the advisor because Supabase auto-grants EXECU
 | `check_checkin_pin(event_id, pin)` | anon (volunteer app) | PIN from `event_secrets` (service_role only table) | OK — PIN validates access |
 | `verify_checkin_pin(event_id, pin)` | anon | Same | OK |
 | `checkin_confirm(participant_id, pin, documents)` | anon | PIN-gated | OK |
-| `checkin_confirm(participant_id, event_id, pin, documents)` | anon | PIN-gated | OK |
+| `checkin_confirm(participant_id, event_id, pin, documents)` (dropped 2026-10-29, see banner) | anon | PIN-gated | OK |
 | `get_participant_admin(event_id, pin, participant_id)` | anon | PIN-gated | OK |
-| `get_participant_for_checkin(participant_id)` | anon | UUID from SMS = auth token | OK |
+| `get_participant_for_checkin(participant_id)` (dropped 2026-10-29, see banner) | anon | UUID from SMS = auth token | OK |
 | `search_participants_admin(event_id, pin, query)` | anon | PIN-gated | OK |
 | `is_username_available(u)` | anon/authenticated | No sensitive data returned | OK |
 | `search_clubs(q)` | anon/authenticated | No sensitive data returned | OK |
@@ -400,7 +421,7 @@ After enabling RLS on the five T2 tables, confirmed all pre-existing "anon read"
 | `event_notifications` — no user_id column, policies unclear | Schema needs clarification before adding policies |
 | `function_search_path_mutable` — 10 functions | Low practical risk; high remediation effort (recreate all functions with SET search_path). Deferred to a dedicated hardening pass. |
 | `extension_in_public` — pg_trgm | Minor hygiene; moving requires recreating dependent indexes. Not GDPR-relevant. |
-| RLS on 37 scraper/pipeline tables | No PII in scraper tables; backend (service_role) is the only writer/reader. Enabling RLS would require adding `USING (true)` policies to avoid breaking backend queries. Low-priority. |
+| RLS on 37 scraper/pipeline tables | Resolved 2026-08-27: RLS on every `scraper_*` table, all privileges revoked from anon and authenticated, no policies needed because service_role bypasses RLS (`20260827150000_scraper_tables_service_role_only.sql`). |
 | `notification_preferences` — no INSERT/UPDATE policy | Backend API handles writes via service_role; this is likely intentional. |
 | `user_badges` — public SELECT includes user_id | Minor; UUIDs not directly identifying without join. Flag for review if sensitive badges introduced. |
 | `calendar_events` public_read shows pending/rejected rows | Resolved 2026-11-04: client roles hold no privilege on the table. |
@@ -432,7 +453,7 @@ After enabling RLS on the five T2 tables, confirmed all pre-existing "anon read"
 
 ## Sub-resource integrity (SRI) note
 
-We do NOT use SRI on the Google Analytics gtag.js script because Google rotates the bundle contents without publishing stable SHA hashes. This is documented as an accepted trade-off — the primary XSS defense is React's automatic escaping plus the CSP `script-src` allowlist.
+We do NOT use SRI on the Google Analytics gtag.js script because Google rotates the bundle contents without publishing stable SHA hashes. This is documented as an accepted trade-off — the primary XSS defense is React's automatic escaping. The CSP `script-src` allowlist is sent as `Content-Security-Policy-Report-Only` (`public/vercel.json`), so it reports violations but blocks nothing.
 
 ---
 
@@ -449,7 +470,7 @@ We do NOT use SRI on the Google Analytics gtag.js script because Google rotates 
 - `rls_enabled_no_policy` — dropped from 11 to 10 (profiles dropped out; event_favorites dropped out; both replaced by active policies). One new `rls_enabled_no_policy` may have appeared for `participants` since it now has RLS on with no anon policy — this is intentional.
 
 **Remaining items and why they are not action items:**
-- `rls_disabled_in_public` ×37 — all scraper/pipeline tables; no PII; deferred (see Open items)
+- `rls_disabled_in_public` ×37 — all scraper/pipeline tables; no PII; resolved 2026-08-27 (see Open items)
 - `security_definer_view` ×2 — `participants_public` and `profiles_public`; intentional, documented in SECURITY DEFINER analysis above
 - `rls_enabled_no_policy` ×10 — server-only tables (admin_actions, auth_codes, auth_sessions, otp_throttle, event_secrets, geocode_cache, url_suggestions, pin_attempts) + event_notifications (schema unclear) + participants (intentional, view is the access path)
 - `function_search_path_mutable` ×10 — code-quality nit, deferred

@@ -1,7 +1,7 @@
 # Zmiany Polityki prywatności LESZY.RUN — zapisy online
 
 **Status:** projekt do weryfikacji prawnej, nieobowiązujący
-**Dotyczy:** www.leszy.run/polityka-prywatnosci (`public/src/pages/PolitykaPrywatnosci.jsx`), wersja `2026-10-20`; także angielska wersja `/privacy-policy` i lista `/podmioty-przetwarzajace`.
+**Dotyczy:** www.leszy.run/polityka-prywatnosci (`public/src/pages/PolitykaPrywatnosci.jsx`), wersja `2026-10-28`; także angielska wersja `/privacy-policy` i lista `/podmioty-przetwarzajace`.
 **Wejście w życie:** razem ze zmianą Regulaminu serwisu, z podbiciem `POLICY_VERSION`.
 
 Podstawy: art. 12–14 RODO (obowiązek informacyjny), art. 5 ust. 1 lit. a i e RODO (przejrzystość, ograniczenie przechowywania), art. 28 RODO (podmiot przetwarzający).
@@ -24,7 +24,7 @@ Obecny akapit pogrubiony („LESZY.RUN jest administratorem danych osobowych prz
 
 > - **Zapis na zawody (w imieniu Organizatora):** imię, nazwisko, data urodzenia, płeć, e-mail, telefon, miejscowość, klub, konkurencja, kategoria wiekowa, nazwa drużyny i kolejność zmian, osoba do kontaktu w nagłych wypadkach (imię i telefon), dane rodzica lub opiekuna osoby niepełnoletniej (imię, nazwisko, e-mail), wybrane produkty dodatkowe, użyty kod rabatowy, akceptacje regulaminów i oświadczeń (data, wersja dokumentu, adres IP, przeglądarka). Pola wyłączone przez Organizatora nie są zbierane.
 > - **Płatności:** kwoty, status, identyfikator transakcji operatora płatności, daty płatności i zwrotów. Nie przetwarzamy danych kart płatniczych ani danych logowania do banku — podajesz je wyłącznie operatorowi płatności.
-> - **Organizatorzy:** imię, nazwisko i konto osoby akceptującej umowę organizatora, data, adres IP, przeglądarka; nazwa, NIP, KRS, adres i rachunek bankowy do wypłat oraz historia ich zmian; rejestr działań w panelu Organizatora (np. zwroty, wiadomości do uczestników).
+> - **Organizatorzy:** konto osoby akceptującej umowę organizatora (identyfikator profilu), nazwa klubu, data, adres IP, przeglądarka; nazwa, NIP, KRS, adres i rachunek bankowy do wypłat oraz historia ich zmian; rejestr działań w panelu Organizatora (np. zwroty, wiadomości do uczestników).
 
 ## Nowa sekcja 3a. Zapisy na zawody i płatności
 
@@ -42,7 +42,7 @@ Obecny akapit pogrubiony („LESZY.RUN jest administratorem danych osobowych prz
 
 ## Sekcja 4. Okres przechowywania danych — dodać
 
-> - **Telefon i osoba do kontaktu w nagłych wypadkach z zapisu:** 30 dni po dniu zawodów, także na urządzeniach pomiarowych.
+> - **Telefon i osoba do kontaktu w nagłych wypadkach z zapisu:** 30 dni po dniu zawodów (w bazie Serwisu automatycznie); na urządzeniach pomiarowych usuwamy je ręcznie po upływie tego terminu [DO UZUPEŁNIENIA: potwierdzić procedurę i termin, DPIA R10].
 > - **Zgłoszenie nieopłacone w terminie:** dane osoby — 30 dni po wygaśnięciu.
 > - **Pozostałe dane zapisu:** zgodnie z poleceniem Organizatora, domyślnie 5 lat od końca roku kalendarzowego zawodów, jak dane o płatnościach.
 > - **Płatności, zwroty, wypłaty i logi operatora płatności:** 5 lat od końca roku kalendarzowego, w którym dokonano płatności.
@@ -56,11 +56,11 @@ Dodać **Payments Lab sp. z o.o. (dpay.pl), Polska** — operator płatności �
 
 > Organizator zawodów, na które się zapisujesz, i osoby przez niego upoważnione widzą dane Twojego zgłoszenia w panelu zawodów i mogą je pobrać.
 
-Na liście `/podmioty-przetwarzajace` dodać wiersz:
+Lista `/podmioty-przetwarzajace` ma ten wiersz od 2026-10-29 (PR #326):
 
 | Podmiot | Lokalizacja | Cel | DPA |
 |---|---|---|---|
-| Payments Lab sp. z o.o. (dpay.pl) | Polska | Obsługa płatności i zwrotów za zapisy na zawody | [DO UZUPEŁNIENIA: link do dokumentu lub „odrębny administrator — regulamin dpay”] |
+| Payments Lab sp. z o.o. (dpay.pl) | Polska | Płatności online za zapisy na zawody i ich zwroty (operator płatności, odrębny administrator danych płatności) | Regulamin dpay.pl |
 
 ## Sekcja 6. Prawa osoby — dodać
 
@@ -76,4 +76,4 @@ Na liście `/podmioty-przetwarzajace` dodać wiersz:
 4. **Status płatności na publicznej liście startowej** — minimalizacja danych (art. 5 ust. 1 lit. c RODO); zob. DPIA.
 5. **Termin 7 dni na przekazanie wniosku Organizatorowi** — spójny z umową organizatora §10 ust. 12.
 6. **Wersja angielska** `/privacy-policy` musi dostać te same zmiany.
-7. **Okresy retencji** 12 miesięcy i 6 lat to propozycje, nie decyzje.
+7. **Okresy retencji** 30 dni, 5 lat i 6 lat (proponowane dla umowy organizatora) wymagają potwierdzenia.

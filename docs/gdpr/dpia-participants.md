@@ -20,7 +20,7 @@
 
 ### Cel
 - Pomiar czasu zawodników
-- Publikacja wyników w archiwum biegów (leszy.run/results)
+- Publikacja wyników w archiwum biegów (`leszy.run/events/<slug>/results`)
 - Weryfikowalność wyników w razie sporu
 
 ### Podstawa prawna
@@ -57,7 +57,7 @@ Konkluzja: zbiór danych jest minimalny dla zrealizowania celu.
 - **Retencja:** surowe `gate_events` purgowane po 90 dniach (Workstream D).
 - **Kontrola dostępu:** lista adminów oparta o env var `ADMIN_USER_IDS`, audyt każdego działania administracyjnego (Workstream E3).
 - **OTP rate limit:** ograniczenie brute-force / enumeracji (Workstream E2).
-- **CSP + nagłówki bezpieczeństwa:** ochrona przed XSS, clickjacking (Workstream E1).
+- **CSP + nagłówki bezpieczeństwa:** nagłówek CSP jest wysyłany tylko w trybie raportowania (`Content-Security-Policy-Report-Only`), więc przed XSS chroni głównie automatyczne escapowanie w React; przed clickjackingiem chroni `X-Frame-Options: DENY` (Workstream E1).
 - **Prawo sprzeciwu:** uczestnik może zażądać anonimizacji w wynikach przez kontakt `lukasz@leszy.run` — soft delete w `participants`.
 - **Polityka prywatności:** transparentność wobec uczestników o tym, że ich dane trafiły do Leszy.run.
 
@@ -94,16 +94,16 @@ Pełna ocena zapisów online jest w `docs/legal/zapisy/dpia-uzupelnienie.md`. Te
 - Zapisujący podaje jej dane, a ona dostaje jeden e-mail z linkiem do strony `/zgoda` i z informacją o danych. E-mail wskazuje zapisującego z imienia i nazwiska jako źródło danych (art. 14 ust. 2 lit. f).
 - Na stronie z linku osoba potwierdza adres kodem, sprawdza i może poprawić swoje dane, a potem akceptuje regulamin zawodów i warunki serwisu.
 - Token jest tylko w części `#` adresu, więc nie trafia do serwera, logów ani analityki. Strona usuwa go z paska adresu przed pierwszym zapytaniem. Baza przechowuje tylko skrót SHA-256 tokenu.
-- Przypomnienia: jedno automatyczne 72 h przed końcem zapisów oraz ręczne, od zapisującego lub Organizatora, łącznie 3 na dobę. Każde przypomnienie unieważnia poprzedni link.
+- Przypomnienia: jedno automatyczne 72 h przed końcem zapisów oraz ręczne, od zapisującego lub Organizatora, najwyżej 3 na dobę na zgłoszenie (automatyczne się do tego nie liczy). Każde przypomnienie unieważnia poprzedni link.
 - Dopóki osoba nie zaakceptuje regulaminu, publiczna lista startowa jej nie pokazuje z imienia i nazwiska, a tylko ją liczy. Powód: nie zna jeszcze informacji o danych. Z tego samego powodu nie ma jej w publicznym widoku `participants_public` ani w wynikach (`/api/results`), choć jej wiersz uczestnika już istnieje dla hosta pomiaru czasu.
 
-**Podpis w biurze zawodów.** Osoba, która nie kliknęła linku, może podpisać regulamin w biurze. Organizator odnotowuje to w panelu „Zgłoszenia” przyciskiem „Podpisany w biurze”, który wymaga potwierdzenia w miejscu. Wpis trafia do `organizer_actions`. Odnotowanie zapisuje akceptacje regulaminu i warunków zawodów, nigdy regulaminu serwisu LESZY.RUN, bo tego osoba nie zaakceptowała. **Ryzyko:** Organizator może kliknąć bez podpisu. Odpowiada za to jako administrator (umowa organizatora), a wpis w `organizer_actions` jest dowodem kto i kiedy.
+**Podpis w biurze zawodów.** Osoba, która nie kliknęła linku, może podpisać regulamin w biurze. Organizator odnotowuje to w panelu „Zgłoszenia” pozycją „Regulamin podpisany w biurze” w menu ⋯ wiersza, która wymaga potwierdzenia w miejscu. Wpis trafia do `organizer_actions`. Odnotowanie zapisuje akceptacje regulaminu i warunków zawodów, nigdy regulaminu serwisu LESZY.RUN, bo tego osoba nie zaakceptowała. **Ryzyko:** Organizator może kliknąć bez podpisu. Odpowiada za to jako administrator (umowa organizatora), a wpis w `organizer_actions` jest dowodem kto i kiedy.
 
 **Wyrocznia „czy ta osoba jest zapisana”.** Odpowiedź „ta osoba jest już zapisana” ujawnia, że ktoś o danym adresie, albo dziecko o danym imieniu, nazwisku i dacie urodzenia, startuje w zawodach. Środki:
 - odpowiedź wymaga potwierdzonego adresu zapisującego;
 - najwyżej 5 takich odpowiedzi wskazujących osobę na zapisującego na dobę, potem odmowa bez wskazania osoby;
 - 30 osób na zapisującego na dobę;
-- 20 zapisów na adres IP na godzinę.
+- 200 zapisów na adres IP na godzinę.
 
 **Usunięcie konta.**
 - Opiekun usuwa konto: zgłoszenie dziecka zostaje, bez danych kontaktowych opiekuna (`guardian_removed_at`), a Organizator widzi „kontakt opiekuna usunięty”. Telefon dziecka jest usuwany, jeśli to numer opiekuna (formularz domyślnie wpisuje dziecku telefon opiekuna); numer wpisany dla dziecka zostaje. Organizator ustala kontakt w biurze zawodów.
@@ -121,7 +121,7 @@ Ten punkt opisuje, co zmieniają drużyny: kapitan zapisuje jednym zgłoszeniem 
 - 30 dni po zawodach `purge_registration_contact_data` zastępuje nazwę neutralną;
 - drużyna, której zamówienie wygasło lub zostało anulowane, traci nazwę razem z danymi osób: `purge_expired_registrations` zastępuje ją neutralną 30 dni po wygaśnięciu lub anulowaniu;
 - usunięcie konta kapitana zastępuje nazwy wszystkich jego drużyn od razu, także drużyn zwolnionych;
-- nazwa nie trafia na hosty pomiaru czasu ani do wyników.
+- nazwa drużyny z zapisów nie jest zapisywana na hostach pomiaru czasu (panel hosta odczytuje ją z Supabase i jej nie przechowuje); nazwę, którą operator nada na hoście drużynie bez zapisów online, przechowuje tabela `host_teams` (na hostach i w Supabase), a `purge_host_team_names()` zastępuje ją neutralną 30 dni po zawodach; publiczne wyniki pokazują obie nazwy tak jak lista startowa (`results_team_names()`).
 
 Nazwa jest zastępowana, a nie usuwana, bo drużyna zajmuje miejsce na liście i odpowiada za nią opłata. **Ryzyko rezydualne:** nazwa jest publiczna do 30 dni po zawodach, a kopie w wyszukiwarkach lub zrzuty ekranu mogą przetrwać dłużej. Żadna kontrola formularza nie rozpozna nazwiska w nazwie.
 

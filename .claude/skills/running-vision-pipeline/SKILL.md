@@ -1,6 +1,6 @@
 ---
 name: running-vision-pipeline
-description: Use when running, testing, retraining, measuring or debugging the finish-gate camera pipeline in `vision/` - "why did it read the wrong number", "retrain the recognizer", "measure the read rate", "the camera sees nothing", "regenerate the training data". Covers the gate the whole phase exists to pass and the three failure classes that do not cost the same.
+description: Use when running, testing, retraining, measuring or debugging the finish-gate camera pipeline in `vision/` - "why did it read the wrong number", "retrain the recognizer", "measure the read rate", "the camera sees nothing", "regenerate the training data". Covers the read-rate gate of phase 0 and the three failure classes that do not cost the same.
 ---
 
 # Running the vision pipeline
@@ -31,12 +31,12 @@ python3.12 -m venv .venv
 
 `fetch_models.py` pulls the person detector, which is 14 MB and not
 committed. Without it the detector and pipeline tests skip rather than run,
-so a green suite that says `8 skipped` means you have not tested half of it.
-`models/digits.onnx` IS committed and needs no download.
+so a green suite that says `9 skipped` has not run any of them.
+`models/digits.onnx` is committed and needs no download.
 
-Python 3.12, not the system default. `mediapipe==0.10.21` has no 3.14 wheels,
-and 1.0.x aborts on macOS arm64. That pin is deliberate and the reason is in
-`pyproject.toml`.
+Use Python 3.12, not the system default. `mediapipe==0.10.21` has no 3.14
+wheels, and 1.0.x aborts on macOS arm64. That pin is deliberate, and
+`pyproject.toml` gives the reason.
 
 ## Measuring the read rate
 
@@ -50,14 +50,14 @@ cd vision
 `truth.txt` is one bib number per line: the numbers people were actually
 wearing.
 
-**The three outcomes do not cost the same, and the report separates them for
-that reason.**
+The three outcomes do not cost the same, and the report separates them for
+that reason.
 
-- **missed** is a runner nobody read. Recoverable: a person finds them in the
-  photographs and fills the gap.
-- **wrong** is a runner handed somebody else's number. Nobody notices. This is
+- `missed` is a runner nobody read. A person can recover it by finding the
+  runner in the photographs and filling the gap.
+- `wrong` is a runner handed somebody else's number. Nobody notices. This is
   the number that decides whether the system ships.
-- **spurious** is a number nobody was wearing. It invents a runner.
+- `spurious` is a number nobody was wearing. It invents a runner.
 
 Judge `wrong` first. A pipeline with a lower read rate and no wrong reads is
 better than one that reads more and occasionally lies.
@@ -94,45 +94,57 @@ that the data got harder.
 
 ## When a number reads wrong
 
-Work down the stages. Each is testable on its own.
+Work down the stages. Each is testable on its own. Paths are relative to
+`vision/`.
 
-1. `detect_people` (`vision/people.py`). No person box means no bib is ever
+1. `detect_people` (`vision/people.py`), called by `read_people()` at a 0.3
+   score floor (`PERSON_CONFIDENCE`). No person box means no bib is ever
    looked for. Check the model file exists.
-2. `resolve_bib_claims` (`vision/pipeline.py`). When two runners overlap, the
+2. `read_torsos` (`vision/torso.py`) reads the number straight from each
+   person's torso band. Without the weights (`VISION_TORSO_MODEL`, default
+   `models/torso_reader.onnx`) every person reads as nothing and only the
+   colour locator below runs. The colour locator runs only on people at
+   least 0.46 of the frame tall (`LOCATOR_MIN_PERSON_SHARE`), and when the
+   two readers return different numbers the person is refused.
+3. `resolve_bib_claims` (`vision/pipeline.py`). When two runners overlap, the
    same bib falls inside both person boxes. It goes to whoever it sits most
    centrally within, and the other runner gets a miss. A runner who should
    have a number and has None may have lost it here.
-3. `extract_bib` (`vision/locate.py`). Colour and ROTATED-rectangle fit
+4. `extract_bib` (`vision/locate.py`). Colour and ROTATED-rectangle fit
    inside the person box, then a deskew. The saturation gate keeps forest
    undergrowth out: wet moss sits close to the block in hue and far from it
    in saturation. Fit and fill are judged on the rotated rect because an
    upright fit lost the block from about ten degrees of tilt. Always read
    from the crop `extract_bib` returns, never from `image.crop(box)`: 47 read
    off a tilted axis-aligned crop came back as 40.
-4. `segment_digits` (`vision/recognize.py`). Components are filtered by
+5. `segment_digits` (`vision/recognize.py`). Components are filtered by
    height, because the corner marks reach about 19 percent into the block
    while digits start at about 10 percent, and then by aspect ratio. Real
    digits measure 0.37 to 0.70 wide over tall. A dropped digit is usually the
    aspect gate, and that gate is deliberate: without it a bright strap became
    a leading digit and blurred digits merged into one.
-5. `read_bib`. Confidence is the weakest digit, because a bib is read whole or
-   not at all. A block under `MIN_BLOCK_HEIGHT_PX` (50) is not read at all:
-   a 34-pixel leafy patch of a top read as 24 in three passes.
-6. `Tracker` (`vision/track.py`). Thirty frames vote. A refused read (no
-   number, confidence above 0) votes against the winner, which must hold
-   `MIN_READ_SHARE` of every frame where digits were found. A single read
-   stands only at 0.99 or more, unopposed, in a pass of 20 frames or fewer. If one bad frame decided
-   the answer, the tracker is not linking frames and the runner produced
-   several one-frame tracks.
+6. `read_bib` (`vision/recognize.py`). Confidence is the weakest digit,
+   because a bib is read whole or not at all. A block under
+   `MIN_BLOCK_HEIGHT_PX` (50) is not read at all: a 34-pixel leafy patch of a
+   top read as 24 in three passes.
+7. `Tracker` (`vision/track.py`). The frames of a pass vote. A refused
+   read (no number, confidence above 0) votes against the winner, which must
+   hold `MIN_READ_SHARE` of the frames within `VOTE_WINDOW_FRAMES` of its
+   reads where digits were found. A single read stands only at 0.99 or more,
+   unopposed, in a pass of 20 frames or fewer. If one bad frame decided the
+   answer, the tracker is not linking frames and the runner produced several
+   one-frame tracks.
 
-Usually the cause is upstream of all of it: the bib is too small in frame. Aim
-for at least 40 px of digit height at the read point before changing code.
+For the colour locator the cause is usually upstream of all of it: the bib is
+too small in frame. Aim for at least 40 px of digit height at the read point
+before changing code.
 
 ## When the camera sees nothing
 
-Black frames mean no light. The Camera Module v2.1 has an infrared-cut filter
-and the shutter is locked fast to freeze runners. A night race needs a lit
-gate. No code change fixes darkness.
+Black frames mean no light. The Camera Module 3 (standard, not NoIR) has an
+infrared-cut filter, and capture never lengthens the shutter past 3 ms
+(`--max-exposure-us`) so runners stay sharp. A night race needs a lit gate.
+No code change fixes darkness.
 
 Dim is not black. At dusk the locator multiplies a dark person region up
 before it looks for the block (`_lift` in `vision/locate.py`), because on the
@@ -159,5 +171,5 @@ is camera placement. Bring the lane to about 3 m from the lens.
 - `score()` calling an extra number "wrong" rather than "spurious" whenever
   any runner went unread. That is the rule: an extra number an absent runner
   could account for is a wrong read. The older same-length-one-digit test
-  filed every length-changing misread as harmless, which made the gate metric
+  filed every length-changing misread as spurious, which made the wrong rate
   blind to the failures this pipeline actually makes.

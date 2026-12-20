@@ -9,10 +9,11 @@ the hosting company's certificate). It is the only national list. It certifies a
 course, not an edition, and has no date or URL, so it is matched by town, distance
 (±50 m) and name (`backend/src/lib/atestMatch.js`), together with what the regulamin
 says (`scraper_all.atest_claim`, extracted from the regulamin by both step 7, the Ollama enricher
-(`atest_claim_from` in `enricher/steps/merge.py`), and step 8.1, Claude, behind the same
-evidence gate: the document must mention atest, certyfikat or AIMS):
+(`atest_claim_from` in `enricher/enricher/steps/merge.py`), and step 8.1, Claude, behind the same
+evidence gate: the document must mention atest, certyfikat, AIMS or a course measurement,
+„pomiar trasy”):
 
-- **published** (`scraper_all.atest` → `calendar_events.atest`, `[{ km, certified_on, source }]`):
+- Published (`scraper_all.atest` → `calendar_events.atest`, `[{ km, certified_on, source }]`):
   the regulamin claims it and a valid register row matches at least half the name
   (`both`), or no claim and the town (and its adjective, „Opolski”, „Żorski”) removed
   from both names (`register`) with either at least half the name and a shared word
@@ -21,7 +22,7 @@ evidence gate: the document must mention atest, certyfikat or AIMS):
   candidate of its distance in a town with fewer than 20 register rows (Ryki's
   BIEG NIEPODLEGŁOŚCI; Warsaw's stays in review). A children's row or a nordic walking
   row without a run never gets one: a festival lists every distance on each row;
-- **review only** (printed by `run-atest.js`, never shown): a regulamin that says the
+- Review only (printed by `run-atest.js`, never shown): a regulamin that says the
   course has no atest (it wins over the register), a claim the register cannot back
   or backs with a void row, and a same-town same-distance near miss.
 
@@ -30,7 +31,7 @@ evidence gate: the document must mention atest, certyfikat or AIMS):
 certified distance is inside it, so „Półmaraton” + atest means a certified half. List rows
 carry a „✓ atest” tag. `atest` is one of `CALENDAR_FIELDS`, so it is in `events.json`.
 
-**Taking an atest back:** `backend/scripts/revert-atest.js` (dry run by default,
+To take an atest back, use `backend/scripts/revert-atest.js` (dry run by default,
 `--apply` writes). `--id <scraper_all id>` nulls the atest in `scraper_all` and
 `calendar_events` and adds `atest` to the calendar row's `locked_fields`, which is what
 keeps the next daily run-atest + publish from putting it back (`--unlock` releases it).

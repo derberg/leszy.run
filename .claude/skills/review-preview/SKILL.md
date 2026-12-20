@@ -1,19 +1,19 @@
 ---
 name: review-preview
-description: Use when a change touches what a person reads or sees — an e-mail builder under supabase/functions/_shared (subject, text, HTML, wording), a public/, admin frontend/ or leszy-admin/ page or component, packages/ui, or a legal text (public/src/legal, docs/legal, docs/gdpr, the legal pages under public/src/pages) — and before calling such a change done, or when someone asks what an e-mail or page looks like now versus before. Builds one local page with every changed e-mail, page and legal text of the branch, before and after, with the changes marked.
+description: Use when a change touches what a person reads or sees, before calling it done. That is an e-mail builder under supabase/functions/_shared (subject, text, HTML, wording), a public/, admin frontend/ or leszy-admin/ page or component, packages/ui, or a legal text (public/src/legal, docs/legal, docs/gdpr, the legal pages under public/src/pages). Also use it when someone asks what an e-mail or page looks like now versus before. Builds one local page with every changed e-mail, page and legal text of the branch, before and after, with the changes marked.
 ---
 
 # Review a branch's e-mails, pages and legal texts on one page
 
-Nobody can judge an e-mail from the code that builds it, or a page from a JSX
+An e-mail is hard to judge from the code that builds it, and a page from a JSX
 diff. `scripts/review-preview.mjs` renders what the branch changes, before and
 after, and lays it out on one page served on 127.0.0.1:
 
-- **E-mails**: every pure builder under `supabase/functions/_shared/` runs with
+- E-mails: every pure builder under `supabase/functions/_shared/` runs with
   the invented samples in `scripts/review-preview/fixtures/emails.mjs`. The
   before side runs the base commit's code, the after side your working tree,
   uncommitted edits included. Nothing is sent.
-- **Pages**: the pages you name with `--page`, screenshotted in the dark theme at
+- Pages: the pages you name with `--page`, screenshotted in the dark theme at
   1280 px and 390 px, from two Vite dev servers: one on a temporary worktree of
   the base commit, one on your checkout. Every review server has a deps cache of
   its own (`node_modules/.vite-review-*`, removed when the run ends), so it never
@@ -26,17 +26,17 @@ after, and lays it out on one page served on 127.0.0.1:
   "Outdated Optimize Dep", or an empty `#root`) is reloaded once, then reported
   as failed. The after side is shot twice: a page that does not render the same
   twice gets a note that its differences may not be the branch's.
-- **Documents**: changed `public/src/legal/*.js` (the runner data information,
+- Documents: changed `public/src/legal/*.js` (the runner data information,
   the organizer agreement) and the Markdown under `docs/legal/` and `docs/gdpr/`
   (ROPA, DPIA, breach runbook, audits). A renamed file shows twice: removed under
-  its old name, new under its new one. **The public legal pages are not here**:
+  its old name, new under its new one. The public legal pages are not here:
   the privacy policy, regulamin, reklamacje and podmioty przetwarzające are JSX
   under `public/src/pages/`, so with no `--page` a change to them appears only as
   "UI files changed". When the branch touches one, pass it as a page:
   `--page public:/regulamin`, `--page public:/polityka-prywatnosci`,
   `--page public:/privacy-policy`, `--page public:/reklamacje`,
   `--page public:/podmioty-przetwarzajace`.
-- **Not previewed**: what changed but cannot be shown (an e-mail built inline in
+- Not previewed: what changed but cannot be shown (an e-mail built inline in
   an edge function's `index.js`, the check-in SMS, UI files changed with no
   `--page`). The page lists them so nothing is silently skipped.
 
@@ -57,9 +57,10 @@ write over each other's page and screenshots.
 1. Read what you changed yourself first, and fix anything wrong.
 2. Pick the pages the change affects. `public:` is the public app (port 3002
    in dev), `admin:` the race timing panel (`frontend/`, backend on 3001),
-   `leszy-admin:` the leszy.run admin (`leszy-admin/`: Kalendarz, Kluby; it calls
-   `backend/src/adminServer.js` on 127.0.0.1:3004 and renders empty without it). A page that needs a click first (a dialog,
-   a step of the form) goes into a pages file instead:
+   `leszy-admin:` the leszy.run admin (`leszy-admin/`: Kalendarz, Kluby; it
+   calls `backend/src/adminServer.js` on 127.0.0.1:3004 and renders empty
+   without it). A page that needs a click first (a dialog, a step of the
+   form) goes into a pages file instead:
    `--pages pages.json` with `[{ "name": "…", "app": "public", "path": "/…",
    "setup": "open-dialog.mjs" }]`, where the setup module exports
    `default async (page, { app, side }) => { … }` (Playwright `page`). A relative

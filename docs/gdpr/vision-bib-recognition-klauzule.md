@@ -1,10 +1,12 @@
 # Rozpoznawanie numerów startowych z obrazu: klauzule do wdrożenia
 
 **Status:** propozycja, do akceptacji przed uruchomieniem systemu
-**Dotyczy:** kamera na mecie odczytująca numery startowe (projekt opisany w `docs/superpowers/specs/2026-09-30-vision-bib-recognition-design.md`)
+**Dotyczy:** kamera na mecie odczytująca numery startowe (projekt opisany w `docs/superpowers/specs/2026-09-30-vision-bib-recognition-design.md`, plik lokalny poza repozytorium; opis działania: `vision/README.md` i `.claude/skills/vision-bib-recognition/SKILL.md`)
 **Data:** 2026-09-30
 
 Ten plik zbiera gotowe teksty do wklejenia. Nic z tego nie obowiązuje, dopóki system nie zostanie uruchomiony na zawodach.
+
+**Do decyzji przed przyjęciem:** ust. 6 klauzuli, akapit do polityki prywatności i pierwotna propozycja wpisu do rejestru mówią o automatycznym usuwaniu zdjęć. Dziś zdjęć nie usuwa nic automatycznie: zadanie w kontenerze scheduler nie widzi katalogów ze zdjęciami, więc pomija takie sesje i kończy się błędem, a zdjęcia znikają dopiero po uruchomieniu `backend/scripts/purge-vision-evidence.js` na urządzeniu, na którym leżą (`docs/gdpr/ropa.md`, pkt 9). Przed przyjęciem trzeba albo uruchamiać usuwanie automatycznie na tym urządzeniu, albo usunąć z tekstów słowo „automatycznie”.
 
 ## Dlaczego podstawą jest umowa, a nie zgoda
 
@@ -38,7 +40,7 @@ Zmiana polityki prywatności wymaga podbicia `POLICY_VERSION` w `public/src/lib/
 
 ## Wpis do rejestru czynności przetwarzania
 
-Do dopisania w `docs/gdpr/ropa.md` w momencie uruchomienia systemu, nie wcześniej.
+Wpis jest już w `docs/gdpr/ropa.md` (pkt 9, „Rozpoznawanie numerów startowych z obrazu (kamera na mecie)”), w wersji różniącej się od tej propozycji: ROPA podaje tylko art. 6 ust. 1 lit. b RODO i cel diagnostyczny (ekran „Audyt kamery”), a nie relację z wydarzenia ani art. 6 ust. 1 lit. f RODO. Przed przyjęciem klauzul trzeba ujednolicić cele i podstawy prawne. Poniżej pierwotna propozycja.
 
 - **Cel:** Odczyt numerów startowych z obrazu zarejestrowanego na linii mety w celu przypisania czasów końcowych oraz weryfikacji wyników, których nie zarejestrował pomiar chipowy.
 - **Podstawa prawna:** Art. 6 ust. 1 lit. b RODO (wykonanie umowy) dla pomiaru czasu. Art. 6 ust. 1 lit. f RODO (prawnie uzasadniony interes) dla relacji z wydarzenia.
@@ -57,7 +59,7 @@ Argumenty, które ten przegląd może wziąć pod uwagę:
 
 - Przetwarzanie ogranicza się do odczytu numeru wydrukowanego na kartce. Nie powstaje profil, wzorzec biometryczny ani powiązanie wizerunku z tożsamością.
 - Dane nie opuszczają urządzenia. Nie ma odbiorców, procesorów ani transferu poza EOG.
-- Okres przechowywania jest krótki i egzekwowany automatycznie.
+- Okres przechowywania jest krótki (30 dni). Usuwanie nie jest dziś automatyczne: skrypt trzeba uruchomić na urządzeniu ze zdjęciami (zob. uwagę na początku pliku).
 - Uczestnicy są informowani w regulaminie przed startem.
 
 ## Zakaz rozszerzania celu

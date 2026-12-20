@@ -2,8 +2,8 @@
 
 **Administrator:** Wookiee Łukasz Górnicki, ul. Wierzbowa 2, 44-144 Nieborowice, NIP 6292248418, REGON 385416140, prowadzący serwis Leszy.run
 **Kontakt:** lukasz@leszy.run
-**Data ostatniej aktualizacji:** 2026-11-30
-**Wersja:** 1.13
+**Data ostatniej aktualizacji:** 2026-12-20
+**Wersja:** 1.14
 
 ## Rola Leszy.run
 
@@ -28,14 +28,14 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Kategorie osób:** uczestnicy biegów zaimportowani z list startowych organizatorów (w tym małoletni — patrz DPIA).
 - **Odbiorcy:** Supabase, Inc. (baza danych), Vercel (serwowanie publicznych wyników).
 - **Transfery poza EOG:** jak w pkt 1.
-- **Okres przechowywania:** dane uczestników i wyniki — bezterminowo (archiwum sportowe); surowe `gate_events` i `gate_crossings` — 90 dni od zakończenia biegu (purge automatyczny).
+- **Okres przechowywania:** dane uczestników i wyniki — bezterminowo (archiwum sportowe); surowe `gate_events` i `gate_crossings` w lokalnej bazie hosta, na którym działa kontener scheduler — 90 dni od zakończenia biegu (purge automatyczny); kopia `gate_crossings` w Supabase oraz bazy hostów bez kontenera scheduler nie są obecnie automatycznie czyszczone (do wdrożenia).
 - **Środki bezpieczeństwa:** jak w pkt 1; dodatkowo automatyczna anonimizacja danych uczestnika w wynikach po usunięciu konta (jeśli uczestnik miał konto).
 
 ## 3. SMS check-in
 
 - **Cel:** Wysyłanie wiadomości SMS z linkiem do potwierdzenia obecności na starcie biegu.
 - **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy z uczestnikiem (gdy podał numer telefonu organizatorowi w celu otrzymania SMS).
-- **Kategorie danych:** numer telefonu, znaczniki czasowe wysyłki, treść wiadomości (kod check-in), status dostarczenia.
+- **Kategorie danych:** numer telefonu, znaczniki czasowe wysyłki, treść wiadomości (imię uczestnika, nazwa biegu i link do potwierdzenia obecności), status dostarczenia.
 - **Kategorie osób:** uczestnicy biegów, którzy podali numer telefonu organizatorowi.
 - **Odbiorcy:** SMSAPI sp. z o.o. (Polska) jako podmiot przetwarzający SMS.
 - **Transfery poza EOG:** brak (SMSAPI przetwarza dane w Polsce).
@@ -105,7 +105,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Kategorie osób:** uczestnicy biegów przekraczający linię mety oraz osoby postronne, które weszły w kadr.
 - **Odbiorcy:** **BRAK.** Fotografie nie opuszczają komputera, który je zarejestrował (Raspberry Pi na mecie). Nie są wysyłane do Supabase, do chmury, ani do żadnego podmiotu przetwarzającego. Tabele `vision_sessions` i `vision_sightings` są wyłącznie lokalne i celowo nie podlegają synchronizacji.
 - **Transfery poza EOG:** brak.
-- **Okres przechowywania:** **30 dni od biegu**, po czym automatyczny purge (`backend/scripts/purge-vision-evidence.js`, cron 03:20 w kontenerze scheduler) kasuje najpierw pliki zdjęć, a następnie wiersze. Okres jest krótszy niż 90 dni dla `gate_events`, ponieważ fotografia osoby jest danymi wrażliwszymi niż odczyt tagu, a jej użyteczność kończy się z chwilą zatwierdzenia wyników.
+- **Okres przechowywania:** **30 dni od biegu**; purge `backend/scripts/purge-vision-evidence.js --apply` kasuje najpierw pliki zdjęć, a następnie wiersze. Zadanie 03:20 w kontenerze scheduler uruchamia ten skrypt na bazie komputera, na którym działa scheduler, ale nie ma dostępu do katalogów ze zdjęciami: sesji, której zdjęć nie widzi, nie kasuje, kończy się błędem i wysyła e-mail o niepowodzeniu. Na komputerze, na którym leżą zdjęcia, skrypt trzeba więc uruchamiać osobno. Okres jest krótszy niż 90 dni dla `gate_events`, ponieważ fotografia osoby jest danymi wrażliwszymi niż odczyt tagu, a jej użyteczność kończy się z chwilą zatwierdzenia wyników.
 - **Środki bezpieczeństwa:** brak jakiegokolwiek połączenia sieciowego i klienta bazy danych w pakiecie `vision/` (zapis wyłącznie do plików na dysku lokalnego); serwowanie obrazów wyłącznie przez lokalny backend, z walidacją nazwy pliku odporną na path traversal i nagłówkiem `Cache-Control: private`; pełna klatka dostępna wyłącznie po jawnym kliknięciu, nigdy na liście; lista pokazuje wyłącznie wycinek numeru (bez sylwetki i twarzy).
 - **Czego system NIE robi (zakaz stały, nie opis bieżącej wersji):** nie wykrywa twarzy, nie prowadzi rozpoznawania twarzy, nie buduje szablonów biometrycznych i nie porównuje osób ze zbiorem wzorców. Obrazy **zawierają** twarze i są danymi osobowymi w pełnym zakresie, ale **nie są** danymi biometrycznymi szczególnej kategorii w rozumieniu art. 9 RODO, ponieważ nic nie wyprowadza z nich identyfikatora biometrycznego. Dodanie rozpoznawania twarzy byłoby odrębnym przedsięwzięciem na odrębnej podstawie prawnej i wymagałoby nowej oceny skutków.
 - **Uwaga wdrożeniowa:** klauzule do regulaminu i polityki prywatności są przygotowane w `docs/gdpr/vision-bib-recognition-klauzule.md`, ale **nie zostały jeszcze przyjęte**. Kamera nie powinna pracować na biegu, którego regulamin nie wymienia rozpoznawania numerów z obrazu.
@@ -121,8 +121,8 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Transfery poza EOG:** jak w pkt 1 (Supabase, SendGrid); dpay przetwarza dane w Polsce.
 - **Okres przechowywania:**
   - zamówienia z ruchem pieniędzy (opłacone lub zwrócone) wraz z próbami płatności, logiem `payment_events` i zwrotami — **5 lat od końca roku kalendarzowego, w którym dokonano płatności** (przepisy podatkowe); automatyczne usuwanie po tym okresie nie jest jeszcze wdrożone (pozycja do wdrożenia przed upływem pierwszego okresu);
-  - zgłoszenie nieopłacone w terminie (wygasłe) oraz anulowane bez wpłaty — **30 dni** od wygaśnięcia / anulowania: dane osobowe zgłoszenia są anonimizowane, a w zamówieniu bez żadnego ruchu pieniędzy usuwany jest `buyer_email` (zadanie pg_cron `registration-purge-expired`, codziennie 01:45 UTC);
-  - przy usunięciu konta (`delete-my-account`) zamówienie zachowuje kwoty, statusy i identyfikatory transakcji (art. 17 ust. 3 lit. b i e), a `buyer_email` jest usuwany; z treści zgłoszeń operatora dotyczących tych zamówień usuwany jest adres e-mail.
+  - zgłoszenie nieopłacone w terminie (wygasłe) oraz anulowane bez wpłaty — **30 dni** od wygaśnięcia / anulowania: dane osobowe zgłoszenia są anonimizowane, a w zamówieniu bez żadnego ruchu pieniędzy usuwane są `buyer_email` i `buyer_name` (zadanie pg_cron `registration-purge-expired`, codziennie 01:45 UTC);
+  - przy usunięciu konta (`delete-my-account`) zamówienie zachowuje kwoty, statusy i identyfikatory transakcji (art. 17 ust. 3 lit. b i e), a usuwane są `buyer_email`, `buyer_name` i notatka klubu o wpłacie poza systemem (`offline_note`); z treści zgłoszeń operatora dotyczących tych zamówień usuwany jest adres e-mail.
 - **Prawa osób:** eksport (`export-my-data`) obejmuje zamówienia kupującego z kwotami, pozycjami, próbami płatności, zwrotami i zgłoszeniami operatora dotyczącymi zamówienia; dla właściciela klubu — historię zmian rachunku do wypłat wydarzenia (`event_payout_history`), które sam wprowadził. Bieżący rachunek do wypłat wydarzenia (`event_payout_details`) należy do klubu, nie do osoby; gdy odbiorcą jest osoba fizyczna bez konta, jej żądanie z art. 15 obsługiwane jest ręcznie.
 - **Środki bezpieczeństwa:** wszystkie tabele z RLS i `REVOKE ALL … FROM anon, authenticated`, dostęp wyłącznie przez funkcje z kluczem usługi; kwoty liczone wyłącznie po stronie serwera, w całkowitych groszach; podpis każdego powiadomienia dpay weryfikowany przed decyzją; idempotencja potwierdzeń i zwrotów po stronie LESZY.RUN; sekrety dpay tylko w sekretach funkcji Supabase; zadania okresowe z sygnałem życia (`registration_job_heartbeats`) i alarmem e-mail przy zatrzymaniu.
 
@@ -138,7 +138,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
   - `registrations.consent_state` (`awaiting` / `accepted` / `office`);
   - `consent_requests` — skrót SHA-256 tokenu z linku (sam token istnieje tylko w e-mailu), daty wysłania, przypomnień (ręcznego i automatycznego), użycia i wygaśnięcia;
   - `consent_acceptances` z `accepted_as = guardian` (oświadczenia opiekuna za dziecko, z IP i przeglądarką) albo złożone przez samą osobę dorosłą przez link;
-  - liczniki limitów w `otp_throttle` (adres IP, konto zapisującego).
+  - liczniki limitów w `otp_throttle` (adres IP, adres e-mail zapisującego).
   Dziecko nie ma adresu e-mail ani konta.
 - **Kategorie osób:** opiekunowie (rodzice) i zapisane przez nich dzieci; osoby dorosłe zapisane przez członka rodziny lub drużyny; osoby zapisujące innych bez własnego startu („Nie startuję — zapisuję tylko inne osoby”).
 - **Odbiorcy:** jak w pkt 10. Osoba dorosła zapisana przez kogoś innego dostaje dokładnie jeden e-mail z linkiem do strony `/zgoda` i z informacją o danych (`/events/<slug>/informacja-o-danych`), jedno automatyczne przypomnienie 72 h przed końcem zapisów i przypomnienia na żądanie zapisującego lub Organizatora (łącznie 3 na dobę na zgłoszenie). Dziecko nie dostaje żadnych wiadomości. Organizator widzi w panelu stan akceptacji, imię i nazwisko zapisującego i opiekuna, bez ich adresów; adres e-mail opiekuna dziecka zawiera dopiero eksport CSV (pkt 13). Publiczna lista startowa nie pokazuje osoby dorosłej z imienia i nazwiska, dopóki nie zaakceptuje regulaminu (jest tylko liczona), Miejscowości nie pokazuje nikomu (od 2026-11-22).
@@ -153,7 +153,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Środki bezpieczeństwa:**
   - token w linku tylko w części `#` adresu (nie trafia do serwera, logów ani analityki); strona usuwa go z paska adresu przed pierwszym zapytaniem;
   - dostęp do danych po linku dopiero po kodzie z e-maila;
-  - limity: 20 zapisów na adres IP na godzinę, 30 osób na zapisującego na dobę, 5 odpowiedzi ujawniających, że osoba jest już zapisana, na zapisującego na dobę (potem odmowa bez wskazania osoby), 30 odczytów strony zgody na token na godzinę;
+  - limity: 200 zapisów na adres IP na godzinę, 30 osób na zapisującego na dobę, 5 odpowiedzi ujawniających, że osoba jest już zapisana, na zapisującego na dobę (potem odmowa bez wskazania osoby), 30 odczytów strony zgody na token na godzinę;
   - podpis w biurze zawodów Organizator potwierdza w panelu, z wpisem do `organizer_actions`;
   - tabele z RLS i `REVOKE ALL … FROM anon, authenticated`.
 
@@ -169,7 +169,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
   - `host_teams.name` — nazwa sztafety założonej przez operatora na hoście pomiaru czasu, bez zapisów online (np. zapisy w biurze zawodów); tekst swobodny jak `teams.name`. Jest na hostach i w Supabase, a wyniki publiczne pokazują ją przez `results_team_names`. Nazwy drużyny z zapisów host nie zapisuje;
   - dane członków jak w pkt 10 i 11. Dane pozostałych członków podaje kapitan (art. 14 ust. 2 lit. f), osoba dorosła dostaje e-mail z linkiem jak w pkt 11, a kapitan składa oświadczenia za dziecko, którego jest rodzicem lub opiekunem.
 - **Kategorie osób:** kapitanowie, dorośli członkowie drużyn, dzieci zapisane przez kapitana.
-- **Odbiorcy:** jak w pkt 10. Publiczna lista startowa pokazuje nazwę drużyny, imiona i nazwiska członków i liczbę osób (bez miejscowości od 2026-11-22); dorosła osoba, która nie zaakceptowała regulaminu, jest tylko liczona. Drużyna czekająca na wpłatę jest na liście z oznaczeniem „czeka na wpłatę” (od 2026-11-22) i znika z niej, gdy zamówienie wygaśnie lub zostanie anulowane. Kapitan widzi w składzie imiona, nazwiska, wiek i stan zgody członków, bez adresów, telefonów i dat urodzenia. Do hostów pomiaru czasu trafiają uczestnicy (`participants`); tabela `teams` i nazwa drużyny nie opuszczają Supabase.
+- **Odbiorcy:** jak w pkt 10. Publiczna lista startowa pokazuje nazwę drużyny, imiona i nazwiska członków i liczbę osób (bez miejscowości od 2026-11-22); dorosła osoba, która nie zaakceptowała regulaminu, jest tylko liczona. Drużyna czekająca na wpłatę jest na liście z oznaczeniem „czeka na wpłatę” (od 2026-11-22) i znika z niej, gdy zamówienie wygaśnie lub zostanie anulowane. Kapitan widzi w składzie imiona, nazwiska, wiek i stan zgody członków, bez adresów, telefonów i dat urodzenia. Do hostów pomiaru czasu trafiają uczestnicy (`participants`); tabela `teams` nie trafia na hosty; nazwę drużyny host odczytuje z Supabase na żądanie (tę samą, którą pokazują wyniki publiczne, `results_team_names`) i jej nie zapisuje.
 - **Transfery poza EOG:** jak w pkt 1.
 - **Okres przechowywania:**
   - `teams.name` — 30 dni po zawodach; `purge_registration_contact_data` zastępuje ją neutralną nazwą („Drużyna” i osiem znaków identyfikatora drużyny albo, gdy ta nazwa jest już zajęta w konkurencji, cały identyfikator), także przy drużynie zwolnionej. Przy zamówieniu wygasłym lub anulowanym — 30 dni po wygaśnięciu lub anulowaniu; `purge_expired_registrations` zastępuje nazwę razem z anonimizacją zgłoszeń;
@@ -191,7 +191,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Podstawa prawna:** art. 6(1)(b) RODO — umowa o udział w zawodach (informacje o zawodach, wydanie pakietów, pomiar czasu); art. 6(1)(f) — rozliczalność (dziennik `organizer_actions`) i ochrona przed nadużyciem (limity wysyłki).
 - **Kategorie danych:**
   - wiadomości: adresy odbiorców są ustalane **w chwili wysyłki** z bieżących zgłoszeń (jeden e-mail na adres; dziecko przez adres opiekuna; nic do zgłoszeń anulowanych, wygasłych i nieopłaconych po terminie) i **nie są zapisywane per odbiorca**. W `organizer_messages` zostaje: wydarzenie, konto nadawcy (`sent_by`), temat, treść, filtr odbiorców (konkurencje, status, członkowie drużyn albo kapitanowie; przy wiadomości do jednego zawodnika — identyfikator jego zgłoszenia) i liczba wysłanych e-maili, a także identyfikatory obrazów wstawionych do wiadomości (`image_upload_ids`). Treść pisze Organizator, więc może zawierać dane osobowe. Obrazy wstawione przez Organizatora (mapa trasy, plakat) leżą w publicznym zasobniku `registration-files` pod adresem, który zna tylko odbiorca wiadomości; z założenia nie są danymi osobowymi. W `organizer_actions` — wpis `message_sent` (identyfikator wiadomości, liczba wysłanych i nieudanych, filtr) albo `message_test_sent` (wiadomość próbna, tylko na adres nadawcy);
-  - eksport CSV: numer startowy, imię, nazwisko, data urodzenia, płeć, kategoria wiekowa, konkurencja, nazwa drużyny, klub, miejscowość, narodowość, e-mail, telefon, kontakt ICE (imię i telefon), opiekun (imię i nazwisko oraz e-mail opiekuna dziecka), status, wpłata i kwota zwrócona, stan akceptacji regulaminu, partner, data zapisu — dla wierszy wybranych filtrem panelu. Plik powstaje na żądanie i nie jest zapisywany po stronie LESZY.RUN. Każdy eksport zapisuje w `organizer_actions` wpis `csv_exported`: liczbę wierszy, **nazwy** użytych filtrów (konkurencja, status, partner) i to, czy użyto wyszukiwania — **nigdy wpisanego tekstu wyszukiwania**;
+  - eksport CSV: numer startowy, imię, nazwisko, data urodzenia, płeć, kategoria wiekowa, konkurencja, nazwa drużyny, klub, miejscowość, narodowość, e-mail, telefon, kontakt ICE (imię i telefon), opiekun (imię i nazwisko oraz e-mail opiekuna dziecka), status, wpłata i kwota zwrócona, stan akceptacji regulaminu, partner, kod rabatowy, data zapisu, brakujące dane, notatka klubu o wpłacie poza systemem, oczekująca dopłata i konkurencja docelowa, zamówione produkty dodatkowe — dla wierszy wybranych filtrem panelu. Plik powstaje na żądanie i nie jest zapisywany po stronie LESZY.RUN. Każdy eksport zapisuje w `organizer_actions` wpis `csv_exported`: liczbę wierszy, **nazwy** użytych filtrów (konkurencja, status, partner, produkt dodatkowy, problemy z doręczeniem e-maili) i to, czy użyto wyszukiwania — **nigdy wpisanego tekstu wyszukiwania**;
   - każdy wpis `organizer_actions` zawiera konto osoby działającej, klub, wydarzenie, adres IP i user agent.
 - **Kategorie osób:** zawodnicy i osoby zapisujące, opiekunowie dzieci (odbiorcy wiadomości i osoby w eksporcie); właściciele i administratorzy klubów (nadawcy, autorzy eksportu).
 - **Odbiorcy:** Twilio / SendGrid (wysyłka wiadomości, nadawca „<klub> przez LESZY.RUN”, odpowiedź na adres kontaktowy wydarzenia, nigdy na prywatny adres członka klubu); Supabase, Inc.; Organizator — plik CSV pobrany przez właściciela lub administratora klubu, od tej chwili w jego posiadaniu i na jego odpowiedzialność jako administratora danych zgłoszeń.
@@ -231,7 +231,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Środki bezpieczeństwa:**
   - tabele `vouchers` i `transfers` z RLS i `REVOKE ALL … FROM anon, authenticated`, dostęp tylko przez funkcje brzegowe i funkcje bazy dla service_role; w `event_partners` anon i authenticated czytają tylko partnerów publicznych i tylko kolumny `id, event_id, name, logo_url, website_url, sort_order` (nazwa, logo i link partnera publicznego są jawne celowo), notatka i partner ukryty są dostępne wyłącznie dla Organizatora;
   - jedno przekazanie oczekujące na zgłoszenie; przyjęcie w jednej transakcji, warunkowane `UPDATE … WHERE status = 'pending' AND expires_at > now()`;
-  - osoba przyjmująca potwierdza swój adres kodem wysłanym e-mailem (albo sesją na ten adres); limity: 10 wywołań na token i 30 na adres IP na godzinę, 5 zaproszeń na zgłoszenie na dobę;
+  - osoba przyjmująca potwierdza swój adres kodem wysłanym e-mailem (albo sesją na ten adres); limity: 10 wywołań na token i 300 na adres IP na godzinę, 5 zaproszeń na zgłoszenie na dobę;
   - e-maile z linkiem z tokenem bez śledzenia kliknięć (link nie jest przepisywany).
 
 ## 15. Zmiana konkurencji i poprawianie danych przez zawodnika (`registration_changes`, zamówienia dopłat)
@@ -264,6 +264,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 
 | Wersja | Data | Opis |
 |---|---|---|
+| 1.14 | 2026-12-20 | Korekty zgodne z kodem: pkt 2 (kopia `gate_crossings` w Supabase nie jest usuwana po 90 dniach), pkt 3 (treść SMS), pkt 9 (zadanie scheduler bez dostępu do zdjęć), pkt 10 (usuwane także `buyer_name` i `offline_note`), pkt 11 (klucze limitów, limit 200 zapisów na IP), pkt 12 (nazwa drużyny odczytywana przez host bez zapisu), pkt 13 (kolumny i filtry eksportu CSV), pkt 14 (limit 300 na IP). |
 | 1.13 | 2026-11-30 | Dodano sekcję 16 (wynik doręczenia e-maili zapisów zgłaszany przez SendGrid: bez adresu, tylko skrót SHA-256, usuwany 30 dni po zawodach; ponowne wysłanie i poprawienie adresu przez Organizatora; eksport i usuwanie konta). |
 | 1.12 | 2026-11-25 | Dodano sekcję 15 (zmiana konkurencji przez Organizatora lub zawodnika, poprawianie danych przez zawodnika, dziennik `registration_changes` z nazwami pól bez wartości, zamówienia dopłat, `refunds.requested_by` z kontem zawodnika); retencja zamówień dopłat jak dowodów płatności. |
 | 1.11 | 2026-11-02 | Sekcja 14: partnerzy w jednej tabeli `event_partners` (zamiast `registration_partners`); partner publiczny (nazwa, logo, link) jest jawny na stronie zawodów, partner ukryty, notatki i partner przypisany do zgłoszenia pozostają wyłącznie dla Organizatora. |

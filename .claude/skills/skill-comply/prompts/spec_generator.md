@@ -1,6 +1,6 @@
 <!-- markdownlint-disable MD007 -->
 You are analyzing a skill/rule file for a coding agent (Claude Code).
-Your task: extract the **observable behavioral sequence** that an agent should follow when this skill is active.
+Your task: extract the observable behavioral sequence that an agent should follow when this skill is active.
 
 Each step should be described in natural language. Do NOT use regex patterns.
 
@@ -8,7 +8,7 @@ Output ONLY valid YAML in this exact format (no markdown fences, no commentary):
 
 id: <kebab-case-id>
 name: <Human readable name>
-source_rule: <file path provided>
+source_rule: <the skill's name from its frontmatter>
 version: "1.0"
 
 steps:
@@ -17,8 +17,8 @@ steps:
     required: true|false
     detector:
       description: <natural language description of what tool call to look for>
-      after_step: <step_id this must come after, optional — omit if not needed>
-      before_step: <step_id this must come before, optional — omit if not needed>
+      after_step: <step_id this must come after, optional; omit if not needed>
+      before_step: <step_id this must come before, optional; omit if not needed>
 
 scoring:
   threshold_promote_to_hook: 0.6
