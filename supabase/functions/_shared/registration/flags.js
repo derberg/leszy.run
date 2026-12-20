@@ -26,8 +26,13 @@ export const MONEY_TEST_ENV = 'REGISTRATION_MONEY_TEST'
 export const MONEY_OFF_HEADER = 'x-registration-money'
 const LOCAL_SUPABASE = /^http:\/\/(127\.0\.0\.1|localhost|kong|host\.docker\.internal)(:\d+)?(\/|$)/
 
+/** Is the local test switch on: REGISTRATION_MONEY_TEST=on on an http:// local SUPABASE_URL, never a deployed project? */
+export function localTestSwitchOn({ supabaseUrl, testSwitch } = {}) {
+  return testSwitch === 'on' && LOCAL_SUPABASE.test(String(supabaseUrl ?? '').trim())
+}
+
 /** Are Plan 7's money features live? `offHeader` is the request's MONEY_OFF_HEADER value. */
 export function moneyFeaturesLive({ supabaseUrl, testSwitch, offHeader } = {}) {
   if (PAID_REGISTRATION_ENABLED) return true
-  return testSwitch === 'on' && LOCAL_SUPABASE.test(String(supabaseUrl ?? '').trim()) && offHeader !== 'off'
+  return localTestSwitchOn({ supabaseUrl, testSwitch }) && offHeader !== 'off'
 }

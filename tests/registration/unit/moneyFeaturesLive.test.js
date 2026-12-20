@@ -9,8 +9,9 @@ import {
   MONEY_OFF_HEADER, MONEY_TEST_ENV, PAID_REGISTRATION_ENABLED, moneyFeaturesLive,
 } from '../../../supabase/functions/_shared/registration/flags.js'
 import {
-  moneyLiveFor, payloadWithoutMoneyFeatures, rawWithoutMoneyFeatures,
+  GIFT_FROM_TEST_ENV, GIFT_FROM_TEST_HEADER, giftVouchersFromFor, moneyLiveFor, payloadWithoutMoneyFeatures, rawWithoutMoneyFeatures,
 } from '../../../supabase/functions/_shared/registration/moneyLive.js'
+import { GIFT_VOUCHERS_FROM } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { moneyLiveForApi, withoutMoneyFeatures } from '../../../public/src/lib/moneyFeatures.js'
 
 // [supabaseUrl, testSwitch, offHeader]: every address, test switch and header a request can carry.
@@ -125,5 +126,37 @@ describe('the preview\'s strip (NB-3, V-97)', () => {
     assert.deepEqual(payloadWithoutMoneyFeatures(pay), { payments: { gift_voucher_days: 21, payment_window_hours: 24 } })
     assert.equal(pay.payments.gift_vouchers_enabled, true, 'the input is not changed')
     assert.equal(payloadWithoutMoneyFeatures(null), null)
+  })
+})
+
+describe('giftVouchersFromFor(req): the sale start, moved only on the local test stack', () => {
+  const saved = globalThis.Deno
+  afterEach(() => {
+    if (saved === undefined) delete globalThis.Deno
+    else globalThis.Deno = saved
+  })
+  const withEnv = (vars) => {
+    globalThis.Deno = { env: { get: (k) => vars[k] } }
+  }
+  const req = (headers = {}) => new Request('http://localhost/x', { method: 'POST', headers })
+  const PAST = '2020-01-01T00:00:00+01:00'
+  const TOMORROW = '2030-01-01T00:00:00+01:00'
+
+  it('production ignores the env and the header', () => {
+    withEnv({ SUPABASE_URL: 'https://abcdefghijklmnop.supabase.co', REGISTRATION_MONEY_TEST: 'on', [GIFT_FROM_TEST_ENV]: PAST })
+    assert.equal(giftVouchersFromFor(req({ [GIFT_FROM_TEST_HEADER]: PAST })), GIFT_VOUCHERS_FROM)
+  })
+
+  it('a local stack without the test switch ignores them', () => {
+    withEnv({ SUPABASE_URL: 'http://127.0.0.1:54321', [GIFT_FROM_TEST_ENV]: PAST })
+    assert.equal(giftVouchersFromFor(req({ [GIFT_FROM_TEST_HEADER]: PAST })), GIFT_VOUCHERS_FROM)
+  })
+
+  it('the local test stack: the header, else the env, else the constant', () => {
+    withEnv({ SUPABASE_URL: 'http://kong:8000', REGISTRATION_MONEY_TEST: 'on', [GIFT_FROM_TEST_ENV]: PAST })
+    assert.equal(giftVouchersFromFor(req({ [GIFT_FROM_TEST_HEADER]: TOMORROW })), TOMORROW)
+    assert.equal(giftVouchersFromFor(req()), PAST)
+    withEnv({ SUPABASE_URL: 'http://kong:8000', REGISTRATION_MONEY_TEST: 'on' })
+    assert.equal(giftVouchersFromFor(req()), GIFT_VOUCHERS_FROM)
   })
 })

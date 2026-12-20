@@ -7,7 +7,10 @@ import {
   GIFT_DAYS_DEFAULT, GIFT_DAYS_MAX, GIFT_DAYS_MIN, GIFT_DEDICATION_MAX, GIFT_FORFEIT_VERSION, GIFT_FROM_MAX,
   GIFT_MIN_DAYS_LEFT, GIFT_OCCASION_LABELS, GIFT_OCCASIONS, GIFT_VOUCHERS_FROM,
   forfeitSentence, giftEligible, giftOffer, giftValidUntil, giftValidUntilLabel, validateGift,
+  GIFT_BUYER_NAME_MAX, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, validateVoucherBuyer, voucherSaleGate,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
+import { ORDER_REFUSALS, PRICE_CHANGED } from '../../../supabase/functions/_shared/registration/registrationRequest.js'
+import { POLICY_VERSION } from '../../../public/src/lib/policyVersion.js'
 
 test('the constants are the spec\'s values', () => {
   assert.deepEqual(GIFT_OCCASIONS, ['prezent', 'swieta', 'urodziny', 'walentynki'])
@@ -107,4 +110,48 @@ test('giftOffer needs the start date, enabled, an open window, 7 days left and a
   assert.deepEqual(open, { open: true, reason: null, competitions: [COMP] })
   // The default start date is GIFT_VOUCHERS_FROM.
   assert.equal(giftOffer(RAW, new Date(Date.parse(GIFT_VOUCHERS_FROM) - 1)).reason, 'not_yet')
+})
+
+// ---------------------------------------------------------------- Task 2: buying
+
+test('voucherSaleGate: the kill switch first, then the start date (an unparsable one fails closed)', () => {
+  const from = '2027-01-04T00:00:00+01:00'
+  const before = new Date('2027-01-03T22:59:59Z')
+  const at = new Date('2027-01-03T23:00:00Z')
+  assert.equal(voucherSaleGate({ moneyLive: false, now: at, from }), 'payments')
+  assert.equal(voucherSaleGate({ moneyLive: false, now: before, from }), 'payments')
+  assert.equal(voucherSaleGate({ moneyLive: true, now: before, from }), 'not_yet')
+  assert.equal(voucherSaleGate({ moneyLive: true, now: at, from }), null)
+  assert.equal(voucherSaleGate({ moneyLive: true, now: at, from: 'jutro' }), 'not_yet')
+  assert.equal(voucherSaleGate({ moneyLive: true, now: new Date() }), Date.now() < Date.parse(GIFT_VOUCHERS_FROM) ? 'not_yet' : null)
+})
+
+test('validateVoucherBuyer: names 1..80 after trimming, one line, and the one e-mail rule', () => {
+  assert.deepEqual(validateVoucherBuyer({ firstName: ' Ola ', lastName: 'Leśna', email: ' Ola@Example.PL ' }),
+    { value: { firstName: 'Ola', lastName: 'Leśna', email: 'ola@example.pl' } })
+  assert.equal(GIFT_BUYER_NAME_MAX, 80)
+  assert.ok(validateVoucherBuyer({ firstName: 'ż'.repeat(80), lastName: 'L', email: 'a@b.pl' }).value)
+  const bad = validateVoucherBuyer({ firstName: '   ', lastName: 'ż'.repeat(81), email: 'x@gmail..com' })
+  assert.deepEqual(Object.keys(bad.fields).sort(), ['email', 'firstName', 'lastName'])
+  assert.ok(validateVoucherBuyer({ firstName: 'Ola\nX', lastName: 'L', email: 'a@b.pl' }).fields.firstName)
+  assert.deepEqual(Object.keys(validateVoucherBuyer(null).fields).sort(), ['email', 'firstName', 'lastName'])
+})
+
+test('the voucher order refusals: the brief\'s words, no_price and price_changed as create-order', () => {
+  assert.deepEqual(VOUCHER_ORDER_REFUSALS.not_yet, [409, 'Sprzedaż voucherów jeszcze się nie rozpoczęła.'])
+  assert.deepEqual(VOUCHER_ORDER_REFUSALS.gift_vouchers_off, [409, 'Ten organizator nie sprzedaje voucherów.'])
+  assert.deepEqual(VOUCHER_ORDER_REFUSALS.not_eligible, [409, 'Na tę konkurencję nie można kupić vouchera.'])
+  assert.deepEqual(VOUCHER_ORDER_REFUSALS.closed, [409, 'Sprzedaż voucherów jest zamknięta.'])
+  assert.deepEqual(VOUCHER_ORDER_REFUSALS.full, [409, 'Brak wolnych miejsc'])
+  assert.deepEqual(VOUCHER_ORDER_REFUSALS.too_many_pending, [409, 'Masz już nieopłacone vouchery na te zawody.'])
+  assert.deepEqual(VOUCHER_ORDER_REFUSALS.no_price, ORDER_REFUSALS.no_price)
+  assert.deepEqual(VOUCHER_ORDER_REFUSALS.price_changed, [409, PRICE_CHANGED])
+  assert.equal(VOUCHER_ORDER_REFUSALS.not_found[0], 404)
+  assert.equal(VOUCHER_ORDER_REFUSALS.session_required[0], 401)
+  assert.equal(VOUCHER_ORDER_REFUSALS.invalid_gift[0], 422)
+  assert.equal(VOUCHER_ORDER_REFUSALS.invalid_buyer_email[0], 422)
+})
+
+test('SERVICE_REGULAMIN_VERSION is the regulamin\'s version: POLICY_VERSION', () => {
+  assert.equal(SERVICE_REGULAMIN_VERSION, POLICY_VERSION)
 })

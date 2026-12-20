@@ -1,0 +1,304 @@
+// Gift voucher, task 2: buying. create_voucher_order (GV-B1, GV-B2) and the create-voucher-order edge
+// function (GV-B3…GV-B5). LOCAL stack plus the mocked dpay; every event and address is random.
+import { test, before, after, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { EDGE_PROXY, localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
+import { lastCodeFor, startCapture } from './helpers/emailCapture.js'
+import { acceptAgreement, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
+import { dpayReset, startDpayMock } from './helpers/dpayControl.js'
+import { DPAY_MOCK_PORT } from './helpers/dpayMock.js'
+import { competitionOf, db, one, paidOrderOk, rows, runnerEmail, setSettings } from './helpers/orders.js'
+import { code as voucherCode } from './helpers/cart.js'
+import { assertSlotInvariant } from './helpers/slotInvariant.js'
+import {
+  GIFT_FROM_PAST, assertHeldInvariant, buyVoucher, createVoucherOrder, enableGiftVouchers,
+} from './helpers/giftVouchers.js'
+import { GIFT_FORFEIT_VERSION, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS } from '../../supabase/functions/_shared/registration/giftVouchers.js'
+import { GIFT_FROM_TEST_HEADER } from '../../supabase/functions/_shared/registration/moneyLive.js'
+
+let owner, stopCapture, stopMock
+before(async () => {
+  stopCapture = await startCapture()
+  stopMock = await startDpayMock()
+  await resetThrottle()
+  await acceptAgreement('zatyrani-test')
+  owner = await sessionFor('owner@zatyrani-test.local')
+})
+after(async () => {
+  if (stopMock) await stopMock()
+  if (stopCapture) await stopCapture()
+})
+
+const touched = new Set()
+afterEach(async () => {
+  for (const categoryId of touched) {
+    await assertSlotInvariant(categoryId)
+    await assertHeldInvariant(categoryId)
+  }
+  touched.clear()
+})
+
+const PRICE = 6000
+async function giftEvent(opts = {}) {
+  const event = await createPublishedPaidEvent(owner, { prices: { 'Bieg 9 km': PRICE }, ...opts })
+  event.categoryIds.forEach((c) => touched.add(c))
+  return event
+}
+
+async function ordersOfEvent(eventId) {
+  const { data, error } = await db().from('orders').select('id').eq('event_id', eventId)
+  if (error) throw error
+  return data.map((o) => o.id)
+}
+async function acceptancesOf(orderIds) {
+  if (orderIds.length === 0) return []
+  const { data, error } = await db().from('order_acceptances').select('*').in('order_id', orderIds)
+  if (error) throw error
+  return data
+}
+/** Rows of orders and order_acceptances of the event: a refusal writes neither. */
+async function writes(eventId) {
+  const orders = await ordersOfEvent(eventId)
+  return { orders: orders.length, acceptances: (await acceptancesOf(orders)).length }
+}
+
+// ---------------------------------------------------------------- the RPC
+
+test('GV-B1 a signed-in buyer gets a pending voucher order with one voucher line and two acceptances, no slot', async () => {
+  const event = await giftEvent()
+  await enableGiftVouchers(event.eventId)
+  const [categoryId] = event.categoryIds
+  const before = await competitionOf(categoryId)
+  const rs = await one('registration_settings', { event_id: event.eventId })
+
+  const email = runnerEmail('gift-b1')
+  const buyer = await sessionFor(email)
+  const out = await buyVoucher(event, {
+    email, profileId: buyer.profileId,
+    gift: { occasion: 'urodziny', dedication: '  Sto lat, Aniu!  ', from: 'Tata' },
+    displayedTotal: PRICE,
+  })
+  assert.equal(out.total, PRICE)
+
+  const order = await one('orders', { id: out.orderId })
+  assert.equal(order.kind, 'voucher')
+  assert.equal(order.status, 'pending')
+  assert.equal(order.buyer_profile_id, buyer.profileId)
+  assert.equal(order.buyer_email, email)
+  assert.equal(order.buyer_name, 'Ola Leśna')
+  assert.deepEqual([order.entry_total, order.extras_total, order.donation, order.total], [PRICE, 0, 0, PRICE])
+  assert.equal(order.tier_id, event.tierId)
+  assert.equal(order.gift_category_id, categoryId)
+  assert.equal(order.gift_days, 30)
+  assert.deepEqual([order.gift_occasion, order.gift_dedication, order.gift_from], ['urodziny', 'Sto lat, Aniu!', 'Tata'])
+  const closesAt = new Date(rs.closes_at).getTime()
+  const expires = new Date(order.expires_at).getTime()
+  assert.ok(expires <= closesAt - 7 * 86400_000, 'expires at least a week before the close')
+  assert.ok(expires <= Date.now() + 24 * 3600_000 + 5_000, 'expires within 24 h')
+  assert.equal(new Date(out.expiresAt).getTime(), expires)
+  assert.ok(new Date(out.validUntil).getTime() <= closesAt)
+
+  const lines = await rows('order_lines', { order_id: out.orderId })
+  assert.deepEqual(lines.map((l) => [l.kind, l.registration_id, l.qty, l.amount]), [['voucher', null, 1, PRICE]])
+
+  const acceptances = (await acceptancesOf([out.orderId])).sort((a, b) => a.kind.localeCompare(b.kind))
+  assert.deepEqual(acceptances.map((a) => [a.kind, a.text_version]),
+    [['gift_voucher_forfeit', GIFT_FORFEIT_VERSION], ['service_regulamin', SERVICE_REGULAMIN_VERSION]])
+  assert.ok(acceptances[0].detail?.validUntil, 'the forfeit tick keeps the date the buyer saw')
+  for (const a of acceptances) assert.deepEqual([a.ip, a.user_agent], ['203.0.113.9', 'test'])
+
+  const after_ = await competitionOf(categoryId)
+  assert.deepEqual([after_.taken, after_.held], [before.taken, before.held], 'a pending voucher order holds no place')
+})
+
+/** A paid gift voucher holding a place, written directly: confirming a voucher order issues one only from task 3. */
+async function holdPlace(event, categoryId) {
+  const { orderId } = await buyVoucher(event, { categoryId })
+  const txn = `TXN-${crypto.randomUUID()}`
+  let r = await db().from('orders').update({ status: 'paid', paid_at: new Date().toISOString(), paid_transaction_id: txn }).eq('id', orderId)
+  if (r.error) throw r.error
+  r = await db().from('vouchers').insert({
+    event_id: event.eventId, code: voucherCode('GIFT'), percent: 100, max_uses: 1,
+    valid_until: new Date(Date.now() + 20 * 86400_000).toISOString(), gift_order_id: orderId, holds_slot: true,
+  }).select('id').single()
+  if (r.error) throw r.error
+  const voucherId = r.data.id
+  r = await db().from('voucher_competitions').insert({ voucher_id: voucherId, category_id: categoryId })
+  if (r.error) throw r.error
+  const comp = await competitionOf(categoryId)
+  r = await db().from('competitions').update({ held: comp.held + 1 }).eq('category_id', categoryId)
+  if (r.error) throw r.error
+}
+
+test('GV-B2 refusals: off, kids, team, free event, 6 days 23 h before close, full (taken + held), stale price, third pending order, before the start date', async () => {
+  const event = await giftEvent({
+    competitions: [
+      { name: 'Bieg 9 km', discipline: 'run', distanceLabel: '9 km', startTime: '10:00', capacity: 50 },
+      { name: 'Bieg dzieci', discipline: 'run', distanceLabel: '1 km', startTime: '09:00', capacity: 50 },
+      { name: 'Sztafeta', discipline: 'run', distanceLabel: '4 x 2 km', startTime: '11:00', capacity: 50 },
+    ],
+  })
+  const [main, kids, team] = event.categoryIds
+  const set = async (categoryId, values) => {
+    const { error } = await db().from('competitions').update(values).eq('category_id', categoryId)
+    if (error) throw error
+  }
+  await set(kids, { is_kids: true })
+  await set(team, { kind: 'team', team_min: 2, team_max: 4 })
+
+  const refused = async (want, opts, ev = event) => {
+    const before = await writes(ev.eventId)
+    const r = await createVoucherOrder(ev, opts)
+    assert.equal(r.error?.message, want, `${want}: ${JSON.stringify(r.error ?? r.data)}`)
+    assert.deepEqual(await writes(ev.eventId), before, `${want} wrote nothing`)
+  }
+
+  await refused('gift_vouchers_off', {})
+  await enableGiftVouchers(event.eventId)
+  await refused('not_eligible', { categoryId: kids })
+  await refused('not_eligible', { categoryId: team })
+  const free = await createPublishedFreeEvent(owner)
+  free.categoryIds.forEach((c) => touched.add(c))
+  await enableGiftVouchers(free.eventId)
+  await refused('not_eligible', { displayedTotal: 0 }, free)
+
+  const rs = await one('registration_settings', { event_id: event.eventId })
+  await setSettings(event.eventId, { closes_at: new Date(Date.now() + (7 * 24 - 1) * 3600_000).toISOString() })
+  await refused('closed', {})
+  await setSettings(event.eventId, { closes_at: rs.closes_at })
+
+  // capacity 3: two paid entries and one place held by a gift voucher.
+  await holdPlace(event, main)
+  await paidOrderOk(event, { categoryId: main })
+  await paidOrderOk(event, { categoryId: main })
+  await set(main, { capacity: 3 })
+  const full = await competitionOf(main)
+  assert.deepEqual([full.capacity, full.taken, full.held], [3, 2, 1])
+  await refused('full', {})
+  await set(main, { capacity: 50 })
+
+  await refused(`price_changed:${PRICE}`, { displayedTotal: PRICE - 100 })
+
+  const email = runnerEmail('gift-pending')
+  await buyVoucher(event, { email })
+  await buyVoucher(event, { email })
+  await refused('too_many_pending', { email })
+
+  await refused('not_yet', { meta: { giftFrom: new Date(Date.now() + 86400_000).toISOString() } })
+})
+
+// ---------------------------------------------------------------- create-voucher-order
+
+const randomIp = () => `198.51.100.${crypto.randomInt(1, 255)}`
+async function call(body, { session = null, ip = randomIp(), headers = {} } = {}) {
+  const res = await fetch(`${localEnv().functionsUrl}/create-voucher-order`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json', ...EDGE_PROXY, 'x-forwarded-for': ip,
+      ...(session ? { cookie: session.cookie } : {}), ...headers,
+    },
+    body: JSON.stringify(body),
+  })
+  const text = await res.text()
+  let json
+  try { json = JSON.parse(text) } catch { json = { raw: text } }
+  return { status: res.status, body: json, text, setCookie: res.headers.get('set-cookie') }
+}
+
+const voucherBody = (event, email, over = {}) => ({
+  slug: event.slug, categoryId: event.categoryIds[0], occasion: 'prezent',
+  buyer: { firstName: 'Ola', lastName: 'Leśna', email },
+  serviceRegulamin: true, forfeit: true, displayedTotal: PRICE, ...over,
+})
+
+test('GV-B3 create-voucher-order: kill switch off → 409 payments; before GIFT_VOUCHERS_FROM → 409 not_yet', async () => {
+  const event = await giftEvent()
+  await enableGiftVouchers(event.eventId)
+  const email = runnerEmail('gift-b3')
+  const session = await sessionFor(email)
+
+  // With PAID_REGISTRATION_ENABLED true the x-registration-money header is ignored (money-live.test.js,
+  // V-90): the kill switch itself is covered by voucherSaleGate in unit/giftVouchers.test.js. Here the
+  // header changes nothing, and the start date still refuses.
+  const tomorrow = new Date(Date.now() + 86400_000).toISOString()
+  const r = await call(voucherBody(event, email), {
+    session, headers: { 'x-registration-money': 'off', [GIFT_FROM_TEST_HEADER]: tomorrow },
+  })
+  assert.equal(r.status, 409, r.text)
+  assert.equal(r.body.code, 'not_yet')
+  assert.equal(r.body.error, VOUCHER_ORDER_REFUSALS.not_yet[1])
+  assert.equal((await ordersOfEvent(event.eventId)).length, 0)
+
+  // The same request after the start date passes the gate (and buys).
+  const ok = await call(voucherBody(event, email), { session, headers: { [GIFT_FROM_TEST_HEADER]: GIFT_FROM_PAST } })
+  assert.equal(ok.status, 201, ok.text)
+  assert.equal((await ordersOfEvent(event.eventId)).length, 1)
+})
+
+test('GV-B4 create-voucher-order: missing forfeit tick → 422 acceptances; dedication of 121 chars → 422 fields.dedication', async () => {
+  const event = await giftEvent()
+  await enableGiftVouchers(event.eventId)
+  const email = runnerEmail('gift-b4')
+  const session = await sessionFor(email)
+
+  const noTick = await call(voucherBody(event, email, { forfeit: false }), { session })
+  assert.equal(noTick.status, 422, noTick.text)
+  assert.equal(noTick.body.code, 'acceptances')
+
+  const long = await call(voucherBody(event, email, { dedication: 'ż'.repeat(121) }), { session })
+  assert.equal(long.status, 422, long.text)
+  assert.equal(long.body.code, 'fields')
+  assert.ok(long.body.fields?.dedication, long.text)
+
+  const badBuyer = await call(voucherBody(event, email, { buyer: { firstName: '', lastName: 'x'.repeat(81), email: 'x@gmail..com' } }), { session })
+  assert.equal(badBuyer.status, 422, badBuyer.text)
+  assert.deepEqual(Object.keys(badBuyer.body.fields).sort(), ['email', 'firstName', 'lastName'])
+
+  assert.equal((await ordersOfEvent(event.eventId)).length, 0)
+})
+
+async function requestCode(email) {
+  const res = await fetch(`${localEnv().functionsUrl}/auth-request-code`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }),
+  })
+  assert.equal(res.status, 200, await res.text())
+  let found = null
+  for (let i = 0; i < 20 && !found; i++) {
+    found = await lastCodeFor(email)
+    if (!found) await new Promise((r) => setTimeout(r, 250))
+  }
+  assert.ok(found, 'login email captured')
+  return found
+}
+
+test('GV-B5 create-voucher-order: e-mail code flow opens a session and returns a dpay redirect; throttles order:<email> and order-ip:<ip>', async () => {
+  await dpayReset()
+  const event = await giftEvent()
+  await enableGiftVouchers(event.eventId)
+  const email = runnerEmail('gift-b5')
+  const ip = randomIp()
+
+  const anonymous = await call(voucherBody(event, email), { ip })
+  assert.equal(anonymous.status, 401, anonymous.text)
+  assert.equal(anonymous.body.code, 'code_required')
+  assert.equal((await ordersOfEvent(event.eventId)).length, 0)
+
+  const loginCode = await requestCode(email)
+  const r = await call(voucherBody(event, email, { code: loginCode, dedication: 'Na start!', from: 'Ania' }), { ip })
+  assert.equal(r.status, 201, r.text)
+  assert.ok(r.body.data.redirectUrl.startsWith(`http://localhost:${DPAY_MOCK_PORT}/pay/`), r.text)
+  assert.match(r.setCookie ?? '', /leszy_session=/)
+
+  const order = await one('orders', { id: r.body.data.orderId })
+  assert.deepEqual([order.kind, order.status, order.buyer_email, order.buyer_name, order.total],
+    ['voucher', 'pending', email, 'Ola Leśna', PRICE])
+  assert.deepEqual([order.gift_dedication, order.gift_from], ['Na start!', 'Ania'])
+  const attempts = await rows('payment_attempts', { order_id: order.id })
+  assert.deepEqual(attempts.map((a) => [a.grosze, a.status]), [[PRICE, 'created']])
+  assert.equal((await acceptancesOf([order.id])).length, 2)
+
+  const { data: keys, error } = await db().from('otp_throttle').select('key').in('key', [`order:${email}`, `order-ip:${ip}`])
+  if (error) throw error
+  assert.deepEqual(keys.map((k) => k.key).sort(), [`order-ip:${ip}`, `order:${email}`])
+})

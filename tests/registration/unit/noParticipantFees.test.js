@@ -19,6 +19,8 @@ const RUNNER_FACING = [
   'public/src/legal/organizerAgreement.js',
   'supabase/functions/_shared/registration/emails.js',
   'supabase/functions/create-order/index.js',
+  'supabase/functions/create-voucher-order/index.js',
+  'supabase/functions/_shared/registration/giftVouchers.js',
   'supabase/functions/register-team/index.js',
   'supabase/functions/team-squad/index.js',
   'supabase/functions/order-status/index.js',

@@ -5,6 +5,7 @@
 //   giftValidUntil ↔ registration_gift_valid_until, validateGift ↔ create_voucher_order's invalid_gift,
 //   GIFT_VOUCHERS_FROM ↔ p_meta.giftFrom (SQL holds no copy of the date: create-voucher-order passes it).
 import { warsawDayAfter, warsawToday } from './dates.js'
+import { EMAIL_INVALID_MESSAGE, isValidEmail } from './emailAddress.js'
 
 export const GIFT_OCCASIONS = ['prezent', 'swieta', 'urodziny', 'walentynki']
 export const GIFT_OCCASION_LABELS = { prezent: 'Prezent', swieta: 'Święta', urodziny: 'Urodziny', walentynki: 'Walentynki' }
@@ -21,6 +22,33 @@ export const GIFT_FORFEIT_VERSION = 'gift-voucher-forfeit-2026-12'
 // The service regulamin's effective date (Warsaw midnight): no voucher is sold before it (owner ruling).
 // A far-future placeholder until the regulamin change ships (Task 15 sets the real date).
 export const GIFT_VOUCHERS_FROM = '2099-01-01T00:00:00+01:00'
+
+// order_acceptances.text_version of the service regulamin tick on a voucher order. The regulamin is
+// versioned with the privacy policy: equal to POLICY_VERSION (public/src/lib/policyVersion.js), which
+// tests/registration/unit/giftVouchers.test.js checks.
+export const SERVICE_REGULAMIN_VERSION = '2026-12-20'
+// The buyer's first and last name on a voucher order.
+export const GIFT_BUYER_NAME_MAX = 80
+
+// create-voucher-order's answers to create_voucher_order's refusals: code → [status, text]. The page
+// words its own messages from the same table. not_found answers as create-order does; invalid_gift
+// (JS and SQL drifted; the parity test guards it), invalid_buyer_email and session_required are the
+// form's field and code answers; price_changed carries the new total.
+export const VOUCHER_ORDER_REFUSALS = {
+  not_yet: [409, 'Sprzedaż voucherów jeszcze się nie rozpoczęła.'],
+  not_found: [404, 'Not found'],
+  invalid_gift: [422, 'Popraw zaznaczone pola.'],
+  session_required: [401, 'Wpisz kod wysłany na adres e-mail.'],
+  invalid_buyer_email: [422, EMAIL_INVALID_MESSAGE],
+  gift_vouchers_off: [409, 'Ten organizator nie sprzedaje voucherów.'],
+  not_eligible: [409, 'Na tę konkurencję nie można kupić vouchera.'],
+  closed: [409, 'Sprzedaż voucherów jest zamknięta.'],
+  full: [409, 'Brak wolnych miejsc'],
+  too_many_pending: [409, 'Masz już nieopłacone vouchery na te zawody.'],
+  price_changed: [409, 'Cena się zmieniła. Sprawdź podsumowanie.'],
+  // ORDER_REFUSALS.no_price (registrationRequest.js), kept equal by the unit test.
+  no_price: [409, 'Ta konkurencja nie ma jeszcze ceny. Spróbuj później.'],
+}
 
 const DAY_MS = 24 * 3600 * 1000
 // C0 and C1 control characters, DEL, and the Unicode line and paragraph separators: the dedication
@@ -111,4 +139,41 @@ export function giftOffer(raw, now, from = GIFT_VOUCHERS_FROM) {
   const competitions = (raw.competitions ?? []).filter(giftEligible)
   if (competitions.length === 0) return shut('full')
   return { open: true, competitions, reason: null }
+}
+
+/**
+ * Is a voucher sale possible at all for this request, before anything is read? → null, or the
+ * refusal: 'payments' (the money features are off: the kill switch), then 'not_yet' (before
+ * `from`; an unparsable date fails closed).
+ * @param {{ moneyLive: boolean, now: Date, from?: string }} p
+ * @returns {'payments'|'not_yet'|null}
+ */
+export function voucherSaleGate({ moneyLive, now, from = GIFT_VOUCHERS_FROM }) {
+  if (!moneyLive) return 'payments'
+  const start = Date.parse(from)
+  if (!Number.isFinite(start) || now.getTime() < start) return 'not_yet'
+  return null
+}
+
+/**
+ * The voucher buyer: first and last name (1..80 characters after trimming) and the e-mail address.
+ * @param {unknown} input { firstName, lastName, email }
+ * @returns {{ value: { firstName: string, lastName: string, email: string } } | { fields: Record<string, string> }}
+ */
+export function validateVoucherBuyer(input) {
+  const b = input && typeof input === 'object' ? input : {}
+  const fields = {}
+  const name = (key, label) => {
+    const v = typeof b[key] === 'string' ? b[key].trim() : ''
+    if (v === '') fields[key] = `Wpisz ${label}.`
+    else if (CONTROL.test(v)) fields[key] = 'Bez znaków nowej linii i znaków sterujących.'
+    else if (codePoints(v) > GIFT_BUYER_NAME_MAX) fields[key] = `Najwyżej ${GIFT_BUYER_NAME_MAX} znaków.`
+    return v
+  }
+  const firstName = name('firstName', 'imię')
+  const lastName = name('lastName', 'nazwisko')
+  const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : ''
+  if (!isValidEmail(email)) fields.email = EMAIL_INVALID_MESSAGE
+  if (Object.keys(fields).length) return { fields }
+  return { value: { firstName, lastName, email } }
 }

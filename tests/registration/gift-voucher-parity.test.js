@@ -55,6 +55,13 @@ const GIFTS = [
   { occasion: 'swieta', dedication: 'ż'.repeat(120), from: 'a'.repeat(40) },
   { occasion: 'walentynki', dedication: '  Dla Ani  ', from: '' },
   { occasion: 'urodziny', dedication: '🎁'.repeat(120) },
+  // Task 2: JS trim's whitespace set (tabs, line breaks, NBSP, BOM) at the edges is trimmed, not refused;
+  // a line separator inside is refused; a non-string is refused; null is no text.
+  { occasion: 'prezent', dedication: '\n\tDla Ani\u00A0', from: '\uFEFF' },
+  { occasion: 'prezent', dedication: '\u3000' + 'ż'.repeat(120) + '\u2029' },
+  { occasion: 'prezent', dedication: 'Dla\u2028Ani' },
+  { occasion: 'prezent', from: 5 },
+  { occasion: 'prezent', dedication: null, from: null },
 ]
 
 test('validateGift and create_voucher_order agree on invalid_gift', async () => {

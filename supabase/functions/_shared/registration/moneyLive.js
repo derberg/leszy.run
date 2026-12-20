@@ -1,6 +1,7 @@
 // moneyFeaturesLive (flags.js) for an edge function's request: the function's own SUPABASE_URL and
 // REGISTRATION_MONEY_TEST, and the request's x-registration-money header.
-import { MONEY_OFF_HEADER, MONEY_TEST_ENV, moneyFeaturesLive } from './flags.js'
+import { MONEY_OFF_HEADER, MONEY_TEST_ENV, localTestSwitchOn, moneyFeaturesLive } from './flags.js'
+import { GIFT_VOUCHERS_FROM } from './giftVouchers.js'
 
 /** @param {Request} req */
 export function moneyLiveFor(req) {
@@ -10,6 +11,26 @@ export function moneyLiveFor(req) {
     testSwitch: env?.get(MONEY_TEST_ENV),
     offHeader: req?.headers?.get?.(MONEY_OFF_HEADER) ?? null,
   })
+}
+
+// Gift vouchers go on sale on GIFT_VOUCHERS_FROM (the regulamin's effective date). The local test
+// stack moves that date: the function env GIFT_VOUCHERS_FROM_TEST (tests/registration/functions.env), and
+// for one request the x-gift-vouchers-from header. Both count only where the local test switch is on
+// (REGISTRATION_MONEY_TEST=on on an http:// local SUPABASE_URL), never on a deployed project.
+export const GIFT_FROM_TEST_ENV = 'GIFT_VOUCHERS_FROM_TEST'
+export const GIFT_FROM_TEST_HEADER = 'x-gift-vouchers-from'
+
+/**
+ * The date gift voucher sales start for this request: GIFT_VOUCHERS_FROM, or the local test override.
+ * @param {Request} req
+ * @returns {string}
+ */
+export function giftVouchersFromFor(req) {
+  const env = globalThis.Deno?.env
+  if (!localTestSwitchOn({ supabaseUrl: env?.get('SUPABASE_URL'), testSwitch: env?.get(MONEY_TEST_ENV) })) {
+    return GIFT_VOUCHERS_FROM
+  }
+  return req?.headers?.get?.(GIFT_FROM_TEST_HEADER) || env?.get(GIFT_FROM_TEST_ENV) || GIFT_VOUCHERS_FROM
 }
 
 /** The 409 every money path answers while the features are off. */
