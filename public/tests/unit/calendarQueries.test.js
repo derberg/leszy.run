@@ -123,3 +123,13 @@ test('loadKalendarzPage fetches the page, follows an old address, and refuses an
   assert.equal(await loadKalendarzPage('bieg/x/y', fetchImpl), null)
   assert.equal(seen.length, fetched)
 })
+
+test('nearby races leave out the races of the page own series', () => {
+  const event = { id: 'a', series: 'cross', voivodeship: 'Dolnośląskie', date: '2027-04-24' }
+  const events = [
+    { id: 'b', status: 'active', voivodeship: 'Dolnośląskie', date: '2027-04-25', path: '/kalendarz/cross' },
+    { id: 'c', status: 'active', voivodeship: 'Dolnośląskie', date: '2027-04-25', path: '/kalendarz/cross/2027-04-25' },
+    { id: 'd', status: 'active', voivodeship: 'Dolnośląskie', date: '2027-04-25', path: '/kalendarz/crossy' },
+  ]
+  assert.deepEqual(nearbyEvents(events, event, '2027-01-01').map(e => e.id), ['d'])
+})

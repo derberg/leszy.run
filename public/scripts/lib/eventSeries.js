@@ -31,6 +31,8 @@
 
 export const EDITION_WINDOW_DAYS = 3
 export const FORMER_SERIES_MAX = 10
+// Registry key prefix of a slug given up with --reslug (no series key starts with "~").
+export const TOMBSTONE = '~dropped|'
 // Addresses under /kalendarz/ that are not a series.
 export const RESERVED_SERIES = new Set(['dodaj', 'events-json', 'index', 'og-png'])
 
@@ -56,6 +58,10 @@ const isRoman = t => t !== 'i' && t !== '' && ROMAN.test(t)
 const isYear = t => /^(19|20)\d{2}r?$/.test(t)
 const isOrdinal = t => /^\d{1,3}$/.test(t)
 const EDITION_WORDS = new Set(['edycja', 'edycji', 'ed'])
+// A stage of a series run in stages ("Etap IV", "etap 2", "II runda", "etap finałowy") is
+// an edition of that series, not a series of its own. "runda" only with a roman numeral:
+// "Sokołowska RUNda" and "BIEG RUNda 29" are names.
+const STAGE_MARK = { etap: t => isRoman(t) || t === 'i' || isOrdinal(t) || /^final/.test(t), runda: t => isRoman(t) || t === 'i' }
 
 /**
  * The series part of a race name: no year, no date, no edition number.
@@ -65,11 +71,29 @@ export function seriesName(name) {
   const text = String(name ?? '')
     // dates such as 4.04.2026r or (26.04.2026), before folding turns the dots into spaces
     .replace(/\b\d{1,2}[./-]\d{1,2}[./-](\d{4}|\d{2})\s*r?\.?/gi, ' ')
+    // "2026 r." / "2026r": the year with its abbreviation
+    .replace(/\b(19|20)\d{2}\s*r\b\.?/gi, ' ')
   const tokens = fold(text).split(' ').filter(Boolean)
+  // Stage marks: the stage word and its number, on either side.
+  const drop = new Set()
+  tokens.forEach((t, i) => {
+    const isMark = STAGE_MARK[t]
+    if (!isMark) return
+    if (i + 1 < tokens.length && isMark(tokens[i + 1])) drop.add(i).add(i + 1)
+    // "<numeral> etap/runda" marks a stage, except at the very start of the name, where the
+    // numeral is the edition and the word is the name: "VI RUNda KAMPINOS".
+    else if (i > 1 && isMark(tokens[i - 1]) && tokens[i - 1] !== 'i') drop.add(i).add(i - 1)
+    else if (i === 1 && t === 'etap' && isMark(tokens[0])) drop.add(i).add(i - 1)
+    else if (i > 0 && tokens[i - 1] === 'i' && t === 'etap') drop.add(i).add(i - 1)
+    else if (i > 0 && tokens[i - 1] === 'i' && t === 'runda') drop.add(i).add(i - 1)
+  })
   const out = []
   for (let i = 0; i < tokens.length; i++) {
+    if (drop.has(i)) continue
     const t = tokens[i]
     if (isYear(t) || isRoman(t)) continue
+    // A name never starts with the Polish "i": there it is the numeral ("I Trójbieg Dębicki").
+    if (t === 'i' && out.length === 0 && i + 1 < tokens.length) continue
     if (EDITION_WORDS.has(t)) continue
     // "13 PKO Białystok Półmaraton", "34. Żukowski Przełaj", "1 edycja ...": a number that
     // opens the name or stands next to "edycja" is the edition, not the race's name.
@@ -169,9 +193,13 @@ const mostCommon = values => {
  * @param {Record<string, object>} prev the published manifest
  * @param {Record<string, object>} next the manifest being built
  * @param {Record<string, string>} [registry] every series slug ever published, by series key
+ * @param {{ reslug?: Iterable<string> }} [options] published slugs to give up on purpose (a
+ *   naming rule was fixed): their series get a newly computed slug, and the old one becomes
+ *   a redirect that no other series may take
  * @returns {{ id: string, from: string, to: string }[]} events whose series slug changed
  */
-export function assignSeries(prev, next, registry = {}) {
+export function assignSeries(prev, next, registry = {}, { reslug = [] } = {}) {
+  const dropped = new Set(reslug)
   const prevById = new Map()
   for (const entry of Object.values(prev || {})) {
     if (entry?.id && entry.series) prevById.set(entry.id, entry)
@@ -179,18 +207,21 @@ export function assignSeries(prev, next, registry = {}) {
   const groups = groupSeries(next)
   // A series address may never be an edition's own (old-style) address, nor one the
   // registry keeps for another series.
+  // A slug given up on purpose stays a redirect forever: the registry keeps it under a
+  // tombstone key that no series can have.
+  for (const slug of dropped) registry[`${TOMBSTONE}${slug}`] = slug
   const reserved = new Map()
   for (const [key, slug] of Object.entries(registry)) {
     if (!reserved.has(slug)) reserved.set(slug, new Set())
     reserved.get(slug).add(key)
   }
   const liveKeys = new Set(groups.map(g => g.key))
-  const taken = new Set([...RESERVED_SERIES, ...Object.keys(next)])
+  const taken = new Set([...RESERVED_SERIES, ...Object.keys(next), ...dropped])
   // A new slug: never one the registry keeps for any series.
   const free = (slug, g) => !taken.has(slug) && [...(reserved.get(slug) || [g.key])].every(k => k === g.key)
   // A slug the group's races already carried: kept unless another series on the calendar
   // holds it, so a race whose name or town is corrected keeps its address.
-  const keepable = (slug, g) => !taken.has(slug) && [...(reserved.get(slug) || [])].every(k => k === g.key || !liveKeys.has(k))
+  const keepable = (slug, g) => !taken.has(slug) && [...(reserved.get(slug) || [])].every(k => k === g.key || (!liveKeys.has(k) && !k.startsWith(TOMBSTONE)))
   const slugFor = new Map()
 
   // 1. Groups that had a slug keep it: the most common one among their races, else the
