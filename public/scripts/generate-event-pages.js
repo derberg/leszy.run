@@ -181,7 +181,7 @@ function buildRaceBlock(event, primary, { inTabs = false, index = 0, hidden = fa
     : ''
 
   const button = (href, label, isPrimary) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="${isPrimary
-    ? 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright transition-all no-underline whitespace-nowrap'
+    ? 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 bg-apex-text-bright text-apex-bg hover:bg-apex-text transition-all no-underline whitespace-nowrap'
     : 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-border text-apex-text-bright hover:border-apex-text hover:text-apex-yellow transition-all no-underline whitespace-nowrap'}">${label}</a>`
   const buttons = [
     event.status !== 'cancelled' && event.registration_url ? button(event.registration_url, 'Zapisy', true) : '',

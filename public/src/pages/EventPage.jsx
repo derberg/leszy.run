@@ -52,7 +52,8 @@ function readEmbeddedPage(path) {
   }
 }
 
-const BUTTON_PRIMARY = 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright transition-all no-underline whitespace-nowrap'
+// „Zapisy”: the colour opposite the background (light at night, dark by day), so it never competes with the green of the selected race tab.
+const BUTTON_PRIMARY = 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 bg-apex-text-bright text-apex-bg hover:bg-apex-text transition-all no-underline whitespace-nowrap'
 const BUTTON = 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-border text-apex-text-bright hover:border-apex-text hover:text-apex-yellow transition-all no-underline whitespace-nowrap'
 
 /**
