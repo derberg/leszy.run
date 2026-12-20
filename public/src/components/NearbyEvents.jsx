@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { loadCalendarEvents } from '../lib/calendarData.js'
 import { nearbyEvents } from '../lib/calendarQueries.js'
-import { slugify } from '../lib/slugify.js'
+import { eventPath } from '../lib/slugify.js'
 
 /**
  * "W okolicy tego weekendu" section.
@@ -42,12 +42,12 @@ export default function NearbyEvents({ event }) {
           const distLabel = ev.distances?.length
             ? ev.distances.join(' / ')
             : null
-          const slug = slugify(ev.name, ev.date)
+          const href = eventPath(ev)
 
           return (
             <Link
               key={ev.id}
-              to={`/kalendarz/${slug}`}
+              to={href}
               className="grid grid-cols-[60px_1fr_auto] items-center gap-3 px-3 py-3 border-b border-apex-border hover:bg-apex-surface-2 transition-all no-underline"
             >
               <span className="font-mono text-[13px] font-semibold text-apex-yellow">

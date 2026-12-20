@@ -78,6 +78,7 @@ export default function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/kalendarz/dodaj" element={<DodajWydarzenie />} />
           <Route path="/kalendarz/:slug" element={<EventPage />} />
+          <Route path="/kalendarz/:slug/:edition" element={<EventPage />} />
           <Route path="/kalendarz" element={<Kalendarz />} />
           <Route path="/events" element={<Home />} />
           <Route path="/events/:slug" element={<EventHub />} />

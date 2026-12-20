@@ -67,8 +67,14 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
 
+/**
+ * A redirect page. `target` is a path ('/kalendarz/<series>/…') or, as before series pages,
+ * a bare kalendarz slug. The `leszy:redirect` meta lets the SPA follow it on in-app
+ * navigation, where the meta refresh never runs.
+ */
 export function buildRedirectHtml(event, target, baseUrl) {
-  const url = `${baseUrl}/kalendarz/${target}`
+  const path = String(target).startsWith('/') ? target : `/kalendarz/${target}`
+  const url = `${baseUrl}${path}`
   const name = escapeHtml(event?.name)
   return `<!DOCTYPE html>
 <html lang="pl">
@@ -77,6 +83,7 @@ export function buildRedirectHtml(event, target, baseUrl) {
     <title>${name} — leszy.run</title>
     <link rel="canonical" href="${url}" />
     <meta name="robots" content="noindex" />
+    <meta name="leszy:redirect" content="${escapeHtml(path)}" />
     <meta http-equiv="refresh" content="0; url=${url}" />
     <script>window.location.replace(${JSON.stringify(url)})</script>
   </head>

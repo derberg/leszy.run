@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { loadCalendarEvents } from '../lib/calendarData.js'
 import { landingEvents } from '../lib/calendarQueries.js'
-import { slugify } from '../lib/slugify.js'
+import { eventPath } from '../lib/slugify.js'
 import Navbar from '../components/Navbar.jsx'
 import EventRow from '../components/EventRow.jsx'
 import LandingMap from '../components/LandingMap.jsx'
@@ -153,10 +153,10 @@ export default function LandingPage() {
                   name: e.location || undefined,
                   address: { '@type': 'PostalAddress', addressLocality: e.location || undefined, addressRegion: e.voivodeship || undefined, addressCountry: 'PL' },
                 },
-                ...(e.price_from != null ? { offers: { '@type': 'Offer', price: String(e.price_from), priceCurrency: 'PLN', availability: 'https://schema.org/InStock', validFrom: e.created_at ? String(e.created_at).slice(0, 10) : String(e.date).slice(0, 10), url: `https://www.leszy.run/kalendarz/${slugify(e.name, e.date)}` } } : {}),
+                ...(e.price_from != null ? { offers: { '@type': 'Offer', price: String(e.price_from), priceCurrency: 'PLN', availability: 'https://schema.org/InStock', validFrom: e.created_at ? String(e.created_at).slice(0, 10) : String(e.date).slice(0, 10), url: `https://www.leszy.run${eventPath(e)}` } } : {}),
                 // The calendar file carries no registration or website address, so each race
                 // points at its own /kalendarz page, which links both.
-                url: `https://www.leszy.run/kalendarz/${slugify(e.name, e.date)}`,
+                url: `https://www.leszy.run${eventPath(e)}`,
               },
             })),
           },

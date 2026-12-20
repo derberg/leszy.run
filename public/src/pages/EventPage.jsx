@@ -1,7 +1,7 @@
 import { useState, useEffect, lazy, Suspense } from 'react'
-import { useParams, Link } from 'react-router-dom'
-import { loadKalendarzEvent } from '../lib/calendarQueries.js'
-import { slugify } from '../lib/slugify.js'
+import { useParams, Link, useNavigate } from 'react-router-dom'
+import { loadKalendarzPage } from '../lib/calendarQueries.js'
+import { buildJsonLd, editionLabel, formatPolishDate, pageIndexable } from '../lib/racePageSeo.js'
 import useSeo from '../hooks/useSeo.js'
 import useTheme from '../hooks/useTheme.js'
 import Navbar from '../components/Navbar.jsx'
@@ -14,17 +14,12 @@ import { TYPE_LABELS, typeTagClass, distTagClass, atestDistTagClass, atestDistan
 
 const EventMap = lazy(() => import('../components/EventMap.jsx'))
 
-/**
- * Format a date in Polish locale.
- * @param {string} dateStr - ISO date string
- * @returns {string}
- */
-function formatDatePolish(dateStr) {
-  if (!dateStr) return ''
-  return new Date(dateStr).toLocaleDateString('pl-PL', {
-    day: 'numeric', month: 'long', year: 'numeric',
-  })
-}
+// One page per edition of a race series (scripts/lib/eventSeries.js):
+//   /kalendarz/<series>         the current edition, at an address that never changes
+//   /kalendarz/<series>/<date>  every other edition
+// Each lists every race of the edition, the kids' race beside the adults', with its own
+// registration and regulamin, and links to the series' other editions. The pre-rendered
+// file (scripts/generate-event-pages.js) embeds the page as #event-data.
 
 /**
  * Calculate days until a date from today.
@@ -34,183 +29,220 @@ function formatDatePolish(dateStr) {
 function daysUntil(dateStr) {
   if (!dateStr) return null
   const now = new Date()
-  const target = new Date(dateStr + 'T00:00:00')
+  const target = new Date(String(dateStr).slice(0, 10) + 'T00:00:00')
   const diff = Math.ceil((target - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000)
   return diff >= 0 ? diff : null
 }
 
-function buildSchemaDescription(event) {
-  const parts = []
-  if (event.date) parts.push(formatDatePolish(event.date))
-  if (event.location) parts.push(event.location)
-  if (Array.isArray(event.distances) && event.distances.length > 0) {
-    parts.push(event.distances.join(', '))
-  }
-  if (Array.isArray(event.event_type) && event.event_type.length > 0) {
-    parts.push(event.event_type.map(t => TYPE_LABELS[t] || t).join(', '))
-  }
-  return parts.join(' · ')
-}
-
-function buildJsonLd(event, slug) {
-  const startDate = event.date ? String(event.date).slice(0, 10) : undefined
-  const eventUrl = `https://www.leszy.run/kalendarz/${slug}`
-  // Real row timestamps only. The race date is not when the page was published.
-  const datePublished = event.created_at ? String(event.created_at).slice(0, 10) : undefined
-  const dateModified = event.updated_at ? String(event.updated_at).slice(0, 10) : datePublished
-
-  const sportsEvent = {
-    '@type': 'SportsEvent',
-    name: event.name,
-    description: buildSchemaDescription(event) || undefined,
-    startDate,
-    endDate: startDate,
-    eventStatus: event.status === 'cancelled'
-      ? 'https://schema.org/EventCancelled'
-      : 'https://schema.org/EventScheduled',
-    eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-    image: `${eventUrl}/og.png`,
-    url: eventUrl,
-    inLanguage: 'pl-PL',
-    datePublished,
-    dateModified,
-  }
-
-  if (event.location) {
-    sportsEvent.location = {
-      '@type': 'Place',
-      name: event.location,
-    }
-    if (event.lat && event.lng) {
-      sportsEvent.location.geo = {
-        '@type': 'GeoCoordinates',
-        latitude: Number(event.lat),
-        longitude: Number(event.lng),
-      }
-    }
-    if (event.voivodeship) {
-      sportsEvent.location.address = {
-        '@type': 'PostalAddress',
-        addressRegion: event.voivodeship,
-        addressCountry: 'PL',
-      }
-    }
-  }
-
-  if (event.price_from != null) {
-    sportsEvent.offers = {
-      '@type': 'AggregateOffer',
-      lowPrice: event.price_from,
-      highPrice: event.price_to != null ? event.price_to : event.price_from,
-      priceCurrency: 'PLN',
-      availability: 'https://schema.org/InStock',
-      url: event.registration_url || eventUrl,
-    }
-    if (event.registration_deadline) {
-      sportsEvent.offers.priceValidUntil = event.registration_deadline.slice(0, 10)
-    } else if (startDate) {
-      sportsEvent.offers.priceValidUntil = startDate
-    }
-  }
-
-  const breadcrumb = {
-    '@type': 'BreadcrumbList',
-    itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Leszy.run', item: 'https://www.leszy.run' },
-      { '@type': 'ListItem', position: 2, name: 'Kalendarz', item: 'https://www.leszy.run/kalendarz' },
-      { '@type': 'ListItem', position: 3, name: event.name, item: eventUrl },
-    ],
-  }
-
-  return { '@context': 'https://schema.org', '@graph': [sportsEvent, breadcrumb] }
-}
-
 /**
- * The race embedded in a static /kalendarz/:slug page, when it is this slug's.
- * @param {string} slug
+ * The page embedded in a static /kalendarz/… file, when it is this address's.
+ * @param {string} path the part after /kalendarz/
  * @returns {Object|null}
  */
-function readEmbeddedEvent(slug) {
+function readEmbeddedPage(path) {
   if (typeof document === 'undefined') return null
   const el = document.getElementById('event-data')
   if (!el) return null
   try {
     const data = JSON.parse(el.textContent)
-    return data && slugify(data.name, data.date) === slug ? data : null
+    return data && data.path === `/kalendarz/${path}` && Array.isArray(data.races) && data.races.length ? data : null
   } catch {
     return null
   }
 }
 
-export default function EventPage() {
-  const { slug } = useParams()
-  const { isDark } = useTheme()
-  // Start from the race embedded in the static page, so the first render already shows
-  // it and replaces the build-time copy in #root without a loading flash.
-  const [event, setEvent] = useState(() => readEmbeddedEvent(slug))
-  const [loading, setLoading] = useState(() => readEmbeddedEvent(slug) === null)
-  const [notFound, setNotFound] = useState(false)
-  const [showReport, setShowReport] = useState(false)
+const BUTTON_PRIMARY = 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright transition-all no-underline whitespace-nowrap'
+const BUTTON = 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-border text-apex-text-bright hover:border-apex-text hover:text-apex-yellow transition-all no-underline whitespace-nowrap'
 
-  // Load event data — reset when slug changes
+/** One race of the edition; the first carries the page's h1. */
+function RaceBlock({ event, primary, onReport }) {
+  const types = eventTypes(event)
+  const distances = event.distances || []
+  const atest = atestDistances(event)
+  const days = daysUntil(event.date)
+  const Heading = primary ? 'h1' : 'h2'
+
+  return (
+    <section data-testid="race-block" className={primary ? '' : 'mt-12 pt-8 border-t-2 border-apex-border'}>
+      {/* Date badge + countdown */}
+      <div className="flex items-center gap-3 mb-4">
+        <span className="font-mono text-[13px] font-semibold text-apex-yellow">
+          {formatDateWithWeekday(event.date)}
+        </span>
+        {event.status === 'cancelled' && (
+          <span data-testid="cancelled-badge" className="font-mono text-[11px] font-semibold px-2 py-0.5 border border-apex-red/30 text-apex-red bg-apex-red/10 uppercase">
+            Odwołany
+          </span>
+        )}
+        {event.status !== 'cancelled' && days != null && (
+          <span className="font-mono text-[11px] font-semibold px-2 py-0.5 border border-apex-cyan/30 text-apex-cyan">
+            {days === 0 ? 'Dziś!' : days === 1 ? 'Jutro!' : `za ${days} dni`}
+          </span>
+        )}
+      </div>
+
+      <Heading className={primary
+        ? 'font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3'
+        : 'font-display font-extrabold text-[22px] md:text-[28px] tracking-[2px] uppercase text-apex-text-bright leading-tight mb-3'}
+      >
+        {event.name}
+      </Heading>
+
+      {event.location && (
+        <div className="flex items-center gap-2 text-apex-muted mb-5">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0" aria-hidden="true">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+          <span className="font-sans text-base">
+            {event.location}
+            {event.voivodeship && <span className="text-apex-dim">, {event.voivodeship}</span>}
+          </span>
+        </div>
+      )}
+
+      {(types.length > 0 || distances.length > 0) && (
+        <div className="flex flex-wrap gap-1.5 mb-6">
+          {types.map(t => (
+            <span key={t} className={typeTagClass(t)}>
+              {TYPE_LABELS[t] || t}
+            </span>
+          ))}
+          {distances.map((d, i) => (
+            atest.has(d)
+              ? <span key={i} className={atestDistTagClass} title="Trasa z atestem PZLA">{d} ✓ atest</span>
+              : <span key={i} className={distTagClass}>{d}</span>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-3 mb-8">
+        {event.status !== 'cancelled' && event.registration_url && (
+          <a href={event.registration_url} target="_blank" rel="noopener noreferrer" className={BUTTON_PRIMARY}>
+            Zapisy
+          </a>
+        )}
+        {event.website && (
+          <a href={event.website} target="_blank" rel="noopener noreferrer" className={BUTTON}>
+            Strona wydarzenia
+          </a>
+        )}
+        {event.regulamin_url && (
+          <a href={event.regulamin_url} target="_blank" rel="noopener noreferrer" className={BUTTON}>
+            Regulamin
+          </a>
+        )}
+        <StarButton eventId={event.id} labeled />
+      </div>
+
+      <EventInfoGrid event={event} />
+
+      <div className="flex justify-end mt-4">
+        <button
+          data-testid="report-event-btn"
+          onClick={() => onReport(event)}
+          className="font-display font-bold text-[10px] tracking-widest uppercase px-4 py-2 border border-apex-border text-apex-muted hover:border-apex-text hover:text-apex-text-bright transition-all whitespace-nowrap"
+        >
+          Zgłoś poprawkę
+        </button>
+      </div>
+    </section>
+  )
+}
+
+/** The series' editions, newest first; the one on screen is not a link. */
+function EditionsNav({ page }) {
+  if (!page.editions || page.editions.length < 2) return null
+  return (
+    <nav data-testid="editions" className="mt-12 pt-8 border-t-2 border-apex-border" aria-label="Edycje">
+      <h2 className="font-display font-extrabold text-sm tracking-widest uppercase text-apex-yellow mb-3">Edycje</h2>
+      <ul className="list-none p-0 m-0 font-sans text-sm">
+        {[...page.editions].reverse().map(e => (
+          <li key={e.path} className={`py-1 ${e.path === page.path ? 'text-apex-text-bright font-semibold' : ''}`}>
+            {e.path === page.path
+              ? editionLabel(e)
+              : <Link to={e.path} className="text-apex-muted hover:text-apex-yellow no-underline">{editionLabel(e)}</Link>}
+            {e.isMain && <span className="text-apex-yellow"> · aktualna</span>}
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
+export default function EventPage() {
+  const { slug, edition } = useParams()
+  const path = edition ? `${slug}/${edition}` : slug
+  const navigate = useNavigate()
+  const { isDark } = useTheme()
+  // Start from the page embedded in the static file, so the first render already shows it
+  // and replaces the build-time copy in #root without a loading flash.
+  const [page, setPage] = useState(() => readEmbeddedPage(path))
+  const [loading, setLoading] = useState(() => readEmbeddedPage(path) === null)
+  const [notFound, setNotFound] = useState(false)
+  const [reported, setReported] = useState(null)
+
   useEffect(() => {
-    async function loadEvent() {
-      // 1. Try embedded JSON (direct URL hit with static HTML). Remove the tag so SPA
-      // navigation to other events doesn't reuse this stale embedded data.
-      const embedded = readEmbeddedEvent(slug)
+    let cancelled = false
+    async function loadPage() {
+      // 1. Embedded JSON (direct hit on the static file). Remove the tag so SPA navigation
+      // to another page doesn't reuse this stale embedded data.
+      const embedded = readEmbeddedPage(path)
       document.getElementById('event-data')?.remove()
       if (embedded) {
-        setEvent(embedded)
+        setPage(embedded)
         setNotFound(false)
         setLoading(false)
         return
       }
 
-      setEvent(null)
+      setPage(null)
       setLoading(true)
       setNotFound(false)
 
-      // 2. SPA navigation fallback: read the race embedded in its own pre-rendered page,
-      // the same record a direct hit gets (calendar_events is not readable from a browser).
-      const match = await loadKalendarzEvent(slug).catch(() => null)
-      if (match) setEvent(match)
+      // 2. SPA navigation: read the page embedded in its own pre-rendered file, the same
+      // record a direct hit gets (calendar_events is not readable from a browser). An old
+      // per-race address answers with its new one.
+      const found = await loadKalendarzPage(path).catch(() => null)
+      if (cancelled) return
+      if (found?.redirect) {
+        navigate(found.redirect, { replace: true })
+        return
+      }
+      if (found?.page) setPage(found.page)
       else setNotFound(true)
-
       setLoading(false)
     }
 
-    loadEvent()
-  }, [slug])
+    loadPage()
+    return () => { cancelled = true }
+  }, [path, navigate])
 
-  // SEO
-  const seoSlug = slug || ''
-  const seoTitle = event
-    ? `${event.name} — ${formatDatePolish(event.date)} — ${event.location || ''}`
-    : 'Wydarzenie'
-  const seoDescription = event
-    ? [
-        formatDatePolish(event.date),
-        event.location,
-        event.distances?.length ? event.distances.join(', ') : null,
-        event.event_type?.length ? event.event_type.map(t => TYPE_LABELS[t] || t).join(', ') : null,
-      ].filter(Boolean).join(' \u00b7 ')
-    : ''
+  const event = page?.races?.[0] || null
+  const today = new Date().toISOString().slice(0, 10)
 
   useSeo({
-    title: seoTitle,
-    description: seoDescription,
-    path: `/kalendarz/${seoSlug}`,
-    image: `https://www.leszy.run/kalendarz/${seoSlug}/og.png`,
-    jsonLd: event ? buildJsonLd(event, seoSlug) : undefined,
-    // Stale/renamed event slugs orphan the old URL: no static file → SPA fallback → this
-    // not-found state at HTTP 200 with a self-canonical reads as an indexable soft-404 and
-    // Google clusters them as "duplicate, different canonical". noindex stops that bleed.
-    // A past race is noindexed in the static HTML (generate-event-pages.js, same UTC-date
-    // comparison); saying "index" here flipped all of them back after hydration.
-    noindex: notFound || (event?.date ? String(event.date).slice(0, 10) < new Date().toISOString().slice(0, 10) : false),
+    title: event
+      ? `${event.name} — ${formatPolishDate(event.date)} — ${event.location || ''}`
+      : 'Wydarzenie',
+    description: event
+      ? [
+          formatPolishDate(event.date),
+          event.location,
+          event.distances?.length ? event.distances.join(', ') : null,
+          event.event_type?.length ? event.event_type.map(t => TYPE_LABELS[t] || t).join(', ') : null,
+        ].filter(Boolean).join(' \u00b7 ')
+      : '',
+    path: page?.path || `/kalendarz/${path || ''}`,
+    image: event?.slug ? `https://www.leszy.run/kalendarz/${event.slug}/og.png` : undefined,
+    jsonLd: page ? buildJsonLd(page, page.races) : undefined,
+    // A missing page renders this not-found state at HTTP 200: noindex keeps it from
+    // reading as an indexable soft 404. A past edition's page is noindexed in the static
+    // HTML (generate-event-pages.js, same rule); saying "index" here would flip it back
+    // after hydration. The series page itself is always indexed.
+    noindex: notFound || (page ? !pageIndexable(page, today) : false),
   })
 
-  // Loading state
   if (loading) {
     return (
       <>
@@ -222,7 +254,6 @@ export default function EventPage() {
     )
   }
 
-  // Not found state
   if (notFound || !event) {
     return (
       <>
@@ -243,12 +274,7 @@ export default function EventPage() {
     )
   }
 
-  // Computed values
-  const types = eventTypes(event)
-  const distances = event.distances || []
-  const atest = atestDistances(event)
-  const days = daysUntil(event.date)
-  const dateFormatted = formatDateWithWeekday(event.date)
+  const main = page.editions?.find(e => e.isMain)
 
   return (
     <>
@@ -278,98 +304,20 @@ export default function EventPage() {
             </ol>
           </nav>
 
+          {/* Another edition than the current one: say so, and link the current one */}
+          {!page.isMain && main && (
+            <p data-testid="edition-notice" className="font-sans text-sm text-apex-muted border border-apex-border px-4 py-3 mb-6">
+              {page.lastDate < main.edition ? 'Archiwalna edycja.' : 'Kolejna edycja.'}{' '}
+              Aktualna: <Link to={main.path} className="text-apex-yellow no-underline">{editionLabel(main)}</Link>
+            </p>
+          )}
+
           {/* Promoted leszy.run events */}
           <LeszyrunBanner className="mb-8" />
 
-          {/* Date badge + countdown */}
-          <div className="flex items-center gap-3 mb-4">
-            <span className="font-mono text-[13px] font-semibold text-apex-yellow">
-              {dateFormatted}
-            </span>
-            {event.status === 'cancelled' && (
-              <span data-testid="cancelled-badge" className="font-mono text-[11px] font-semibold px-2 py-0.5 border border-apex-red/30 text-apex-red bg-apex-red/10 uppercase">
-                Odwołany
-              </span>
-            )}
-            {event.status !== 'cancelled' && days != null && (
-              <span className="font-mono text-[11px] font-semibold px-2 py-0.5 border border-apex-cyan/30 text-apex-cyan">
-                {days === 0 ? 'Dziś!' : days === 1 ? 'Jutro!' : `za ${days} dni`}
-              </span>
-            )}
-          </div>
-
-          {/* Title */}
-          <h1 className="font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3">
-            {event.name}
-          </h1>
-
-          {/* Location */}
-          {event.location && (
-            <div className="flex items-center gap-2 text-apex-muted mb-5">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
-                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                <circle cx="12" cy="10" r="3" />
-              </svg>
-              <span className="font-sans text-base">
-                {event.location}
-                {event.voivodeship && <span className="text-apex-dim">, {event.voivodeship}</span>}
-              </span>
-            </div>
-          )}
-
-          {/* Tags row */}
-          {(types.length > 0 || distances.length > 0) && (
-            <div className="flex flex-wrap gap-1.5 mb-6">
-              {types.map(t => (
-                <span key={t} className={typeTagClass(t)}>
-                  {TYPE_LABELS[t] || t}
-                </span>
-              ))}
-              {distances.map((d, i) => (
-                atest.has(d)
-                  ? <span key={i} className={atestDistTagClass} title="Trasa z atestem PZLA">{d} ✓ atest</span>
-                  : <span key={i} className={distTagClass}>{d}</span>
-              ))}
-            </div>
-          )}
-
-          {/* CTA buttons */}
-          <div className="flex flex-wrap gap-3 mb-8">
-            {event.status !== 'cancelled' && event.registration_url && (
-              <a
-                href={event.registration_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright transition-all no-underline"
-              >
-                Zapisy
-              </a>
-            )}
-            {event.website && (
-              <a
-                href={event.website}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-border text-apex-text-bright hover:border-apex-text hover:text-apex-yellow transition-all no-underline"
-              >
-                Strona wydarzenia
-              </a>
-            )}
-            {event.regulamin_url && (
-              <a
-                href={event.regulamin_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-border text-apex-text-bright hover:border-apex-text hover:text-apex-yellow transition-all no-underline"
-              >
-                Regulamin
-              </a>
-            )}
-            <StarButton eventId={event.id} labeled />
-          </div>
-
-          {/* Info grid */}
-          <EventInfoGrid event={event} />
+          {page.races.map((race, i) => (
+            <RaceBlock key={race.id || race.slug} event={race} primary={i === 0} onReport={setReported} />
+          ))}
 
           {/* Map (lazy loaded) */}
           <div className="mt-8">
@@ -383,23 +331,14 @@ export default function EventPage() {
             </Suspense>
           </div>
 
-          {/* Report button */}
-          <div className="flex justify-end mt-6">
-            <button
-              data-testid="report-event-btn"
-              onClick={() => setShowReport(true)}
-              className="font-display font-bold text-[10px] tracking-widest uppercase px-4 py-2 border border-apex-border text-apex-muted hover:border-apex-text hover:text-apex-text-bright transition-all"
-            >
-              Zgłoś poprawkę
-            </button>
-          </div>
+          <EditionsNav page={page} />
 
           {/* Nearby events */}
           <NearbyEvents event={event} />
         </div>
       </main>
 
-      {showReport && <ReportEventModal event={event} onClose={() => setShowReport(false)} />}
+      {reported && <ReportEventModal event={reported} onClose={() => setReported(null)} />}
     </>
   )
 }

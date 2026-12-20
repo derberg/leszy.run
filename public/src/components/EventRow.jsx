@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import ReportEventModal from './ReportEventModal.jsx'
 import StarButton from './StarButton.jsx'
 import useFavorites from '../hooks/useFavorites.js'
-import { slugify } from '../lib/slugify.js'
+import { eventPath } from '../lib/slugify.js'
 import { atestDistances, atestDistTagClass } from '../lib/eventFacts.js'
 
 const baseTag = 'font-mono text-[10px] font-semibold tracking-wide px-2 py-0.5 border uppercase'
@@ -52,7 +52,7 @@ export default function EventRow({ event }) {
     if (isLeszyrun && event.slug) {
       window.location.href = `/events/${event.slug}`
     } else {
-      navigate(`/kalendarz/${slugify(event.name, event.date)}`)
+      navigate(eventPath(event))
     }
   }
 

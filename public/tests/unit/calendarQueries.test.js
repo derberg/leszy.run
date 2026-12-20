@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   nearbyEvents, upcomingEvents, calendarRowsByLeszyrunId, landingEvents,
-  parseEmbeddedEvent, loadKalendarzEvent,
+  parseEmbeddedPage, parseRedirect, loadKalendarzPage,
 } from '../../src/lib/calendarQueries.js'
 
 const ev = (o) => ({ status: 'active', event_type: [], distances: [], registration_deadline: null, ...o })
@@ -82,24 +82,44 @@ test('landing: active, from today, registration open, filtered and paged with a 
   assert.equal(paged.total, 4)
 })
 
-test('the race embedded in a pre-rendered page is read back, anything else is null', () => {
-  const race = { id: 'r', name: 'Bieg </b>', date: '2026-11-11', status: 'active' }
-  const html = `<html><body><script id="event-data" type="application/json">${JSON.stringify(race).replace(/<\//g, "<\\/")}</script></body></html>`
-  assert.deepEqual(parseEmbeddedEvent(html), race)
-  assert.equal(parseEmbeddedEvent('<html><div id="root"></div></html>'), null)
-  assert.equal(parseEmbeddedEvent('<script id="event-data" type="application/json">{bad</script>'), null)
+const pageOf = (races) => ({ path: '/kalendarz/bieg', series: 'bieg', edition: '2026-11-11', isMain: true, races, editions: [] })
+const embed = (data) => `<html><body><script id="event-data" type="application/json">${JSON.stringify(data).replace(/<\//g, "<\\/")}</script></body></html>`
+const stub = (to) => `<html><head><meta name="leszy:redirect" content="${to}" /></head></html>`
+
+test('the page embedded in a pre-rendered file is read back, anything else is null', () => {
+  const page = pageOf([{ id: 'r', name: 'Bieg </b>', date: '2026-11-11', status: 'active' }])
+  assert.deepEqual(parseEmbeddedPage(embed(page)), page)
+  assert.equal(parseEmbeddedPage(embed({ id: 'r', name: 'Bieg', date: '2026-11-11' })), null, 'a lone race (old format) is not a page')
+  assert.equal(parseEmbeddedPage(embed(pageOf([]))), null)
+  assert.equal(parseEmbeddedPage('<html><div id="root"></div></html>'), null)
+  assert.equal(parseEmbeddedPage('<script id="event-data" type="application/json">{bad</script>'), null)
 })
 
-test('loadKalendarzEvent fetches the slug page and refuses an odd slug without fetching', async () => {
-  const race = { id: 'r', name: 'Bieg', date: '2026-11-11' }
+test('a redirect stub gives its kalendarz target, never another site', () => {
+  assert.equal(parseRedirect(stub('/kalendarz/bieg/2026-11-11')), '/kalendarz/bieg/2026-11-11')
+  assert.equal(parseRedirect(stub('https://evil.example/')), null)
+  assert.equal(parseRedirect(stub('/kalendarz/../x')), null)
+  assert.equal(parseRedirect('<html></html>'), null)
+})
+
+test('loadKalendarzPage fetches the page, follows an old address, and refuses an odd path without fetching', async () => {
+  const page = pageOf([{ id: 'r', name: 'Bieg', date: '2026-11-11' }])
   const seen = []
+  const files = {
+    '/kalendarz/bieg/index.html': embed(page),
+    '/kalendarz/bieg-2026-11-11/index.html': stub('/kalendarz/bieg'),
+    '/kalendarz/bieg/2025-11-11/index.html': embed({ ...page, path: '/kalendarz/bieg/2025-11-11' }),
+  }
   const fetchImpl = async (url) => {
     seen.push(url)
-    return { ok: true, text: async () => `<script id="event-data" type="application/json">${JSON.stringify(race)}</script>` }
+    return files[url] ? { ok: true, text: async () => files[url] } : { ok: false }
   }
-  assert.deepEqual(await loadKalendarzEvent('bieg-2026-11-11', fetchImpl), race)
-  assert.deepEqual(seen, ['/kalendarz/bieg-2026-11-11/index.html'])
-  assert.equal(await loadKalendarzEvent('../x', fetchImpl), null)
-  assert.equal(await loadKalendarzEvent('bieg', async () => ({ ok: false })), null)
-  assert.equal(seen.length, 1)
+  assert.deepEqual(await loadKalendarzPage('bieg', fetchImpl), { page })
+  assert.deepEqual(await loadKalendarzPage('bieg-2026-11-11', fetchImpl), { redirect: '/kalendarz/bieg' })
+  assert.equal((await loadKalendarzPage('bieg/2025-11-11', fetchImpl)).page.path, '/kalendarz/bieg/2025-11-11')
+  assert.equal(await loadKalendarzPage('nie-ma', fetchImpl), null)
+  const fetched = seen.length
+  assert.equal(await loadKalendarzPage('../x', fetchImpl), null)
+  assert.equal(await loadKalendarzPage('bieg/x/y', fetchImpl), null)
+  assert.equal(seen.length, fetched)
 })
