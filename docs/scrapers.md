@@ -325,7 +325,7 @@ cd backend && node --env-file=../.env scripts/run-scrapers.js --force dostartu,e
 
 Reads the raw rows not merged yet (`merged_at IS NULL`), deduplicates them across sources, and merges them into `scraper_all` with priority-based field resolution. Sources are merged in priority order, so dostartu data wins over all others.
 
-Priority comes from `SOURCE_PRIORITY` in `backend/src/scrapers/dedup.js`, where a lower number wins: dostartu (1) > the timing-company sources at 3 (timekeeper, lumisport, protiming24, bgtimesport, rajsportactive, kepasport, inessport, foxter, herkules, zapisyvaldano, pomiaryczasu, pifsport, egepard, timesport, plustiming, chronotex, raxero, botaniczna5, ststiming, ultimasport, catchtime, zapisyinfo, etiming) > elektronicznezapisy, zapisyonline (4) > supersport (5) > zmierzymyczas, biegiwlkp (6) > datasport (7) > b4sport, raatiming, sporttime, wbtiming, czasomierzyk, aleczas, maratonczykpomiarczasu, timing4u, biegnijmy, motivato, biegigorskie, pomiarczasuatelier (8) > maratonypolskie (9) > superczas (10).
+Priority comes from `SOURCE_PRIORITY` in `backend/src/scrapers/dedup.js`, where a lower number wins: dostartu (1) > the timing-company sources at 3 (timekeeper, lumisport, protiming24, bgtimesport, rajsportactive, kepasport, inessport, foxter, herkules, zapisyvaldano, pomiaryczasu, pifsport, egepard, timesport, plustiming, chronotex, raxero, botaniczna5, ststiming, ultimasport, catchtime, zapisyinfo, etiming) > elektronicznezapisy, zapisyonline (4) > supersport (5) > zmierzymyczas, biegiwlkp (6) > datasport (7) > b4sport, raatiming, sporttime, wbtiming, czasomierzyk, aleczas, maratonczykpomiarczasu, timing4u, biegnijmy, motivato, biegigorskie (8) > maratonypolskie (9) > superczas (10).
 
 ```bash
 cd backend && node --env-file=../.env scripts/run-merge.js
@@ -610,7 +610,7 @@ No longer written: the scraper was removed on 2026-11-04 (see Source 4). The tab
 | id | uuid | PK |
 | name | text | NOT NULL |
 | date | date | NOT NULL |
-| end_date | date | Column exists, but the scraper does not write it |
+| end_date | date | Column exists, but the scraper does not write it: the API's `endDate` was null on all 800 competitions read on 2026-12-20 |
 | location | text | From API |
 | lat | numeric | From API |
 | lng | numeric | From API |
@@ -958,7 +958,7 @@ Prices: min and max of the adult price tiers; 0/0 when every classification is m
 - Has event types, mapped from numeric type codes
 - Has prices and registration deadlines from the price tiers
 - Has a kids flag, from classification playerType + name keywords
-- No end dates: `scraper_dostartu.end_date` is not written
+- No end dates: `scraper_dostartu.end_date` is not written, because the API's `endDate` is empty (null on all 800 competitions read on 2026-12-20). Do not map it without changing `rowDeadline()` first: the merge reads a raw `end_date` as the registration deadline
 - Distances are structured: from the classification API, handling km, time-based, meter, and named formats
 - Only running-related events, filtered by type codes
 
