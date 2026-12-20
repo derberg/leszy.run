@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import useSeo from '../../hooks/useSeo.js'
 import StarButton from '../../components/StarButton.jsx'
 import MembershipVisibilityChoice from '../../components/MembershipVisibilityChoice.jsx'
-import { slugify } from '../../lib/slugify.js'
+import { eventPath } from '../../lib/slugify.js'
 import { manageMember } from '../../lib/clubs.js'
 import { followerNames, splitFollowers } from '../../lib/clubFollowers.js'
 import { CLUB_STARTS_ANCHOR } from '../../lib/accountMenu.js'
@@ -79,7 +79,7 @@ function FollowedEvent({ entry, members }) {
           {new Date(event.date).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' })}
         </span>
         <a
-          href={`/kalendarz/${slugify(event.name, event.date)}`}
+          href={eventPath(event)}
           className={`flex-1 truncate no-underline hover:text-apex-yellow ${event.status === 'cancelled' ? 'line-through text-apex-muted' : 'text-apex-text'}`}
         >
           {event.name}

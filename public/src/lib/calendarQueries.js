@@ -113,27 +113,47 @@ export function landingEvents(events, filters, { today = todayIso(), page = 1, p
 }
 
 const EVENT_DATA_RE = /<script id="event-data" type="application\/json">([\s\S]*?)<\/script>/
+const REDIRECT_RE = /<meta name="leszy:redirect" content="([^"]+)"/
 
-/** The race embedded in a pre-rendered /kalendarz/<slug>/ page, or null. */
-export function parseEmbeddedEvent(html) {
+/**
+ * The page embedded in a pre-rendered /kalendarz/<series>[/<date>]/ file: the edition, its
+ * races and the series' editions (scripts/generate-event-pages.js, pageData), or null.
+ */
+export function parseEmbeddedPage(html) {
   const m = EVENT_DATA_RE.exec(html || '')
   if (!m) return null
   try {
     const data = JSON.parse(m[1])
-    return data && typeof data === 'object' && data.name && data.date ? data : null
+    return data && typeof data === 'object' && typeof data.path === 'string' && Array.isArray(data.races) && data.races.length
+      ? data
+      : null
   } catch {
     return null
   }
 }
 
+/** The address a redirect stub (an old or former race address) points to, or null. */
+export function parseRedirect(html) {
+  const m = REDIRECT_RE.exec(html || '')
+  return m && /^\/kalendarz\/[a-z0-9-]+(\/\d{4}-\d{2}-\d{2})?$/.test(m[1]) ? m[1] : null
+}
+
+/** 'bieg-x' or 'bieg-x/2026-05-01': the part of a race page's address after /kalendarz/. */
+export const isKalendarzPath = (path) => /^[a-z0-9-]+(\/\d{4}-\d{2}-\d{2})?$/.test(path || '')
+
 /**
- * One race by its slug, for SPA navigation to /kalendarz/<slug>: the same record a direct
- * hit reads from the page it lands on. A slug with no pre-rendered page gets the SPA shell,
- * which embeds no race, so it resolves to null (not found).
+ * One race page, for SPA navigation to /kalendarz/<path>: the same record a direct hit reads
+ * from the page it lands on. An old address resolves to `{ redirect }`, its new one. A path
+ * with no pre-rendered page gets the SPA shell, which embeds nothing, so it resolves to null.
+ * @returns {Promise<{ page: object } | { redirect: string } | null>}
  */
-export async function loadKalendarzEvent(slug, fetchImpl = fetch) {
-  if (!slug || !/^[a-z0-9-]+$/.test(slug)) return null
-  const res = await fetchImpl(`/kalendarz/${slug}/index.html`)
+export async function loadKalendarzPage(path, fetchImpl = fetch) {
+  if (!isKalendarzPath(path)) return null
+  const res = await fetchImpl(`/kalendarz/${path}/index.html`)
   if (!res.ok) return null
-  return parseEmbeddedEvent(await res.text())
+  const html = await res.text()
+  const page = parseEmbeddedPage(html)
+  if (page) return { page }
+  const redirect = parseRedirect(html)
+  return redirect && redirect !== `/kalendarz/${path}` ? { redirect } : null
 }

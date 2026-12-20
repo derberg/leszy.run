@@ -37,3 +37,15 @@ export function extractDateFromSlug(slug) {
   const match = slug.match(/(\d{4}-\d{2}-\d{2})/)
   return match ? match[1] : null
 }
+
+/**
+ * The address of a race's page. The calendar data (/kalendarz/events.json) carries `path`,
+ * the race's series or edition page (scripts/lib/eventSeries.js). Without it (a race read
+ * from Supabase), the old per-race address, which redirects to the same page.
+ * @param {{ path?: string, name?: string, date?: string }} event
+ * @returns {string}
+ */
+export function eventPath(event) {
+  if (event?.path) return event.path
+  return `/kalendarz/${slugify(event?.name || '', String(event?.date || ''))}`
+}

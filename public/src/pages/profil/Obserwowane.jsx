@@ -2,7 +2,7 @@ import useSeo from '../../hooks/useSeo.js'
 import useFavorites from '../../hooks/useFavorites.js'
 import useNotifications from '../../hooks/useNotifications.js'
 import StarButton from '../../components/StarButton.jsx'
-import { slugify } from '../../lib/slugify.js'
+import { eventPath } from '../../lib/slugify.js'
 import { sectionTitle } from './fields.jsx'
 
 export default function Obserwowane() {
@@ -48,7 +48,7 @@ export default function Obserwowane() {
               }`}>
                 {n.type === 'registration_opened' ? 'Zapisy ruszyły' : 'Koniec zapisów blisko'}
               </span>
-              <a href={`/kalendarz/${slugify(n.event_name || '', n.event_date)}`} className="flex-1 text-apex-text truncate no-underline hover:text-apex-yellow">
+              <a href={eventPath({ name: n.event_name, date: n.event_date })} className="flex-1 text-apex-text truncate no-underline hover:text-apex-yellow">
                 {n.event_name}
               </a>
               <span className="text-apex-muted flex-shrink-0">{new Date(n.created_at).toLocaleDateString('pl-PL')}</span>
@@ -70,7 +70,7 @@ export default function Obserwowane() {
               <span className="font-mono text-[11px] font-semibold text-apex-yellow flex-shrink-0">
                 {new Date(ev.date).toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric' })}
               </span>
-              <a href={`/kalendarz/${slugify(ev.name, ev.date)}`} className={`flex-1 truncate no-underline hover:text-apex-yellow ${ev.status === 'cancelled' ? 'line-through text-apex-muted' : 'text-apex-text'}`}>
+              <a href={eventPath(ev)} className={`flex-1 truncate no-underline hover:text-apex-yellow ${ev.status === 'cancelled' ? 'line-through text-apex-muted' : 'text-apex-text'}`}>
                 {ev.name}
               </a>
               {ev.status === 'cancelled' && (

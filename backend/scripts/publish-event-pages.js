@@ -14,6 +14,7 @@ import { writeRunLog } from './lib/run-log.js'
 import { buildManifestEntry, shareImageView } from './lib/manifestEntry.js'
 import { stampPublish, ogSlugsToGenerate } from './lib/publishHelpers.js'
 import { carryFormerSlugs } from '../../public/scripts/lib/formerSlugs.js'
+import { assignSeries } from '../../public/scripts/lib/eventSeries.js'
 import {
   storageConfig, readManifest, writeManifest, listOgSlugs, uploadOg, removeOgs, mapLimit,
   MANIFEST_BUCKET, OG_BUCKET,
@@ -155,6 +156,10 @@ async function main() {
   // (generate-event-pages.js): the slug carries the date, and run-publish moves
   // a race's date when its source moved it.
   const readdressed = carryFormerSlugs(oldManifest, newManifest)
+  // Every race's series (public/scripts/lib/eventSeries.js): the permanent address
+  // /kalendarz/<series> its page lives under. Kept by event id from the published manifest.
+  const reseries = assignSeries(oldManifest, newManifest)
+  const seriesCount = new Set(Object.values(newManifest).map(e => e.series)).size
 
   // 7. Diff
   const oldSlugs = new Set(Object.keys(oldManifest))
@@ -197,6 +202,13 @@ async function main() {
     console.log(`\n  New addresses (${readdressed.length}; the old one redirects):`)
     for (const r of readdressed.slice(0, 50)) console.log(`    ${r.from} → ${r.to}`)
     if (readdressed.length > 50) console.log(`    ... and ${readdressed.length - 50} more`)
+  }
+
+  console.log(`\n  Series: ${seriesCount} (one page address each)`)
+  if (reseries.length > 0) {
+    console.log(`  Races that moved to another series (${reseries.length}; the old series address redirects):`)
+    for (const r of reseries.slice(0, 50)) console.log(`    ${r.from} → ${r.to}`)
+    if (reseries.length > 50) console.log(`    ... and ${reseries.length - 50} more`)
   }
 
   if (removed.length > 0) {
@@ -275,6 +287,8 @@ async function main() {
     removed_slugs: removed,
     changed_slugs: changed,
     readdressed,
+    series: seriesCount,
+    reseries,
     og_error_details: ogErrors,
   })
   console.log(`  Run log:             ${logFile}`)

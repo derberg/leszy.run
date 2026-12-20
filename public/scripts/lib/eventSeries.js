@@ -1,0 +1,297 @@
+// One address per race series on /kalendarz.
+//
+// Every calendar row used to get its own page at /kalendarz/<name>-<yyyy-mm-dd>, so each
+// year of the same race, and the kids' race held beside the adults' one, had a separate
+// address: links, search ranking and shares were split between them, and last year's page
+// went noindex the day after the race. Now:
+//
+//   /kalendarz/<series>               the series' current edition: the next one to happen,
+//                                     or the last one when none is announced yet. Always
+//                                     indexed; its address never changes.
+//   /kalendarz/<series>/<yyyy-mm-dd>  every other edition, by its first day
+//
+// An edition is every race of the series within EDITION_WINDOW_DAYS of its first day, so the
+// kids' race the day before the main one and a two-day festival land on one page, each race
+// with its own registration and regulamin.
+//
+// A series is the rows that share a name and a town once the year, the edition number
+// ("XVI", "13.", "2 edycja") and dates are taken out of the name. A kids' race (is_kids,
+// type "dzieci", or a kids word in its name) whose name contains another series' name in
+// the same town, within the edition window of one of its races, joins that series:
+// "IV Bieg Zająca - dzieci" joins "IV Bieg Zająca".
+//
+// The series slug is assigned once, by publish-event-pages.js, and stored in the manifest
+// entry (`series`). Later runs keep it by event id, so a new race with the same name in
+// another town never renames an existing page: it gets the town in its own slug instead.
+// When a race's series does change, its old series address is kept in `former_series` and
+// becomes a redirect.
+
+export const EDITION_WINDOW_DAYS = 3
+export const FORMER_SERIES_MAX = 10
+// Addresses under /kalendarz/ that are not a series.
+export const RESERVED_SERIES = new Set(['dodaj', 'events-json', 'index', 'og-png'])
+
+const POLISH_MAP = {
+  'ą': 'a', 'ć': 'c', 'ę': 'e', 'ł': 'l', 'ń': 'n', 'ó': 'o', 'ś': 's', 'ź': 'z', 'ż': 'z',
+}
+
+/** Lower case, ASCII, words separated by one space: 'Bieg Zająca – dzieci!' → 'bieg zajaca dzieci'. */
+export function fold(text) {
+  return String(text ?? '')
+    .toLowerCase()
+    .replace(/[ąćęłńóśźż]/g, ch => POLISH_MAP[ch])
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+const slugOf = text => fold(text).replace(/ /g, '-')
+
+// Roman numerals up to 100, never the lone "i" (Polish "and").
+const ROMAN = /^(c|xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/
+const isRoman = t => t !== 'i' && t !== '' && ROMAN.test(t)
+const isYear = t => /^(19|20)\d{2}r?$/.test(t)
+const isOrdinal = t => /^\d{1,3}$/.test(t)
+const EDITION_WORDS = new Set(['edycja', 'edycji', 'ed'])
+
+/**
+ * The series part of a race name: no year, no date, no edition number.
+ * 'XVI Cross Straceńców 2026' → 'cross stracencow'.
+ */
+export function seriesName(name) {
+  const text = String(name ?? '')
+    // dates such as 4.04.2026r or (26.04.2026), before folding turns the dots into spaces
+    .replace(/\b\d{1,2}[./-]\d{1,2}[./-](\d{4}|\d{2})\s*r?\.?/gi, ' ')
+  const tokens = fold(text).split(' ').filter(Boolean)
+  const out = []
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]
+    if (isYear(t) || isRoman(t)) continue
+    if (EDITION_WORDS.has(t)) continue
+    // "13 PKO Białystok Półmaraton", "34. Żukowski Przełaj", "1 edycja ...": a number that
+    // opens the name or stands next to "edycja" is the edition, not the race's name.
+    if (isOrdinal(t) && (out.length === 0 || EDITION_WORDS.has(tokens[i + 1]) || EDITION_WORDS.has(tokens[i - 1]))) continue
+    out.push(t)
+  }
+  return out.join(' ') || fold(name)
+}
+
+/** The town: the location up to its first comma. 'Kędzierzyn-Koźle, OP' → 'kedzierzyn kozle'. */
+export function townKey(location) {
+  return fold(String(location ?? '').split(',')[0])
+}
+
+const KIDS_TOKENS = /^(dzieci|dziecka|dzieciak\w*|dzieciec\w*|dziecin\w*|kids?|junior\w*|juniora|mini|maluch\w*|malucha|przedszkol\w*|mlodziez\w*)$/
+
+/** A kids' race: flagged by the pipeline, typed "dzieci", or named so. */
+export function isKidsRace(entry) {
+  if (entry?.is_kids === true) return true
+  if (Array.isArray(entry?.event_type) && entry.event_type.includes('dzieci')) return true
+  return fold(entry?.name).split(' ').some(t => KIDS_TOKENS.test(t))
+}
+
+const DAY_MS = 86400000
+const dayOf = d => String(d ?? '').slice(0, 10)
+const daysBetween = (a, b) => Math.round((Date.parse(`${dayOf(b)}T00:00:00Z`) - Date.parse(`${dayOf(a)}T00:00:00Z`)) / DAY_MS)
+
+/** `needle` is a run of whole words in `hay` (both folded). */
+const containsWords = (hay, needle) => ` ${hay} `.includes(` ${needle} `)
+
+// A series name short enough to be a common phrase ("bieg", "kids run") never pulls in
+// another town's kids' race on its own.
+const attachable = key => key.split(' ').length >= 2 && key.length >= 8
+
+/**
+ * Group manifest slugs into series. Pure and deterministic.
+ * @param {Record<string, object>} manifest slug → entry
+ * @returns {{ key: string, name: string, town: string, slugs: string[] }[]}
+ */
+export function groupSeries(manifest) {
+  const groups = new Map()
+  const kids = []
+  for (const [slug, entry] of Object.entries(manifest || {})) {
+    if (!entry?.name || !entry?.date) continue
+    const name = seriesName(entry.name)
+    const town = townKey(entry.location)
+    const key = `${name}|${town}`
+    if (!groups.has(key)) groups.set(key, { key, name, town, slugs: [] })
+    groups.get(key).slugs.push(slug)
+    if (isKidsRace(entry)) kids.push({ slug, key, name, town, date: entry.date })
+  }
+
+  // A kids' race whose name holds another series' name, same town, same weekend, joins it.
+  // The longest matching name wins ("bieg zajaca" over a shorter, looser one).
+  for (const kid of kids) {
+    let best = null
+    for (const g of groups.values()) {
+      if (g.key === kid.key || g.town !== kid.town || !attachable(g.name)) continue
+      if (!containsWords(kid.name, g.name)) continue
+      const near = g.slugs.some(s => s !== kid.slug && Math.abs(daysBetween(manifest[s].date, kid.date)) <= EDITION_WINDOW_DAYS)
+      if (!near) continue
+      if (!best || g.name.length > best.name.length) best = g
+    }
+    if (!best) continue
+    const own = groups.get(kid.key)
+    own.slugs = own.slugs.filter(s => s !== kid.slug)
+    if (!own.slugs.length) groups.delete(kid.key)
+    best.slugs.push(kid.slug)
+  }
+
+  const firstDate = g => g.slugs.map(s => dayOf(manifest[s].date)).sort()[0]
+  return [...groups.values()]
+    .map(g => ({ ...g, slugs: g.slugs.sort() }))
+    .sort((a, b) => firstDate(a).localeCompare(firstDate(b)) || a.key.localeCompare(b.key))
+}
+
+// Words that do not tell one race from another: a name made only of these ("Bieg",
+// "Biegi Górskie", "Nocny Bieg Niepodległości") always carries its town in the address.
+const GENERIC_WORDS = new Set(('bieg biegi biegu biegow marsz rajd run running trail cross crossowy maraton polmaraton '
+  + 'ultra dycha piatka mila sztafeta sztafety gorski gorskie gorska nocny nocna nocne uliczny uliczna uliczne '
+  + 'przelajowy przelajowe lesny lesna lesne charytatywny charytatywna rodzinny rodzinna swiateczny mikolajkowy '
+  + 'sylwestrowy noworoczny walentynkowy wielkanocny niepodleglosci wiosenny jesienny zimowy letni nordic walking '
+  + 'grand prix memorial festiwal o na w i z ze dla po im km 5 10 5k 10k').split(' '))
+export const isGenericName = name => fold(name).split(' ').every(t => GENERIC_WORDS.has(t))
+
+const mostCommon = values => {
+  const counts = new Map()
+  for (const v of values) counts.set(v, (counts.get(v) || 0) + 1)
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v]) => v)
+}
+
+/**
+ * Give every entry of `next` its series slug (`entry.series`), keeping the slug each event
+ * had in `prev` (matched by event id). Mutates `next`. Pass the same manifest twice to fill
+ * in only what is missing.
+ * @returns {{ id: string, from: string, to: string }[]} events whose series slug changed
+ */
+export function assignSeries(prev, next) {
+  const prevById = new Map()
+  for (const entry of Object.values(prev || {})) {
+    if (entry?.id && entry.series) prevById.set(entry.id, entry)
+  }
+  const groups = groupSeries(next)
+  // A series address may never be an edition's own (old-style) address.
+  const taken = new Set([...RESERVED_SERIES, ...Object.keys(next)])
+  const slugFor = new Map()
+
+  // 1. Groups that had a slug keep it; the most common one among their races wins.
+  const fresh = []
+  for (const g of groups) {
+    const had = mostCommon(g.slugs.map(s => prevById.get(next[s].id)?.series).filter(Boolean))
+    const keep = had.find(s => !taken.has(s))
+    if (keep) {
+      taken.add(keep)
+      slugFor.set(g, keep)
+    } else {
+      fresh.push(g)
+    }
+  }
+
+  // 2. New groups: the bare name when no other series has it; the town is added when
+  // another series (old or new) shares the name, so "Bieg Niepodległości" in many towns
+  // never hands one town the plain address.
+  const baseCount = new Map()
+  for (const g of fresh) baseCount.set(slugOf(g.name), (baseCount.get(slugOf(g.name)) || 0) + 1)
+  for (const g of fresh) {
+    const base = slugOf(g.name) || 'bieg'
+    // A long location ("Plaża Miejska w Grudziądzu ul. Zaleśna 1") gives its first words.
+    const town = slugOf(g.town.split(' ').slice(0, 3).join(' '))
+    const candidates = []
+    if (baseCount.get(base) === 1 && !isGenericName(g.name) && !/\d{4}-\d{2}-\d{2}$/.test(base)) candidates.push(base)
+    if (town) candidates.push(`${base}-${town}`)
+    let slug = candidates.find(c => !taken.has(c))
+    for (let n = 2; !slug; n++) {
+      const c = `${town ? `${base}-${town}` : base}-${n}`
+      if (!taken.has(c)) slug = c
+    }
+    taken.add(slug)
+    slugFor.set(g, slug)
+  }
+
+  const live = new Set(slugFor.values())
+  const changed = []
+  for (const g of groups) {
+    const slug = slugFor.get(g)
+    for (const s of g.slugs) {
+      const entry = next[s]
+      const before = entry.id ? prevById.get(entry.id) : null
+      const former = [...(before?.former_series || [])]
+      if (before?.series && before.series !== slug) {
+        former.push(before.series)
+        changed.push({ id: entry.id, from: before.series, to: slug })
+      }
+      entry.series = slug
+      const kept = [...new Set(former)].filter(f => f && !live.has(f)).slice(-FORMER_SERIES_MAX)
+      if (kept.length) entry.former_series = kept
+      else delete entry.former_series
+    }
+  }
+  return changed
+}
+
+const raceOrder = manifest => (a, b) =>
+  Number(isKidsRace(manifest[a])) - Number(isKidsRace(manifest[b]))
+  || dayOf(manifest[a].date).localeCompare(dayOf(manifest[b].date))
+  || String(manifest[a].name).localeCompare(String(manifest[b].name), 'pl')
+  || a.localeCompare(b)
+
+/**
+ * Every page of the calendar's race section, from a manifest whose entries carry `series`
+ * (entries without one are assigned here, as publish would).
+ * @param {Record<string, object>} manifest slug → entry
+ * @param {string} today YYYY-MM-DD
+ * @returns {{
+ *   pages: { path: string, series: string, edition: string, isMain: boolean, lastDate: string,
+ *            slugs: string[], editions: { edition: string, path: string, isMain: boolean, lastDate: string, name: string }[] }[],
+ *   pathBySlug: Record<string, string>,
+ *   mainBySeries: Record<string, string>,
+ * }}
+ */
+export function seriesPages(manifest, today) {
+  if (Object.values(manifest || {}).some(e => e?.name && e?.date && !e.series)) assignSeries(manifest, manifest)
+
+  const bySeries = new Map()
+  for (const [slug, entry] of Object.entries(manifest || {})) {
+    if (!entry?.series || !entry?.date) continue
+    if (!bySeries.has(entry.series)) bySeries.set(entry.series, [])
+    bySeries.get(entry.series).push(slug)
+  }
+
+  const pages = []
+  const pathBySlug = {}
+  const mainBySeries = {}
+  for (const [series, slugs] of [...bySeries.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    slugs.sort((a, b) => dayOf(manifest[a].date).localeCompare(dayOf(manifest[b].date)) || a.localeCompare(b))
+    const editions = []
+    for (const slug of slugs) {
+      const date = dayOf(manifest[slug].date)
+      const last = editions[editions.length - 1]
+      if (last && daysBetween(last.edition, date) <= EDITION_WINDOW_DAYS) {
+        last.slugs.push(slug)
+        last.lastDate = date
+      } else {
+        editions.push({ edition: date, lastDate: date, slugs: [slug] })
+      }
+    }
+    const main = editions.find(e => e.lastDate >= today) || editions[editions.length - 1]
+    const list = editions.map(e => {
+      const isMain = e === main
+      const ordered = [...e.slugs].sort(raceOrder(manifest))
+      return {
+        edition: e.edition,
+        lastDate: e.lastDate,
+        isMain,
+        path: isMain ? `/kalendarz/${series}` : `/kalendarz/${series}/${e.edition}`,
+        name: manifest[ordered[0]].name,
+        slugs: ordered,
+      }
+    })
+    mainBySeries[series] = `/kalendarz/${series}`
+    const summary = list.map(({ edition, path, isMain, lastDate, name }) => ({ edition, path, isMain, lastDate, name }))
+    for (const e of list) {
+      for (const s of e.slugs) pathBySlug[s] = e.path
+      pages.push({ path: e.path, series, edition: e.edition, isMain: e.isMain, lastDate: e.lastDate, slugs: e.slugs, editions: summary })
+    }
+  }
+  return { pages, pathBySlug, mainBySeries }
+}
