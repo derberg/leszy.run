@@ -1,11 +1,18 @@
-// Post-build script: generates per-event HTML files + sitemap into dist/
+// Post-build script: generates the race pages + sitemap into dist/
 // Reads .manifest.json produced by publish-event-pages.js and the Vite-built index.html.
+//
+// One page per edition of a race series (lib/eventSeries.js): /kalendarz/<series> is the
+// current edition, /kalendarz/<series>/<yyyy-mm-dd> every other one, each listing all races of
+// that edition (the kids' race beside the adults'). Every old per-race address
+// (/kalendarz/<name>-<date>, the manifest key) and every former one redirects to its page.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs'
 import { resolve, dirname } from 'path'
-import { fileURLToPath } from 'url'
+import { fileURLToPath, pathToFileURL } from 'url'
 import { CALENDAR_FIELDS } from '../src/lib/calendarData.js'
-import { redirectStubs, buildRedirectHtml } from './lib/formerSlugs.js'
+import { buildRedirectHtml } from './lib/formerSlugs.js'
+import { seriesPages, seriesRedirects } from './lib/eventSeries.js'
+import { buildJsonLd, formatPolishDate, editionLabel, pageIndexable } from '../src/lib/racePageSeo.js'
 import { TYPE_LABELS, typeTagClass, distTagClass, atestDistTagClass, atestDistances, eventTypes, formatDateWithWeekday, infoCells } from '../src/lib/eventFacts.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -56,18 +63,6 @@ const DB_TO_REGION_SLUG = {
   'Zachodniopomorskie': 'zachodniopomorskie',
 }
 
-const POLISH_MONTHS = [
-  'stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca',
-  'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia'
-]
-
-function formatPolishDate(dateStr) {
-  if (!dateStr) return ''
-  const d = new Date(dateStr + 'T00:00:00')
-  if (isNaN(d.getTime())) return ''
-  return `${d.getDate()} ${POLISH_MONTHS[d.getMonth()]} ${d.getFullYear()}`
-}
-
 function escapeHtml(str) {
   if (!str) return ''
   return String(str)
@@ -75,20 +70,6 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-}
-
-function buildDescription(event) {
-  const parts = []
-  if (event.date) parts.push(formatPolishDate(event.date))
-  if (event.location) parts.push(event.location)
-  if (event.distances && Array.isArray(event.distances) && event.distances.length > 0) {
-    parts.push(event.distances.join(', '))
-  }
-  if (event.event_type) {
-    const types = Array.isArray(event.event_type) ? event.event_type : [event.event_type]
-    parts.push(types.join(', '))
-  }
-  return parts.join(' \u00B7 ')
 }
 
 // Meta/OG/Twitter description \u2014 distinct from the factual JSON-LD buildDescription above.
@@ -105,75 +86,6 @@ function buildMetaDescription(event) {
   }
   sentences.push('Zapisy, trasa, regulamin i szczeg\u00F3\u0142y \u2014 sprawd\u017A na Leszy.run.')
   return sentences.join(' ')
-}
-
-function buildJsonLd(event, slug) {
-  const startDate = event.date ? event.date.slice(0, 10) : undefined
-  const eventUrl = `${BASE_URL}/kalendarz/${slug}`
-  // Real row timestamps only. The race date is not when the page was published.
-  const datePublished = event.created_at ? String(event.created_at).slice(0, 10) : undefined
-  const dateModified = event.updated_at ? String(event.updated_at).slice(0, 10) : datePublished
-
-  const sportsEvent = {
-    '@type': 'SportsEvent',
-    name: event.name,
-    description: buildDescription(event) || undefined,
-    startDate,
-    endDate: startDate,
-    eventStatus: event.status === 'cancelled'
-      ? 'https://schema.org/EventCancelled'
-      : 'https://schema.org/EventScheduled',
-    eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-    image: `${eventUrl}/og.png`,
-    url: eventUrl,
-    inLanguage: 'pl-PL',
-    datePublished,
-    dateModified,
-    location: {
-      '@type': 'Place',
-      name: event.location || undefined,
-      address: {
-        '@type': 'PostalAddress',
-        addressRegion: event.voivodeship || undefined,
-        addressCountry: 'PL',
-      },
-    },
-  }
-
-  if (event.lat != null && event.lng != null) {
-    sportsEvent.location.geo = {
-      '@type': 'GeoCoordinates',
-      latitude: event.lat,
-      longitude: event.lng,
-    }
-  }
-
-  if (event.price_from != null) {
-    sportsEvent.offers = {
-      '@type': 'AggregateOffer',
-      lowPrice: event.price_from,
-      highPrice: event.price_to != null ? event.price_to : event.price_from,
-      priceCurrency: 'PLN',
-      availability: 'https://schema.org/InStock',
-      url: event.registration_url || eventUrl,
-    }
-    if (event.registration_deadline) {
-      sportsEvent.offers.priceValidUntil = event.registration_deadline.slice(0, 10)
-    } else if (startDate) {
-      sportsEvent.offers.priceValidUntil = startDate
-    }
-  }
-
-  const breadcrumb = {
-    '@type': 'BreadcrumbList',
-    itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Leszy.run', item: BASE_URL },
-      { '@type': 'ListItem', position: 2, name: 'Kalendarz', item: `${BASE_URL}/kalendarz` },
-      { '@type': 'ListItem', position: 3, name: event.name, item: eventUrl },
-    ],
-  }
-
-  return JSON.stringify({ '@context': 'https://schema.org', '@graph': [sportsEvent, breadcrumb] }, null, 2)
 }
 
 function buildRelatedNav(event) {
@@ -202,16 +114,17 @@ ${items}
 // Renders as static <a href="/kalendarz/:slug"> so Googlebot has a crawlable link from this
 // page to siblings \u2014 fixes the "Discovered \u2013 currently not indexed" orphan pattern for events
 // that don't yet appear on a small-enough listy page to be reliably crawled.
-function buildRelatedEvents(event, currentSlug, manifest, today) {
+function buildRelatedEvents(event, page, manifest, pathBySlug, today) {
   const currentTypes = new Set(Array.isArray(event.event_type) ? event.event_type : (event.event_type ? [event.event_type] : []))
   const currentRegion = event.voivodeship || null
   const currentDateStr = event.date ? event.date.slice(0, 10) : today
   const currentTime = new Date(currentDateStr + 'T00:00:00').getTime()
 
   const candidates = []
+  const seen = new Set([page.path])
   for (const slug of Object.keys(manifest)) {
-    if (slug === currentSlug) continue
     const e = manifest[slug]
+    if (e.series === page.series) continue
     const d = e.date ? e.date.slice(0, 10) : null
     if (!d || d < today) continue
     const types = new Set(Array.isArray(e.event_type) ? e.event_type : (e.event_type ? [e.event_type] : []))
@@ -221,19 +134,20 @@ function buildRelatedEvents(event, currentSlug, manifest, today) {
     if (!sharesType && !sameRegion) continue
     const score = (sameRegion ? 3 : 0) + (sharesType ? 2 : 0)
     const proximity = Math.abs(new Date(d + 'T00:00:00').getTime() - currentTime)
-    candidates.push({ slug, e, score, proximity })
+    candidates.push({ path: pathBySlug[slug], e, score, proximity })
   }
   candidates.sort((a, b) => b.score - a.score || a.proximity - b.proximity)
-  const top = candidates.slice(0, RELATED_EVENTS_MAX)
+  // One link per page: a series' adults' and kids' races share one.
+  const top = candidates.filter(c => c.path && !seen.has(c.path) && seen.add(c.path)).slice(0, RELATED_EVENTS_MAX)
   if (top.length === 0) return ''
 
-  const items = top.map(({ slug, e }) => {
+  const items = top.map(({ path, e }) => {
     const dateLabel = e.date ? formatPolishDate(e.date.slice(0, 10)) : ''
     const parts = [e.name]
     if (dateLabel) parts.push(dateLabel)
     if (e.location) parts.push(e.location)
     const label = escapeHtml(parts.join(' \u2014 '))
-    return `      <li style="margin:0"><a href="/kalendarz/${escapeHtml(slug)}" style="color:#AEB59E;text-decoration:none;display:block;padding:0.25rem 0">${label}</a></li>`
+    return `      <li style="margin:0"><a href="${escapeHtml(path)}" style="color:#AEB59E;text-decoration:none;display:block;padding:0.25rem 0">${label}</a></li>`
   }).join('\n')
 
   return `  <nav aria-label="Powi\u0105zane biegi" style="padding:1.25rem 1.5rem;background:#0D110C;border-top:1px solid #222C1D;font-family:'Rajdhani',sans-serif">
@@ -244,12 +158,12 @@ ${items}
   </nav>`
 }
 
-// The race itself, rendered into #root at build time with EventPage's markup and classes.
-// React's createRoot replaces it on load, so visitors see the same page; a crawler that
-// does not run JavaScript gets the name, date, place, distances, price, deadline and
-// the organizer's links instead of an empty div. Time-dependent
-// bits (the "za N dni" badge, the favourite star, the map) are left to the client.
-function buildEventBody(event) {
+// The page, rendered into #root at build time with EventPage's markup and classes. React's
+// createRoot replaces it on load, so visitors see the same page; a crawler that does not run
+// JavaScript gets every race of the edition (name, date, place, distances, price, deadline,
+// the organizer's links) and the links to the other editions instead of an empty div.
+// Time-dependent bits (the "za N dni" badge, the favourite star, the map) are left to the client.
+function buildRaceBlock(event, primary) {
   const now = new Date()
   const types = eventTypes(event)
   const distances = event.distances || []
@@ -265,9 +179,9 @@ function buildEventBody(event) {
     ].join('')}</div>`
     : ''
 
-  const button = (href, label, primary) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="${primary
-    ? 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright transition-all no-underline'
-    : 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-border text-apex-text-bright hover:border-apex-text hover:text-apex-yellow transition-all no-underline'}">${label}</a>`
+  const button = (href, label, isPrimary) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="${isPrimary
+    ? 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright transition-all no-underline whitespace-nowrap'
+    : 'font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-border text-apex-text-bright hover:border-apex-text hover:text-apex-yellow transition-all no-underline whitespace-nowrap'}">${label}</a>`
   const buttons = [
     event.status !== 'cancelled' && event.registration_url ? button(event.registration_url, 'Zapisy', true) : '',
     event.website ? button(event.website, 'Strona wydarzenia', false) : '',
@@ -290,31 +204,66 @@ function buildEventBody(event) {
     ? '<span class="font-mono text-[11px] font-semibold px-2 py-0.5 border border-apex-red/30 text-apex-red bg-apex-red/10 uppercase">Odwołany</span>'
     : ''
 
-  return `<main id="main-content" class="relative"><div class="pt-20 md:pt-24 pb-16 px-6 max-w-[900px] mx-auto relative z-10">
-      <nav class="mb-6" aria-label="Nawigacja okruszkowa"><ol class="flex items-center gap-2 font-mono text-[11px] tracking-wide text-apex-muted list-none p-0 m-0"><li><a href="/kalendarz" class="hover:text-apex-yellow transition-colors no-underline text-apex-muted">Kalendarz</a></li><li aria-hidden="true">/</li><li class="text-apex-text-bright truncate max-w-[300px]">${escapeHtml(event.name)}</li></ol></nav>
+  const heading = primary
+    ? `<h1 class="font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3">${escapeHtml(event.name)}</h1>`
+    : `<h2 class="font-display font-extrabold text-[22px] md:text-[28px] tracking-[2px] uppercase text-apex-text-bright leading-tight mb-3">${escapeHtml(event.name)}</h2>`
+
+  return `<section class="${primary ? '' : 'mt-12 pt-8 border-t-2 border-apex-border'}">
       <div class="flex items-center gap-3 mb-4"><span class="font-mono text-[13px] font-semibold text-apex-yellow">${escapeHtml(formatDateWithWeekday(event.date))}</span>${cancelled}</div>
-      <h1 class="font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3">${escapeHtml(event.name)}</h1>
+      ${heading}
       ${location}
       ${tags}
       ${buttons ? `<div class="flex flex-wrap gap-3 mb-8">${buttons}</div>` : ''}
       ${grid}
+    </section>`
+}
+
+// The series' editions, newest first. Plain links, so every edition page is reachable
+// from the series page.
+function buildEditionsNav(page) {
+  if (page.editions.length < 2) return ''
+  const items = [...page.editions].reverse().map(e => e.path === page.path
+    ? `<li class="py-1 text-apex-text-bright font-semibold">${escapeHtml(editionLabel(e))}${e.isMain ? ' <span class="text-apex-yellow">· aktualna</span>' : ''}</li>`
+    : `<li class="py-1"><a href="${escapeHtml(e.path)}" class="text-apex-muted hover:text-apex-yellow no-underline">${escapeHtml(editionLabel(e))}</a>${e.isMain ? ' <span class="text-apex-yellow">· aktualna</span>' : ''}</li>`).join('')
+  return `<nav class="mt-12 pt-8 border-t-2 border-apex-border" aria-label="Edycje"><h2 class="font-display font-extrabold text-sm tracking-widest uppercase text-apex-yellow mb-3">Edycje</h2><ul class="list-none p-0 m-0 font-sans text-sm">${items}</ul></nav>`
+}
+
+function buildEventBody(page, races) {
+  const main = page.editions.find(e => e.isMain)
+  const notice = page.isMain || !main
+    ? ''
+    : `<p class="font-sans text-sm text-apex-muted border border-apex-border px-4 py-3 mb-6">${page.lastDate < main.edition ? 'Archiwalna edycja.' : 'Kolejna edycja.'} Aktualna: <a href="${escapeHtml(main.path)}" class="text-apex-yellow no-underline">${escapeHtml(editionLabel(main))}</a></p>`
+  return `<main id="main-content" class="relative"><div class="pt-20 md:pt-24 pb-16 px-6 max-w-[900px] mx-auto relative z-10">
+      <nav class="mb-6" aria-label="Nawigacja okruszkowa"><ol class="flex items-center gap-2 font-mono text-[11px] tracking-wide text-apex-muted list-none p-0 m-0"><li><a href="/kalendarz" class="hover:text-apex-yellow transition-colors no-underline text-apex-muted">Kalendarz</a></li><li aria-hidden="true">/</li><li class="text-apex-text-bright truncate max-w-[300px]">${escapeHtml(races[0].name)}</li></ol></nav>
+      ${notice}
+      ${races.map((r, i) => buildRaceBlock(r, i === 0)).join('\n      ')}
+      ${buildEditionsNav(page)}
     </div></main>`
 }
 
-function buildEventHtml(event, slug, cssLinks, jsScripts, manifest, today) {
+/** What a page embeds for EventPage (#event-data): the edition, its races and the series' editions. */
+export function pageData(page, races) {
+  return { path: page.path, series: page.series, edition: page.edition, lastDate: page.lastDate, isMain: page.isMain, races, editions: page.editions }
+}
+
+// Index a series page always (its address is the series'), an edition page until its race is over.
+export const pageRobots = (page, today) => (pageIndexable(page, today) ? 'index, follow' : 'noindex, follow')
+
+function buildEventHtml(page, races, cssLinks, jsScripts, manifest, pathBySlug, today) {
+  const event = races[0]
   // City in the title improves matching for "<bieg> <miasto> <rok>" queries where the
   // event name itself doesn't contain the city.
   const titleParts = [event.name, formatPolishDate(event.date), event.location].filter(Boolean)
   const title = `${titleParts.map(escapeHtml).join(' \u2014 ')} \u2014 Leszy.run`
-  const description = escapeHtml(buildMetaDescription(event))
-  const canonical = `${BASE_URL}/kalendarz/${slug}`
-  const ogImage = `${BASE_URL}/kalendarz/${slug}/og.png`
-  const isPast = (event.date || '').slice(0, 10) < today
-  const robotsContent = isPast ? 'noindex, follow' : 'index, follow'
+  const others = races.slice(1).map(r => r.name)
+  const description = escapeHtml(buildMetaDescription(event) + (others.length ? ` Także: ${others.join(', ')}.` : ''))
+  const canonical = `${BASE_URL}${page.path}`
+  const ogImage = `${BASE_URL}/kalendarz/${event.slug}/og.png`
+  const robotsContent = pageRobots(page, today)
 
   // Escape </ in JSON to prevent script tag injection
-  const eventJson = JSON.stringify(event).replace(/<\//g, '<\\/')
-  const jsonLd = buildJsonLd(event, slug).replace(/<\//g, '<\\/')
+  const eventJson = JSON.stringify(pageData(page, races)).replace(/<\//g, '<\\/')
+  const jsonLd = JSON.stringify(buildJsonLd(page, races), null, 2).replace(/<\//g, '<\\/')
 
   return `<!DOCTYPE html>
 <html lang="pl">
@@ -368,17 +317,16 @@ function buildEventHtml(event, slug, cssLinks, jsScripts, manifest, today) {
     ${cssLinks}
   </head>
   <body>
-    <div id="root">${buildEventBody(event)}</div>
+    <div id="root">${buildEventBody(page, races)}</div>
     ${buildRelatedNav(event)}
-${buildRelatedEvents(event, slug, manifest, today)}
+${buildRelatedEvents(event, page, manifest, pathBySlug, today)}
     <script id="event-data" type="application/json">${eventJson}</script>
     ${jsScripts}
   </body>
 </html>`
 }
 
-function buildSitemap(slugs, manifest) {
-  const today = new Date().toISOString().slice(0, 10)
+function buildSitemap(pages, today) {
   const staticEntries = [
     { loc: `${BASE_URL}/`, priority: '1.0', changefreq: 'weekly' },
     { loc: `${BASE_URL}/kalendarz`, priority: '0.9', changefreq: 'daily' },
@@ -389,17 +337,15 @@ function buildSitemap(slugs, manifest) {
   )
 
   let skipped = 0
-  for (const slug of slugs) {
-    const ev = manifest[slug]
-    const eventDate = (ev && ev.date) ? ev.date.slice(0, 10) : null
-    // Skip past events: keeps Google's crawl budget on indexable URLs and matches the
-    // past-month noindex pattern in generate-landing-pages.js.
-    if (eventDate && eventDate < today) { skipped++; continue }
+  for (const page of pages) {
+    // Every series page (its address is permanent) and every edition still to come. A past
+    // edition is noindex: keeps Google's crawl budget on indexable URLs.
+    if (pageRobots(page, today) !== 'index, follow') { skipped++; continue }
     // No <lastmod>: the manifest has no updated_at, and the race date (used until
     // 2026-11) told Google most pages change in the future, which teaches it to ignore
     // lastmod for the whole sitemap.
     entries.push(
-      `  <url>\n    <loc>${BASE_URL}/kalendarz/${slug}</loc>\n    <changefreq>weekly</changefreq>\n    <priority>0.6</priority>\n  </url>`
+      `  <url>\n    <loc>${BASE_URL}${page.path}</loc>\n    <changefreq>weekly</changefreq>\n    <priority>${page.isMain ? '0.7' : '0.5'}</priority>\n  </url>`
     )
   }
 
@@ -436,17 +382,17 @@ function buildKalendarzShell(indexHtml, upcoming) {
 // to each race page from /kalendarz instead of an empty div.
 function buildKalendarzList(upcoming) {
   const months = new Map()
-  for (const { slug, event } of upcoming) {
+  for (const { path, event } of upcoming) {
     const key = event.date.slice(0, 7)
     if (!months.has(key)) months.set(key, [])
-    months.get(key).push({ slug, event })
+    months.get(key).push({ path, event })
   }
   const sections = [...months.entries()].map(([key, items]) => {
     const [y, m] = key.split('-').map(Number)
     const label = `${POLISH_MONTH_NOMINATIVE[m - 1]} ${y}`
-    const li = items.map(({ slug, event }) => {
+    const li = items.map(({ path, event }) => {
       const parts = [formatPolishDate(event.date.slice(0, 10)), event.location].filter(Boolean).map(escapeHtml).join(' — ')
-      return `<li class="py-1"><a href="/kalendarz/${escapeHtml(slug)}" class="text-apex-text-bright hover:text-apex-yellow no-underline">${escapeHtml(event.name)}</a> <span class="text-apex-muted">— ${parts}</span></li>`
+      return `<li class="py-1"><a href="${escapeHtml(path)}" class="text-apex-text-bright hover:text-apex-yellow no-underline">${escapeHtml(event.name)}</a> <span class="text-apex-muted">— ${parts}</span></li>`
     }).join('')
     return `<section class="mb-6"><h2 class="font-display font-extrabold text-sm tracking-widest uppercase text-apex-yellow mb-2">${label}</h2><ul class="list-none p-0 m-0 font-sans text-sm">${li}</ul></section>`
   }).join('')
@@ -494,47 +440,46 @@ function main() {
 
   console.log(`Extracted ${cssMatches.length} CSS links, ${jsMatches.length} JS scripts from index.html.`)
 
-  // 3. Generate per-event HTML files
-  let generated = 0
-  let pastCount = 0
-  for (const slug of slugs) {
-    const event = manifest[slug]
-    const dir = resolve(DIST, 'kalendarz', slug)
+  // 3. Generate the series and edition pages. Series slugs come from publish-event-pages.js;
+  // a race without one gets a slug here that is never stored, so its address can change.
+  const unassigned = slugs.filter(s => !manifest[s].series).length
+  if (unassigned) console.warn(`Warning: ${unassigned} race(s) have no series slug in the manifest; run publish-event-pages.js --apply. Their addresses are provisional.`)
+  const { pages, pathBySlug } = seriesPages(manifest, TODAY)
+  const writePage = (path, html) => {
+    const dir = resolve(DIST, path.replace(/^\//, ''))
     mkdirSync(dir, { recursive: true })
-
-    const html = buildEventHtml(event, slug, cssLinks, jsScripts, manifest, TODAY)
     writeFileSync(resolve(dir, 'index.html'), html)
-    generated++
-    if ((event.date || '').slice(0, 10) < TODAY) pastCount++
   }
-
-  console.log(`Generated ${generated} event HTML files (${pastCount} past-event noindex).`)
-
-  // An event's former addresses (moved date, renamed) redirect to its page.
-  const stubs = redirectStubs(manifest)
-  for (const { slug, target, event } of stubs) {
-    const dir = resolve(DIST, 'kalendarz', slug)
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(resolve(dir, 'index.html'), buildRedirectHtml(event, target, BASE_URL))
+  let noindexCount = 0
+  for (const page of pages) {
+    const races = page.slugs.map(slug => ({ ...manifest[slug], slug }))
+    writePage(page.path, buildEventHtml(page, races, cssLinks, jsScripts, manifest, pathBySlug, TODAY))
+    if (pageRobots(page, TODAY) !== 'index, follow') noindexCount++
   }
-  if (stubs.length) console.log(`Generated ${stubs.length} redirect stub(s) for former event addresses.`)
+  const seriesCount = new Set(pages.map(p => p.series)).size
+  console.log(`Generated ${pages.length} race pages for ${seriesCount} series (${noindexCount} past-edition noindex).`)
+
+  const stubs = seriesRedirects(pages, manifest, pathBySlug)
+  for (const [path, { target, event }] of stubs) writePage(path, buildRedirectHtml(event, target, BASE_URL))
+  console.log(`Generated ${stubs.size} redirect stub(s) for old and former race addresses.`)
 
   // The calendar's data (lib/calendarData.js): every upcoming race with the fields the
-  // list, grid and map read, so /kalendarz never queries Supabase per visitor.
+  // list, grid and map read, plus the address of its page, so /kalendarz never queries
+  // Supabase per visitor.
   const upcoming = slugs
-    .map(slug => ({ slug, event: manifest[slug] }))
-    .filter(({ event }) => event.date && event.date.slice(0, 10) >= TODAY && (event.status === 'active' || event.status === 'cancelled'))
+    .map(slug => ({ slug, path: pathBySlug[slug], event: manifest[slug] }))
+    .filter(({ event, path }) => path && event.date && event.date.slice(0, 10) >= TODAY && (event.status === 'active' || event.status === 'cancelled'))
     .sort((a, b) => a.event.date.localeCompare(b.event.date))
-  const calendarData = upcoming.map(({ event }) => Object.fromEntries(CALENDAR_FIELDS.map(f => [f, event[f] ?? null])))
+  const calendarData = upcoming.map(({ event, path }) => ({ ...Object.fromEntries(CALENDAR_FIELDS.map(f => [f, event[f] ?? null])), path }))
   mkdirSync(resolve(DIST, 'kalendarz'), { recursive: true })
   writeFileSync(resolve(DIST, 'kalendarz', 'events.json'), JSON.stringify(calendarData))
   writeFileSync(resolve(DIST, 'kalendarz', 'index.html'), buildKalendarzShell(indexHtml, upcoming))
   console.log(`Generated kalendarz/index.html shell and kalendarz/events.json (${upcoming.length} upcoming races).`)
 
   // 4. Generate sitemap (past events excluded)
-  const { xml, included, skipped } = buildSitemap(slugs, manifest)
+  const { xml, included, skipped } = buildSitemap(pages, TODAY)
   writeFileSync(resolve(DIST, 'sitemap.xml'), xml)
-  console.log(`Generated sitemap.xml with ${included} entries (${skipped} past events excluded).`)
+  console.log(`Generated sitemap.xml with ${included} entries (${skipped} past editions excluded).`)
 }
 
-main()
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main()

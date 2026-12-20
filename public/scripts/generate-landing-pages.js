@@ -7,6 +7,7 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { generateAllLandingOgs } from './generate-landing-og.js'
 import { selectDisplayEvents } from './lib/displayEvents.js'
+import { seriesPages } from './lib/eventSeries.js'
 import { isLandingIndexable } from '../src/lib/landingIndexing.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -102,13 +103,13 @@ function matchesFacet(event, filters) {
 // already crawls (the listy pages are indexed and crawled regularly).
 function buildEventListHtml(events) {
   if (!events || events.length === 0) return ''
-  const items = events.map(({ slug, e }) => {
+  const items = events.map(({ path, e }) => {
     const dateLabel = e.date ? formatPolishDate(e.date.slice(0, 10)) : ''
     const parts = [e.name]
     if (dateLabel) parts.push(dateLabel)
     if (e.location) parts.push(e.location)
     const label = escapeHtml(parts.join(' — '))
-    return `      <li style="margin:0"><a href="/kalendarz/${escapeHtml(slug)}" style="color:#AEB59E;text-decoration:none;display:block;padding:0.25rem 0">${label}</a></li>`
+    return `      <li style="margin:0"><a href="${escapeHtml(path)}" style="color:#AEB59E;text-decoration:none;display:block;padding:0.25rem 0">${label}</a></li>`
   }).join('\n')
   return `  <nav id="seo-event-index" aria-label="Pełna lista biegów" style="padding:1.5rem;background:#0D110C;border-top:1px solid #222C1D;font-family:'Rajdhani',sans-serif">
     <h2 style="font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:0.95rem;color:#E4E6D6;text-transform:uppercase;letter-spacing:0.08em;margin:0 0 0.75rem">Pełna lista biegów (${events.length})</h2>
@@ -267,7 +268,10 @@ async function main() {
     // selectDisplayEvents applies the SAME predicate publish-landing-pages.js
     // used for the eventCount in each manifest entry, deadline clause included.
     // Without it every page rendered more events than its own h1 claimed.
-    futureEvents = selectDisplayEvents(kalendarz, today)
+    // Each race links to its series or edition page (lib/eventSeries.js), the same
+    // address generate-event-pages.js wrote it under.
+    const { pathBySlug } = seriesPages(kalendarz, today)
+    futureEvents = selectDisplayEvents(kalendarz, today).map(x => ({ ...x, path: pathBySlug[x.slug] || `/kalendarz/${x.slug}` }))
     console.log(`Loaded ${futureEvents.length} listable events from kalendarz manifest (of ${Object.keys(kalendarz).length} total).`)
   } else {
     console.log(`kalendarz manifest not found at ${KALENDARZ_MANIFEST_PATH} — static event lists will be empty.`)

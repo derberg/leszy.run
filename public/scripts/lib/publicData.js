@@ -193,6 +193,22 @@ export async function writeManifest(cfg, name, manifest, fetchImpl = fetch) {
   return body.length
 }
 
+// Every series slug ever published, by series key (scripts/lib/eventSeries.js). Read and
+// written only by publish-event-pages.js; the build does not need it.
+export const SERIES_REGISTRY_OBJECT = 'kalendarz-series.json'
+
+/** The series registry, or {} when none was published yet. */
+export async function readSeriesRegistry(cfg, fetchImpl = fetch) {
+  const buf = await downloadObject(cfg, MANIFEST_BUCKET, SERIES_REGISTRY_OBJECT, fetchImpl)
+  return buf === null ? {} : JSON.parse(buf.toString('utf-8'))
+}
+
+export async function writeSeriesRegistry(cfg, registry, fetchImpl = fetch) {
+  const body = JSON.stringify(registry, null, 2)
+  await uploadObject(cfg, MANIFEST_BUCKET, SERIES_REGISTRY_OBJECT, body, 'application/json', { cacheControl: 60 }, fetchImpl)
+  return body.length
+}
+
 /** Slugs that have an OG image folder in the public bucket. */
 export async function listOgSlugs(cfg, fetchImpl = fetch) {
   return new Set(await listFolder(cfg, OG_BUCKET, OG_PREFIX, fetchImpl))

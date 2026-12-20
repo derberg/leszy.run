@@ -3,7 +3,7 @@ import { useEffect, useMemo } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import useTheme from '../hooks/useTheme.js'
-import { slugify } from '../lib/slugify.js'
+import { eventPath } from '../lib/slugify.js'
 
 function RecenterMap({ center, zoom }) {
   const map = useMap()
@@ -63,7 +63,7 @@ export default function MapView({ events, userLocation, radius }) {
           {mappable.map(ev => {
             const detailHref = ev.leszyrun_event_id && ev.slug
               ? `/events/${ev.slug}`
-              : `/kalendarz/${slugify(ev.name, ev.date)}`
+              : eventPath(ev)
             return (
               <Marker key={ev.id} position={[Number(ev.lat), Number(ev.lng)]} icon={defaultPin}>
                 <Popup>

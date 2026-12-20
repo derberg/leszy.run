@@ -64,15 +64,7 @@ BEGIN
   END IF;
 END $$;
 
--- Gate crossings: anon can read
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies WHERE tablename='gate_crossings' AND policyname='anon read gate_crossings'
-  ) THEN
-    CREATE POLICY "anon read gate_crossings" ON gate_crossings FOR SELECT TO anon USING (true);
-  END IF;
-END $$;
+-- Gate crossings: no anon read (dropped by migration 20261220190000_gate_crossings_no_anon_read.sql)
 
 -- Race runs: anon can read
 DO $$

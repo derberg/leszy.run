@@ -276,6 +276,10 @@ const sources = [
     name: 'lumisport',
     scrape: scrapeLumisport,
     table: 'scraper_lumisport',
+    // The regulamin link is read from the product page, which the scraper fetches
+    // only for a new slug, so a known row comes back with regulamin_url null.
+    // existingRowUpdate leaves the stored value alone instead of writing that null.
+    notFetchedWhenKnown: ['regulamin_url'],
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
@@ -1138,7 +1142,8 @@ async function runPipeline({ force = [], only = [] } = {}) {
       // them — unless the row actually changed, in which case the merge has to
       // see it again or the new value never leaves this table.
       for (const row of existingRows) {
-        const { source_id, ...fields } = row
+        const { source_id } = row
+        const fields = existingRowUpdate(row, source)
         const changed = changedKnownFields(row, knownRows.get(source_id), source.knownColumns)
         if (changed.length > 0) {
           fields.merged_at = null
@@ -1167,6 +1172,19 @@ async function runPipeline({ force = [], only = [] } = {}) {
   return results
 }
 
+// The columns the selective UPDATE of a known row writes: every mapped field but
+// source_id, minus a null in a column the source lists in notFetchedWhenKnown.
+// Such a source reads that column only on a row's first scrape, so its null on a
+// known row means "not fetched", not "gone", and writing it would erase the stored
+// value (lumisport's regulamin_url did, on every run).
+export function existingRowUpdate(row, source) {
+  const { source_id, ...fields } = row
+  for (const column of source?.notFetchedWhenKnown || []) {
+    if (fields[column] == null) delete fields[column]
+  }
+  return fields
+}
+
 // Which of a source's knownColumns does this freshly scraped row actually change?
 //
 // run-merge reads raw rows only where merged_at IS NULL, and the existing-row
@@ -1178,7 +1196,7 @@ async function runPipeline({ force = [], only = [] } = {}) {
 // re-merging the thousands that did not.
 //
 // Only knownColumns can be compared, because only those were read back. A source
-// that declares none is unchanged in behaviour, which is every source but one.
+// that declares none is unchanged in behaviour, which is most of them (nine declare it).
 export function changedKnownFields(row, known, knownColumns) {
   if (!knownColumns || !known) return []
   const columns = String(knownColumns).split(',').map((c) => c.trim()).filter(Boolean)

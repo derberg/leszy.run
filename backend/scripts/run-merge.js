@@ -3,7 +3,7 @@ import { writeRunLog } from './lib/run-log.js'
 
 // Usage: cd backend && node --env-file=../.env scripts/run-merge.js [--apply]
 // Merges all raw scraper_* tables into scraper_all with priority-based dedup.
-// dostartu wins over all, maratonypolskie loses to all.
+// dostartu wins over all; SOURCE_PRIORITY in src/scrapers/dedup.js ranks the rest.
 // Dry run by default — use --apply to write to DB.
 
 // ANSI colors. No-op when output is piped/non-TTY or NO_COLOR is set, so

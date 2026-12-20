@@ -82,8 +82,7 @@ Configurable per event (stored in the `events` table):
 - `fallback_seconds`: unused (column kept for compatibility): the old finish force-confirm timer.
 - `decline_threshold_cdbm`: unused (column kept for compatibility). `crossingDetector.js` never reads it; `PATCH /api/events/:id` accepts it, and it changes nothing. Use `confirm_rssi_cdbm` for strength gating.
 - `rfid_mode`: `'single'` (default) or `'separate'`
-- `rfid_topic_main`: default `'leszyrun'`
-- `rfid_topic_finish`: default `'leszyrun/finish'` (only used when `rfid_mode = 'separate'`)
+- `rfid_topic_main`, `rfid_topic_finish`: unused by the detector. Race start and the reload of active races after a restart both pass the reader settings' topics (`settings.mqtt_topic_main`, default `'leszyrun'`, and `settings.mqtt_topic_finish`, default `'leszyrun/finish'`, set on the Czytnik page) through `readerTopics()` in `backend/src/lib/readerTopics.js`. The finish topic matters only when `rfid_mode = 'separate'`. The reload used to pass the event's columns, so a restarted host could listen for the finish on a topic no reader published to.
 
 Chip against volunteer finish: the chip decides and the admin view flags. A checkpoint marked
 `is_finish` ("Ręczna meta" in the checkpoint dialog) holds the volunteer's finish entries.

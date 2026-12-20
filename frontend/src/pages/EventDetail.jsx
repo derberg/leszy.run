@@ -2,6 +2,7 @@ import { useParams, Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, useEffect, useRef } from 'react'
 import { api } from '../lib/api.js'
+import { copyText } from '../lib/copyText.js'
 import { useWsEvent } from '../lib/ws.js'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs.jsx'
 import { Button } from '../components/ui/button.jsx'
@@ -359,7 +360,7 @@ export default function EventDetail() {
                     const text = checkpoints.map(cp =>
                       `${cp.name}${cp.kmMarker ? ` (km ${cp.kmMarker})` : ''}: ${volunteerLink(cp)}`
                     ).join('\n')
-                    navigator.clipboard.writeText(text)
+                    copyText(text)
                   }}>
                     <Copy size={14} /> Kopiuj wszystkie linki
                   </Button>
@@ -436,7 +437,7 @@ export default function EventDetail() {
                           <ExternalLink size={12} />
                         </Button>
                       </a>
-                      <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(volunteerUrl)} title="Kopiuj link">
+                      <Button size="sm" variant="outline" onClick={() => copyText(volunteerUrl)} title="Kopiuj link">
                         <Copy size={12} />
                       </Button>
                       <LinkQrButton
@@ -649,8 +650,8 @@ export default function EventDetail() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    navigator.clipboard.writeText(buildRpiCommand({
+                  onClick={async () => {
+                    const copied = await copyText(buildRpiCommand({
                       eventId: id,
                       checkpointId: rpiCp?.id,
                       pin: checkpointPinData?.checkpointPin,
@@ -659,6 +660,7 @@ export default function EventDetail() {
                       readerUser: rpiReaderUser,
                       readerPassword: rpiReaderPassword,
                     }))
+                    if (!copied) return
                     setRpiCopied(true)
                     setTimeout(() => setRpiCopied(false), 1500)
                   }}
@@ -1471,7 +1473,7 @@ function EventSettings({ eventId, event, updateEvent }) {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => navigator.clipboard.writeText(pinData.checkinPin)}
+                  onClick={() => copyText(pinData.checkinPin)}
                   title="Kopiuj PIN"
                 >
                   <ClipboardCopy size={14} />
@@ -1496,7 +1498,7 @@ function EventSettings({ eventId, event, updateEvent }) {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => navigator.clipboard.writeText(`https://leszy.run/events/${event.slug}/admin/checkin`)}
+                  onClick={() => copyText(`https://leszy.run/events/${event.slug}/admin/checkin`)}
                   title="Kopiuj link"
                 >
                   <Copy size={13} />
@@ -1527,7 +1529,7 @@ function EventSettings({ eventId, event, updateEvent }) {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => navigator.clipboard.writeText(checkpointPinData.checkpointPin)}
+                  onClick={() => copyText(checkpointPinData.checkpointPin)}
                   title="Kopiuj PIN"
                 >
                   <ClipboardCopy size={14} />
