@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { raceTabLabels, nameRest } from '../../src/lib/raceTabs.js'
+import { racesCount, raceTabLabels, nameRest } from '../../src/lib/raceTabs.js'
 
 const labels = races => raceTabLabels(races).map(t => t.label)
 
@@ -30,4 +30,8 @@ test('the same race on two days is told apart by the day', () => {
     { name: 'Garmin Ultra Race Gdańsk', date: '2026-12-05' },
     { name: 'Garmin Ultra Race Gdańsk', date: '2026-12-06' },
   ]), ['Pt. 4.12', 'Sob. 5.12', 'Nd. 6.12'])
+})
+
+test('the count above the tabs', () => {
+  assert.deepEqual([2, 4, 5, 12, 22].map(racesCount), ['2 biegi', '4 biegi', '5 biegów', '12 biegów', '22 biegi'])
 })

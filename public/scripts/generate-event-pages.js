@@ -13,7 +13,7 @@ import { CALENDAR_FIELDS } from '../src/lib/calendarData.js'
 import { buildRedirectHtml } from './lib/formerSlugs.js'
 import { seriesPages, seriesRedirects } from './lib/eventSeries.js'
 import { buildJsonLd, formatPolishDate, editionLabel, pageIndexable } from '../src/lib/racePageSeo.js'
-import { raceTabLabels, raceTabId } from '../src/lib/raceTabs.js'
+import { raceTabLabels, raceTabId, racesCount } from '../src/lib/raceTabs.js'
 import { TYPE_LABELS, typeTagClass, distTagClass, atestDistTagClass, atestDistances, eventTypes, formatDateWithWeekday, infoCells } from '../src/lib/eventFacts.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -251,7 +251,7 @@ function buildTabbedRaces(page, races) {
   const location = event.location
     ? `<div class="flex items-center gap-2 text-apex-muted mb-6"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><span class="font-sans text-base">${escapeHtml(event.location)}${event.voivodeship ? `<span class="text-apex-dim">, ${escapeHtml(event.voivodeship)}</span>` : ''}</span></div>`
     : ''
-  const tablist = `<div role="tablist" aria-label="Biegi" class="flex overflow-x-auto mb-6 -mx-6 px-6 md:mx-0 md:px-0 shadow-[inset_0_-2px_0_var(--color-apex-border)]">${tabs.map((t, i) => `<button id="race-tab-${i}" type="button" role="tab" aria-selected="${i === 0}" aria-controls="race-panel-${i}" tabindex="${i === 0 ? 0 : -1}" title="${escapeHtml(t.title)}" data-race="${escapeHtml(raceTabId(races[i]))}" class="font-display font-bold text-[13px] tracking-widest uppercase px-5 py-3.5 whitespace-nowrap border-b-2 transition-colors ${i === 0 ? 'border-apex-yellow text-apex-yellow' : 'border-transparent text-apex-muted hover:text-apex-text-bright'}">${escapeHtml(t.label)}</button>`).join('')}</div>`
+  const tablist = `<p id="race-tabs-label" class="font-mono text-[12px] tracking-wide uppercase text-apex-muted mb-2">W tej edycji: ${racesCount(tabs.length)}</p><div role="tablist" aria-labelledby="race-tabs-label" class="flex gap-2 overflow-x-auto mb-8 -mx-6 px-6 md:mx-0 md:px-0 pb-1">${tabs.map((t, i) => `<button id="race-tab-${i}" type="button" role="tab" aria-selected="${i === 0}" aria-controls="race-panel-${i}" tabindex="${i === 0 ? 0 : -1}" title="${escapeHtml(t.title)}" data-race="${escapeHtml(raceTabId(races[i]))}" class="font-display font-bold text-[14px] tracking-widest uppercase px-5 py-3 whitespace-nowrap border-2 flex-none transition-colors ${i === 0 ? 'border-apex-yellow bg-apex-yellow text-apex-ink' : 'border-apex-border-mid bg-apex-surface text-apex-text-bright hover:border-apex-yellow'}">${escapeHtml(t.label)}</button>`).join('')}</div>`
   return `<div class="flex items-center gap-3 mb-4"><span class="font-mono text-[13px] font-semibold text-apex-yellow">${escapeHtml(editionLabel(page))}</span></div>
       <h1 class="font-display font-extrabold text-[30px] md:text-[42px] tracking-[3px] uppercase text-apex-text-bright leading-tight mb-3">${escapeHtml(event.name)}</h1>
       ${location}

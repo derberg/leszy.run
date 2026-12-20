@@ -2,7 +2,7 @@ import { useState, useEffect, lazy, Suspense } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { loadKalendarzPage } from '../lib/calendarQueries.js'
 import { buildJsonLd, editionLabel, formatPolishDate, pageIndexable } from '../lib/racePageSeo.js'
-import { raceTabLabels, raceTabId } from '../lib/raceTabs.js'
+import { raceTabLabels, raceTabId, racesCount } from '../lib/raceTabs.js'
 import useSeo from '../hooks/useSeo.js'
 import useTheme from '../hooks/useTheme.js'
 import Navbar from '../components/Navbar.jsx'
@@ -248,12 +248,13 @@ function RaceTabs({ page, onReport }) {
 
   return (
     <>
+      <p id="race-tabs-label" className="font-mono text-[12px] tracking-wide uppercase text-apex-muted mb-2">W tej edycji: {racesCount(tabs.length)}</p>
       <div
         role="tablist"
-        aria-label="Biegi"
+        aria-labelledby="race-tabs-label"
         data-testid="race-tabs"
         onKeyDown={onKey}
-        className="flex overflow-x-auto mb-6 -mx-6 px-6 md:mx-0 md:px-0 shadow-[inset_0_-2px_0_var(--color-apex-border)]"
+        className="flex gap-2 overflow-x-auto mb-8 -mx-6 px-6 md:mx-0 md:px-0 pb-1"
       >
         {tabs.map((t, i) => (
           <button
@@ -266,9 +267,9 @@ function RaceTabs({ page, onReport }) {
             tabIndex={i === selected ? 0 : -1}
             title={t.title}
             onClick={() => select(i)}
-            className={`font-display font-bold text-[13px] tracking-widest uppercase px-5 py-3.5 whitespace-nowrap border-b-2 transition-colors ${i === selected
-              ? 'border-apex-yellow text-apex-yellow'
-              : 'border-transparent text-apex-muted hover:text-apex-text-bright'}`}
+            className={`font-display font-bold text-[14px] tracking-widest uppercase px-5 py-3 whitespace-nowrap border-2 flex-none transition-colors ${i === selected
+              ? 'border-apex-yellow bg-apex-yellow text-apex-ink'
+              : 'border-apex-border-mid bg-apex-surface text-apex-text-bright hover:border-apex-yellow'}`}
           >
             {t.label}
           </button>

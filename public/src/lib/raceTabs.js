@@ -53,3 +53,9 @@ export function raceTabLabels(races) {
 
 /** The tab's id in the address (#…): the race's manifest slug, so a link can open the kids' tab. */
 export const raceTabId = race => String(race.slug || race.id || '')
+
+/** "2 biegi", "5 biegów": the Polish count above the tabs. */
+export function racesCount(n) {
+  const few = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)
+  return `${n} ${n === 1 ? 'bieg' : few ? 'biegi' : 'biegów'}`
+}
