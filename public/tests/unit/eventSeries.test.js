@@ -368,8 +368,10 @@ test('a merge survives the target giving up its slug, and the target leaving and
 })
 
 test('a race LESZY.RUN timed links to its results page: by event id, else by date, name and town', () => {
-  const events = [{ id: 'ev1', slug: 'niebocross-pamieci-marka-nowakowskiego', name: 'NieboCross - Pamięci Marka Nowakowskiego', date: '2026-04-12', location: 'Nieborowice' }]
+  const events = [{ id: 'ev1', slug: 'niebocross-pamieci-marka-nowakowskiego', name: 'NieboCross - Pamięci Marka Nowakowskiego', date: '2026-04-12', location: 'Nieborowice', stats: { participants: 233 } }]
   assert.equal(resultsPathOf({ leszyrun_event_id: 'ev1', name: 'x', date: '2026-01-01' }, events), '/events/niebocross-pamieci-marka-nowakowskiego')
   assert.equal(resultsPathOf({ name: 'NieboCross – Pamięci Marka Nowakowskiego', date: '2026-04-12', location: 'Nieborowice' }, events), '/events/niebocross-pamieci-marka-nowakowskiego')
   assert.equal(resultsPathOf({ name: 'NieboCross', date: '2026-04-13', location: 'Nieborowice' }, events), null)
+  assert.equal(resultsPathOf({ leszyrun_event_id: 'ev2' }, [{ id: 'ev2', slug: 'x', results: [], stats: { participants: 0 } }]), null)
+  assert.equal(resultsPathOf({ name: 'NieboCross - Pamięci Marka Nowakowskiego', date: '2026-04-12' }, [{ ...events[0], location: null }]), null)
 })

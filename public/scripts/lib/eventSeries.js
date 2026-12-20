@@ -461,8 +461,10 @@ export function seriesRedirects(pages, manifest, pathBySlug) {
  * @param {{ id: string, slug: string, name: string, date: string, location?: string }[]} events
  */
 export function resultsPathOf(race, events) {
-  const ev = (events || []).find(e => e.id && e.id === race.leszyrun_event_id)
-    || (events || []).find(e => dayOf(e.date) === dayOf(race.date)
+  // Only an event that timed someone: a public event with no results is no results page.
+  const timed = (events || []).filter(e => e.results?.length || e.stats?.participants > 0)
+  const ev = timed.find(e => e.id && e.id === race.leszyrun_event_id)
+    || timed.find(e => dayOf(e.date) === dayOf(race.date) && townKey(race.location)
       && seriesName(e.name) === seriesName(race.name) && townKey(e.location) === townKey(race.location))
   return ev?.slug ? `/events/${ev.slug}` : null
 }

@@ -25,3 +25,8 @@ test('the series page: every race of the series, and the day after an edition en
 test('never a day after today, null without dates', () => {
   assert.equal(pageLastmod(pages[1], pages, { a: { changed_at: '2027-01-01' } }, '2026-12-20'), null)
 })
+
+test('a past edition with results: at least the day after it ended', () => {
+  const page = { series: 's', isMain: false, slugs: ['a'], lastDate: '2026-04-12', hasResults: true }
+  assert.equal(pageLastmod(page, [page], { a: { changed_at: '2026-03-01' } }, '2026-12-20'), '2026-04-13')
+})

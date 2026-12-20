@@ -380,6 +380,13 @@ ${buildRelatedEvents(event, page, manifest, pathBySlug, today)}
 export function pageLastmod(page, pages, manifest, today) {
   const slugs = page.isMain ? pages.filter(p => p.series === page.series).flatMap(p => p.slugs) : page.slugs
   const days = slugs.map(s => manifest[s]?.changed_at || String(manifest[s]?.created_at || '').slice(0, 10)).filter(Boolean)
+  // A past edition that gained its results changed the day after it ended at the latest
+  // (the „Wyniki” link, and noindex lifted).
+  if (page.hasResults && page.lastDate) {
+    const after = new Date(`${page.lastDate}T00:00:00Z`)
+    after.setUTCDate(after.getUTCDate() + 1)
+    days.push(after.toISOString().slice(0, 10))
+  }
   if (page.isMain) {
     const ended = (page.editions || []).map(e => e.lastDate).filter(d => d && d < today).sort().at(-1)
     if (ended) {

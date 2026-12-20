@@ -185,7 +185,7 @@ async function main() {
   const seriesCount = new Set(Object.values(newManifest).map(e => e.series)).size
   // The day each race's page last changed (sitemap <lastmod>). After the series, which is part
   // of what the page shows.
-  const changedToday = stampChangedAt(oldManifest, newManifest, new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' }))
+  const changedToday = stampChangedAt(oldManifest, newManifest, new Date().toISOString().slice(0, 10)) // UTC, as generate-event-pages.js's TODAY
 
   // 7. Diff
   const oldSlugs = new Set(Object.keys(oldManifest))
