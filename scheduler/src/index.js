@@ -110,7 +110,7 @@ schedule('purge-auth-tables', PURGE_AUTH_CRON, async () => {
   });
 
 // The weekly digest of watched races runs in Supabase since 2026-12 (pg_cron → the weekly-digest
-// edge function, migration 20261220120000_weekly_digest_cron.sql): this container lives on a Mac
+// edge function, migration 20261221090000_weekly_digest_cron.sql): this container lives on a Mac
 // that sleeps, and node-cron fired the Monday digest on 9 of 22 Mondays.
 
 console.log(

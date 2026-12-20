@@ -6,7 +6,7 @@ import { json, NOT_FOUND } from '../_shared/registration/registrationRequest.js'
 import { DIGEST_JOB, runWeeklyDigest } from '../_shared/weeklyDigest.js'
 
 // The weekly digest of watched races. pg_cron POSTs here every Monday through pg_net (job
-// `weekly-digest`, migration 20261220120000_weekly_digest_cron.sql) with the header
+// `weekly-digest`, migration 20261221090000_weekly_digest_cron.sql) with the header
 // x-jobs-secret = REGISTRATION_JOBS_SECRET, the secret the registration-jobs call already uses, so
 // production needs no new secret. Anything else gets 404, as if the function did not exist (also
 // when the secret is not configured). Body { dryRun: true } builds the digests and sends nothing.

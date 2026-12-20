@@ -9,7 +9,7 @@
 // It ran on the operator's Mac in the scheduler container until 2026-12. Between 2026-07-20 and
 // 2026-12-14 its Monday trigger fired on 9 of 22 Mondays (the Mac slept) and not one digest was
 // ever sent. pg_cron now calls the weekly-digest edge function (migration
-// 20261220120000_weekly_digest_cron.sql), and the run stamps registration_job_heartbeats, so the
+// 20261221090000_weekly_digest_cron.sql), and the run stamps registration_job_heartbeats, so the
 // registration watchdog alerts when the Monday run stops.
 //
 // Plain JS, no Deno globals: the node:test suite imports it as is.
@@ -26,7 +26,7 @@ export const MIN_GAP_DAYS = 6
 export const DIGEST_JOB = 'weekly-digest'
 // Stop claiming new users after this long, well inside the edge function's wall-clock limit. The
 // users left are not claimed, and pg_cron calls again every hour of Monday morning (migration
-// 20261220120000), so the next call mails them; MIN_GAP_DAYS keeps those already mailed out.
+// 20261221090000), so the next call mails them; MIN_GAP_DAYS keeps those already mailed out.
 export const BUDGET_MS = 45_000 // under the 60 s pg_net timeout of the cron call
 // A UUID costs 39 characters of URL once encoded: 100 of them keep a request under 4 KB.
 const IN_CHUNK = 100
