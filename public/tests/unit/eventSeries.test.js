@@ -244,3 +244,15 @@ test('an edition keeps its old dated address when its date moves or a race joins
   for (const page of pages) assert.equal(stubs.has(page.path), false)
   for (const [path, { target }] of stubs) assert.notEqual(path, target)
 })
+
+test('a race whose name or town is corrected keeps its series address', () => {
+  const registry = {}
+  const first = manifestOf(e('a', 'Bieg Leszego', '2027-05-01', 'Szubn'), e('b', 'Bieg Leszego - dzieci', '2027-05-01', 'Szubn'))
+  assignSeries({}, first, registry)
+  const slug = first['a-slug'].series
+  const fixed = manifestOf(e('a', 'Bieg Leszego', '2027-05-01', 'Szubin'), e('b', 'Bieg Leszego - dzieci', '2027-05-01', 'Szubin'))
+  assert.deepEqual(assignSeries(first, fixed, registry), [])
+  assert.equal(fixed['a-slug'].series, slug)
+  assert.equal(fixed['b-slug'].series, slug)
+  assert.deepEqual(Object.entries(registry).filter(([, v]) => v === slug).map(([k]) => k), ['bieg leszego|szubin'])
+})

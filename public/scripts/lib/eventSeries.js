@@ -180,9 +180,17 @@ export function assignSeries(prev, next, registry = {}) {
   // A series address may never be an edition's own (old-style) address, nor one the
   // registry keeps for another series.
   const reserved = new Map()
-  for (const [key, slug] of Object.entries(registry)) if (!reserved.has(slug)) reserved.set(slug, key)
+  for (const [key, slug] of Object.entries(registry)) {
+    if (!reserved.has(slug)) reserved.set(slug, new Set())
+    reserved.get(slug).add(key)
+  }
+  const liveKeys = new Set(groups.map(g => g.key))
   const taken = new Set([...RESERVED_SERIES, ...Object.keys(next)])
-  const free = (slug, g) => !taken.has(slug) && (!reserved.has(slug) || reserved.get(slug) === g.key)
+  // A new slug: never one the registry keeps for any series.
+  const free = (slug, g) => !taken.has(slug) && [...(reserved.get(slug) || [g.key])].every(k => k === g.key)
+  // A slug the group's races already carried: kept unless another series on the calendar
+  // holds it, so a race whose name or town is corrected keeps its address.
+  const keepable = (slug, g) => !taken.has(slug) && [...(reserved.get(slug) || [])].every(k => k === g.key || !liveKeys.has(k))
   const slugFor = new Map()
 
   // 1. Groups that had a slug keep it: the most common one among their races, else the
@@ -190,8 +198,7 @@ export function assignSeries(prev, next, registry = {}) {
   const fresh = []
   for (const g of groups) {
     const had = mostCommon(g.slugs.map(s => prevById.get(next[s].id)?.series).filter(Boolean))
-    if (registry[g.key]) had.push(registry[g.key])
-    const keep = had.find(s => free(s, g))
+    const keep = had.find(s => keepable(s, g)) || (registry[g.key] && free(registry[g.key], g) ? registry[g.key] : null)
     if (keep) {
       taken.add(keep)
       slugFor.set(g, keep)
@@ -225,6 +232,9 @@ export function assignSeries(prev, next, registry = {}) {
   const changed = []
   for (const g of groups) {
     const slug = slugFor.get(g)
+    // The registry follows the slug: a series renamed (its key changed) hands its old key's
+    // entry over, so the slug has one owner.
+    for (const k of reserved.get(slug) || []) if (k !== g.key) delete registry[k]
     registry[g.key] = slug
     for (const s of g.slugs) {
       const entry = next[s]
