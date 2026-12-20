@@ -304,3 +304,65 @@ test('a slug given up with reslug is never handed to another series later', () =
   assert.notEqual(p2['k-slug'].series, 'bieg-zajaca')
   assert.deepEqual(p2['a-slug'].former_series, ['bieg-zajaca'])
 })
+
+test('a series merged by hand joins the other for good, and its address redirects', () => {
+  const registry = {}
+  const p0 = manifestOf(e('a', 'NieboCross - Pamięci Marka Nowakowskiego', '2026-04-12', 'Nieborowice'), e('b', 'II NieboCross 2027', '2027-04-18', 'Nieborowice'))
+  assignSeries({}, p0, registry)
+  assert.equal(p0['a-slug'].series, 'niebocross-pamieci-marka-nowakowskiego')
+  assert.equal(p0['b-slug'].series, 'niebocross')
+  const p1 = manifestOf(e('a', 'NieboCross - Pamięci Marka Nowakowskiego', '2026-04-12', 'Nieborowice'), e('b', 'II NieboCross 2027', '2027-04-18', 'Nieborowice'))
+  assignSeries(p0, p1, registry, { merge: [['niebocross-pamieci-marka-nowakowskiego', 'niebocross']] })
+  assert.equal(p1['a-slug'].series, 'niebocross')
+  assert.deepEqual(p1['a-slug'].former_series, ['niebocross-pamieci-marka-nowakowskiego'])
+  // Later runs keep the merge, and nobody gets the old address.
+  const p2 = manifestOf(e('a', 'NieboCross - Pamięci Marka Nowakowskiego', '2026-04-12', 'Nieborowice'), e('b', 'II NieboCross 2027', '2027-04-18', 'Nieborowice'),
+    e('c', 'NieboCross - Pamięci Marka Nowakowskiego', '2026-05-01', 'Kraków'))
+  assignSeries(p1, p2, registry)
+  assert.equal(p2['a-slug'].series, 'niebocross')
+  assert.notEqual(p2['c-slug'].series, 'niebocross-pamieci-marka-nowakowskiego')
+  const { pages } = seriesPages(p2, '2026-12-20')
+  assert.deepEqual(pages.filter(p => p.series === 'niebocross').map(p => p.path).sort(), ['/kalendarz/niebocross', '/kalendarz/niebocross/2026-04-12'])
+})
+
+test('merge refuses an unknown series', () => {
+  const p0 = manifestOf(e('a', 'Bieg A', '2026-04-12', 'X'))
+  assignSeries({}, p0, {})
+  assert.throws(() => assignSeries(p0, manifestOf(e('a', 'Bieg A', '2026-04-12', 'X')), {}, { merge: [['nope', 'bieg-a-x']] }))
+})
+
+test('merges chain, and follow the target through a rename', () => {
+  const registry = {}
+  const races = (bTown = 'Łódź') => manifestOf(e('a', 'Alfa Mountain Race', '2025-05-01', 'Łódź'), e('b', 'Beta Mountain Race', '2026-05-01', bTown), e('c', 'Gamma Night Ultra', '2027-05-01', 'Łódź'))
+  const p0 = races(); assignSeries({}, p0, registry)
+  const p1 = races(); assignSeries(p0, p1, registry, { merge: [['alfa-mountain-race', 'beta-mountain-race']] })
+  assert.equal(p1['a-slug'].series, 'beta-mountain-race')
+  // The target's town is corrected: both keep the address.
+  const p2 = races('Łódź Centrum'); assignSeries(p1, p2, registry)
+  assert.deepEqual([p2['a-slug'].series, p2['b-slug'].series], ['beta-mountain-race', 'beta-mountain-race'])
+  // B into C: A follows.
+  const p3 = races('Łódź Centrum'); assignSeries(p2, p3, registry, { merge: [['beta-mountain-race', 'gamma-night-ultra']] })
+  assert.deepEqual([p3['a-slug'].series, p3['b-slug'].series, p3['c-slug'].series], ['gamma-night-ultra', 'gamma-night-ultra', 'gamma-night-ultra'])
+  const p4 = races('Łódź Centrum'); assignSeries(p3, p4, registry)
+  assert.deepEqual([p4['a-slug'].series, p4['b-slug'].series], ['gamma-night-ultra', 'gamma-night-ultra'])
+})
+
+test('a merge survives the target giving up its slug, and the target leaving and coming back', () => {
+  const both = () => manifestOf(e('a', 'Alfa Mountain Race', '2025-05-01', 'Łódź'), e('b', 'Beta Mountain Race', '2026-05-01', 'Łódź'))
+  let reg = {}
+  const p0 = both(); assignSeries({}, p0, reg)
+  const p1 = both(); assignSeries(p0, p1, reg, { merge: [['alfa-mountain-race', 'beta-mountain-race']] })
+  const p2 = both(); assignSeries(p1, p2, reg, { reslug: ['beta-mountain-race'] })
+  const s2 = p2['b-slug'].series
+  assert.equal(p2['a-slug'].series, s2)
+  const p3 = both(); assignSeries(p2, p3, reg)
+  assert.deepEqual([p3['a-slug'].series, p3['b-slug'].series], [s2, s2])
+
+  reg = {}
+  const q0 = both(); assignSeries({}, q0, reg)
+  const q1 = both(); assignSeries(q0, q1, reg, { merge: [['alfa-mountain-race', 'beta-mountain-race']] })
+  const q2 = manifestOf(e('a', 'Alfa Mountain Race', '2025-05-01', 'Łódź')); assignSeries(q1, q2, reg)
+  assert.equal(q2['a-slug'].series, 'beta-mountain-race')
+  const q3 = both(); assignSeries(q2, q3, reg)
+  assert.deepEqual([q3['a-slug'].series, q3['b-slug'].series], ['beta-mountain-race', 'beta-mountain-race'])
+})
