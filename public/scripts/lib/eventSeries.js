@@ -33,6 +33,9 @@ export const EDITION_WINDOW_DAYS = 3
 export const FORMER_SERIES_MAX = 10
 // Registry key prefix of a slug given up with --reslug (no series key starts with "~").
 export const TOMBSTONE = '~dropped|'
+// Registry key prefix of a series merged into another by hand: ~merge|<its key> → the slug it joined.
+export const ALIAS = '~merge|'
+export const ALIAS_KEY = '~mergekey|'
 // Addresses under /kalendarz/ that are not a series.
 export const RESERVED_SERIES = new Set(['dodaj', 'events-json', 'index', 'og-png'])
 
@@ -193,18 +196,61 @@ const mostCommon = values => {
  * @param {Record<string, object>} prev the published manifest
  * @param {Record<string, object>} next the manifest being built
  * @param {Record<string, string>} [registry] every series slug ever published, by series key
- * @param {{ reslug?: Iterable<string> }} [options] published slugs to give up on purpose (a
- *   naming rule was fixed): their series get a newly computed slug, and the old one becomes
- *   a redirect that no other series may take
+ * @param {{ reslug?: Iterable<string>, merge?: Iterable<[string, string]> }} [options]
+ *   reslug: published slugs to give up on purpose (a naming rule was fixed): their series get
+ *   a newly computed slug, and the old one becomes a redirect that no other series may take.
+ *   merge: [from, to] series slugs, for a race renamed between years ("NieboCross - Pamięci
+ *   Marka Nowakowskiego" → "II NieboCross"): `from`'s races join `to` for good (the registry
+ *   keeps an alias), and the `from` address redirects
  * @returns {{ id: string, from: string, to: string }[]} events whose series slug changed
  */
-export function assignSeries(prev, next, registry = {}, { reslug = [] } = {}) {
+export function assignSeries(prev, next, registry = {}, { reslug = [], merge = [] } = {}) {
   const dropped = new Set(reslug)
   const prevById = new Map()
   for (const entry of Object.values(prev || {})) {
     if (entry?.id && entry.series) prevById.set(entry.id, entry)
   }
-  const groups = groupSeries(next)
+  const prevSeries = (slug) => prevById.get(next[slug].id)?.series
+  let groups = groupSeries(next)
+  for (const [from, to] of merge) {
+    if (from === to) throw new Error(`--merge: ${from} into itself`)
+    const target = groups.find(g => g.slugs.some(s => prevSeries(s) === to))
+    if (!target) throw new Error(`--merge: no published series ${to}`)
+    const sources = groups.filter(g => g.slugs.some(s => prevSeries(s) === from))
+    if (!sources.length) throw new Error(`--merge: no published series ${from}`)
+    for (const g of sources) {
+      registry[`${ALIAS}${g.key}`] = to
+      registry[`${ALIAS_KEY}${g.key}`] = target.key
+      if (registry[g.key] === from) delete registry[g.key]
+    }
+    // An earlier merge into `from` follows it (A → B, then B → C: A joins C).
+    for (const [k, v] of Object.entries(registry)) if (k.startsWith(ALIAS) && v === from) registry[k] = to
+    dropped.add(from)
+  }
+  // A series merged by hand (a race renamed between years) joins the series whose races carry
+  // the address it was merged into, found by event id, so it follows that series through a
+  // rename of its own. A merged series whose target has left the calendar stays on its own.
+  // The target's key is kept too, so a target that left the calendar for a while is found
+  // again by its key when it returns.
+  const aliasTo = new Map(Object.entries(registry).filter(([k]) => k.startsWith(ALIAS)).map(([k, v]) => [k.slice(ALIAS.length), v]))
+  const targetOf = (key) => {
+    const own = groups.filter(g => !aliasTo.has(g.key))
+    return own
+      .map(g => [g, g.slugs.filter(s => prevSeries(s) === aliasTo.get(key)).length])
+      .filter(([, n]) => n > 0)
+      .sort((x, y) => y[1] - x[1])[0]?.[0]
+      || own.find(g => g.key === registry[`${ALIAS_KEY}${key}`])
+  }
+  const mergedInto = new Map()
+  for (const g of groups) {
+    const t = aliasTo.has(g.key) ? targetOf(g.key) : null
+    if (!t) continue
+    t.slugs.push(...g.slugs)
+    g.slugs = []
+    mergedInto.set(g.key, t)
+  }
+  groups = groups.filter(g => g.slugs.length)
+
   // A series address may never be an edition's own (old-style) address, nor one the
   // registry keeps for another series.
   // A slug given up on purpose stays a redirect forever: the registry keeps it under a
@@ -212,6 +258,7 @@ export function assignSeries(prev, next, registry = {}, { reslug = [] } = {}) {
   for (const slug of dropped) registry[`${TOMBSTONE}${slug}`] = slug
   const reserved = new Map()
   for (const [key, slug] of Object.entries(registry)) {
+    if (key.startsWith(ALIAS) || key.startsWith(ALIAS_KEY)) continue
     if (!reserved.has(slug)) reserved.set(slug, new Set())
     reserved.get(slug).add(key)
   }
@@ -257,6 +304,13 @@ export function assignSeries(prev, next, registry = {}, { reslug = [] } = {}) {
     }
     taken.add(slug)
     slugFor.set(g, slug)
+  }
+
+  // An alias follows its target's address and key, whatever happened to them in this run
+  // (given up with reslug, renamed).
+  for (const [key, t] of mergedInto) {
+    registry[`${ALIAS}${key}`] = slugFor.get(t)
+    registry[`${ALIAS_KEY}${key}`] = t.key
   }
 
   const live = new Set(slugFor.values())

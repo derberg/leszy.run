@@ -173,7 +173,15 @@ async function main() {
   const unknown = reslug.filter(s => !published.has(s))
   if (unknown.length) console.warn(`Warning: --reslug names slug(s) no published race has: ${unknown.join(', ')}`)
   if (reslug.length) console.log(`Giving up ${reslug.length} series slug(s): ${reslug.join(', ')}\n`)
-  const reseries = assignSeries(oldManifest, newManifest, registry, { reslug })
+  // --merge=<from>:<to>[,<from>:<to>]: a race renamed between years joins its old series for good.
+  const merge = (process.argv.find(a => a.startsWith('--merge='))?.slice('--merge='.length) || '')
+    .split(',').filter(Boolean).map(p => p.split(':'))
+  if (merge.some(p => p.length !== 2 || !p[0] || !p[1])) {
+    console.error('Write --merge=<from-slug>:<to-slug>[,<from>:<to>].')
+    process.exit(1)
+  }
+  if (merge.length) console.log(`Merging series: ${merge.map(([a, b]) => `${a} → ${b}`).join(', ')}\n`)
+  const reseries = assignSeries(oldManifest, newManifest, registry, { reslug, merge })
   const seriesCount = new Set(Object.values(newManifest).map(e => e.series)).size
 
   // 7. Diff
