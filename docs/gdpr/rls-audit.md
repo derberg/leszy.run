@@ -405,6 +405,7 @@ All four tightenings applied 2026-06-04 via `mcp__supabase__apply_migration`. Ea
 | `enable_rls_on_results` | `results` | Enabled RLS. Existing "anon read results" policy now active. |
 | `enable_rls_on_race_runs` | `race_runs` | Enabled RLS. Existing "anon read race_runs" policy now active. |
 | `enable_rls_on_gate_crossings` | `gate_crossings` | Enabled RLS. Existing "anon read gate_crossings" policy now active. |
+| `20261220190000_gate_crossings_no_anon_read.sql` (2026-12-20) | `gate_crossings` | Dropped "anon read gate_crossings" and revoked all anon/authenticated grants: no client reads raw crossings, the public app shows `results`. |
 | `add_profiles_own_row_policies` | `profiles` | Added SELECT/UPDATE/INSERT own-row policies for `authenticated` role. Users can only read/write their own profile row. Anon goes through `profiles_public` view. |
 | `add_event_favorites_own_row_policies` | `event_favorites` | Added SELECT/INSERT/DELETE own-row policies for `authenticated` role. Feature unblocked client-side. |
 

@@ -1,6 +1,7 @@
 // purge_gate_crossings() (migration 20261220180000_purge_gate_crossings.sql) deletes the Supabase
 // copy of gate_crossings 90 days after a finished or cancelled race run, as the privacy policy
-// promises, and leaves a recent run, an active run and the results alone. Scenario GC-1 in
+// promises, and leaves a recent run, an active run and the results alone (GC-1); anon cannot read
+// the table (GC-2, migration 20261220190000_gate_crossings_no_anon_read.sql). Scenarios in
 // docs/registration/scenario-matrix.md. LOCAL stack only.
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -49,4 +50,11 @@ test('GC-1 purge_gate_crossings deletes crossings of runs finished or cancelled 
   assert.equal(await exists(active), true, 'an active run keeps its crossings')
 
   assert.ok((await anon().rpc('purge_gate_crossings')).error, 'anon cannot run the purge')
+})
+
+test('GC-2 the publishable key cannot read raw gate crossings', async () => {
+  const id = await runWithCrossing({ status: 'finished', finishedDaysAgo: 1 })
+  const { data, error } = await anon().from('gate_crossings').select('id').eq('id', id)
+  assert.ok(error || data.length === 0, 'anon must not see the crossing')
+  assert.equal(await exists(id), true, 'the service role still reads it')
 })
