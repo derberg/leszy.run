@@ -66,7 +66,7 @@ test('builds one page with every kind and status, shots copied', () => {
   assert.match(html, /unchanged lines/)
   const shots = readdirSync(join(out, 'shots'))
   assert.equal(shots.length, 2)
-  assert.match(html, /src="shots\/[0-9a-f]{16}\.png"/)
+  assert.match(html, /src="shots\/[0-9a-f]{40}\.png"/)
   assert.doesNotMatch(html, new RegExp(dir.replaceAll('/', '\\/')))
 })
 
@@ -76,14 +76,15 @@ test('hostile strings never become markup outside the sandboxed iframe', () => {
   assert.ok(!html.includes(HOSTILE), 'raw <img onerror> appears in the page')
   assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'))
   assert.ok(!html.includes('<script>alert('), 'a raw <script>alert appears in the page')
-  // The e-mail's HTML lives only in a srcdoc attribute of a sandboxed iframe, fully escaped.
+  // The e-mail's HTML lives only in an attribute of a sandboxed iframe (data-srcdoc, assigned to
+  // srcdoc when the item is shown), fully escaped.
   const iframes = [...html.matchAll(/<iframe ([^>]*)>/g)].map((m) => m[1])
   assert.ok(iframes.length >= 3)
   for (const attrs of iframes) {
     assert.match(attrs, /^sandbox="allow-same-origin" /)
     assert.doesNotMatch(attrs, /allow-scripts/)
   }
-  const srcdoc = html.match(/<iframe sandbox="allow-same-origin" [^>]*srcdoc="([^"]*)"/g).find((s) => s.includes('alert(3)'))
+  const srcdoc = html.match(/<iframe sandbox="allow-same-origin" [^>]*data-srcdoc="([^"]*)"/g).find((s) => s.includes('alert(3)'))
   assert.ok(srcdoc.includes('Content-Security-Policy'), 'the e-mail frame carries a CSP')
   assert.ok(srcdoc.includes('&lt;p title=&quot;x&quot;&gt;&quot;q&quot; &amp; &#39;s&#39;&lt;/p&gt;&lt;script&gt;alert(3)&lt;/script&gt;'))
   // The one inline script holds JSON that cannot close it.
@@ -164,8 +165,8 @@ test('a changed e-mail is marked inside its frame, with a clean copy and a summa
     before: { subject: 'Zgłoszenie potwierdzone', text: 'T', html: '<html><head><title>x</title></head><body><p>Twoje zgłoszenie jest potwierdzone.</p></body></html>' },
     after: { subject: 'Zgłoszenie potwierdzone', text: 'T', html: '<html><head><title>x</title></head><body><p>Twoje zgłoszenie jest właśnie potwierdzone.</p></body></html>' } }]
   const html = readFileSync(buildPage({ items, out, branch: 'b', base: 'c' }), 'utf8')
-  // srcdoc holds the marked e-mail, data-clean the e-mail exactly as sent.
-  assert.match(html, /srcdoc="[^"]*&lt;ins style=[^"]*właśnie[^"]*&lt;\/ins&gt;/)
+  // data-srcdoc holds the marked e-mail, data-clean the e-mail exactly as sent.
+  assert.match(html, /data-srcdoc="[^"]*&lt;ins style=[^"]*właśnie[^"]*&lt;\/ins&gt;/)
   assert.match(html, /data-clean="[^"]*jest właśnie potwierdzone/)
   assert.doesNotMatch(html.match(/data-clean="([^"]*)"/g).join(''), /&lt;ins/)
   assert.match(html, /data-mk="clean"/)
@@ -251,4 +252,86 @@ test('--all-emails with nothing changed still writes a page', async () => {
   let clean = true
   try { execFileSync('git', ['-C', root, 'diff', '--quiet', 'HEAD', '--', 'supabase/functions/_shared', 'scripts/review-preview/fixtures']) } catch { clean = false }
   if (clean) assert.match(html, /Nothing differs from the base\./)
+})
+
+test('two items whose shots share a file name show their own pictures; ids stay unique in input order', async () => {
+  const { uniqueIds } = await import('../page.mjs')
+  const out = join(dir, 'out-collide')
+  mkdirSync(join(out, 'raw-shots'), { recursive: true })
+  // The first item's file is overwritten by the second's shot, as two specs with one slug did.
+  const shared = join(out, 'raw-shots', 'public-x-after-desktop.png')
+  const before = join(out, 'raw-shots', 'before.png')
+  writeFileSync(before, png(2, 2, [0, 0, 0]))
+  writeFileSync(shared, png(2, 2, [255, 0, 0]))
+  const one = { id: 'screen:public:/x', group: 'Pages', kind: 'screen', title: 'One', status: 'changed', before: { shots: { desktop: before } }, after: { shots: { desktop: shared } } }
+  buildPage({ items: [one], out, branch: 'b', base: 'c' })
+  const first = readdirSync(join(out, 'shots')).sort()
+  assert.equal(first.length, 2)
+  for (const name of first) assert.match(name, /^[0-9a-f]{40}\.png$/)
+  writeFileSync(shared, png(2, 2, [0, 255, 0]))
+  // The copies made for the first page are what that page shows: still there, untouched.
+  const sha = (await import('node:crypto')).createHash('sha1').update(png(2, 2, [255, 0, 0])).digest('hex')
+  assert.deepEqual(readFileSync(join(out, 'shots', `${sha}.png`)), png(2, 2, [255, 0, 0]))
+
+  // A repeated id: '#2' goes to the later item in the order given, whatever the sidebar's order.
+  const two = { ...one, title: 'Two', status: 'failed' }
+  assert.deepEqual(uniqueIds([one, two, { ...one }]).map((i) => i.id), ['screen:public:/x', 'screen:public:/x#2', 'screen:public:/x#3'])
+  assert.deepEqual(uniqueIds([{ id: 'a#2' }, { id: 'a' }, { id: 'a' }]).map((i) => i.id), ['a#2', 'a', 'a#3'])
+  const html = readFileSync(buildPage({ items: [one, two], out, branch: 'b', base: 'c' }), 'utf8')
+  // 'failed' sorts first, yet the second item keeps '#2'.
+  assert.ok(html.indexOf('data-id="screen:public:/x#2"') < html.indexOf('data-id="screen:public:/x"'))
+  assert.match(html, /<section class="item" data-id="screen:public:\/x#2"[^>]*>\s*<div class="head"><h2>Two<\/h2>/)
+  // The red shot is no longer shown by any item: its copy is pruned.
+  assert.equal(readdirSync(join(out, 'shots')).includes(`${sha}.png`), false)
+  assert.equal(readdirSync(join(out, 'shots')).length, 2)
+})
+
+test('a page of an app the base lacks reads as new, not as a failure', () => {
+  const out = join(dir, 'out-newapp')
+  const shot = join(dir, 'newapp.png')
+  writeFileSync(shot, png(2, 2, [9, 9, 9]))
+  const item = { id: 'screen:leszy-admin:/', group: 'Pages', kind: 'screen', title: 'leszy-admin /', status: 'new', before: { shots: {}, error: 'app leszy-admin/ does not exist at the base commit' }, after: { shots: { desktop: shot } } }
+  const html = readFileSync(buildPage({ items: [item], out, branch: 'b', base: 'c' }), 'utf8')
+  assert.match(html, /<div class="summary">New page<\/div>/)
+  assert.match(html, /Before: app leszy-admin\/ does not exist at the base commit\./)
+  assert.match(html, /Not there before/)
+  assert.doesNotMatch(html, /<strong>Failed:<\/strong>/)
+  assert.doesNotMatch(html, /data-mode="overlay"/)
+})
+
+test('the summary counts words changed only in the HTML part', async () => {
+  const { emailChanges } = await import('../page.mjs')
+  const mail = (text, html) => ({ subject: 'S', text, html })
+  // Text unchanged, one word changed in the HTML.
+  assert.deepEqual(emailChanges(mail('Opłać zgłoszenie', '<p>Opłać zgłoszenie</p>'), mail('Opłać zgłoszenie', '<p>Opłać zamówienie</p>')),
+    { count: 1, examples: [{ before: 'zgłoszenie', after: 'zamówienie' }], htmlOnly: 0 })
+  // The same change in both parts is one change.
+  assert.equal(emailChanges(mail('Opłać zgłoszenie', '<p>Opłać zgłoszenie</p>'), mail('Opłać zamówienie', '<p>Opłać zamówienie</p>')).count, 1)
+  // The text changed, and the HTML has a second change the text part lacks.
+  const both = emailChanges(mail('Opłać zgłoszenie do piątku', '<p>Opłać zgłoszenie</p><a>Zapłać</a>'), mail('Opłać zamówienie do piątku', '<p>Opłać zamówienie</p><a>Przejdź do płatności</a>'))
+  assert.equal(both.count, 2)
+  assert.equal(both.htmlOnly, 1)
+  const out = join(dir, 'out-htmlonly')
+  const html = readFileSync(buildPage({ items: [{ id: 'email:h', group: 'E-mails', kind: 'email', title: 'H', status: 'changed',
+    before: mail('Opłać zgłoszenie do piątku', '<p>Opłać zgłoszenie</p><a>Zapłać</a>'), after: mail('Opłać zamówienie do piątku', '<p>Opłać zamówienie</p><a>Przejdź do płatności</a>') }], out, branch: 'b', base: 'c' }), 'utf8')
+  assert.match(html, /2 word changes: .*\(1 only in the HTML part\)/)
+})
+
+test('shots load lazily, e-mail frames are built on show, and a too-tall page says so', () => {
+  const out = join(dir, 'out-lazy')
+  const html = readFileSync(buildPage({ items: fixtures(), out, branch: 'b', base: 'c' }), 'utf8')
+  const imgs = html.match(/<img [^>]*>/g)
+  assert.ok(imgs.length >= 3)
+  for (const img of imgs) assert.match(img, / loading="lazy" /)
+  const frames = html.match(/<iframe [^>]*>/g)
+  for (const f of frames) {
+    assert.match(f, / data-srcdoc="/)
+    assert.doesNotMatch(f, / srcdoc="/)
+  }
+  assert.match(html, /f\.setAttribute\('srcdoc', wanted\(f\)\)/)
+  assert.match(html, /img\.loading = 'eager'/)
+  assert.match(html, /MAX_SIDE = 32767/)
+  assert.match(html, /page too tall for the pixel diff; compare side by side/)
+  // --serve is only suggested to somebody who opened the page as a file.
+  assert.match(html, /location\.protocol === 'file:' \? ' Serve the page \(--serve\)/)
 })

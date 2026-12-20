@@ -1,5 +1,6 @@
 // Legal texts for the review page: the changed public/src/legal/*.js modules (flattened to
-// readable text) and docs/legal/**/*.md files, before (merge-base) and after (working tree).
+// readable text) and docs/legal/**/*.md and docs/gdpr/**/*.md files, before (merge-base) and
+// after (working tree).
 import { execFile } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -63,6 +64,13 @@ process.stdout.write(JSON.stringify({ text: flattenModule(await import(${JSON.st
   })
 }
 
+/** 'module' for a legal text module, 'markdown' for a legal or GDPR document, else null. */
+export function documentKind(path) {
+  if (/^public\/src\/legal\/[^/]+\.js$/.test(path)) return 'module'
+  if (/^docs\/(legal|gdpr)\/.+\.md$/.test(path)) return 'markdown'
+  return null
+}
+
 function item(path, before, after) {
   const status = before?.error || after?.error ? 'failed' : !before ? 'new' : !after ? 'removed' : before.text === after.text ? 'same' : 'changed'
   return { id: `text:${path}`, group: 'Documents', kind: 'text', title: path.split('/').pop(), detail: path, status, before, after }
@@ -75,7 +83,8 @@ export async function textItems({ base }) {
   const tmp = mkdtempSync(join(tmpdir(), 'review-texts-'))
   try {
     for (const path of changed) {
-      if (/^public\/src\/legal\/[^/]+\.js$/.test(path)) {
+      const kind = documentKind(path)
+      if (kind === 'module') {
         const old = showAt(base, path)
         let before = null
         if (old !== null) {
@@ -86,7 +95,7 @@ export async function textItems({ base }) {
         const head = join(ROOT, path)
         const after = existsSync(head) ? await flattenInChild(head) : null
         items.push(item(path, before, after))
-      } else if (/^docs\/legal\/.+\.md$/.test(path)) {
+      } else if (kind === 'markdown') {
         const old = showAt(base, path)
         const head = join(ROOT, path)
         items.push(item(path, old === null ? null : { text: old }, existsSync(head) ? { text: readFileSync(head, 'utf8') } : null))

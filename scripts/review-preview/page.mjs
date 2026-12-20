@@ -2,12 +2,14 @@
 // that steps through every Item the collectors returned. See items.mjs for the contract.
 //
 // Every string from an item is escaped. An e-mail's HTML is shown only inside
-// <iframe sandbox="allow-same-origin" srcdoc="…"> with a CSP that loads nothing remote: no
+// <iframe sandbox="allow-same-origin" srcdoc="…"> (kept in data-srcdoc and assigned when the
+// item is first shown, so a page of 80 e-mails does not lay out 160 documents on load) with a
+// CSP that loads nothing remote: no
 // script runs inside (no allow-scripts), so a hostile e-mail cannot reach the page around
 // it; allow-same-origin only lets the page read the frame's height.
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, relative, resolve, sep } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { changeSummary, diffTokens, escapeHtml, lineDiff, lineOps, markHtml, markedHtml, visibleText } from './diff.mjs'
 
 export const GROUPS = ['E-mails', 'Pages', 'Documents', 'Not previewed']
@@ -22,29 +24,51 @@ export function scriptJson(value) {
 }
 
 /**
- * Copies a screenshot into <out>/shots (named by its content, so two items never collide)
- * and returns its URL relative to index.html, or null when the file is missing.
- * A file already under <out> is used where it is.
+ * Copies a screenshot into <out>/shots/<sha1 of its bytes>.png and returns its URL relative to
+ * index.html, or null when the file is missing. Always a copy, also of a file already under
+ * <out>: the page then shows the bytes this item was built from, whatever a later shot (or
+ * another item with the same file name) writes over the original.
  */
 function placeShot(path, out, cache) {
   if (cache.has(path)) return cache.get(path)
   let result = null
   if (path && existsSync(path)) {
-    const abs = resolve(path)
-    const root = resolve(out)
-    let rel
-    if (abs.startsWith(root + sep)) {
-      rel = relative(root, abs)
-    } else {
-      const bytes = readFileSync(abs)
-      rel = join('shots', `${sha1(bytes).slice(0, 16)}.png`)
-      const target = join(root, rel)
-      if (!existsSync(target)) copyFileSync(abs, target)
-    }
-    result = { url: rel.split(sep).map(encodeURIComponent).join('/'), hash: sha1(readFileSync(abs)) }
+    const bytes = readFileSync(resolve(path))
+    const hash = sha1(bytes)
+    const target = join(resolve(out), 'shots', `${hash}.png`)
+    if (!existsSync(target)) writeFileSync(target, bytes)
+    result = { url: `shots/${hash}.png`, hash }
   }
   cache.set(path, result)
   return result
+}
+
+/** Removes the content-named shots of earlier runs that this page no longer shows. */
+function pruneShots(out, shots) {
+  const used = new Set([...shots.values()].filter(Boolean).map((s) => s.url.slice('shots/'.length)))
+  const dir = join(out, 'shots')
+  for (const name of readdirSync(dir)) {
+    if (/^[0-9a-f]{16,40}\.png$/.test(name) && !used.has(name)) rmSync(join(dir, name), { force: true })
+  }
+}
+
+/**
+ * The items with ids unique on the page, in the order the collectors returned them: a repeat
+ * gets '#2', '#3'…, the same one on every run (the sidebar's order depends on the status).
+ */
+export function uniqueIds(items) {
+  const seen = new Map()
+  const taken = new Set(items.map((i) => String(i.id)))
+  return items.map((item) => {
+    const id = String(item.id)
+    const n = (seen.get(id) ?? 0) + 1
+    seen.set(id, n)
+    if (n === 1) return item
+    let k = n
+    while (taken.has(`${id}#${k}`)) k++
+    taken.add(`${id}#${k}`)
+    return { ...item, id: `${id}#${k}` }
+  })
 }
 
 /** A hash of what the item shows; a reviewed mark is kept only while it is unchanged. */
@@ -171,21 +195,40 @@ function summaryLine(count, examples) {
 }
 
 const sideSummary = (item, what) => {
+  // A page of an app the base commit lacks: its before side holds only the reason.
+  if (item.status === 'new' && item.after && !item.after.error) return `New ${what}`
   if (item.before?.error || item.after?.error) return `Failed to render: ${item.after?.error ? 'after' : 'before'} side`
   if (!item.before) return `New ${what}`
   if (!item.after) return `${what[0].toUpperCase()}${what.slice(1)} removed`
   return null
 }
 
+/**
+ * The word changes of an e-mail: { count, examples, htmlOnly }. The text part is counted when
+ * it changed, and with it the changes only the HTML part has (a word reworded in the HTML and
+ * left alone in the text); when the text part did not change, the HTML's words are the count.
+ */
+export function emailChanges(b, a) {
+  const all = (x, y) => changeSummary(diffTokens(x, y), Infinity)
+  const subject = all(b.subject, a.subject)
+  const text = all(b.text, a.text)
+  let html = b.html !== a.html ? all(visibleText(b.html), visibleText(a.html)).examples : []
+  if (text.count) {
+    const key = (e) => `${e.before}\u0000${e.after}`
+    const inText = new Set(text.examples.map(key))
+    html = html.filter((e) => !inText.has(key(e)))
+  }
+  const htmlOnly = text.count ? html.length : 0
+  return { count: subject.count + text.count + html.length, examples: [...subject.examples, ...text.examples, ...html], htmlOnly }
+}
+
 function emailSummary(item) {
   const fixed = sideSummary(item, 'e-mail')
   if (fixed) return escapeHtml(fixed)
   const { before: b, after: a } = item
-  const subject = changeSummary(diffTokens(b.subject, a.subject))
-  const body = b.text !== a.text ? changeSummary(diffTokens(b.text, a.text)) : changeSummary(diffTokens(visibleText(b.html), visibleText(a.html)))
-  const count = subject.count + body.count
+  const { count, examples, htmlOnly } = emailChanges(b, a)
   if (!count) return b.html !== a.html ? 'Only the HTML markup changed; the words did not.' : 'No visible change.'
-  return summaryLine(count, [...subject.examples, ...body.examples].slice(0, 2))
+  return summaryLine(count, examples.slice(0, 2)) + (htmlOnly ? ` (${htmlOnly} only in the HTML part)` : '')
 }
 
 function textSummary(item) {
@@ -202,7 +245,7 @@ function emailSide(side, marked, missing, { subjectSame, html, clean }) {
   const alt = clean !== undefined && clean !== html ? ` data-clean="${escapeHtml(withCsp(clean))}"` : ''
   return `<div class="card email">
 <div class="subject">${subject}</div>
-<div class="frame"><iframe sandbox="allow-same-origin" referrerpolicy="no-referrer" title="E-mail HTML" srcdoc="${escapeHtml(withCsp(html))}"${alt}></iframe></div>
+<div class="frame"><iframe sandbox="allow-same-origin" referrerpolicy="no-referrer" title="E-mail HTML" data-srcdoc="${escapeHtml(withCsp(html))}"${alt}></iframe></div>
 <div class="fnote">Remote images and fonts are blocked in this preview.</div>
 <div class="label">Text part</div>
 <div class="textpart">${marked.text || '<span class="muted">(empty)</span>'}</div>
@@ -242,14 +285,15 @@ function screenCard(item, shots) {
   const viewports = [...new Set([...Object.keys(item.before?.shots ?? {}), ...Object.keys(item.after?.shots ?? {})])]
   const order = (v) => (v === 'desktop' ? 0 : v === 'mobile' ? 1 : 2)
   viewports.sort((a, b) => order(a) - order(b) || a.localeCompare(b))
-  const errors = `${errorBox(item.before)}${errorBox(item.after)}`
+  const absent = item.status === 'new' && item.before?.error
+  const errors = `${absent ? `<p class="info">Before: ${escapeHtml(item.before.error)}.</p>` : errorBox(item.before)}${errorBox(item.after)}`
   if (!viewports.length) return errors || '<p class="info">No screenshot on either side.</p>'
-  const both = item.before && item.after
+  const both = item.before && item.after && !absent
   const img = (side, v, cls, missing) => {
     if (!side) return placeholder(missing)
     const shot = side.shots?.[v] ? shots.get(side.shots[v]) : null
-    if (!shot) return placeholder(side.error ? 'Not rendered' : `No ${v} screenshot`)
-    return `<div class="card shot" title="Click: fit width / 100%"><div class="wrap"><img class="${cls}" src="${escapeHtml(shot.url)}" alt="${escapeHtml(`${cls} ${v}`)}"></div></div><a class="full" href="${escapeHtml(shot.url)}" target="_blank" rel="noopener">open full size ↗</a>`
+    if (!shot) return placeholder(absent && side === item.before ? missing : side.error ? 'Not rendered' : `No ${v} screenshot`)
+    return `<div class="card shot" title="Click: fit width / 100%"><div class="wrap"><img class="${cls}" loading="lazy" decoding="async" src="${escapeHtml(shot.url)}" alt="${escapeHtml(`${cls} ${v}`)}"></div></div><a class="full" href="${escapeHtml(shot.url)}" target="_blank" rel="noopener">open full size ↗</a>`
   }
   const tabs = `<div class="tabs ctl"><span class="glabel">Viewport:</span>${viewports.map((v, i) => `<button class="tab${i ? '' : ' on'}" data-vp="${escapeHtml(v)}">${escapeHtml(v)}</button>`).join('')}${
     both ? '<span class="glabel">Compare:</span><button class="mode on" data-mode="side">Side<span class="long"> by side</span></button><button class="mode" data-mode="overlay"><span class="long">Diff </span>overlay</button><button class="jump" title="Scroll to the first changed row">Jump<span class="long"> to change</span></button>' : ''}</div>`
@@ -303,12 +347,13 @@ export function sortItems(items) {
 /** Writes <out>/index.html (and <out>/shots/) and returns the path of index.html. */
 export function buildPage({ items, out, branch = '', base = '', generatedAt = new Date().toISOString() }) {
   mkdirSync(join(out, 'shots'), { recursive: true })
-  const sorted = sortItems(items)
+  const sorted = sortItems(uniqueIds(items))
   const shots = new Map()
   for (const item of sorted) {
     if (item.kind !== 'screen') continue
     for (const side of [item.before, item.after]) for (const p of Object.values(side?.shots ?? {})) placeShot(p, out, shots)
   }
+  pruneShots(out, shots)
   const counts = {}
   const meta = []
   const nav = []
@@ -321,12 +366,7 @@ export function buildPage({ items, out, branch = '', base = '', generatedAt = ne
     if (groupSame) nav.push(`<button class="unfold" data-n="${groupSame}">Show ${groupSame} unchanged</button>`)
     nav.push('</div>')
   }
-  const seen = new Map()
-  for (let item of sorted) {
-    // Ids must be unique on the page; a collector that repeats one gets a suffix.
-    const n = (seen.get(String(item.id)) ?? 0) + 1
-    seen.set(String(item.id), n)
-    if (n > 1) item = { ...item, id: `${item.id}#${n}` }
+  for (const item of sorted) {
     counts[item.status] = (counts[item.status] ?? 0) + 1
     const id = String(item.id)
     const hash = contentHash(item, shots)
@@ -532,6 +572,7 @@ function show(id) {
   window.scrollTo(0, 0);
   document.body.classList.remove('menu');
   paint();
+  loadFrames(sections.get(id));
   sizeFrames(sections.get(id));
   prepare(sections.get(id));
 }
@@ -563,11 +604,21 @@ function toggleMark() {
 }
 
 // ---- screenshots
+// Browsers refuse a canvas beyond these (Chrome: 32,767 px a side, 268 million px in all;
+// Safari less): the drawing then comes back empty or throws, with nothing saying why.
+const MAX_SIDE = 32767, MAX_AREA = 268435456;
+const TOO_TALL = 'page too tall for the pixel diff; compare side by side';
+function fits(w, h) { return w <= MAX_SIDE && h <= MAX_SIDE && w * h <= MAX_AREA; }
 async function pixels(img) {
+  // The shots are lazy (a page with many items loads only what is looked at); a pane that is
+  // not on screen, the other viewport's, would never load by itself.
+  img.loading = 'eager';
   if (!img.complete || !img.naturalWidth) await img.decode();
+  if (!fits(img.naturalWidth, img.naturalHeight)) throw Object.assign(new Error(TOO_TALL), { tooTall: true });
   const c = document.createElement('canvas');
   c.width = img.naturalWidth; c.height = img.naturalHeight;
   const x = c.getContext('2d', { willReadFrequently: true });
+  if (!x) throw Object.assign(new Error(TOO_TALL), { tooTall: true });
   x.drawImage(img, 0, 0);
   return { w: c.width, h: c.height, data: x.getImageData(0, 0, c.width, c.height).data };
 }
@@ -671,15 +722,23 @@ async function preparePane(vp) {
   const note = vp.querySelector('.ovnote'), bnote = vp.querySelector('.bandnote');
   if (!a || !b) { if (note) note.textContent = 'Only one side has this screenshot.'; return; }
   let pa, pb;
+  const fail = e => {
+    // Past 16,384 px (Safari's limit) a failure is the size, whatever the browser calls it.
+    const big = e.tooTall || e.name === 'RangeError' || Math.max(a.naturalHeight || 0, b.naturalHeight || 0) > 16384;
+    const msg = big ? TOO_TALL[0].toUpperCase() + TOO_TALL.slice(1) + ' (' + a.naturalWidth + '×' + a.naturalHeight + ' and ' + b.naturalWidth + '×' + b.naturalHeight + ' px).'
+      : 'Could not compare the screenshots (' + e.message + ').' + (location.protocol === 'file:' ? ' Serve the page (--serve) rather than opening it as a file.' : '');
+    if (note) note.textContent = msg; if (bnote) bnote.textContent = msg;
+    vp._r = null; vp._msg = big ? 'too tall for the pixel diff' : 'not compared';
+  };
   try { [pa, pb] = await Promise.all([pixels(a), pixels(b)]); }
-  catch (e) {
-    const msg = 'Could not compare the screenshots (' + e.message + '). Serve the page (--serve) rather than opening it as a file.';
-    if (note) note.textContent = msg; if (bnote) bnote.textContent = msg; return;
-  }
+  catch (e) { fail(e); return; }
+  // The overlay is as tall as the taller shot and 10 px wider than the wider one.
+  if (!fits(Math.max(pa.w, pb.w) + 10, Math.max(pa.h, pb.h))) { fail(Object.assign(new Error(TOO_TALL), { tooTall: true })); return; }
   const [gone, added] = unmatched(runs(rowHashes(pa)), runs(rowHashes(pb)));
   const nb = bands(a, gone, 'del') + bands(b, added, 'ins');
   if (bnote) bnote.textContent = nb ? 'Red strip on the left: rows gone or changed. Green strip on the right: rows new or changed. Rows that only moved are not marked. Click a screenshot for 100%.' : 'Every row of the after screenshot is found in the before one.';
-  const r = overlay(pa, pb, vp.querySelector('.overlay canvas'));
+  let r;
+  try { r = overlay(pa, pb, vp.querySelector('.overlay canvas')); } catch (e) { fail(e); return; }
   vp._r = { changed: r.changed, total: r.total, firstOv: r.first, firstAfter: added.length ? added[0].start : -1, firstBefore: gone.length ? gone[0].start : -1 };
   note.textContent = r.changed
     ? r.changed.toLocaleString() + ' px changed (' + pct(r) + ')' + (pa.w !== pb.w || pa.h !== pb.h ? ' · sizes ' + pa.w + '×' + pa.h + ' → ' + pb.w + '×' + pb.h : '') + '. Magenta pixels differ; the margin marks changed rows.'
@@ -698,7 +757,7 @@ async function prepare(section) {
   const strip = section.querySelector('.summary[data-screen]');
   if (strip) strip.textContent = panes.map(vp => {
     const r = vp._r;
-    return vp.dataset.vp + ': ' + (!r ? 'not compared' : r.changed ? r.changed.toLocaleString() + ' px (' + pct(r) + ') differ' : 'identical');
+    return vp.dataset.vp + ': ' + (!r ? (vp._msg || 'not compared') : r.changed ? r.changed.toLocaleString() + ' px (' + pct(r) + ') differ' : 'identical');
   }).join(' · ');
   // A small change is easier to find in the overlay than by comparing two screenshots.
   const r = (section.querySelector('.vp.on') || {})._r;
@@ -746,18 +805,24 @@ function sizeFrame(f) {
 function sizeFrames(section) { if (section) section.querySelectorAll('.frame iframe').forEach(sizeFrame); }
 document.querySelectorAll('.frame iframe').forEach(f => f.addEventListener('load', () => sizeFrame(f)));
 window.addEventListener('resize', () => sizeFrames(current && sections.get(current)));
+// An e-mail's document is built when its item is first shown, not on page load.
 const CLEAN = KEY + ':clean';
+let cleanMode = false;
+try { cleanMode = !!localStorage.getItem(CLEAN); } catch {}
+const wanted = f => (cleanMode && f.dataset.clean !== undefined ? f.dataset.clean : f.dataset.srcdoc);
+function loadFrames(section) {
+  if (!section) return;
+  section.querySelectorAll('iframe[data-srcdoc]').forEach(f => { if (f.getAttribute('srcdoc') !== wanted(f)) f.setAttribute('srcdoc', wanted(f)); });
+}
 function setClean(clean) {
-  document.querySelectorAll('iframe[data-clean]').forEach(f => {
-    if (f.dataset.marked === undefined) f.dataset.marked = f.getAttribute('srcdoc');
-    const want = clean ? f.dataset.clean : f.dataset.marked;
-    if (f.getAttribute('srcdoc') !== want) f.setAttribute('srcdoc', want);
-  });
+  cleanMode = clean;
+  // Only the frames already built; the others take the mode when their item is shown.
+  document.querySelectorAll('iframe[data-clean][srcdoc]').forEach(f => { if (f.getAttribute('srcdoc') !== wanted(f)) f.setAttribute('srcdoc', wanted(f)); });
   document.querySelectorAll('button.mk').forEach(b => b.classList.toggle('on', (b.dataset.mk === 'clean') === clean));
   try { localStorage.setItem(CLEAN, clean ? '1' : ''); } catch {}
 }
 document.querySelectorAll('button.mk').forEach(b => b.onclick = () => setClean(b.dataset.mk === 'clean'));
-try { if (localStorage.getItem(CLEAN)) setClean(true); } catch {}
+if (cleanMode) setClean(true);
 
 // ---- texts: a fold opens and closes on both sides together
 document.querySelectorAll('section.item[data-kind=text]').forEach(s => s.addEventListener('toggle', e => {

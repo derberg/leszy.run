@@ -90,3 +90,49 @@ test('scanBuilders finds async and const builders, not tests', () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('a fixture only the base has is kept, and its builder gone from the branch shows as removed', async () => {
+  const { fixturesFromSource, itemsFrom, unionFixtures, REMOVED_SAMPLE_NOTE } = await import('../emails.mjs')
+  const baseSource = `const N = 'Anna'
+export default [
+  { id: 'ok', title: 'Kept', module: 'mail.js', export: 'okEmail', args: [{ name: N }] },
+  { id: 'gone', title: 'Gone builder', module: 'old.js', export: 'goneEmail', args: [{ name: N }] },
+  { id: 'variant', title: 'Dropped sample', module: 'mail.js', export: 'okEmail', args: [{ name: 'Jan' }] },
+]
+export const NOT_BUILDERS = []
+`
+  const base = await fixturesFromSource(baseSource)
+  assert.deepEqual(base.map((f) => f.id), ['ok', 'gone', 'variant'])
+  assert.deepEqual(base[1].args, [{ name: 'Anna' }])
+  assert.equal(await fixturesFromSource('export default 42'), null)
+  assert.equal(await fixturesFromSource('this is not javascript ('), null)
+
+  const head = [{ id: 'ok', title: 'Kept (new title)', module: 'mail.js', export: 'okEmail', args: [{ name: 'Ewa' }] }]
+  const all = unionFixtures(head, base)
+  assert.deepEqual(all.map((f) => [f.id, !!f.baseOnly]), [['ok', false], ['gone', true], ['variant', true]])
+  // The working tree's row wins for an id both have: both sides render the same input.
+  assert.deepEqual(all[0].args, [{ name: 'Ewa' }])
+  assert.deepEqual(unionFixtures(head), head)
+
+  // Rendered for real: a base tree with old.js, a working tree without it.
+  const baseRoot = fakeTree()
+  const headRoot = fakeTree()
+  try {
+    writeFileSync(join(baseRoot, 'supabase/functions/_shared/old.js'), 'export function goneEmail({ name }) { return { subject: `Bye ${name}`, text: name, html: `<p>${name}</p>` } }\n')
+    const [before, after] = await Promise.all([renderEmails({ root: baseRoot, fixtures: all }), renderEmails({ root: headRoot, fixtures: all })])
+    const items = Object.fromEntries(itemsFrom({ fixtures: all, before, after, all: true }).map((i) => [i.id, i]))
+    assert.equal(items['email:gone'].status, 'removed')
+    assert.equal(items['email:gone'].before.subject, 'Bye Anna')
+    assert.equal(items['email:gone'].after, null)
+    assert.equal(items['email:gone'].note, undefined)
+    assert.equal(items['email:ok'].status, 'same')
+    // Only the sample went, the builder is still there: not "removed", and the page says why.
+    assert.equal(items['email:variant'].status, 'same')
+    assert.equal(items['email:variant'].note, REMOVED_SAMPLE_NOTE)
+    // Without --all-emails an unchanged e-mail of an unchanged module is left out; the removed one stays.
+    assert.deepEqual(itemsFrom({ fixtures: all, before, after }).map((i) => i.id), ['email:gone'])
+  } finally {
+    rmSync(baseRoot, { recursive: true, force: true })
+    rmSync(headRoot, { recursive: true, force: true })
+  }
+})

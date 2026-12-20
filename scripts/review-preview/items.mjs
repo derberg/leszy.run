@@ -39,11 +39,21 @@ export function mergeBase(ref = 'origin/main') {
   return git('merge-base', 'HEAD', ref).trim()
 }
 
-/** Files the branch changes against base, committed or not, plus untracked files. Repo-relative. */
-export function changedFiles(base) {
-  const tracked = git('diff', '--name-only', base).split('\n')
-  const untracked = git('ls-files', '--others', '--exclude-standard').split('\n')
-  return [...new Set([...tracked, ...untracked].filter(Boolean))].sort()
+/** A NUL-separated list (git -z) as an array: paths come back as they are, never quoted. */
+export function splitZ(out) {
+  return String(out ?? '').split('\0').filter(Boolean)
+}
+
+/**
+ * Files the branch changes against base, committed or not, plus untracked files. Repo-relative.
+ * --no-renames: a renamed file is its old path (gone) and its new path (new), so both are
+ * shown. -z: a path with a non-ASCII letter is listed as it is, not quoted in octal.
+ */
+export function changedFiles(base, root = ROOT) {
+  const run = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const tracked = splitZ(run('diff', '--name-only', '--no-renames', '-z', base))
+  const untracked = splitZ(run('ls-files', '--others', '--exclude-standard', '-z'))
+  return [...new Set([...tracked, ...untracked])].sort()
 }
 
 /** The content of a repo-relative file at a commit, or null when it does not exist there. */
