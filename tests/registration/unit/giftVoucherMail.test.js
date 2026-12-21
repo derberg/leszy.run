@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {
   giftEntryCancelledEmail, giftVoucherIssuedEmail, giftVoucherRefundedEmail, giftVoucherReminderEmail,
 } from '../../../supabase/functions/_shared/registration/giftVoucherMail.js'
-import { forfeitSentence, giftVoucherStatus } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
+import { GIFT_LINK_LABEL, forfeitSentence, giftVoucherStatus } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 
 // The guard of noParticipantFees.test.js (G-76), word for word.
 const FORBIDDEN = /wspieram|nie tym razem|wesprzesz|wspierasz|wsparci|obsługa płatności|opłat\p{L}* za obsług|doliczamy/iu
@@ -19,10 +19,11 @@ const VOUCHER = {
 const ORDER_URL = 'https://www.leszy.run/zamowienie/00000000-0000-4000-8000-0000000000aa'
 // giftVoucherLink: the event page with the code and the voucher's competition.
 const VOUCHER_URL = 'https://www.leszy.run/events/bieg-losia?kod=BLS-7Q4M-X2PA&k=0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+const EVENT_URL = 'https://www.leszy.run/events/bieg-losia'
 const inBody = (body, url) => body.includes(url) || body.includes(url.replaceAll('&', '&amp;'))
 
 const issued = () => giftVoucherIssuedEmail({
-  event: EVENT, order: ORDER, voucher: VOUCHER, organizer: { name: 'Klub Łosia' }, orderUrl: ORDER_URL, voucherUrl: VOUCHER_URL,
+  event: EVENT, order: ORDER, voucher: VOUCHER, organizer: { name: 'Klub Łosia' }, orderUrl: ORDER_URL, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL,
 })
 
 test('the issued voucher e-mail: subject, code, validity, forfeit sentence, the PDF link and the seller', () => {
@@ -37,17 +38,23 @@ test('the issued voucher e-mail: subject, code, validity, forfeit sentence, the 
     assert.ok(body.includes('Pobierz PDF'))
     assert.ok(body.includes('Klub Łosia'), 'the organizer sells it')
     assert.ok(inBody(body, VOUCHER_URL), 'the voucher link: its competition\'s form with the code')
-    assert.ok(body.includes('Zapisz się z voucherem'))
+    assert.ok(body.includes(GIFT_LINK_LABEL))
+    assert.equal(GIFT_LINK_LABEL, 'Link do zapisu z voucherem (kod wpisany)')
+    assert.ok(body.includes('Osoba, której podarujesz voucher, otwiera ten link albo kod QR z PDF-u i zapisuje się bez opłaty.'))
+    assert.ok(body.includes('Kod można też wpisać w formularzu zapisu'), 'typing the code still works')
+    assert.doesNotMatch(body, /wpisuje kod/)
+    assert.ok(body.includes(`Strona zawodów: ${body === m.html ? `<a href="${EVENT_URL}">` : ''}${EVENT_URL}`), 'the plain event page too')
   }
+  assert.ok(m.text.includes(`${GIFT_LINK_LABEL}: ${VOUCHER_URL}`))
   assert.ok(m.text.includes('60,00 zł'))
   assert.ok(m.html.includes('Sto lat, &lt;Aniu&gt;!'), 'the dedication is escaped')
   assert.ok(!m.html.includes('<Aniu>'))
 })
 
 test('the reminder names the last valid day, never a count of days (a late send stays true)', () => {
-  const two = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 2, voucherUrl: VOUCHER_URL })
+  const two = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 2, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL })
   assert.equal(two.subject, 'Twój voucher na Bieg Łosia jest ważny do 10.02.2027')
-  const seven = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, voucherUrl: VOUCHER_URL })
+  const seven = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL })
   assert.equal(seven.subject, 'Twój voucher na Bieg Łosia jest ważny do 10.02.2027')
   for (const m of [two, seven]) {
     assert.ok(m.text.includes('Twój voucher na zawody Bieg Łosia jest ważny do 10.02.2027 i nie został jeszcze wykorzystany.'))
@@ -57,7 +64,10 @@ test('the reminder names the last valid day, never a count of days (a late send 
     assert.ok(body.includes('BLS-7Q4M-X2PA'))
     assert.ok(body.includes('Ważny do 10.02.2027'))
     assert.ok(inBody(body, VOUCHER_URL))
-    assert.ok(body.includes('Zapisz się z voucherem'))
+    assert.ok(body.includes(GIFT_LINK_LABEL))
+    assert.ok(body.includes(EVENT_URL + (body === two.html ? '"' : '\n')), 'the plain event page')
+    assert.ok(body.includes('otworzyć ten link albo kod QR z PDF-u i zapisać się bez opłaty'))
+    assert.doesNotMatch(body, /wpisz kod/)
   }
   assert.throws(() => giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 3, voucherUrl: VOUCHER_URL }))
 })

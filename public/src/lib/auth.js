@@ -35,7 +35,7 @@ export function clearCachedUser() {
 // Browsers cap the bodies of all in-flight keepalive requests at 64 KB together.
 const KEEPALIVE_MAX_BYTES = 60_000
 
-async function callEdge(name, body, { keepalive = false } = {}) {
+async function callEdge(name, body, { keepalive = false, signal } = {}) {
   const payload = JSON.stringify(body)
   const res = await fetch(`${FUNCTIONS_BASE}/${name}`, {
     method: 'POST',
@@ -44,6 +44,8 @@ async function callEdge(name, body, { keepalive = false } = {}) {
     body: payload,
     // keepalive lets a save started while the page unloads finish.
     keepalive: keepalive && payload.length < KEEPALIVE_MAX_BYTES,
+    // An AbortSignal of a caller that gives up (checkVoucherCode's timeout).
+    ...(signal ? { signal } : {}),
   })
   const data = await res.json()
   if (!res.ok) {

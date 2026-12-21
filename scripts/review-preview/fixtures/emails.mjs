@@ -341,6 +341,7 @@ export default [
       organizer: ORGANIZER,
       orderUrl: ORDER_URL,
       voucherUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie?kod=BGT-7Q4M-X2PA&k=0d6f1c3e-7a2b-4c1d-9e8f-123456789abc',
+      eventUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie',
     }],
   },
   {
@@ -353,6 +354,7 @@ export default [
       voucher: { code: 'BGT-7Q4M-X2PA', competition: 'Bieg na 10 km', validUntil: '2027-05-02T22:00:00Z' },
       daysLeft: 2,
       voucherUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie?kod=BGT-7Q4M-X2PA&k=0d6f1c3e-7a2b-4c1d-9e8f-123456789abc',
+      eventUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie',
     }],
   },
   {

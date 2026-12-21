@@ -4,8 +4,10 @@
 // the server about a code. Imports by relative path so node --test loads it.
 import {
   GIFT_OCCASION_LABELS, GIFT_VOUCHERS_FROM, VOUCHER_ORDER_REFUSALS, forfeitSentence, giftOffer, giftValidUntil, giftValidUntilLabel,
-  giftLinkCategory, giftVoucherLink,
+  giftLinkCategory, giftVoucherLink, GIFT_CODE_TYPED, GIFT_LINK_LABEL, giftLinkHowTo,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
+
+export { GIFT_LINK_LABEL }
 import { PAYMENTS_OFF_REFUSAL } from '../../../supabase/functions/_shared/registration/moneyLive.js'
 import { normalizeCode } from '../../../supabase/functions/_shared/registration/vouchers.js'
 import { formatPln } from '../../../supabase/functions/_shared/registration/money.js'
@@ -154,10 +156,14 @@ export function kodLinkTarget(competitions, k, place) {
   return c && c.kind === 'individual' && c.state === 'open' ? k : null
 }
 
-/** The held-full competitions to ask check-voucher about: only `k` when the page lists it, else every one (kodHeldCandidates). */
+/**
+ * The held-full competitions to ask check-voucher about: with `k`, only `k` (none when the page does
+ * not list it or it is not held-full: RA1 then shows the strip and asks nothing); without `k` (an old
+ * `?kod=` link) every one (kodHeldCandidates).
+ */
 export function kodCandidates(competitions, k) {
   const held = kodHeldCandidates(competitions)
-  return k && (competitions ?? []).some((c) => c.categoryId === k) ? held.filter((c) => c.categoryId === k) : held
+  return k ? held.filter((c) => c.categoryId === k) : held
 }
 
 /**
@@ -265,6 +271,10 @@ const STATUS_LABELS = { aktywny: 'Aktywny', wykorzystany: 'Wykorzystany', 'wygas
 export function giftVoucherViewModel(order) {
   const v = order?.voucher
   if (!v) return null
+  const free = v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true
+  // The voucher link (its competition's form, code filled in), only for a code free to use whose
+  // competition order-status named.
+  const signUpHref = free && v.categoryId && v.event?.slug ? giftVoucherLink('', v.event.slug, v.code, v.categoryId) : null
   return {
     code: v.code,
     status: v.status,
@@ -280,13 +290,12 @@ export function giftVoucherViewModel(order) {
     inUse: v.status === 'aktywny' && v.inUse === true,
     refundPending: v.status === 'aktywny' && v.refundPending === true,
     editable: v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true,
-    // „Kod wpisuje się w formularzu zapisu…”: only for a code free to use (not in use, no refund reserved).
-    howTo: v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true,
-    // „Zapisz się z voucherem”: the voucher link (its competition's form, code filled in), only for
-    // a code free to use whose competition order-status named.
-    signUpHref: v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true && v.categoryId && v.event?.slug
-      ? giftVoucherLink('', v.event.slug, v.code, v.categoryId)
+    // How to use it, only for a code free to use (not in use, no refund reserved): the link below
+    // (giftLinkHowTo, as in the e-mail) when there is one, else the code typed in the form.
+    howTo: free
+      ? `${signUpHref ? `${giftLinkHowTo('link poniżej')} ${GIFT_CODE_TYPED}` : 'Kod wpisuje się w formularzu zapisu, w polu „Kod rabatowy”.'} Niewykorzystany wygasa bez zwrotu.`
       : null,
+    signUpHref,
   }
 }
 

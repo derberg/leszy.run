@@ -365,6 +365,7 @@ function voucherIssuedMail(view) {
       organizer: args.organizer,
       orderUrl: args.orderUrl,
       voucherUrl: giftVoucherLink(publicSite(), slug, view.voucher.code, view.voucher.categoryId),
+      eventUrl: giftVoucherLink(publicSite(), slug, null),
     }),
     tags: mailTags({ kind: 'voucher_confirmation', toRole: 'buyer', eventId: view.order.event_id, orderId: view.order.id }),
   }

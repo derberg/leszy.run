@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText, kodDirectCategory,
   kodStorageKey, storeKod, readStoredKod, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, kodPlaces, freeLabel, KOD_PLACE_LABEL, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
-  kodCategoryFromSearch, kodCandidates, kodLinkTarget,
+  kodCategoryFromSearch, kodCandidates, kodLinkTarget, GIFT_LINK_LABEL,
 } from '../../src/lib/giftVoucherPage.js'
 import { newDraft, setCardVoucher } from '../../src/lib/groupDraft.js'
 import { eventPageModel } from '../../src/lib/eventPageModel.js'
@@ -295,9 +295,18 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
     assert.deepEqual(giftVoucherViewModel(order('aktywny')), {
       code: 'NBK-AB2C-D3EF', status: 'aktywny', statusLabel: 'Aktywny', validUntilLabel: '10.02.2027',
       competition: 'Bieg 10 km', occasion: 'urodziny', occasionLabel: 'Urodziny', dedication: 'Sto lat!', from: 'Tata',
-      eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', inUse: false, refundPending: false, editable: true, howTo: true,
+      eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', inUse: false, refundPending: false, editable: true,
+      howTo: 'Kod wpisuje się w formularzu zapisu, w polu „Kod rabatowy”. Niewykorzystany wygasa bez zwrotu.',
       signUpHref: null,
     })
+  })
+
+  it('the how-to names the voucher link when there is one, and the code still typed by hand', () => {
+    const K = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+    assert.equal(giftVoucherViewModel(order('aktywny', { categoryId: K })).howTo,
+      'Osoba, której podarujesz voucher, otwiera link poniżej albo kod QR z PDF-u i zapisuje się bez opłaty. '
+      + 'Kod można też wpisać w formularzu zapisu, w polu „Kod rabatowy”. Niewykorzystany wygasa bez zwrotu.')
+    assert.equal(GIFT_LINK_LABEL, 'Link do zapisu z voucherem (kod wpisany)')
   })
 
   it('a code free to use links to its competition\'s form with the code (the voucher link, same-site path)', () => {
@@ -313,12 +322,12 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
     const m = giftVoucherViewModel(order('aktywny', { inUse: true }))
     assert.deepEqual([m.status, m.inUse, m.editable], ['aktywny', true, false])
     // No „Kod wpisuje się w formularzu zapisu…” for a code an entry is already using.
-    assert.equal(m.howTo, false)
+    assert.equal(m.howTo, null)
   })
 
   it('an active voucher whose refund is reserved: refund pending, not editable, not „in use”', () => {
     const m = giftVoucherViewModel(order('aktywny', { refundPending: true }))
-    assert.deepEqual([m.status, m.inUse, m.refundPending, m.editable, m.howTo], ['aktywny', false, true, false, false])
+    assert.deepEqual([m.status, m.inUse, m.refundPending, m.editable, m.howTo], ['aktywny', false, true, false, null])
   })
 
   it('a used, expired or refunded voucher is not editable', () => {
@@ -378,12 +387,13 @@ describe('a voucher link with its competition (?kod=…&k=<categoryId>)', () => 
     assert.equal(kodLinkTarget([c('a'), c('b')], null, null), null)
     assert.equal(kodLinkTarget([c('a', { state: 'full', capacity: 1, held: 1 })], null, ['a']), 'a')
   })
-  it('kodCandidates: with a known k only k is asked about; otherwise every held-full one, as before', () => {
+  it('kodCandidates: with a k only k is asked about (an unknown k: nothing); without k every held-full one, as before', () => {
     const held = (id) => c(id, { state: 'full', capacity: 1, taken: 0, held: 1 })
     const ids = (list) => list.map((x) => x.categoryId)
     assert.deepEqual(ids(kodCandidates([held('a'), held(K)], K)), [K])
     assert.deepEqual(ids(kodCandidates([held('a'), c(K)], K)), [])
-    assert.deepEqual(ids(kodCandidates([held('a'), held('b')], K)), ['a', 'b'])
+    // A k the page does not list asks about nothing: RA1 with the strip, no check of other competitions.
+    assert.deepEqual(ids(kodCandidates([held('a'), held('b')], K)), [])
     assert.deepEqual(ids(kodCandidates([held('a'), held('b')], null)), ['a', 'b'])
   })
 })

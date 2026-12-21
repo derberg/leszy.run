@@ -186,8 +186,10 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await expect(page.getByText(/Ważny do \d\d\.\d\d\.\d{4}/)).toBeVisible()
     await expect(page.getByTestId('gv-status')).toHaveText(/Aktywny/i)
     await expect(page.getByTestId('gv-dedication')).toHaveText('Sto lat, biegnij po swoje!')
-    // „Zapisz się z voucherem”: the voucher link with its competition.
+    // „Link do zapisu z voucherem (kod wpisany)”: the voucher link with its competition, and the plain event page beside it.
     await expect(page.getByTestId('gv-sign-up')).toHaveAttribute('href', `/events/${event.slug}?kod=${code}&k=${event.categoryIds[0]}`)
+    await expect(page.getByTestId('gv-sign-up')).toHaveText('Link do zapisu z voucherem (kod wpisany)')
+    await expect(page.getByTestId('order-event-link')).toHaveAttribute('href', `/events/${event.slug}`)
 
     await page.getByTestId('gv-edit').click()
     await page.getByRole('radio', { name: 'Święta' }).check({ force: true })
@@ -251,12 +253,29 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await expect(page).toHaveURL(new RegExp(`/events/${two.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`))
     await expect(page.getByLabel('Kod rabatowy')).toHaveValue(voucher.code)
     await expect(page.getByTestId('voucher-ok')).toHaveText(`99,00 zł − 100% (${voucher.code}) = 0,00 zł`)
+    // The link replaces itself in the history: „back” returns to where the visitor came from, not to the link.
+    await page.goBack()
+    await expect(page).toHaveURL('about:blank')
 
     // A `k` the page does not list (hidden, or not this event's): RA1 with the strip, no guess.
     const other = await actors.viewer.newPage()
     await other.goto(`/events/${two.slug}?kod=${voucher.code}&k=00000000-0000-4000-8000-000000000000`)
     await expect(other.getByTestId('kod-strip')).toHaveText(`Masz kod: ${voucher.code} — wybierz konkurencję z vouchera.`)
     await expect(other).toHaveURL(new RegExp(`/events/${two.slug}\\?kod=`))
+  })
+
+  test('GV-P3k one open competition and an unknown k: RA1 with the strip, no guess, check-voucher not asked', async ({ actors }) => {
+    const one = await giftEvent()
+    const voucher = paidVoucherInNode(one, { categoryId: one.categoryIds[0], email: buyerEmail('k-unknown'), displayedTotal: 9900 })
+    const page = await actors.viewer.newPage()
+    let checks = 0
+    await page.route('**/edge/check-voucher', (route) => { checks++; return route.continue() })
+    await page.goto(`/events/${one.slug}?kod=${voucher.code}&k=00000000-0000-4000-8000-000000000000`)
+    await expect(page.getByTestId('kod-strip')).toHaveText(`Masz kod: ${voucher.code} — wybierz konkurencję z vouchera.`)
+    await expect(page.getByTestId('signup-panel')).toBeVisible()
+    await page.waitForTimeout(500)
+    await expect(page).toHaveURL(new RegExp(`/events/${one.slug}\\?kod=${voucher.code}&k=`))
+    expect(checks).toBe(0)
   })
 })
 
@@ -298,7 +317,7 @@ test.describe('GV-P4 the voucher order page: code in use, ended orders', () => {
     const { context, page } = await pageAs(browser, session)
     await page.goto(`/zamowienie/${orderId}`)
     await expect(page.getByTestId('gv-edit')).toBeVisible()
-    await expect(page.getByTestId('gv-how-to')).toContainText('Kod wpisuje się w formularzu zapisu')
+    await expect(page.getByTestId('gv-how-to')).toContainText('otwiera link poniżej albo kod QR z PDF-u i zapisuje się bez opłaty')
     // What create_order's redemption does while that entry waits for payment (gift-voucher-redeem GV-R2).
     const { error } = await admin().from('vouchers').update({ used: 1 }).eq('gift_order_id', orderId)
     if (error) throw error
@@ -387,6 +406,16 @@ test.describe('GV-P5 a competition full of held places', () => {
     await withK.goto(`/events/${event.slug}?kod=${voucher.code}&k=${categoryId}`)
     await expect(withK).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`))
     await withK.close()
+
+    // check-voucher never answers: the placeholder shows while it waits, and after the 8 s timeout the
+    // check counts as not run (like a 429), so the held place opens and create_order decides.
+    const hung = await actors.viewer.newPage()
+    await hung.route('**/edge/check-voucher', () => {})
+    await hung.goto(`/events/${event.slug}?kod=${voucher.code}&k=${categoryId}`)
+    await expect(hung.getByTestId('kod-opening-form')).toBeVisible()
+    await expect(hung.getByTestId('registration-event-page')).toHaveCount(0)
+    await expect(hung).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`), { timeout: 15_000 })
+    await hung.close()
 
     // The holder's old link (no k) goes straight to the form, the code accepted, the place open.
     const page = await actors.viewer.newPage()

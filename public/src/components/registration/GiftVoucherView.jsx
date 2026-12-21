@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { callFunction } from '../../lib/auth.js'
-import { giftTextBody, giftVoucherViewModel } from '../../lib/giftVoucherPage.js'
+import { GIFT_LINK_LABEL, giftTextBody, giftVoucherViewModel } from '../../lib/giftVoucherPage.js'
 import { validateGift } from '@registration/giftVouchers.js'
 import { formatPln } from '@registration/money.js'
 import GiftTextFields from './GiftTextFields.jsx'
@@ -119,9 +119,7 @@ export default function GiftVoucherView({ orderId, order, eventHref, onAgain }) 
         <p className="text-base text-apex-text-bright" data-testid="gv-refund-pending">Organizator zwraca płatność za ten voucher. Do czasu rozliczenia zwrotu kodu nie można użyć.</p>
       )}
       {m.howTo && (
-        <p className="text-base" data-testid="gv-how-to">
-          Kod wpisuje się w formularzu zapisu, w polu „Kod rabatowy”. Pokrywa opłatę startową w tej konkurencji. Niewykorzystany wygasa bez zwrotu.
-        </p>
+        <p className="text-base" data-testid="gv-how-to">{m.howTo}</p>
       )}
       <div className="grid sm:grid-cols-2 gap-4">
         {m.competition && <Row label="Konkurencja" testId="gv-competition">{m.competition}</Row>}
@@ -151,9 +149,12 @@ export default function GiftVoucherView({ orderId, order, eventHref, onAgain }) 
           </div>
           )}
       {m.status === 'aktywny' && <PdfButton voucher={saved ? { ...order.voucher, ...saved } : order.voucher} />}
-      {m.signUpHref
-        ? <Link to={m.signUpHref} className={secondaryBtn} data-testid="gv-sign-up">Zapisz się z voucherem</Link>
-        : eventHref && <Link to={eventHref} className={secondaryBtn} data-testid="order-event-link">Strona zawodów</Link>}
+      {(m.signUpHref || eventHref) && (
+        <div className="flex flex-col sm:flex-row gap-3">
+          {m.signUpHref && <Link to={m.signUpHref} className={`${secondaryBtn} sm:flex-[2]`} data-testid="gv-sign-up">{GIFT_LINK_LABEL}</Link>}
+          {eventHref && <Link to={eventHref} className={`${secondaryBtn} sm:flex-1`} data-testid="order-event-link">Strona zawodów</Link>}
+        </div>
+      )}
     </div>
   )
 }

@@ -4,7 +4,7 @@ import useSeo from '../../hooks/useSeo.js'
 import { eventPageModel, groupCompetitions, startsByTime, statParts, telHref } from '../../lib/eventPageModel.js'
 import { isUnlistedRegistration } from '../../lib/eventListing.js'
 import { linkParts } from '../../lib/linkify.js'
-import { checkVoucherCode } from '../../lib/voucherCheck.js'
+import { checkVoucherCode, KOD_CHECK_TIMEOUT_MS } from '../../lib/voucherCheck.js'
 import { pluralPl } from '../../lib/plural.js'
 import {
   giftSaleFrom, kodCandidates, kodCategoryFromSearch, kodFromSearch, kodLinkTarget, kodPlaces, kodStripText, readStoredKod, sessionStore, storeKod,
@@ -222,8 +222,9 @@ function useEventKod(slug, { active, direct, competitions, form }) {
   useEffect(() => {
     if (!candidates.length) return undefined
     let gone = false
-    // A check that cannot run (429) leaves its held-full competition open for the code: create_order decides.
-    kodPlaces(candidates, (categoryId) => checkVoucherCode({ slug, categoryId, code: kod }), () => !gone)
+    // A check that cannot run (429, or no answer within KOD_CHECK_TIMEOUT_MS) leaves its held-full
+    // competition open for the code: create_order decides. The placeholder never stays up for good.
+    kodPlaces(candidates, (categoryId) => checkVoucherCode({ slug, categoryId, code: kod }, undefined, { timeoutMs: KOD_CHECK_TIMEOUT_MS }), () => !gone)
       .then((ids) => { if (!gone) setPlace(ids.length ? ids : null) })
     return () => { gone = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, for the code the page opened with

@@ -247,6 +247,7 @@ async function mailGiftReminder(admin, voucherId, daysLeft, site) {
         voucher: { code: v.code, competition: comp.name, validUntil: v.valid_until },
         daysLeft,
         voucherUrl: giftVoucherLink(site, slug, v.code, link.data.category_id),
+        eventUrl: giftVoucherLink(site, slug, null),
       }),
       noTracking: true,
       tags: mailTags({ kind: 'voucher_reminder', toRole: 'buyer', eventId: v.event_id, orderId: v.gift_order_id }),
