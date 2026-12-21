@@ -4,7 +4,7 @@
 // the server about a code. Imports by relative path so node --test loads it.
 import {
   GIFT_OCCASION_LABELS, GIFT_VOUCHERS_FROM, VOUCHER_ORDER_REFUSALS, forfeitSentence, giftOffer, giftValidUntil, giftValidUntilLabel,
-  giftLinkCategory, giftVoucherLink, GIFT_CODE_TYPED, GIFT_LINK_LABEL, giftLinkHowTo,
+  GIFT_LINK_COMPETITION, giftLinkCategory, giftVoucherLink, GIFT_CODE_TYPED, GIFT_LINK_LABEL, giftLinkHowTo,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 
 export { GIFT_LINK_LABEL }
@@ -118,6 +118,8 @@ export function voucherFailure(err, { onCode = false } = {}) {
 
 /** sessionStorage key of the code a `?kod=` link brought to this event. */
 export const kodStorageKey = (slug) => `leszy:kod:${slug}`
+/** sessionStorage key of the voucher's competition (`k`) that link carried, so RA1 still knows it after a detour. */
+export const kodCategoryStorageKey = (slug) => `leszy:kod-k:${slug}`
 
 /** The code of a `?kod=` query string, upper-cased, or null. */
 export function kodFromSearch(search) {
@@ -132,38 +134,28 @@ export function withKod(path, kod) {
 /** The strip on RA1. It names the code only: the page does not ask the server about it. */
 export const kodStripText = (kod) => `Masz kod: ${kod} — wybierz konkurencję z vouchera.`
 
-/** The one open individual competition a `?kod=` link goes straight to, or null (none, or a choice). */
-export function kodDirectCategory(competitions) {
-  const open = (competitions ?? []).filter((c) => c.kind === 'individual' && c.state === 'open')
-  return open.length === 1 ? open[0].categoryId : null
-}
-
 /** The voucher's competition a link carries next to its code (`?kod=…&k=<categoryId>`), or null. */
 export function kodCategoryFromSearch(search) {
   return kodFromSearch(search) ? giftLinkCategory(search) : null
 }
 
 /**
- * Where a voucher link lands on RA1, given check-voucher's `place` (withKodPlace). With `k` (the
- * voucher's competition): that competition's form when it is open for this code, else null (RA1 with
- * the code strip; never a guess at another competition). Without `k` (an old `?kod=` link, already
- * printed): the one open individual competition, as before (kodDirectCategory).
+ * Where a voucher link lands on RA1, given check-voucher's `place` (withKodPlace): the voucher's
+ * competition `k` when its form is open for this code, else null (RA1 with the code strip; never a
+ * guess at another competition). No `k` (a hand-typed `?kod=`): null, RA1 with the strip.
  */
 export function kodLinkTarget(competitions, k, place) {
-  const rows = withKodPlace({ competitions: competitions ?? [] }, place).competitions
-  if (!k) return kodDirectCategory(rows)
-  const c = rows.find((x) => x.categoryId === k)
+  if (!k) return null
+  const c = withKodPlace({ competitions: competitions ?? [] }, place).competitions.find((x) => x.categoryId === k)
   return c && c.kind === 'individual' && c.state === 'open' ? k : null
 }
 
 /**
- * The held-full competitions to ask check-voucher about: with `k`, only `k` (none when the page does
- * not list it or it is not held-full: RA1 then shows the strip and asks nothing); without `k` (an old
- * `?kod=` link) every one (kodHeldCandidates).
+ * The competition to ask check-voucher about: `k`, the voucher's competition, when the page lists it
+ * held-full (kodHeldCandidates); else null and the page asks nothing (no `k` included).
  */
-export function kodCandidates(competitions, k) {
-  const held = kodHeldCandidates(competitions)
-  return k ? held.filter((c) => c.categoryId === k) : held
+export function kodCandidate(competitions, k) {
+  return k && kodHeldCandidates(competitions).some((c) => c.categoryId === k) ? k : null
 }
 
 /**
@@ -178,18 +170,17 @@ export function kodHeldCandidates(competitions) {
 }
 
 /**
- * eventPageModel's model with `categoryIds` (one id or several, kodPlaces) open for this page:
+ * eventPageModel's model with `categoryId` (kodPlace) open for this page:
  * check-voucher said the page's code is a gift voucher holding its place there (holdsPlace), or could
- * not answer (kodPlaces). Its own held place is the holder's to take; create_order counts the order's
+ * not answer (kodPlace). Its own held place is the holder's to take; create_order counts the order's
  * own holds the same way and stays the judge. Only a competition full because of held places opens,
  * never one whose confirmed entries fill it (kodHeldCandidates).
  */
-export function withKodPlace(model, categoryIds) {
-  const ids = new Set([categoryIds ?? []].flat().filter(Boolean))
-  if (!ids.size) return model
+export function withKodPlace(model, categoryId) {
+  if (!categoryId) return model
   return {
     ...model,
-    competitions: model.competitions.map((c) => (ids.has(c.categoryId) && kodHeldCandidates([c]).length
+    competitions: model.competitions.map((c) => (c.categoryId === categoryId && kodHeldCandidates([c]).length
       ? { ...c, state: 'open', kodPlace: true }
       : c)),
   }
@@ -209,22 +200,16 @@ export function freeLabel(c, { total = false } = {}) {
 }
 
 /**
- * The page's code checked in each held-full candidate (kodHeldCandidates' ids, in order) → the ids it
- * opens: the first one check-voucher says the code holds a place in; else, when a check could not run
- * (429, a server failure, no connection: voucherCheck's 'unchecked'), every candidate left unchecked,
- * so a throttled check never locks the holder out and create_order decides; else none.
- * `check(categoryId)` is checkVoucherCode for one competition; `alive()` false stops asking.
- * @returns {Promise<string[]>}
+ * The page's code checked in its held-full competition (kodCandidate) → that id when check-voucher
+ * says the code holds a place there, or when the check could not run (429, a server failure, no
+ * connection: voucherCheck's 'unchecked'), so a throttled check never locks the holder out and
+ * create_order decides; else null. `check(categoryId)` is checkVoucherCode for one competition.
+ * @returns {Promise<string|null>}
  */
-export async function kodPlaces(candidates, check, alive = () => true) {
-  const unchecked = []
-  for (const categoryId of candidates ?? []) {
-    if (!alive()) break
-    const r = await check(categoryId)
-    if (r.state === 'ok' && r.holdsPlace) return [categoryId]
-    if (r.state === 'unchecked') unchecked.push(categoryId)
-  }
-  return unchecked
+export async function kodPlace(categoryId, check) {
+  if (!categoryId) return null
+  const r = await check(categoryId)
+  return (r.state === 'ok' && r.holdsPlace) || r.state === 'unchecked' ? categoryId : null
 }
 
 /**
@@ -248,12 +233,27 @@ export function sessionStore() {
 export function readStoredKod(slug) {
   try { return normalizeCode(window.sessionStorage.getItem(kodStorageKey(slug))) } catch { return null }
 }
-export function storeKod(slug, kod) {
-  try { window.sessionStorage.setItem(kodStorageKey(slug), kod) } catch { /* storage off: the link still carries it */ }
+/** The voucher's competition kept with the tab's code (the link's `k`), or null. */
+export function readStoredKodCategory(slug) {
+  try {
+    const k = window.sessionStorage.getItem(kodCategoryStorageKey(slug))
+    return k ? giftLinkCategory(`?${GIFT_LINK_COMPETITION}=${encodeURIComponent(k)}`) : null
+  } catch { return null }
+}
+/** Keeps a link's code and its `k` for the tab (a link without `k` drops a `k` kept before). */
+export function storeKod(slug, kod, k = null) {
+  try {
+    window.sessionStorage.setItem(kodStorageKey(slug), kod)
+    if (k) window.sessionStorage.setItem(kodCategoryStorageKey(slug), k)
+    else window.sessionStorage.removeItem(kodCategoryStorageKey(slug))
+  } catch { /* storage off: the link still carries it */ }
 }
 /** Drops the tab's code once a registration took it (create-order or register-free accepted it). */
 export function forgetKod(slug) {
-  try { window.sessionStorage.removeItem(kodStorageKey(slug)) } catch { /* storage off: nothing kept */ }
+  try {
+    window.sessionStorage.removeItem(kodStorageKey(slug))
+    window.sessionStorage.removeItem(kodCategoryStorageKey(slug))
+  } catch { /* storage off: nothing kept */ }
 }
 
 // ---------------------------------------------------------------- the order page (GiftVoucherView)

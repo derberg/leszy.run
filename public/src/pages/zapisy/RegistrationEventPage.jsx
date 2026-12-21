@@ -7,7 +7,7 @@ import { linkParts } from '../../lib/linkify.js'
 import { checkVoucherCode, KOD_CHECK_TIMEOUT_MS } from '../../lib/voucherCheck.js'
 import { pluralPl } from '../../lib/plural.js'
 import {
-  giftSaleFrom, kodCandidates, kodCategoryFromSearch, kodFromSearch, kodLinkTarget, kodPlaces, kodStripText, readStoredKod, sessionStore, storeKod,
+  giftSaleFrom, kodCandidate, kodCategoryFromSearch, kodFromSearch, kodLinkTarget, kodPlace, kodStripText, readStoredKod, readStoredKodCategory, sessionStore, storeKod,
   voucherPageModel, withKodPlace, freeLabel,
   withKod,
 } from '../../lib/giftVoucherPage.js'
@@ -198,45 +198,46 @@ function GiftVoucherButton({ slug }) {
 }
 
 /**
- * The code a gift voucher's `?kod=` link brought to this event (live pages only). The link's code is
- * kept for the tab (sessionStorage), so the form finds it after a detour. On RA1 a link naming the
- * voucher's competition (`&k=`, giftVoucherLink) goes straight to that competition's form when it is
- * open for this code; an old link without `k` does so only with exactly one open individual
- * competition (kodLinkTarget). A competition „full” only because
- * gift vouchers hold its last places is asked about (check-voucher, never the page alone): when the
- * code holds its place there, `place` is that competition, which the page then opens for this code.
- * → { kod, place, leaving } (`place` undefined while the check runs, then category ids or null;
+ * The code a gift voucher's `?kod=` link brought to this event (live pages only). The link's code and
+ * its competition (`&k=`, giftVoucherLink) are kept for the tab (sessionStorage), so the form and a
+ * return to RA1 find them after a detour. On RA1 a link with `k` goes straight to that competition's
+ * form when it is open for this code (kodLinkTarget). When `k` is „full” only because gift vouchers
+ * hold its last places, check-voucher is asked about `k` (never the page alone): when the code holds
+ * its place there, or the check cannot run, `place` is `k`, which the page then opens for this code.
+ * Without `k` (a hand-typed `?kod=`) the page shows the code strip, asks nothing and opens nothing.
+ * → { kod, place, leaving } (`place` undefined while the check runs, then the category id or null;
  *   `leaving` while the link's own competition is about to open, so the page is not drawn first)
  */
 function useEventKod(slug, { active, direct, competitions, form }) {
   const { search } = useLocation()
   const navigate = useNavigate()
   const fromLink = active ? kodFromSearch(search) : null
+  const linkK = active ? kodCategoryFromSearch(search) : null
   const [kod] = useState(() => (active ? fromLink ?? readStoredKod(slug) : null))
-  const k = active ? kodCategoryFromSearch(search) : null
-  const [candidates] = useState(() => (kod ? kodCandidates(competitions, k).map((c) => c.categoryId) : []))
-  const [place, setPlace] = useState(() => (candidates.length ? undefined : null))
+  const [k] = useState(() => (fromLink ? linkK : kod ? readStoredKodCategory(slug) : null))
+  const [candidate] = useState(() => (kod ? kodCandidate(competitions, k) : null))
+  const [place, setPlace] = useState(() => (candidate ? undefined : null))
   useEffect(() => {
-    if (fromLink) storeKod(slug, fromLink)
+    if (fromLink) storeKod(slug, fromLink, linkK)
   }, [fromLink]) // eslint-disable-line react-hooks/exhaustive-deps -- once per link
   useEffect(() => {
-    if (!candidates.length) return undefined
+    if (!candidate) return undefined
     let gone = false
-    // A check that cannot run (429, or no answer within KOD_CHECK_TIMEOUT_MS) leaves its held-full
+    // A check that cannot run (429, or no answer within KOD_CHECK_TIMEOUT_MS) leaves the held-full
     // competition open for the code: create_order decides. The placeholder never stays up for good.
-    kodPlaces(candidates, (categoryId) => checkVoucherCode({ slug, categoryId, code: kod }, undefined, { timeoutMs: KOD_CHECK_TIMEOUT_MS }), () => !gone)
-      .then((ids) => { if (!gone) setPlace(ids.length ? ids : null) })
+    kodPlace(candidate, (categoryId) => checkVoucherCode({ slug, categoryId, code: kod }, undefined, { timeoutMs: KOD_CHECK_TIMEOUT_MS }))
+      .then((id) => { if (!gone) setPlace(id) })
     return () => { gone = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, for the code the page opened with
   const went = useRef(false)
   useEffect(() => {
-    if (!fromLink || place === undefined || went.current) return
+    if (!fromLink || !linkK || place === undefined || went.current) return
     went.current = true
-    const target = direct ? kodLinkTarget(competitions, k, place) : null
+    const target = direct ? kodLinkTarget(competitions, linkK, place) : null
     if (target && form) navigate(withKod(form(target), fromLink), { replace: true })
   }, [fromLink, place]) // eslint-disable-line react-hooks/exhaustive-deps -- once per link, after the check
-  const leaving = !!(fromLink && k && direct && form && !went.current
-    && (place === undefined ? candidates.includes(k) : kodLinkTarget(competitions, k, place)))
+  const leaving = !!(fromLink && linkK && direct && form && !went.current
+    && (place === undefined ? candidate === linkK : kodLinkTarget(competitions, linkK, place)))
   return { kod, place, leaving }
 }
 
@@ -320,8 +321,7 @@ export function EventFrame({ raw, now, preview = false, tab = 'event', links, ch
       </div>
     )
   }
-  // The competition whose held place the page's gift code holds (or, the check throttled, each
-  // held-full one) is open for it.
+  // The competition whose held place the page's gift code holds (or could not be checked) is open for it.
   const m = withKodPlace(base, place)
   // Every „Zapisz się” of a live page carries the voucher's code.
   const form = links ? links.form : (id) => withKod(formPath(raw.slug, id), kod)

@@ -242,12 +242,13 @@ test('giftVoucherLink: the event page with the code and the voucher\'s competiti
   assert.equal(giftVoucherLink('https://www.leszy.run', 'bieg-losia', 'BLS-7Q4M-X2PA', cat),
     `https://www.leszy.run/events/bieg-losia?kod=BLS-7Q4M-X2PA&k=${cat}`)
   assert.equal(giftVoucherLink('', 'bieg-losia', 'BLS-7Q4M-X2PA', cat), `/events/bieg-losia?kod=BLS-7Q4M-X2PA&k=${cat}`)
-  // No competition known: the old `?kod=` link (RA1 still guesses the one open competition).
-  assert.equal(giftVoucherLink('https://www.leszy.run', 'bieg-losia', 'BLS-7Q4M-X2PA', null),
-    'https://www.leszy.run/events/bieg-losia?kod=BLS-7Q4M-X2PA')
+  // A code without its competition is a caller's bug: every voucher has one (orders' CHECK), so no link lacks `k`.
+  assert.throws(() => giftVoucherLink('https://www.leszy.run', 'bieg-losia', 'BLS-7Q4M-X2PA', null), /needs its competition/)
+  assert.throws(() => giftVoucherLink('', 'bieg-losia', 'BLS-7Q4M-X2PA', ''), /needs its competition/)
   // No slug: the site; no code: the event page.
   assert.equal(giftVoucherLink('https://www.leszy.run', null, 'BLS-7Q4M-X2PA', cat), 'https://www.leszy.run')
   assert.equal(giftVoucherLink('https://www.leszy.run', 'bieg-losia', null, cat), 'https://www.leszy.run/events/bieg-losia')
+  assert.equal(giftVoucherLink('https://www.leszy.run', 'bieg-losia', null), 'https://www.leszy.run/events/bieg-losia')
 })
 
 test('giftLinkCategory reads `k` only as a competition id (a UUID), lower-cased', () => {

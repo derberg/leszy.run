@@ -91,8 +91,8 @@ test('missing dedication and from leave no gap', async () => {
 
 test('the QR encodes the voucher link: the code and its competition (?kod=…&k=…)', async () => {
   assert.equal(giftVoucherUrl('niebokros-2027', 'NBK-7Q4M-X2Z9', CAT), U)
-  // A voucher view without its competition (an older answer) still gets the plain ?kod= link.
-  assert.equal(giftVoucherUrl('niebokros-2027', 'NBK-7Q4M-X2Z9', null), 'https://www.leszy.run/events/niebokros-2027?kod=NBK-7Q4M-X2Z9')
+  // Every voucher has its competition: a view without one is a bug, not a plain ?kod= link.
+  assert.throws(() => giftVoucherUrl('niebokros-2027', 'NBK-7Q4M-X2Z9', null), /needs its competition/)
   const m = qrMatrix(U)
   assert.ok(m.size >= 25)
   assert.equal(m.size, m.data.length)

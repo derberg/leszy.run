@@ -28,24 +28,28 @@ export const GIFT_VOUCHERS_FROM = '2027-01-04T00:00:00+01:00'
 
 // The voucher link (the PDF's QR, the e-mails, the order page): the event page with the code and,
 // in GIFT_LINK_COMPETITION, the voucher's competition (orders.gift_category_id), so RA1 opens that
-// competition's form with the code filled in. A link with only `?kod=` (printed before) still works.
+// competition's form with the code filled in. Every voucher has its competition (orders' CHECK on
+// gift_category_id), so a link with a code always carries `k`.
 export const GIFT_LINK_COMPETITION = 'k'
 // The voucher link's label: the e-mails' line and the order page's button.
 export const GIFT_LINK_LABEL = 'Link do zapisu z voucherem (kod wpisany)'
 /** How the recipient uses the voucher (issued e-mail, order page); `link` names the voucher link where it stands. */
 export const giftLinkHowTo = (link = 'ten link') =>
   `Osoba, której podarujesz voucher, otwiera ${link} albo kod QR z PDF-u i zapisuje się bez opłaty.`
-// The code still works typed by hand (an old link, a code read out).
+// The code still works typed by hand (a code read out or copied).
 export const GIFT_CODE_TYPED = 'Kod można też wpisać w formularzu zapisu, w polu „Kod rabatowy”.'
 const LINK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** `${site}/events/<slug>?kod=<code>&k=<categoryId>`; no category → `?kod=` only; no code → the event page; no slug → `site`. */
+/**
+ * `${site}/events/<slug>?kod=<code>&k=<categoryId>`; no code → the event page; no slug → `site`.
+ * A code needs its competition: without `categoryId` it throws (no voucher link lacks `k`).
+ */
 export function giftVoucherLink(site, slug, code, categoryId) {
   if (!slug) return site
   const page = `${site}/events/${encodeURIComponent(slug)}`
   if (!code) return page
-  const k = categoryId ? `&${GIFT_LINK_COMPETITION}=${encodeURIComponent(categoryId)}` : ''
-  return `${page}?kod=${encodeURIComponent(code)}${k}`
+  if (!categoryId) throw new Error('giftVoucherLink: a voucher code needs its competition (categoryId)')
+  return `${page}?kod=${encodeURIComponent(code)}&${GIFT_LINK_COMPETITION}=${encodeURIComponent(categoryId)}`
 }
 
 /** The competition id a voucher link's `k` names (a UUID, lower-cased), or null. */
