@@ -155,6 +155,11 @@ export async function loadKalendarzPage(path, fetchImpl = fetch) {
   if (!isKalendarzPath(path)) return null
   const res = await fetchImpl(`/kalendarz/${path}/index.html`)
   if (!res.ok) return null
+  // An old address answers a 308 (api/kalendarz-redirect.js) that fetch follows.
+  if (res.redirected && res.url) {
+    const to = new URL(res.url).pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '')
+    if (to !== `/kalendarz/${path}` && isKalendarzPath(to.replace(/^\/kalendarz\//, ''))) return { redirect: to }
+  }
   const html = await res.text()
   const page = parseEmbeddedPage(html)
   if (page) return { page }

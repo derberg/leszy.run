@@ -10,7 +10,6 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs'
 import { resolve, dirname } from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { CALENDAR_FIELDS } from '../src/lib/calendarData.js'
-import { buildRedirectHtml } from './lib/formerSlugs.js'
 import { seriesPages, seriesRedirects, resultsPathOf } from './lib/eventSeries.js'
 import { buildJsonLd, formatPolishDate, editionLabel, pageIndexable } from '../src/lib/racePageSeo.js'
 import { raceTabLabels, raceTabId, racesCount } from '../src/lib/raceTabs.js'
@@ -278,10 +277,10 @@ export function pageData(page, races) {
   return { path: page.path, series: page.series, edition: page.edition, lastDate: page.lastDate, isMain: page.isMain, hasResults: !!page.hasResults, races, editions: page.editions }
 }
 
-// Read by Vercel at deploy time (vercel.json `bulkRedirectsPath`), relative to the project root (public/).
+// Read by api/kalendarz-redirect.js (vercel.json `includeFiles`), relative to the project root (public/).
 export const BULK_REDIRECTS_FILE = resolve(__dirname, '..', 'generated', 'kalendarz-redirects.json')
 
-/** Every redirect stub as a bulk redirect row (308). */
+/** Every old or former race address as a redirect row (308). */
 export function bulkRedirectRows(stubs) {
   return [...stubs].map(([source, { target }]) => ({ source, destination: target, statusCode: 308 }))
 }
@@ -289,7 +288,7 @@ export function bulkRedirectRows(stubs) {
 function writeBulkRedirects(stubs) {
   mkdirSync(dirname(BULK_REDIRECTS_FILE), { recursive: true })
   writeFileSync(BULK_REDIRECTS_FILE, JSON.stringify(bulkRedirectRows(stubs)))
-  console.log(`Wrote ${stubs.size} bulk redirect(s) to generated/kalendarz-redirects.json.`)
+  console.log(`Wrote ${stubs.size} redirect(s) for old and former race addresses to generated/kalendarz-redirects.json.`)
 }
 
 export const pageRobots = (page, today) => (pageIndexable(page, today) ? 'index, follow' : 'noindex, follow')
@@ -542,12 +541,9 @@ function main() {
   const seriesCount = new Set(pages.map(p => p.series)).size
   console.log(`Generated ${pages.length} race pages for ${seriesCount} series (${noindexCount} past-edition noindex).`)
 
+  // Old and former race addresses answer a real 308 from api/kalendarz-redirect.js, which
+  // reads this file. No stub page is written there: a static file would win over the rewrite.
   const stubs = seriesRedirects(pages, manifest, pathBySlug)
-  for (const [path, { target, event }] of stubs) writePage(path, buildRedirectHtml(event, target, BASE_URL))
-  console.log(`Generated ${stubs.size} redirect stub(s) for old and former race addresses.`)
-  // The same addresses as real permanent redirects (Vercel bulk redirects, `bulkRedirectsPath`
-  // in vercel.json): a crawler gets a 308 and hands the old address's standing to the new
-  // page, which a noindex stub does not. The stubs stay for the SPA and as a fallback.
   writeBulkRedirects(stubs)
 
   // The calendar's data (lib/calendarData.js): every upcoming race with the fields the
