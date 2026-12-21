@@ -189,6 +189,18 @@ test('GV-L2 hiding or repricing a competition with held > 0 is competition_locke
   assert.notEqual((await competitionOf(pending.categoryIds[0])).hidden_at, null)
 })
 
+test('GV-L3s get-registration-event says giftVouchersSold: false before a sale, true after one (Płatności stays for its list)', async () => {
+  const event = await giftEvent([run('Bieg 9 km', '10:00', 50)])
+  const sold = async () => {
+    const g = await callFn('get-registration-event', clubOwner, { eventId: event.eventId })
+    assert.equal(g.status, 200, JSON.stringify(g.body))
+    return g.body.data.giftVouchersSold
+  }
+  assert.equal(await sold(), false)
+  await paidVoucher(event, { categoryId: event.categoryIds[0] })
+  assert.equal(await sold(), true)
+})
+
 test('GV-L3 preview_changes returns the warning with the count per competition for a date, close or limit change', async () => {
   const event = await giftEvent([run('Bieg 9 km', '10:00', 50), run('Bieg 5 km', '11:00', 50)])
   const [a] = event.categoryIds

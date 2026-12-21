@@ -5,7 +5,7 @@ import { test, expect, ACTOR_EMAILS } from './fixtures.js'
 import { admin, sessionFor } from '../helpers/stack.js'
 import { lastCodeFor } from '../helpers/emailCapture.js'
 import { callFn, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
-import { dpayReset, payMock } from '../helpers/dpayControl.js'
+import { dpayRefunds, dpayReset, payMock } from '../helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from '../helpers/dpayMock.js'
 import { withoutMoneyFeatures } from '../../../public/src/lib/moneyFeatures.js'
 
@@ -289,29 +289,29 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
 
 // Task 12 fix round: the order page of a voucher whose code an unpaid entry has taken, and of an
 // unpaid voucher order that ended.
-test.describe('GV-P4 the voucher order page: code in use, ended orders', () => {
-  /** A voucher order bought through create-voucher-order by a fresh account → { orderId, session, email }. */
-  async function voucherOrder(event, tag) {
-    const email = buyerEmail(tag)
-    const session = await sessionFor(email)
-    const body = {
-      slug: event.slug, categoryId: event.categoryIds[0], occasion: 'prezent',
-      buyer: { firstName: 'Ola', lastName: 'Leśna', email }, serviceRegulamin: true, forfeit: true,
-      displayedTotal: 9900, shownValidUntil: 'x',
-    }
-    // The server names its own date first (409 valid_until_changed), as the page does after a stale tick.
-    const first = await callFn('create-voucher-order', session, body)
-    expect(first.body.code).toBe('valid_until_changed')
-    const r = await callFn('create-voucher-order', session, { ...body, shownValidUntil: first.body.validUntil })
-    expect(r.status).toBe(201)
-    return { orderId: r.body.data.orderId, session, email }
+/** A voucher order bought through create-voucher-order by a fresh account → { orderId, session, email }. */
+async function voucherOrder(event, tag) {
+  const email = buyerEmail(tag)
+  const session = await sessionFor(email)
+  const body = {
+    slug: event.slug, categoryId: event.categoryIds[0], occasion: 'prezent',
+    buyer: { firstName: 'Ola', lastName: 'Leśna', email }, serviceRegulamin: true, forfeit: true,
+    displayedTotal: 9900, shownValidUntil: 'x',
   }
-  async function pageAs(browser, session) {
-    const context = await browser.newContext()
-    await context.addCookies([{ name: 'leszy_session', value: session.token, domain: 'localhost', path: '/', httpOnly: true, secure: false, sameSite: 'Lax' }])
-    return { context, page: await context.newPage() }
-  }
+  // The server names its own date first (409 valid_until_changed), as the page does after a stale tick.
+  const first = await callFn('create-voucher-order', session, body)
+  expect(first.body.code).toBe('valid_until_changed')
+  const r = await callFn('create-voucher-order', session, { ...body, shownValidUntil: first.body.validUntil })
+  expect(r.status).toBe(201)
+  return { orderId: r.body.data.orderId, session, email }
+}
+async function pageAs(browser, session) {
+  const context = await browser.newContext()
+  await context.addCookies([{ name: 'leszy_session', value: session.token, domain: 'localhost', path: '/', httpOnly: true, secure: false, sameSite: 'Lax' }])
+  return { context, page: await context.newPage() }
+}
 
+test.describe('GV-P4 the voucher order page: code in use, ended orders', () => {
   test('a code taken by an entry awaiting payment: „Kod jest właśnie używany do zapisu.” and no edit control', async ({ browser }) => {
     const event = await giftEvent()
     const { orderId, session } = await voucherOrder(event, 'inuse')
@@ -540,7 +540,7 @@ test.describe('GV-P5 a competition full of held places', () => {
 // The organizer's Płatności: the sold gift vouchers list sits inside „Vouchery na prezent”, under the
 // switch, not in a card of its own below „Kody rabatowe”; it stays there after selling is switched
 // off, and is absent while none is sold.
-test.describe('GV-O1 Płatności: the sold vouchers inside „Vouchery na prezent”', () => {
+test.describe('GV-O1p Płatności: the sold vouchers inside „Vouchery na prezent”', () => {
   test('listed under the switch, kept with selling switched off, absent when none sold', async ({ actors }) => {
     const event = await giftEvent()
     const categoryId = event.categoryIds[0]
@@ -567,5 +567,60 @@ test.describe('GV-O1 Płatności: the sold vouchers inside „Vouchery na prezen
     await expect(page.getByTestId('gift-vouchers-enabled')).toBeChecked()
     await expect(page.getByTestId('vouchers')).toBeVisible()
     await expect(page.getByTestId('gift-vouchers')).toHaveCount(0)
+  })
+  test('GV-O1r ⋯ „Zwróć wpłatę” on a sold voucher: the dialog refunds it, the list reloads „zwrócony”, the notice reads', async ({ actors }) => {
+    await dpayReset()
+    const event = await giftEvent()
+    const { orderId } = await voucherOrder(event, 'refund')
+    const { data: att } = await admin().from('payment_attempts').select('dpay_transaction_id').eq('order_id', orderId)
+    await payMock(att[0].dpay_transaction_id, 'paid')
+    let code
+    await expect.poll(async () => {
+      const { data } = await admin().from('vouchers').select('code').eq('gift_order_id', orderId)
+      code = data?.[0]?.code
+      return Boolean(code)
+    }, { timeout: 15_000 }).toBe(true)
+
+    const page = await actors.owner.newPage()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(`/klub/zatyrani-test/wydarzenia/${event.eventId}/platnosci`)
+    const list = page.getByTestId('gift-voucher-settings').getByTestId('gift-vouchers')
+    const row = list.getByTestId('gift-voucher-row').filter({ hasText: code })
+    await expect(row).toContainText(/aktywny/i)
+    await row.getByTestId('gift-voucher-menu').click()
+    await page.getByRole('menuitem', { name: 'Zwróć wpłatę' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Zwróć wpłatę' })
+    await dialog.getByLabel(/^Kwota zwrotu/).fill('99,00')
+    await dialog.getByRole('button', { name: /^Zwróć 99,00 zł/ }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(list.getByTestId('gifts-notice')).toHaveText(`Zwrócono 99,00 zł — Voucher ${code}.`)
+    await expect(row).toContainText(/zwrócony/i)
+    await expect(row.getByTestId('gift-voucher-menu')).toHaveCount(0)
+    expect((await dpayRefunds()).map((r) => r.grosze)).toEqual([9900])
+  })
+
+  test('GV-O1f an event on free pricing since (every voucher expired): the card keeps the sold list and its ⋯, without the switch', async ({ actors }) => {
+    const event = await giftEvent()
+    const categoryId = event.categoryIds[0]
+    const voucher = paidVoucherInNode(event, { categoryId, email: buyerEmail('free'), displayedTotal: 9900 })
+    // The voucher expired (the hold released, as expire_gift_vouchers does); with nothing in use,
+    // registration_competition_in_use no longer locks the pricing mode, so the event may go free.
+    const exp = await admin().from('vouchers').update({ holds_slot: false, expired_at: new Date().toISOString() }).eq('id', voucher.id)
+    if (exp.error) throw exp.error
+    const held = await admin().from('competitions').update({ held: 0 }).eq('category_id', categoryId)
+    if (held.error) throw held.error
+    const free = await admin().from('registration_settings').update({ pricing_mode: 'free', gift_vouchers_enabled: false }).eq('event_id', event.eventId)
+    if (free.error) throw free.error
+
+    const page = await actors.owner.newPage()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(`/klub/zatyrani-test/wydarzenia/${event.eventId}/platnosci`)
+    const card = page.getByTestId('gift-voucher-settings')
+    await expect(card.getByRole('heading', { name: 'Vouchery na prezent' })).toBeVisible()
+    await expect(card.getByTestId('gift-vouchers-enabled')).toHaveCount(0)
+    await expect(card.getByTestId('gift-voucher-rule')).toHaveCount(0)
+    const row = card.getByTestId('gift-voucher-row').filter({ hasText: voucher.code })
+    await expect(row).toContainText(/wygasły/i)
+    await expect(row.getByTestId('gift-voucher-menu')).toBeVisible()
   })
 })

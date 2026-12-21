@@ -89,6 +89,11 @@ describe('wizardSteps with the money features off (final review I-1 + I-4)', () 
     assert.ok(keys({ pricingMode: 'free' }).includes('dodatki'))
     assert.ok(keys({ pricingMode: 'free', donationsEnabled: true }).includes('platnosci'))
   })
+  it('Płatności stays on a free event that sold gift vouchers (their list and „Zwróć wpłatę” live there)', () => {
+    assert.ok(!keys({ pricingMode: 'free' }).includes('platnosci'))
+    assert.ok(keys({ pricingMode: 'free', hasGiftVouchers: true }).includes('platnosci'))
+    assert.ok(!keys({ pricingMode: 'free', hasGiftVouchers: true, moneyLive: false }).includes('platnosci'))
+  })
 })
 
 describe('Partnerzy (event partners step)', () => {

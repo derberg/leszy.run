@@ -13,10 +13,11 @@ import RefundDialog from '../entries/RefundDialog.jsx'
 // or off.
 
 /**
- * @param {{ gifts: object[], charity?: boolean, reload: () => Promise<void> }} props
- *   `charity`: the refund dialog's fee note names no invoice; `reload`: the shared list's reload.
+ * @param {{ gifts: object[], charity?: boolean, reload: () => Promise<void>, divided?: boolean }} props
+ *   `charity`: the refund dialog's fee note names no invoice; `reload`: the shared list's reload;
+ *   `divided`: a rule above it, under the switch (off when the card holds the list only).
  */
-export default function GiftVoucherList({ gifts, charity = false, reload }) {
+export default function GiftVoucherList({ gifts, charity = false, reload, divided = true }) {
   const [refund, setRefund] = useState(null) // { gift, trigger }
   const [notice, setNotice] = useState(null) // { text, error }
   const rows = gifts.map((g) => ({ raw: g, ...giftVoucherView(g) }))
@@ -41,7 +42,7 @@ export default function GiftVoucherList({ gifts, charity = false, reload }) {
   const statusClass = (v) => `font-mono text-[11px] whitespace-nowrap ${v.active ? 'text-apex-yellow' : 'text-apex-muted'}`
 
   return (
-    <div className="flex flex-col gap-2.5 min-w-0 border-t border-apex-border pt-3.5" data-testid="gift-vouchers">
+    <div className={`flex flex-col gap-2.5 min-w-0 ${divided ? 'border-t border-apex-border pt-3.5' : ''}`} data-testid="gift-vouchers">
       <h3 className={monoLabel}>Sprzedane vouchery</h3>
       {notice && (
         <p role={notice.error ? 'alert' : 'status'} data-testid="gifts-notice"

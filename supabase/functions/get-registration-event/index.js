@@ -104,6 +104,15 @@ Deno.serve(async (req) => {
     // Owner/admin only: the active gift vouchers per competition (holding a place, a pending redemption
     // included). The wizard warns under the date, the close and a limit while there are any.
     const giftVoucherHolds = writer ? await loadGiftVoucherHolds(admin, eventId, competitions) : null
+    // Owner/admin only: whether any gift voucher was ever sold (any status). Płatności lists them with
+    // „Zwróć wpłatę”, so the step stays on an event switched to free pricing since (wizardSteps).
+    let giftVouchersSold = null
+    if (writer) {
+      const sold = await admin.from('vouchers').select('id', { count: 'exact', head: true })
+        .eq('event_id', eventId).not('gift_order_id', 'is', null)
+      if (sold.error) throw sold.error
+      giftVouchersSold = (sold.count ?? 0) > 0
+    }
 
     const categoryIds = competitions.map((c) => c.category_id)
     const [prices, ageGroups, kidsGroups] = categoryIds.length
@@ -152,6 +161,7 @@ Deno.serve(async (req) => {
       registeredCount: registered.count ?? 0,
       role,
       ...(giftVoucherHolds ? { giftVoucherHolds } : {}),
+      ...(giftVouchersSold != null ? { giftVouchersSold } : {}),
       clubContact: { email: clubRows[0]?.contact_email ?? null, phone: clubRows[0]?.contact_phone ?? null },
       // Only the checklist sees the payout, as { mode, ready }; the account
       // itself is get-event-payout's alone (ruling P3-R1).

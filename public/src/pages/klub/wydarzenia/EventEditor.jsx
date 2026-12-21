@@ -252,6 +252,7 @@ function Editor({ eventId, stepParam }) {
     pricingMode: shown.settings.pricingMode,
     hasPricedExtras: (shown.extras ?? []).some((x) => x.price > 0),
     donationsEnabled: !!(event.settings.isCharity && event.settings.donationsEnabled),
+    hasGiftVouchers: event.giftVouchersSold === true,
     hasKidsCompetition: event.competitions.some((c) => c.isKids),
     moneyLive: event.moneyLive !== false,
     state: { checklist: event.checklist, current },

@@ -147,8 +147,15 @@ test('MV-2 a buyer of a gift voucher sees it under „Kupione vouchery” with i
   await expect(link).toHaveAttribute('href', `/zamowienie/${orderId}`)
   const box = await link.boundingBox()
   expect(box.height, 'the button stays on one line').toBeLessThan(34)
-  // A voucher is no entry: the event list stays empty.
+  // A voucher is no entry: the event list stays empty and its empty text stays, above the vouchers
+  // (kept on purpose: the buyer has no entry, and it links the calendar).
   await expect(page.getByTestId('zapisy-event')).toHaveCount(0)
+  await expect(page.getByTestId('zapisy-empty')).toContainText('Nie masz jeszcze zapisów na zawody.')
+  const above = await page.getByTestId('zapisy-empty').evaluate((el) => {
+    const v = document.querySelector('[data-testid="zapisy-vouchers"]')
+    return Boolean(el.compareDocumentPosition(v) & Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+  expect(above, 'the empty text sits above „Kupione vouchery”').toBe(true)
   await noOverflow(page)
   await page.screenshot({ path: test.info().outputPath('zapisy-vouchers-390.png'), fullPage: true })
   await link.click()

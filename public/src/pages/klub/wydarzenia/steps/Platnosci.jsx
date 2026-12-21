@@ -217,6 +217,9 @@ export default function Platnosci({ event, queue, saveState, readOnly, reload })
   const vouchersOn = writer && event.moneyLive !== false
   const vouchers = useOrganizerVouchers(s.eventId, vouchersOn)
   // Shown while any voucher was sold, selling switched off since included; hidden when none was.
+  // Also on an event switched to free pricing since: once every voucher expired (held 0) and no entry
+  // is paid, registration_competition_in_use no longer locks the pricing mode, and an expired
+  // voucher stays refundable. Then the card holds the list only, so „Zwróć wpłatę” never disappears.
   const soldGifts = vouchersOn ? vouchers.state.giftVouchers : []
 
   // The whole section each time: autosave keeps one value per section, the latest.
@@ -317,32 +320,36 @@ export default function Platnosci({ event, queue, saveState, readOnly, reload })
         </fieldset>
       </section>
 
-      {giftShown && (
+      {(giftShown || soldGifts.length > 0) && (
         <section className={cardClass} data-testid="gift-voucher-settings">
           <h2 className={cardTitle}>Vouchery na prezent</h2>
-          <fieldset disabled={readOnly} className="flex flex-col gap-3.5 min-w-0">
-            <label className="flex items-center gap-2.5 font-sans text-base text-apex-text-bright min-h-9">
-              <input type="checkbox" className="w-[18px] h-[18px] accent-apex-yellow" data-testid="gift-vouchers-enabled"
-                checked={gift.enabled} onChange={(e) => changeGift({ ...gift, enabled: e.target.checked })} />
-              Sprzedawaj vouchery na prezent
-            </label>
-            {gift.enabled && (
-              <div className="max-w-[240px]">
-                <label htmlFor={giftDaysId} className={label}>Ważność vouchera</label>
-                <select id={giftDaysId} value={gift.days} data-testid="gift-voucher-days"
-                  aria-invalid={errors.giftVoucherDays ? 'true' : undefined}
-                  onChange={(e) => changeGift({ ...gift, days: Number(e.target.value) })}
-                  className={`${fieldInput} tabular-nums ${errors.giftVoucherDays ? 'border-apex-red' : ''}`}>
-                  {(GIFT_DAYS.includes(gift.days) ? GIFT_DAYS : [...GIFT_DAYS, gift.days].sort((a, b) => a - b))
-                    .map((d) => <option key={d} value={d}>{d} dni</option>)}
-                </select>
-              </div>
-            )}
-          </fieldset>
-          <FieldError message={errors.giftVouchersEnabled ?? errors.giftVoucherDays} />
-          <p className="font-sans text-sm text-apex-muted" data-testid="gift-voucher-rule">{GIFT_RULE}</p>
+          {giftShown && (
+            <>
+              <fieldset disabled={readOnly} className="flex flex-col gap-3.5 min-w-0">
+                <label className="flex items-center gap-2.5 font-sans text-base text-apex-text-bright min-h-9">
+                  <input type="checkbox" className="w-[18px] h-[18px] accent-apex-yellow" data-testid="gift-vouchers-enabled"
+                    checked={gift.enabled} onChange={(e) => changeGift({ ...gift, enabled: e.target.checked })} />
+                  Sprzedawaj vouchery na prezent
+                </label>
+                {gift.enabled && (
+                  <div className="max-w-[240px]">
+                    <label htmlFor={giftDaysId} className={label}>Ważność vouchera</label>
+                    <select id={giftDaysId} value={gift.days} data-testid="gift-voucher-days"
+                      aria-invalid={errors.giftVoucherDays ? 'true' : undefined}
+                      onChange={(e) => changeGift({ ...gift, days: Number(e.target.value) })}
+                      className={`${fieldInput} tabular-nums ${errors.giftVoucherDays ? 'border-apex-red' : ''}`}>
+                      {(GIFT_DAYS.includes(gift.days) ? GIFT_DAYS : [...GIFT_DAYS, gift.days].sort((a, b) => a - b))
+                        .map((d) => <option key={d} value={d}>{d} dni</option>)}
+                    </select>
+                  </div>
+                )}
+              </fieldset>
+              <FieldError message={errors.giftVouchersEnabled ?? errors.giftVoucherDays} />
+              <p className="font-sans text-sm text-apex-muted" data-testid="gift-voucher-rule">{GIFT_RULE}</p>
+            </>
+          )}
           {soldGifts.length > 0 && (
-            <GiftVoucherList gifts={soldGifts} charity={s.isCharity === true} reload={vouchers.reload} />
+            <GiftVoucherList gifts={soldGifts} charity={s.isCharity === true} reload={vouchers.reload} divided={giftShown} />
           )}
         </section>
       )}
