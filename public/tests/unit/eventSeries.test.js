@@ -381,3 +381,38 @@ test('a race LESZY.RUN timed links to its results page: by event id, else by dat
   assert.equal(resultsPathOf({ leszyrun_event_id: 'ev3' }, [{ id: 'ev3', slug: 'y', results: [], stats: { participants: 40 } }]), null)
   assert.equal(resultsPathOf({ name: 'NieboCross - Pamięci Marka Nowakowskiego', date: '2026-04-12' }, [{ ...events[0], location: null }]), null)
 })
+
+test('rename gives a series an address chosen by hand; the old one redirects and is never reused', () => {
+  const registry = {}
+  const races = () => manifestOf(e('a', 'Lisia Dycha #66 - I Grand Prix Lisiej Dychy - bieg 4 z 12', '2026-12-02', 'Gdańsk'), e('b', 'Lisia Dycha #67 - I Grand Prix Lisiej Dychy - bieg 5 z 12', '2027-01-06', 'Gdańsk'))
+  const p0 = races()
+  assignSeries({}, p0, registry)
+  const ugly = p0['b-slug'].series
+  const p1 = races()
+  assignSeries(p0, p1, registry, { merge: [[p0['a-slug'].series, ugly]], rename: [[ugly, 'lisia-dycha']] })
+  assert.equal(p1['a-slug'].series, 'lisia-dycha')
+  assert.equal(p1['b-slug'].series, 'lisia-dycha')
+  assert.ok(p1['b-slug'].former_series.includes(ugly))
+  // Later runs keep it, and a new race of that old name does not get the old address.
+  const p2 = races()
+  p2['c-slug'] = { ...e('c', 'Lisia Dycha #66 - I Grand Prix Lisiej Dychy - bieg 4 z 12', '2026-05-01', 'Kraków'), slug: 'c-slug' }
+  assignSeries(p1, p2, registry)
+  assert.equal(p2['b-slug'].series, 'lisia-dycha')
+  assert.notEqual(p2['c-slug'].series, ugly)
+})
+
+test('rename refuses a bad, taken or unknown address', () => {
+  const p0 = manifestOf(e('a', 'Bieg A', '2026-04-12', 'X'), e('b', 'Bieg B', '2026-04-12', 'Y'))
+  assignSeries({}, p0, {})
+  const again = () => manifestOf(e('a', 'Bieg A', '2026-04-12', 'X'), e('b', 'Bieg B', '2026-04-12', 'Y'))
+  assert.throws(() => assignSeries(p0, again(), {}, { rename: [[p0['a-slug'].series, 'Zła Nazwa']] }))
+  assert.throws(() => assignSeries(p0, again(), {}, { rename: [[p0['a-slug'].series, p0['b-slug'].series]] }))
+  assert.throws(() => assignSeries(p0, again(), {}, { rename: [['nope', 'cokolwiek']] }))
+})
+
+test('rename refuses a series merged away in the same run', () => {
+  const p0 = manifestOf(e('a', 'Bieg Alfa', '2026-04-12', 'X'), e('b', 'Bieg Beta', '2027-04-12', 'X'))
+  assignSeries({}, p0, {})
+  const again = manifestOf(e('a', 'Bieg Alfa', '2026-04-12', 'X'), e('b', 'Bieg Beta', '2027-04-12', 'X'))
+  assert.throws(() => assignSeries(p0, again, {}, { merge: [[p0['a-slug'].series, p0['b-slug'].series]], rename: [[p0['a-slug'].series, 'xx']] }))
+})
