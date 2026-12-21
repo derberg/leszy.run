@@ -99,7 +99,7 @@ export default function Regulamin() {
 
       <section id="postanowienia" className="mt-8">
         <h2 className="font-display text-2xl uppercase">§10. Postanowienia końcowe</h2>
-        <p className="mt-3">Regulamin wchodzi w życie z dniem {POLICY_VERSION}. O zmianie Regulaminu Usługodawca informuje Użytkowników komunikatem w Serwisie. Zmiana, która ogranicza prawa Użytkowników albo nakłada na nich nowe obowiązki, wchodzi w życie nie wcześniej niż 14 dni po tym, jak Usługodawca poinformuje o niej Użytkowników także mailowo; Użytkownik, który jej nie akceptuje, może przed tym terminem usunąć Konto. Inna zmiana, w szczególności dodanie nowej usługi, wchodzi w życie z dniem wejścia w życie wersji Regulaminu, która ją wprowadza.</p>
+        <p className="mt-3">Regulamin wchodzi w życie z dniem {POLICY_VERSION}. O zmianie Regulaminu Usługodawca informuje Użytkowników komunikatem w Serwisie. Zmiana, która ogranicza prawa Użytkowników albo nakłada na nich nowe obowiązki, wchodzi w życie nie wcześniej niż 14 dni po tym, jak Usługodawca poinformuje o niej Użytkowników także e-mailem; Użytkownik, który jej nie akceptuje, może przed tym terminem usunąć Konto. Inna zmiana, w szczególności dodanie nowej usługi, wchodzi w życie z dniem wejścia w życie wersji Regulaminu, która ją wprowadza.</p>
       </section>
     </article>
   )

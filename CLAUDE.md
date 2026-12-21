@@ -84,7 +84,7 @@ This project is RODO/GDPR-compliant. Reference documents:
 - [docs/gdpr/dpa-checklist.md](docs/gdpr/dpa-checklist.md): operator action items (listed in `.gitignore`, but git still tracks a copy)
 - Public legal pages: `/polityka-prywatnosci`, `/privacy-policy`, `/regulamin`, `/reklamacje`, `/podmioty-przetwarzajace`
 
-To bump the privacy policy version, edit `POLICY_VERSION` in [public/src/lib/policyVersion.js](public/src/lib/policyVersion.js). It versions the service regulamin too. The cookie banner compares it with the version the user accepted and asks every user again when they differ, opening with „Zmieniliśmy Regulamin i politykę prywatności”: that banner is the in-service notice regulamin §10 promises for every change (an e-mail and 14 days only for a change against users).
+To bump the privacy policy version, edit `POLICY_VERSION` in [public/src/lib/policyVersion.js](public/src/lib/policyVersion.js). It versions the service regulamin too. The cookie banner compares it with the version the user accepted and asks every user again when they differ, opening with „Zaktualizowaliśmy Regulamin lub politykę prywatności”: that banner is the in-service notice regulamin §10 promises for every change (an e-mail and 14 days only for a change against users).
 
 Data subject rights (`export-my-data`, `delete-my-account`), retention purges, the username
 rule, the consent log and the `admin_actions` / `organizer_actions` / `club_membership_log`

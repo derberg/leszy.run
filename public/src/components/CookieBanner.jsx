@@ -98,6 +98,7 @@ export default function CookieBanner() {
   function accept() {
     const record = writeConsent('accepted')
     loadGA()
+    setChanged(false)
     setVisible(false)
     logConsentServerSide(record.decision)
   }
@@ -105,6 +106,7 @@ export default function CookieBanner() {
   function reject() {
     const record = writeConsent('rejected')
     removeGA()
+    setChanged(false)
     setVisible(false)
     logConsentServerSide(record.decision)
   }
@@ -139,7 +141,7 @@ export default function CookieBanner() {
         <p className="text-sm text-apex-text">
           {changed && (
             <span data-testid="policy-changed">
-              Zmieniliśmy <a href="/regulamin" className="text-apex-yellow underline">Regulamin</a> i politykę prywatności (wersja {POLICY_VERSION}).{' '}
+              Zaktualizowaliśmy <a href="/regulamin" className="text-apex-yellow underline">Regulamin</a> lub politykę prywatności (wersja {POLICY_VERSION}).{' '}
             </span>
           )}
           Używamy plików cookie do analizy ruchu (Google Analytics). Wyrażenie zgody jest opcjonalne. Szczegóły w <a href="/polityka-prywatnosci" className="text-apex-yellow underline">polityce prywatności</a>.
