@@ -22,11 +22,11 @@ const artFor = (occasion) => ({
 })
 
 const V = {
-  code: 'NBK7Q4MX', competition: 'Bieg 10 km', validUntil: '2027-01-19T23:00:00.000Z',
+  code: 'NBK-7Q4M-X2Z9', competition: 'Bieg 10 km', validUntil: '2027-01-19T23:00:00.000Z',
   occasion: 'prezent', dedication: 'Dla Ani — żeby w nowym sezonie biegła po swoje!', from: 'Łukasz',
 }
 const E = { name: 'Niebokros 2027', slug: 'niebokros-2027', eventDate: '2027-03-14', place: 'Puszcza Zielonka' }
-const U = 'https://www.leszy.run/events/niebokros-2027?kod=NBK7Q4MX'
+const U = 'https://www.leszy.run/events/niebokros-2027?kod=NBK-7Q4M-X2Z9'
 
 // Measures with the same fonts the PDF embeds.
 async function measurer() {
@@ -89,7 +89,7 @@ test('missing dedication and from leave no gap', async () => {
 })
 
 test('the QR encodes the ?kod= link', async () => {
-  assert.equal(giftVoucherUrl('niebokros-2027', 'NBK7Q4MX'), U)
+  assert.equal(giftVoucherUrl('niebokros-2027', 'NBK-7Q4M-X2Z9'), U)
   const m = qrMatrix(U)
   assert.ok(m.size >= 25)
   assert.equal(m.size, m.data.length)
@@ -128,5 +128,5 @@ test('metadata: the title only, nothing naming the buyer', async () => {
 })
 
 test('the file name is voucher-<slug>-<code>.pdf', () => {
-  assert.equal(giftVoucherFileName({ code: 'NBK7Q4MX', event: { slug: 'niebokros-2027' } }), 'voucher-niebokros-2027-NBK7Q4MX.pdf')
+  assert.equal(giftVoucherFileName({ code: 'NBK-7Q4M-X2Z9', event: { slug: 'niebokros-2027' } }), 'voucher-niebokros-2027-NBK-7Q4M-X2Z9.pdf')
 })
