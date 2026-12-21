@@ -23,7 +23,9 @@ import { checkVoucherCode } from '../../lib/voucherCheck.js'
 import { discountedPrice, voucherLineLabel } from '@registration/pricing.js'
 import { normalizeCode } from '@registration/vouchers.js'
 import { useLeaveGuard, confirmLeave } from '../../lib/leaveGuard.js'
-import { forgetKod, kodFromSearch, kodOpensPlace, readStoredKod } from '../../lib/giftVoucherPage.js'
+import {
+  dropKodFromAddress, forgetKod, kodFromSearch, kodOpensPlace, readStoredKod, readStoredKodCategory, storeKod,
+} from '../../lib/giftVoucherPage.js'
 import { focusCardError, useStepHistory } from '../../lib/useStepHistory.js'
 import { countPl } from '../../lib/plural.js'
 import { warsawToday } from '@registration/dates.js'
@@ -765,8 +767,16 @@ function Seo({ raw }) {
 export default function Zapis() {
   const { slug, categoryId } = useParams()
   const { search } = useLocation()
-  // `?kod=` from RA1's links, else the code this tab brought to the event (RA1 keeps it).
-  const [voucherCode] = useState(() => kodFromSearch(search) ?? readStoredKod(slug))
+  // The code this tab brought to the event (RA1 keeps it), else a `?kod=` on the form's own address (RA1's
+  // links carry it only where the tab cannot keep it, or an old bookmark).
+  const [fromLink] = useState(() => kodFromSearch(search))
+  const [voucherCode] = useState(() => fromLink ?? readStoredKod(slug))
+  // A `?kod=` here is kept for the tab like RA1 keeps it, then dropped from the address bar.
+  useEffect(() => {
+    if (!fromLink) return
+    const k = readStoredKod(slug) === fromLink ? readStoredKodCategory(slug) : null
+    if (storeKod(slug, fromLink, k)) dropKodFromAddress()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, for the address the form opened with
   return (
     <RegistrationShell slug={slug}>
       {(raw) => <><Seo raw={raw} /><ZapisView raw={raw} categoryId={categoryId} backTo={eventPath(raw.slug)} voucherCode={voucherCode} /></>}

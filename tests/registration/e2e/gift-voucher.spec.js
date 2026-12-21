@@ -226,15 +226,17 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await expect(page.getByTestId('kod-strip')).toHaveText(`Masz kod: ${code} — wybierz konkurencję z vouchera.`)
     await expect(page.getByTestId('signup-panel')).toBeVisible()
     await page.waitForTimeout(500)
-    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}\\?kod=${code.toLowerCase()}$`))
+    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}$`), 'the address bar drops the code once the tab keeps it')
     expect(checks).toBe(0)
-    // „Zapisz się” carries the code: the form fills it in and checks it, 0,00 zł.
-    await page.locator(`a[href="/events/${event.slug}/zapis/${event.categoryIds[0]}?kod=${code}"]`).first().click()
+    // „Zapisz się” carries no code (the tab keeps it): the form fills it in and checks it, 0,00 zł.
+    await expect(page.locator('a[href*="kod="]')).toHaveCount(0)
+    await page.locator(`a[href="/events/${event.slug}/zapis/${event.categoryIds[0]}"]`).first().click()
+    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${event.categoryIds[0]}$`))
     await expect(page.getByLabel('Kod rabatowy')).toHaveValue(code)
     await expect(page.getByTestId('voucher-ok')).toHaveText(`99,00 zł − 100% (${code}) = 0,00 zł`)
   })
 
-  test('GV-P3 with a choice of competitions: the strip names the code only, and every „Zapisz się” carries it', async ({ actors }) => {
+  test('GV-P3 with a choice of competitions: the strip names the code only, and no „Zapisz się” carries it', async ({ actors }) => {
     const two = await createPublishedPaidEvent(owner, {
       competitions: [BIEG, { ...BIEG, name: 'Bieg 5 km', distanceLabel: '5 km' }],
     })
@@ -242,8 +244,10 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await page.goto(`/events/${two.slug}?kod=${code}`)
     await expect(page.getByTestId('kod-strip')).toHaveText(`Masz kod: ${code} — wybierz konkurencję z vouchera.`)
     for (const id of two.categoryIds) {
-      await expect(page.locator(`a[href="/events/${two.slug}/zapis/${id}?kod=${code}"]`).first()).toBeAttached()
+      await expect(page.locator(`a[href="/events/${two.slug}/zapis/${id}"]`).first()).toBeAttached()
     }
+    await expect(page.locator('a[href*="kod="]')).toHaveCount(0)
+    await expect(page).toHaveURL(new RegExp(`/events/${two.slug}$`))
     // The tab keeps it: the bare event address still shows it.
     await page.goto(`/events/${two.slug}`)
     await expect(page.getByTestId('kod-strip')).toContainText(code)
@@ -258,7 +262,7 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     const voucher = paidVoucherInNode(two, { categoryId, email: buyerEmail('k-link'), displayedTotal: 9900 })
     const page = await actors.viewer.newPage()
     await page.goto(`/events/${two.slug}?kod=${voucher.code}&k=${categoryId}`)
-    await expect(page).toHaveURL(new RegExp(`/events/${two.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`))
+    await expect(page).toHaveURL(new RegExp(`/events/${two.slug}/zapis/${categoryId}$`))
     await expect(page.getByLabel('Kod rabatowy')).toHaveValue(voucher.code)
     await expect(page.getByTestId('voucher-ok')).toHaveText(`99,00 zł − 100% (${voucher.code}) = 0,00 zł`)
     // The link replaces itself in the history: „back” returns to where the visitor came from, not to the link.
@@ -269,7 +273,7 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     const other = await actors.viewer.newPage()
     await other.goto(`/events/${two.slug}?kod=${voucher.code}&k=00000000-0000-4000-8000-000000000000`)
     await expect(other.getByTestId('kod-strip')).toHaveText(`Masz kod: ${voucher.code} — wybierz konkurencję z vouchera.`)
-    await expect(other).toHaveURL(new RegExp(`/events/${two.slug}\\?kod=`))
+    await expect(other).toHaveURL(new RegExp(`/events/${two.slug}$`))
   })
 
   test('GV-P3k one open competition and an unknown k: RA1 with the strip, no guess, check-voucher not asked', async ({ actors }) => {
@@ -282,8 +286,28 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await expect(page.getByTestId('kod-strip')).toHaveText(`Masz kod: ${voucher.code} — wybierz konkurencję z vouchera.`)
     await expect(page.getByTestId('signup-panel')).toBeVisible()
     await page.waitForTimeout(500)
-    await expect(page).toHaveURL(new RegExp(`/events/${one.slug}\\?kod=${voucher.code}&k=`))
+    await expect(page).toHaveURL(new RegExp(`/events/${one.slug}$`))
     expect(checks).toBe(0)
+  })
+
+  test('GV-P3s the code leaves the address bar once the tab keeps it; with sessionStorage off the address and the links keep it, so the form still gets it', async ({ actors }) => {
+    // Kept: the form opened straight with ?kod= (an old bookmark) keeps it for the tab and drops it too.
+    const page = await actors.viewer.newPage()
+    await page.goto(`/events/${event.slug}/zapis/${event.categoryIds[0]}?kod=${code}&z=1`)
+    await expect(page.getByLabel('Kod rabatowy')).toHaveValue(code)
+    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${event.categoryIds[0]}\\?z=1$`))
+    expect(await page.evaluate((key) => window.sessionStorage.getItem(key), `leszy:kod:${event.slug}`)).toBe(code)
+
+    // Storage off: nothing would carry the code to the form, so the address and „Zapisz się” keep it.
+    const off = await actors.viewer.newPage()
+    await off.addInitScript(() => {
+      Storage.prototype.setItem = function setItem() { throw new Error('storage off') }
+    })
+    await off.goto(`/events/${event.slug}?kod=${code}`)
+    await expect(off.getByTestId('kod-strip')).toHaveText(`Masz kod: ${code} — wybierz konkurencję z vouchera.`)
+    await expect(off).toHaveURL(new RegExp(`/events/${event.slug}\\?kod=${code}$`))
+    await off.locator(`a[href="/events/${event.slug}/zapis/${event.categoryIds[0]}?kod=${code}"]`).first().click()
+    await expect(off.getByLabel('Kod rabatowy')).toHaveValue(code)
   })
 })
 
@@ -412,7 +436,7 @@ test.describe('GV-P5 a competition full of held places', () => {
     // The link with its competition (&k=) opens the held place's form too, after check-voucher.
     const withK = await actors.viewer.newPage()
     await withK.goto(`/events/${event.slug}?kod=${voucher.code}&k=${categoryId}`)
-    await expect(withK).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`))
+    await expect(withK).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}$`))
     // Back on the bare event page (the form's „Zawody”), the tab still knows the link's competition: its held place stays open.
     await withK.goto(`/events/${event.slug}`)
     await expect(withK.getByTestId('kod-strip')).toContainText(voucher.code)
@@ -427,7 +451,7 @@ test.describe('GV-P5 a competition full of held places', () => {
     await expect(typed.getByTestId('kod-strip')).toHaveText(`Masz kod: ${voucher.code} — wybierz konkurencję z vouchera.`)
     await expect(typed.getByTestId('signup-panel')).toContainText('Brak miejsc')
     await typed.waitForTimeout(500)
-    await expect(typed).toHaveURL(new RegExp(`/events/${event.slug}\\?kod=${voucher.code}$`))
+    await expect(typed).toHaveURL(new RegExp(`/events/${event.slug}$`))
     expect(typedChecks).toBe(0)
     await typed.close()
 
@@ -438,14 +462,14 @@ test.describe('GV-P5 a competition full of held places', () => {
     await hung.goto(`/events/${event.slug}?kod=${voucher.code}&k=${categoryId}`)
     await expect(hung.getByTestId('kod-opening-form')).toBeVisible()
     await expect(hung.getByTestId('registration-event-page')).toHaveCount(0)
-    await expect(hung).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`), { timeout: 15_000 })
+    await expect(hung).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}$`), { timeout: 15_000 })
     await hung.close()
 
     // The holder's link goes straight to the form, the code accepted, the place open; the holder registers.
     const page = await actors.viewer.newPage()
     await page.route(/tile\.openstreetmap\.org|unpkg\.com/, (route) => route.fulfill({ status: 204, body: '' }))
     await page.goto(`/events/${event.slug}?kod=${voucher.code}&k=${categoryId}`)
-    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`))
+    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}$`))
     await expect(page.getByTestId('voucher-ok')).toHaveText(`99,00 zł − 100% (${voucher.code}) = 0,00 zł`)
     await expect(page.getByText('Zapisy na tę konkurencję są zamknięte.')).toHaveCount(0)
 
@@ -495,7 +519,7 @@ test.describe('GV-P5 a competition full of held places', () => {
     await page.route(/tile\.openstreetmap\.org|unpkg\.com/, (route) => route.fulfill({ status: 204, body: '' }))
     await page.route('**/edge/check-voucher', (route) => { checks++; return throttle(route) })
     await page.goto(`/events/${event.slug}?kod=${voucher.code}&k=${categoryId}`)
-    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`))
+    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}$`))
     await expect(page.getByTestId('voucher-note')).toHaveText('Zbyt wiele prób. Spróbuj ponownie później.')
     await expect(page.getByText('Zapisy na tę konkurencję są zamknięte.')).toHaveCount(0)
     expect(checks).toBeGreaterThanOrEqual(2)

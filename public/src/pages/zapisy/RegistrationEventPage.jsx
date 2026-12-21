@@ -7,7 +7,7 @@ import { linkParts } from '../../lib/linkify.js'
 import { checkVoucherCode, KOD_CHECK_TIMEOUT_MS } from '../../lib/voucherCheck.js'
 import { pluralPl } from '../../lib/plural.js'
 import {
-  giftSaleFrom, kodCandidate, kodCategoryFromSearch, kodFromSearch, kodLinkTarget, kodPlace, kodStripText, readStoredKod, readStoredKodCategory, sessionStore, storeKod,
+  dropKodFromAddress, giftSaleFrom, kodCandidate, kodCategoryFromSearch, kodFromSearch, kodLinkTarget, kodPlace, kodStripText, readStoredKod, readStoredKodCategory, sessionStore, storeKod,
   voucherPageModel, withKodPlace, freeLabel,
   withKod,
 } from '../../lib/giftVoucherPage.js'
@@ -205,21 +205,29 @@ function GiftVoucherButton({ slug }) {
  * hold its last places, check-voucher is asked about `k` (never the page alone): when the code holds
  * its place there, or the check cannot run, `place` is `k`, which the page then opens for this code.
  * Without `k` (a hand-typed `?kod=`) the page shows the code strip, asks nothing and opens nothing.
- * → { kod, place, leaving } (`place` undefined while the check runs, then the category id or null;
- *   `leaving` while the link's own competition is about to open, so the page is not drawn first)
+ * Once the tab keeps the code, the address bar loses `kod` and `k` (history.replaceState, the other
+ * parameters kept) and no link carries the code: the form reads it from the tab. Only where storage is
+ * off do the address and the links keep it (`carry`), or the form would never get it.
+ * → { kod, carry, place, leaving } (`carry` the code the links must carry, or null; `place` undefined
+ *   while the check runs, then the category id or null; `leaving` while the link's own competition is
+ *   about to open, so the page is not drawn first)
  */
 function useEventKod(slug, { active, direct, competitions, form }) {
   const { search } = useLocation()
   const navigate = useNavigate()
-  const fromLink = active ? kodFromSearch(search) : null
-  const linkK = active ? kodCategoryFromSearch(search) : null
+  // The link's code and k, read once: the address loses them below.
+  const [fromLink] = useState(() => (active ? kodFromSearch(search) : null))
+  const [linkK] = useState(() => (active ? kodCategoryFromSearch(search) : null))
   const [kod] = useState(() => (active ? fromLink ?? readStoredKod(slug) : null))
   const [k] = useState(() => (fromLink ? linkK : kod ? readStoredKodCategory(slug) : null))
+  // Kept for the tab (a code read back from the tab is kept by definition).
+  const [kept] = useState(() => (fromLink ? storeKod(slug, fromLink, linkK) : !!kod))
   const [candidate] = useState(() => (kod ? kodCandidate(competitions, k) : null))
   const [place, setPlace] = useState(() => (candidate ? undefined : null))
   useEffect(() => {
-    if (fromLink) storeKod(slug, fromLink, linkK)
-  }, [fromLink]) // eslint-disable-line react-hooks/exhaustive-deps -- once per link
+    if (fromLink && kept) dropKodFromAddress()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once per link
+  const carry = kod && !kept ? kod : null
   useEffect(() => {
     if (!candidate) return undefined
     let gone = false
@@ -234,11 +242,11 @@ function useEventKod(slug, { active, direct, competitions, form }) {
     if (!fromLink || !linkK || place === undefined || went.current) return
     went.current = true
     const target = direct ? kodLinkTarget(competitions, linkK, place) : null
-    if (target && form) navigate(withKod(form(target), fromLink), { replace: true })
+    if (target && form) navigate(withKod(form(target), carry), { replace: true })
   }, [fromLink, place]) // eslint-disable-line react-hooks/exhaustive-deps -- once per link, after the check
   const leaving = !!(fromLink && linkK && direct && form && !went.current
     && (place === undefined ? candidate === linkK : kodLinkTarget(competitions, linkK, place)))
-  return { kod, place, leaving }
+  return { kod, carry, place, leaving }
 }
 
 function SignUpPanel({ m, form, startList, opensLabel }) {
@@ -310,7 +318,7 @@ function Chip({ children }) {
 export function EventFrame({ raw, now, preview = false, tab = 'event', links, children }) {
   const base = eventPageModel(raw, now ?? new Date())
   const live = !preview && !links
-  const { kod, place, leaving } = useEventKod(raw.slug, {
+  const { kod, carry, place, leaving } = useEventKod(raw.slug, {
     active: live, direct: tab === 'event', competitions: base.competitions, form: (id) => formPath(raw.slug, id),
   })
   // A voucher link going to its competition's form: a placeholder, not a flash of the event page.
@@ -323,8 +331,8 @@ export function EventFrame({ raw, now, preview = false, tab = 'event', links, ch
   }
   // The competition whose held place the page's gift code holds (or could not be checked) is open for it.
   const m = withKodPlace(base, place)
-  // Every „Zapisz się” of a live page carries the voucher's code.
-  const form = links ? links.form : (id) => withKod(formPath(raw.slug, id), kod)
+  // „Zapisz się” carries the voucher's code only where the tab cannot keep it (the form reads the tab's).
+  const form = links ? links.form : (id) => withKod(formPath(raw.slug, id), carry)
   const gift = live && voucherPageModel(raw, now ?? new Date(), { from: giftSaleFrom(import.meta.env, sessionStore()) }).open
   const startList = links ? (links.startList ?? null) : startListPath(raw.slug)
   const opensLabel = raw.opensAt ? warsawDay.format(new Date(raw.opensAt)) : null

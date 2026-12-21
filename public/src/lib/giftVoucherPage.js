@@ -126,9 +126,39 @@ export function kodFromSearch(search) {
   return normalizeCode(new URLSearchParams(search ?? '').get('kod'))
 }
 
-/** A form link carrying the code. */
+/**
+ * A form link carrying the code. Only for a tab without sessionStorage: where storeKod kept the code,
+ * the links stay bare and the form reads it from the tab (sec, client Low: the code out of the address
+ * bar and the history).
+ */
 export function withKod(path, kod) {
   return kod ? `${path}?kod=${encodeURIComponent(kod)}` : path
+}
+
+/**
+ * The query string without the voucher link's `kod` and `k`, every other parameter kept in order
+ * ('' when nothing is left). The page shows this once the tab keeps the code (storeKod), so the code
+ * stays out of the address bar, the history and its autocomplete.
+ */
+export function searchWithoutKod(search) {
+  const params = new URLSearchParams(search ?? '')
+  params.delete('kod')
+  params.delete(GIFT_LINK_COMPETITION)
+  const rest = params.toString()
+  return rest ? `?${rest}` : ''
+}
+
+/**
+ * Replaces the address bar's URL with the same one without `kod` and `k` (history.replaceState, the
+ * router's state kept), when it has them. No navigation, no reload.
+ */
+export function dropKodFromAddress() {
+  try {
+    const { pathname, search, hash } = window.location
+    const clean = searchWithoutKod(search)
+    if (clean === search) return
+    window.history.replaceState(window.history.state, '', `${pathname}${clean}${hash}`)
+  } catch { /* no window or history: nothing to clean */ }
 }
 
 /** The strip on RA1. It names the code only: the page does not ask the server about it. */
@@ -240,13 +270,18 @@ export function readStoredKodCategory(slug) {
     return k ? giftLinkCategory(`?${GIFT_LINK_COMPETITION}=${encodeURIComponent(k)}`) : null
   } catch { return null }
 }
-/** Keeps a link's code and its `k` for the tab (a link without `k` drops a `k` kept before). */
+/**
+ * Keeps a link's code and its `k` for the tab (a link without `k` drops a `k` kept before).
+ * → true when the tab now holds the code (read back), false where storage is off: then the links
+ * must still carry it (withKod) and the address keeps it.
+ */
 export function storeKod(slug, kod, k = null) {
   try {
     window.sessionStorage.setItem(kodStorageKey(slug), kod)
     if (k) window.sessionStorage.setItem(kodCategoryStorageKey(slug), k)
     else window.sessionStorage.removeItem(kodCategoryStorageKey(slug))
-  } catch { /* storage off: the link still carries it */ }
+    return readStoredKod(slug) === kod
+  } catch { return false /* storage off: the link still carries it */ }
 }
 /** Drops the tab's code once a registration took it (create-order or register-free accepted it). */
 export function forgetKod(slug) {

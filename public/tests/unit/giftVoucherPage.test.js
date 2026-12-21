@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText,
   kodStorageKey, storeKod, readStoredKod, readStoredKodCategory, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, kodPlace, freeLabel, KOD_PLACE_LABEL, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
-  kodCategoryFromSearch, kodCandidate, kodLinkTarget, GIFT_LINK_LABEL,
+  kodCategoryFromSearch, kodCandidate, kodLinkTarget, GIFT_LINK_LABEL, searchWithoutKod, dropKodFromAddress,
 } from '../../src/lib/giftVoucherPage.js'
 import { newDraft, setCardVoucher } from '../../src/lib/groupDraft.js'
 import { eventPageModel } from '../../src/lib/eventPageModel.js'
@@ -218,6 +218,50 @@ describe('?kod=', () => {
       assert.equal(readStoredKodCategory('niebokros-2027'), null)
       globalThis.window = {}
       forgetKod('niebokros-2027')
+    } finally {
+      delete globalThis.window
+    }
+  })
+  it('storeKod says whether the tab kept the code: true when read back, false with storage off or refusing', () => {
+    const map = new Map()
+    globalThis.window = { sessionStorage: { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) } }
+    try {
+      assert.equal(storeKod('niebokros-2027', 'NBK-AB2C-D3EF'), true)
+      globalThis.window = { sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} } }
+      assert.equal(storeKod('niebokros-2027', 'NBK-AB2C-D3EF'), false, 'a store that keeps nothing')
+      globalThis.window = { sessionStorage: { getItem: () => null, setItem: () => { throw new Error('QuotaExceeded') }, removeItem: () => {} } }
+      assert.equal(storeKod('niebokros-2027', 'NBK-AB2C-D3EF'), false, 'a store that throws')
+      globalThis.window = {}
+      assert.equal(storeKod('niebokros-2027', 'NBK-AB2C-D3EF'), false, 'no storage')
+    } finally {
+      delete globalThis.window
+    }
+  })
+  it('searchWithoutKod drops kod and k and keeps every other parameter in order', () => {
+    const K = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+    assert.equal(searchWithoutKod(`?kod=NBK-7Q4M-X2&k=${K}`), '')
+    assert.equal(searchWithoutKod(`?utm_source=qr&kod=NBK-7Q4M-X2&z=1&k=${K}`), '?utm_source=qr&z=1')
+    assert.equal(searchWithoutKod('?z=1'), '?z=1')
+    assert.equal(searchWithoutKod(''), '')
+    assert.equal(searchWithoutKod(undefined), '')
+  })
+  it('dropKodFromAddress replaces the address without kod and k, keeping the path, the other parameters, the hash and the router state', () => {
+    const calls = []
+    const state = { usr: null, key: 'abc', idx: 3 }
+    const at = (search) => ({
+      location: { pathname: '/events/niebokros-2027', search, hash: '#zapisy' },
+      history: { state, replaceState: (...a) => calls.push(a) },
+    })
+    try {
+      globalThis.window = at('?kod=NBK-7Q4M-X2&k=0d6f1c3e-7a2b-4c1d-9e8f-123456789abc&z=1')
+      dropKodFromAddress()
+      assert.deepEqual(calls, [[state, '', '/events/niebokros-2027?z=1#zapisy']])
+      // Nothing to drop: no history entry is touched.
+      globalThis.window = at('?z=1')
+      dropKodFromAddress()
+      assert.equal(calls.length, 1)
+      globalThis.window = {}
+      dropKodFromAddress()
     } finally {
       delete globalThis.window
     }
