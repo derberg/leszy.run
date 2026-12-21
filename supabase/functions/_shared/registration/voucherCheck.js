@@ -24,7 +24,11 @@ export function voucherRefusal({ voucher, linkedCategoryIds = [], categoryId, li
   return null
 }
 
-/** The answer of an accepted code: its percent and the entry's price after it. Nothing else. */
-export function voucherAnswer({ percent, listPrice }) {
-  return { percent, price: discountedPrice(listPrice, percent) }
+/**
+ * The answer of an accepted code: its percent, the entry's price after it, and whether it is a paid
+ * gift voucher holding its place in this competition (`holdsPlace`: the form may then open a
+ * competition that held places fill, for this code only; create_order stays the judge). Nothing else.
+ */
+export function voucherAnswer({ percent, listPrice, holdsPlace = false }) {
+  return { percent, price: discountedPrice(listPrice, percent), holdsPlace: holdsPlace === true }
 }

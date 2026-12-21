@@ -24,8 +24,10 @@ test('V-67 voucherRefusal: the reasons and their order', () => {
   assert.equal(at(v(), { listPrice: 0 }), 'voucher_not_applicable')
 })
 
-test('V-67 voucherAnswer: percent and the discounted price, nothing else', () => {
-  assert.deepEqual(voucherAnswer({ percent: 15, listPrice: 6000 }), { percent: 15, price: 5100 })
-  assert.deepEqual(voucherAnswer({ percent: 15, listPrice: 4999 }), { percent: 15, price: 4250 })
-  assert.deepEqual(voucherAnswer({ percent: 100, listPrice: 6000 }), { percent: 100, price: 0 })
+test('V-67 voucherAnswer: percent, the discounted price and whether it holds a place, nothing else', () => {
+  assert.deepEqual(voucherAnswer({ percent: 15, listPrice: 6000 }), { percent: 15, price: 5100, holdsPlace: false })
+  assert.deepEqual(voucherAnswer({ percent: 15, listPrice: 4999 }), { percent: 15, price: 4250, holdsPlace: false })
+  assert.deepEqual(voucherAnswer({ percent: 100, listPrice: 6000 }), { percent: 100, price: 0, holdsPlace: false })
+  // A paid gift voucher holding its place in this competition (the form opens a place held for it).
+  assert.deepEqual(voucherAnswer({ percent: 100, listPrice: 6000, holdsPlace: true }), { percent: 100, price: 0, holdsPlace: true })
 })

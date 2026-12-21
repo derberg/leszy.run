@@ -13,6 +13,7 @@ import PageTop from '../../components/registration/PageTop.jsx'
 import MetaLine from '../../components/registration/MetaLine.jsx'
 import DonationChips from '../../components/registration/DonationChips.jsx'
 import { primaryBtn, sectionCls } from '../../components/registration/ui.js'
+import { forgetKod } from '../../lib/giftVoucherPage.js'
 
 // RA4 (paid events): one line per person (name, competition · group, that competition's
 // price) and „Razem”. „Zapłać” calls create-order with register-free's body plus
@@ -132,6 +133,8 @@ export default function Podsumowanie({
         displayedTotal: m.displayedTotal,
       })
       settled()
+      // The order took the tab's `?kod=` code (a redemption): the next visit does not bring it back.
+      forgetKod(raw.slug)
       if (r.data?.redirectUrl) {
         // Back from dpay must land on the order, not on this step (React Router does not
         // see replaceState, and this page is left at once).

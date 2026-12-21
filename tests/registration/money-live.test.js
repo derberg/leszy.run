@@ -88,7 +88,7 @@ test('V-90 flag on: check-voucher answers the price and organizer-vouchers write
   const v = await makeVoucher(event.eventId, { percent: 15, max_uses: 5 })
   const checked = await call('check-voucher', { slug: event.slug, categoryId: event.categoryIds[0], code: v.code })
   assert.equal(checked.status, 200, checked.text)
-  assert.deepEqual(checked.body, { data: { percent: 15, price: 5100 } })
+  assert.deepEqual(checked.body, { data: { percent: 15, price: 5100, holdsPlace: false } })
   const created = await call('organizer-vouchers', { eventId: event.eventId, action: 'create', percent: 10, maxUses: 1 }, owner)
   assert.equal(created.status, 201, created.text)
   // Partners moved to organizer-partners, which is outside the switch whatever the flag (EP-11).

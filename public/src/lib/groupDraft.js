@@ -157,7 +157,7 @@ export function setCardVoucher(draft, key, patch) {
   return mapCard(draft, key, (c) => {
     const prev = c.voucher ?? EMPTY_VOUCHER
     const next = { ...prev, ...patch }
-    if ('code' in patch && patch.code !== prev.code) Object.assign(next, { state: 'idle', percent: null, price: null })
+    if ('code' in patch && patch.code !== prev.code) Object.assign(next, { state: 'idle', percent: null, price: null, holdsPlace: false })
     return { ...c, voucher: next }
   })
 }

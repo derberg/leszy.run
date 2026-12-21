@@ -135,6 +135,37 @@ export function kodDirectCategory(competitions) {
   return open.length === 1 ? open[0].categoryId : null
 }
 
+/**
+ * The competitions a gift code may still open: individual ones that are „full” only because paid
+ * gift vouchers hold their last free places (taken < capacity, held > 0). Only these are asked
+ * about (check-voucher), so a page with free places never spends the code's checks.
+ * @param {Array<{ kind: string, state: string, capacity: number|null, taken: number, held?: number }>|null} competitions eventPageModel's rows
+ */
+export function kodHeldCandidates(competitions) {
+  return (competitions ?? []).filter((c) => c.kind === 'individual' && c.state === 'full'
+    && (c.held ?? 0) > 0 && Number.isInteger(c.capacity) && (c.taken ?? 0) < c.capacity)
+}
+
+/**
+ * eventPageModel's model with `categoryId` open for this page: check-voucher said the page's code is
+ * a gift voucher holding its place there (holdsPlace). Its own held place is the holder's to take;
+ * create_order counts the order's own holds the same way and stays the judge. Nothing else opens.
+ */
+export function withKodPlace(model, categoryId) {
+  if (!categoryId) return model
+  return {
+    ...model,
+    competitions: model.competitions.map((c) => (c.categoryId === categoryId && kodHeldCandidates([c]).length
+      ? { ...c, state: 'open' }
+      : c)),
+  }
+}
+
+/** Does card 1's checked code open the form's held-full competition (`row`)? Only an accepted code that holds a place there. */
+export function kodOpensPlace(row, voucher) {
+  return kodHeldCandidates(row ? [row] : []).length === 1 && voucher?.state === 'ok' && voucher.holdsPlace === true
+}
+
 /** The tab's sessionStorage, or undefined where storage is off. */
 export function sessionStore() {
   try { return window.sessionStorage } catch { return undefined }
@@ -146,6 +177,10 @@ export function readStoredKod(slug) {
 }
 export function storeKod(slug, kod) {
   try { window.sessionStorage.setItem(kodStorageKey(slug), kod) } catch { /* storage off: the link still carries it */ }
+}
+/** Drops the tab's code once a registration took it (create-order or register-free accepted it). */
+export function forgetKod(slug) {
+  try { window.sessionStorage.removeItem(kodStorageKey(slug)) } catch { /* storage off: nothing kept */ }
 }
 
 // ---------------------------------------------------------------- the order page (GiftVoucherView)

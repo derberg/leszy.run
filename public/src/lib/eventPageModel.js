@@ -114,6 +114,8 @@ function competitionRow(c, win, extras) {
     extras: extrasFor(extras, c.categoryId),
     // The sign-up panel and „Dzień zawodów” (RA1 two-column layout).
     taken: c.taken ?? 0,
+    // Places paid gift vouchers hold: a `?kod=` holder's own may open a „full” competition (giftVoucherPage.js).
+    held: c.held ?? 0,
     capacity: Number.isInteger(c.capacity) ? c.capacity : null,
     free: Number.isInteger(c.capacity) ? freePlaces({ capacity: c.capacity, taken: c.taken ?? 0, held: c.held }) : null,
     startTime: hm(c.startTime),

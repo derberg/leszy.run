@@ -294,6 +294,13 @@ test('GV-R8 a full competition: a gift redemption still succeeds from its own ho
   const zero = await orderGroup(event, [adult(cat, 'self', runnerEmail('zero'), { voucherCode: code100.code })], { displayed: 0 })
   assert.equal(zero.error?.message, `full:${cat}`, JSON.stringify(zero))
 
+  // check-voucher tells the form which code holds a place here (holdsPlace): the gift code, not the organizer's.
+  const { slug } = await one('registration_settings', { event_id: event.eventId })
+  const giftCheck = await edge('check-voucher', { slug, categoryId: cat, code: voucher.code })
+  assert.deepEqual([giftCheck.status, giftCheck.body.data], [200, { percent: 100, price: 0, holdsPlace: true }])
+  const plainCheck = await edge('check-voucher', { slug, categoryId: cat, code: code100.code })
+  assert.deepEqual([plainCheck.status, plainCheck.body.data?.holdsPlace], [200, false])
+
   const reg = await redeemed(event, cat, voucher.code)
   assert.equal(reg.voucher_id, voucher.id)
   assertSpent(await voucherOf(voucher.id))

@@ -2,9 +2,10 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText, kodDirectCategory,
-  kodStorageKey, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
+  kodStorageKey, storeKod, readStoredKod, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
 } from '../../src/lib/giftVoucherPage.js'
 import { newDraft } from '../../src/lib/groupDraft.js'
+import { eventPageModel } from '../../src/lib/eventPageModel.js'
 
 // A paid event selling gift vouchers (30 days): registration open 1.01–31.03.2027, two adult
 // individual competitions, a kids' one and a team one (neither of those two can be a gift).
@@ -126,6 +127,47 @@ describe('?kod=', () => {
     assert.equal(kodDirectCategory([c('a', 'individual', 'open'), c('b', 'individual', 'open')]), null)
     assert.equal(kodDirectCategory([c('a', 'individual', 'open'), c('b', 'individual', 'full')]), 'a')
     assert.equal(kodDirectCategory([c('a', 'individual', 'closed')]), null)
+  })
+  it('kodHeldCandidates: individual competitions full only because gift vouchers hold their last places', () => {
+    const c = (categoryId, over = {}) => ({ categoryId, kind: 'individual', state: 'full', capacity: 1, taken: 0, held: 1, ...over })
+    const ids = (list) => kodHeldCandidates(list).map((x) => x.categoryId)
+    assert.deepEqual(ids([c('a'), c('b', { taken: 1, held: 0 }), c('t', { kind: 'team' }), c('o', { state: 'open' }), c('s', { state: 'soon' })]), ['a'])
+    assert.deepEqual(ids([c('x', { capacity: 3, taken: 3, held: 0 })]), [])
+    assert.deepEqual(kodHeldCandidates(null), [])
+  })
+  it('withKodPlace opens only the competition check-voucher said the code holds; RA1 then goes straight to it', () => {
+    const model = eventPageModel({ ...RAW, competitions: [comp({ categoryId: 'c1', name: 'Bieg 10 km', capacity: 1, held: 1 })] }, NOW)
+    assert.equal(model.competitions[0].state, 'full')
+    assert.equal(model.competitions[0].held, 1)
+    assert.equal(withKodPlace(model, null), model)
+    const opened = withKodPlace(model, 'c1')
+    assert.equal(opened.competitions[0].state, 'open')
+    assert.equal(kodDirectCategory(opened.competitions), 'c1')
+    // A place another runner took meanwhile is not opened.
+    const taken = eventPageModel({ ...RAW, competitions: [comp({ categoryId: 'c1', name: 'Bieg 10 km', capacity: 1, taken: 1 })] }, NOW)
+    assert.equal(withKodPlace(taken, 'c1').competitions[0].state, 'full')
+  })
+  it('kodOpensPlace: the form opens a held place only for a code check-voucher accepted as holding it', () => {
+    const row = { categoryId: 'c1', kind: 'individual', state: 'full', capacity: 1, taken: 0, held: 1 }
+    assert.equal(kodOpensPlace(row, { state: 'ok', holdsPlace: true }), true)
+    assert.equal(kodOpensPlace(row, { state: 'ok', holdsPlace: false }), false)
+    assert.equal(kodOpensPlace(row, { state: 'idle', holdsPlace: true }), false)
+    assert.equal(kodOpensPlace(row, null), false)
+    assert.equal(kodOpensPlace({ ...row, taken: 1, held: 0 }, { state: 'ok', holdsPlace: true }), false)
+  })
+  it('forgetKod drops the tab\'s code after a registration took it; storage off never throws', () => {
+    const map = new Map()
+    globalThis.window = { sessionStorage: { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) } }
+    try {
+      storeKod('niebokros-2027', 'NBK-AB2C-D3EF')
+      assert.equal(readStoredKod('niebokros-2027'), 'NBK-AB2C-D3EF')
+      forgetKod('niebokros-2027')
+      assert.equal(readStoredKod('niebokros-2027'), null)
+      globalThis.window = {}
+      forgetKod('niebokros-2027')
+    } finally {
+      delete globalThis.window
+    }
   })
   it('newDraft pre-fills the first card’s code', () => {
     const d = newDraft('c1', { voucherCode: 'NBK-7Q4M-X2' })

@@ -23,7 +23,7 @@ import { checkVoucherCode } from '../../lib/voucherCheck.js'
 import { discountedPrice, voucherLineLabel } from '@registration/pricing.js'
 import { normalizeCode } from '@registration/vouchers.js'
 import { useLeaveGuard, confirmLeave } from '../../lib/leaveGuard.js'
-import { kodFromSearch, readStoredKod } from '../../lib/giftVoucherPage.js'
+import { forgetKod, kodFromSearch, kodOpensPlace, readStoredKod } from '../../lib/giftVoucherPage.js'
 import { focusCardError, useStepHistory } from '../../lib/useStepHistory.js'
 import { countPl } from '../../lib/plural.js'
 import { warsawToday } from '@registration/dates.js'
@@ -177,7 +177,13 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
 
   const today = warsawToday()
   const variants = cardVariants(draft, today)
-  const open = row.state === 'open'
+  // A competition full only because gift vouchers hold its last places is open to card 1 when its
+  // code (checked by check-voucher) is a gift voucher holding its place there: the holder takes their
+  // own held place, as create_order counts it. Added people never get it (addableCompetitions).
+  const card1 = draft.cards[0]
+  const open = row.state === 'open' || (card1.categoryId === categoryId && kodOpensPlace(row, card1.voucher))
+  // While card 1's code is being checked, a held-full competition is not called closed yet.
+  const opening = !open && card1.categoryId === categoryId && card1.voucher.state === 'checking' && kodOpensPlace(row, { state: 'ok', holdsPlace: true })
   const paid = raw.pricingMode !== 'free'
   // Through RA4 (and create-order unless a free event's total stays 0), Plan 7.
   // What each card orders, of what the page still offers: RA4 shows it and the request carries it (M-2).
@@ -237,7 +243,7 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
     setVoucherNotes((n) => ({ ...n, [key]: null }))
     const r = await checkVoucherCode({ slug: raw.slug, categoryId: c.categoryId, code })
     if (r.state === 'ok') {
-      setDraft((d) => (same(d) ? setCardVoucher(d, key, { state: 'ok', percent: r.percent, price: r.price }) : d))
+      setDraft((d) => (same(d) ? setCardVoucher(d, key, { state: 'ok', percent: r.percent, price: r.price, holdsPlace: r.holdsPlace }) : d))
       clearErrors(key, ['voucherCode'])
       // The server priced it at another list price (a tier ended since the page loaded).
       if (r.price !== discountedPrice(listPriceOf(c.categoryId), r.percent)) refreshRaw()
@@ -330,6 +336,8 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
       clearFavoritesCache()
       clearNotificationsCache()
       forgetPublicRegistrationEvent(raw.slug)
+      // A `?kod=` code is spent once the registration is in.
+      forgetKod(raw.slug)
       // Spec 14.17: the account register-free just opened skips onboarding here, and only here.
       navigate(afterRegistrationPath({ slug: raw.slug, hasUsername: !!user?.username }), { replace: true })
     } catch (err) {
@@ -681,7 +689,7 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
           ))}
         </div>
       )}
-      {!open && !preview && <p className="text-apex-red text-base">Zapisy na tę konkurencję są zamknięte.</p>}
+      {!open && !opening && !preview && <p className="text-apex-red text-base">Zapisy na tę konkurencję są zamknięte.</p>}
 
       {/* Honeypot, as on the login form: hidden from people, filled by bots. */}
       <div className="absolute -left-[9999px]" aria-hidden="true">

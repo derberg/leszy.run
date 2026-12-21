@@ -4,9 +4,11 @@ import useSeo from '../../hooks/useSeo.js'
 import { eventPageModel, groupCompetitions, startsByTime, statParts, telHref } from '../../lib/eventPageModel.js'
 import { isUnlistedRegistration } from '../../lib/eventListing.js'
 import { linkParts } from '../../lib/linkify.js'
+import { checkVoucherCode } from '../../lib/voucherCheck.js'
 import { pluralPl } from '../../lib/plural.js'
 import {
-  giftSaleFrom, kodDirectCategory, kodFromSearch, kodStripText, readStoredKod, sessionStore, storeKod, voucherPageModel,
+  giftSaleFrom, kodDirectCategory, kodFromSearch, kodHeldCandidates, kodStripText, readStoredKod, sessionStore, storeKod, voucherPageModel,
+  withKodPlace,
   withKod,
 } from '../../lib/giftVoucherPage.js'
 import { labelCls, linkCls } from '../../components/registration/ui.js'
@@ -198,20 +200,42 @@ function GiftVoucherButton({ slug }) {
 /**
  * The code a gift voucher's `?kod=` link brought to this event (live pages only). The link's code is
  * kept for the tab (sessionStorage), so the form finds it after a detour; on RA1 a link with exactly
- * one open individual competition goes straight to its form.
+ * one open individual competition goes straight to its form. A competition „full” only because
+ * gift vouchers hold its last places is asked about (check-voucher, never the page alone): when the
+ * code holds its place there, `place` is that competition, which the page then opens for this code.
+ * → { kod, place } (`place` undefined while the check runs, then a category id or null)
  */
 function useEventKod(slug, { active, direct, competitions, form }) {
   const { search } = useLocation()
   const navigate = useNavigate()
   const fromLink = active ? kodFromSearch(search) : null
   const [kod] = useState(() => (active ? fromLink ?? readStoredKod(slug) : null))
+  const [candidates] = useState(() => (kod ? kodHeldCandidates(competitions).map((c) => c.categoryId) : []))
+  const [place, setPlace] = useState(() => (candidates.length ? undefined : null))
   useEffect(() => {
-    if (!fromLink) return
-    storeKod(slug, fromLink)
-    const target = direct ? kodDirectCategory(competitions) : null
-    if (target && form) navigate(withKod(form(target), fromLink), { replace: true })
+    if (fromLink) storeKod(slug, fromLink)
   }, [fromLink]) // eslint-disable-line react-hooks/exhaustive-deps -- once per link
-  return kod
+  useEffect(() => {
+    if (!candidates.length) return undefined
+    let gone = false
+    ;(async () => {
+      for (const categoryId of candidates) {
+        const r = await checkVoucherCode({ slug, categoryId, code: kod })
+        if (gone) return
+        if (r.state === 'ok' && r.holdsPlace) { setPlace(categoryId); return }
+      }
+      setPlace(null)
+    })()
+    return () => { gone = true }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, for the code the page opened with
+  const went = useRef(false)
+  useEffect(() => {
+    if (!fromLink || place === undefined || went.current) return
+    went.current = true
+    const target = direct ? kodDirectCategory(withKodPlace({ competitions }, place).competitions) : null
+    if (target && form) navigate(withKod(form(target), fromLink), { replace: true })
+  }, [fromLink, place]) // eslint-disable-line react-hooks/exhaustive-deps -- once per link, after the check
+  return { kod, place }
 }
 
 function SignUpPanel({ m, form, startList, opensLabel }) {
@@ -281,11 +305,13 @@ function Chip({ children }) {
  * @param {{ raw: object, now?: Date, preview?: boolean, tab?: 'event'|'list', links?: object, children: any }} p
  */
 export function EventFrame({ raw, now, preview = false, tab = 'event', links, children }) {
-  const m = eventPageModel(raw, now ?? new Date())
+  const base = eventPageModel(raw, now ?? new Date())
   const live = !preview && !links
-  const kod = useEventKod(raw.slug, {
-    active: live, direct: tab === 'event', competitions: m.competitions, form: (id) => formPath(raw.slug, id),
+  const { kod, place } = useEventKod(raw.slug, {
+    active: live, direct: tab === 'event', competitions: base.competitions, form: (id) => formPath(raw.slug, id),
   })
+  // The competition whose held place the page's gift code holds is open for it.
+  const m = withKodPlace(base, place)
   // Every „Zapisz się” of a live page carries the voucher's code.
   const form = links ? links.form : (id) => withKod(formPath(raw.slug, id), kod)
   const gift = live && voucherPageModel(raw, now ?? new Date(), { from: giftSaleFrom(import.meta.env, sessionStore()) }).open

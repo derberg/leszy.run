@@ -1,4 +1,6 @@
 import crypto from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
 import { admin, sessionFor } from '../helpers/stack.js'
 import { lastCodeFor } from '../helpers/emailCapture.js'
@@ -319,5 +321,78 @@ test.describe('GV-P4 the voucher order page: code in use, ended orders', () => {
     await expect(page.getByTestId('order-voucher-ended').locator('a')).toHaveCount(0)
     await expect(page.getByTestId('order-again')).toHaveCount(0)
     await context.close()
+  })
+})
+
+/**
+ * A paid gift voucher (helpers/giftVouchers.js paidVoucher: create_voucher_order, an attempt, its
+ * confirmation) → the vouchers row. Run in plain Node: Playwright's loader reads the shared ESM modules
+ * that helper imports as CommonJS (as cart.spec.js does for pricing.js).
+ */
+function paidVoucherInNode(event, opts) {
+  const helper = fileURLToPath(new URL('../helpers/giftVouchers.js', import.meta.url))
+  const script = `const { paidVoucher } = await import(${JSON.stringify(helper)}); const r = await paidVoucher(${JSON.stringify(event)}, ${JSON.stringify(opts)}); process.stdout.write(JSON.stringify(r.voucher)); process.exit(0)`
+  return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }))
+}
+
+// Final review #1: the voucher's held place is its holder's. A competition whose last free place a gift
+// voucher holds is „Brak miejsc” for everyone else, but the `?kod=` link of that voucher (checked by
+// check-voucher, holdsPlace) opens it, and the holder registers at 0 zł into the held place.
+test.describe('GV-P5 a competition full of held places', () => {
+  test('capacity 1 held by a voucher: the ?kod= holder registers at 0 zł; without the code it stays full', async ({ actors }) => {
+    const event = await giftEvent({ competitions: [{ ...BIEG, capacity: 1 }] })
+    const [categoryId] = event.categoryIds
+    const voucher = paidVoucherInNode(event, { categoryId, email: buyerEmail('held'), displayedTotal: 9900 })
+    const counts = async () => {
+      const { data } = await admin().from('competitions').select('taken, held').eq('category_id', categoryId).single()
+      return data
+    }
+    expect(await counts()).toEqual({ taken: 0, held: 1 })
+
+    // Without the code the competition is full: no link, no form.
+    const plain = await actors.viewer.newPage()
+    await plain.goto(`/events/${event.slug}`)
+    await expect(plain.getByTestId('signup-panel')).toContainText('Brak miejsc')
+    await expect(plain.locator(`a[href^="/events/${event.slug}/zapis/${categoryId}"]`)).toHaveCount(0)
+    await plain.goto(`/events/${event.slug}/zapis/${categoryId}`)
+    await expect(plain.getByText('Zapisy na tę konkurencję są zamknięte.')).toBeVisible()
+    await expect(plain.getByTestId('registration-submit')).toBeDisabled()
+
+    // The holder's link goes straight to the form, the code accepted, the place open.
+    const page = await actors.viewer.newPage()
+    await page.route(/tile\.openstreetmap\.org|unpkg\.com/, (route) => route.fulfill({ status: 204, body: '' }))
+    await page.goto(`/events/${event.slug}?kod=${voucher.code}`)
+    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`))
+    await expect(page.getByTestId('voucher-ok')).toHaveText(`99,00 zł − 100% (${voucher.code}) = 0,00 zł`)
+    await expect(page.getByText('Zapisy na tę konkurencję są zamknięte.')).toHaveCount(0)
+
+    const email = buyerEmail('holder')
+    await page.locator('#p-first').fill('Ola')
+    await page.locator('#p-last').fill('Leśna')
+    await page.locator('#p-birth').fill('1990-04-12')
+    await page.getByRole('button', { name: 'Kobieta', exact: true }).click()
+    await page.locator('#p-email').fill(email)
+    await page.locator('#p-phone').fill('600100200')
+    const boxes = page.getByTestId('consents').getByRole('checkbox')
+    for (let i = 0; i < await boxes.count(); i++) await boxes.nth(i).check()
+    await page.getByTestId('registration-submit').click()
+    await expect(page.getByTestId('code-step')).toBeVisible()
+    await page.getByLabel('Kod (6 cyfr)').fill(await codeFor(email))
+    await page.getByRole('button', { name: 'Dalej' }).click()
+    await expect(page.getByTestId('checkout')).toBeVisible()
+    await expect(page.getByTestId('checkout-total')).toHaveText(/Razem\s*0,00 zł/)
+    await page.getByTestId('pay').click()
+    await expect(page).toHaveURL(/\/zamowienie\//)
+
+    await expect.poll(counts, { timeout: 15_000 }).toEqual({ taken: 1, held: 0 })
+    const { data: regs } = await admin().from('registrations').select('status, voucher_id').eq('email', email)
+    expect(regs).toEqual([{ status: 'confirmed', voucher_id: voucher.id }])
+    // The spent code is no longer kept for the tab.
+    expect(await page.evaluate((key) => window.sessionStorage.getItem(key), `leszy:kod:${event.slug}`)).toBeNull()
+
+    // Somebody without the code still finds it full.
+    const later = await actors.viewer.newPage()
+    await later.goto(`/events/${event.slug}`)
+    await expect(later.getByTestId('signup-panel')).toContainText('Brak miejsc')
   })
 })

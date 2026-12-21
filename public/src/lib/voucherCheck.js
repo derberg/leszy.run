@@ -8,12 +8,12 @@ import { callFunction } from './auth.js'
 export const NO_CONNECTION = 'Nie udało się połączyć. Spróbuj ponownie.'
 
 /**
- * → { state: 'ok', percent, price } | { state: 'error', error } | { state: 'unchecked', note }
+ * → { state: 'ok', percent, price, holdsPlace } | { state: 'error', error } | { state: 'unchecked', note }
  */
 export async function checkVoucherCode({ slug, categoryId, code }, call = callFunction) {
   try {
     const r = await call('check-voucher', { slug, categoryId, code })
-    return { state: 'ok', percent: r.data.percent, price: r.data.price }
+    return { state: 'ok', percent: r.data.percent, price: r.data.price, holdsPlace: r.data.holdsPlace === true }
   } catch (err) {
     if (err.status == null) return { state: 'unchecked', note: NO_CONNECTION }
     if (err.status === 429 || err.status >= 500) return { state: 'unchecked', note: err.message }

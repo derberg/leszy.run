@@ -10,14 +10,16 @@ import { normalizeCode } from '../_shared/registration/vouchers.js'
 import { voucherAnswer, voucherRefusal } from '../_shared/registration/voucherCheck.js'
 import { CART_REFUSALS, NOT_FOUND, ORDER_REFUSALS, json, throttled } from '../_shared/registration/registrationRequest.js'
 
-// POST { slug, categoryId, code } → 200 { data: { percent, price } }: the code's percent and the
-// entry's price after it, at the competition's current list price (RA2's „Sprawdź”, Plan 7 task 8a).
+// POST { slug, categoryId, code } → 200 { data: { percent, price, holdsPlace } }: the code's percent and
+// the entry's price after it, at the competition's current list price (RA2's „Sprawdź”, Plan 7 task 8a),
+// and whether it is a paid gift voucher holding its place in this competition (holds_slot): RA1 and
+// the form then open a competition whose free places the gift vouchers hold, for this code only.
 // No session: the form checks the code before the e-mail step.
 // Refusals: 422 { error, code, field: 'voucherCode' } with create-order's own copy (voucher_invalid,
 // voucher_expired, voucher_category, voucher_used_up, voucher_not_applicable), decided like
 // create_order (voucherCheck.js); a code of another event is voucher_invalid, nothing more. 404 for
 // an unknown, draft, closed-down or hidden competition and a disabled club; 409 no_price.
-// The answer never names the voucher, its partner, its note or its uses: only percent and price.
+// The answer never names the voucher, its partner, its note or its uses: only percent, price and holdsPlace.
 // Throttles (claim_throttle_slot, one statement each), per hour: voucher-ip:<ip> 300 checks and
 // voucher-wrong-ip:<ip> 100 refused codes, and voucher-wrong-event:<eventId> 50 refused codes for
 // the whole event. The address is clientIp()'s (#333): the browser address the /edge route vouched
@@ -102,7 +104,7 @@ Deno.serve(async (req) => {
     let linked = []
     if (normalized) {
       const { data: v, error: vErr } = await admin.from('vouchers')
-        .select('id, percent, used, max_uses, valid_until, disabled_at')
+        .select('id, percent, used, max_uses, valid_until, disabled_at, gift_order_id, holds_slot')
         .eq('event_id', settings.event_id).eq('code', normalized).maybeSingle()
       if (vErr) throw vErr
       voucher = v
@@ -119,7 +121,8 @@ Deno.serve(async (req) => {
       return json({ error, code: reason, field: 'voucherCode' }, 422, req)
     }
     // An accepted code is not a wrong guess: its slots go back.
-    return giveBack(json({ data: voucherAnswer({ percent: voucher.percent, listPrice }) }, 200, req))
+    const holdsPlace = voucher.gift_order_id != null && voucher.holds_slot === true
+    return giveBack(json({ data: voucherAnswer({ percent: voucher.percent, listPrice, holdsPlace }) }, 200, req))
   } catch (err) {
     console.error('check-voucher error:', err?.message, err?.code)
     return giveBack(json({ error: 'Internal server error' }, 500, req))

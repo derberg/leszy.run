@@ -491,8 +491,8 @@ test('V-38 a partnered code on a confirmed entry: no runner-facing answer or e-m
     'check-voucher': (await call('check-voucher', { slug, categoryId: c9, code: v.code }, runner)).body,
     'check-voucher (no session)': (await call('check-voucher', { slug, categoryId: c9, code: v.code.toLowerCase() })).body,
   }
-  assert.deepEqual(answers['check-voucher'], { data: { percent: 15, price: DISCOUNTED } })
-  assert.deepEqual(answers['check-voucher (no session)'], { data: { percent: 15, price: DISCOUNTED } })
+  assert.deepEqual(answers['check-voucher'], { data: { percent: 15, price: DISCOUNTED, holdsPlace: false } })
+  assert.deepEqual(answers['check-voucher (no session)'], { data: { percent: 15, price: DISCOUNTED, holdsPlace: false } })
   assert.ok(answers['order-status'].data, JSON.stringify(answers['order-status']))
   assert.ok(Array.isArray(answers['my-event-registrations'].data), JSON.stringify(answers['my-event-registrations']))
   assert.ok(answers['export-my-data'].registrations ?? answers['export-my-data'].data, 'export-my-data answered')

@@ -85,7 +85,7 @@ describe('eventPageModel (RA1)', () => {
     assert.deepEqual(bieg9, {
       categoryId: 'c1', name: 'Bieg 9 km', kind: 'individual', startLabel: 'start 10:00 · od 16 lat', ageLabel: 'od 16 lat',
       priceLabel: '60 zł', teamLine: null, nextPriceLabel: 'od 16.11: 70 zł', full: false, state: 'open', extras: [],
-      taken: 40, capacity: 80, free: 40, startTime: '10:00', distanceLabel: '9 km', teamSize: null, priceUnit: 'za osobę', group: 'Bieg',
+      taken: 40, held: 0, capacity: 80, free: 40, startTime: '10:00', distanceLabel: '9 km', teamSize: null, priceUnit: 'za osobę', group: 'Bieg',
     })
     assert.equal(kids.startLabel, 'start 11:30 · do 15 lat · dystans wg wieku')
     assert.equal(kids.priceLabel, '20 zł')
