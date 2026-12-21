@@ -50,6 +50,8 @@ export const TRANSFER_REFUSALS = {
   refund_pending: [409, 'Trwa zwrot wpłaty za ten pakiet — przekazanie jest niemożliwe.'],
   // A pending surcharge of a competition change (apply_transfer, competition change task 4).
   surcharge_open: [409, 'Ten pakiet czeka na dopłatę za zmianę konkurencji — przekazanie jest niemożliwe, dopóki nie zostanie opłacona albo anulowana.'],
+  // A move into another competition with no free place there, held places counted (apply_transfer, sec M1).
+  full: [409, 'Brak wolnych miejsc w tej konkurencji.'],
 }
 
 // organizer_transfer's refusals (Plan 7, ruling 4), worded for the organizer where the runner's copy

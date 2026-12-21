@@ -190,10 +190,10 @@ test('V-47h 50 rounds: reserve_organizer_refund (the whole entry) vs the accept 
   assert.ok(counts.refundFirst > 0 && counts.acceptFirst > 0, `both orders must occur: ${JSON.stringify(counts)}`)
 })
 
-test('V-47d 50 rounds: a cross-competition accept vs register_free for the last slot → no 40P01, register_free never past the limit', async (t) => {
+test('V-47d 50 rounds: a cross-competition accept vs register_free for the last slot → no 40P01, exactly one takes it (sec M1)', async (t) => {
   const event = await freeEvent(1000)
   const [from, into] = event.categoryIds
-  const counts = { both: 0, full: 0 }
+  const counts = { acceptFirst: 0, freeFirst: 0 }
   for (let round = 0; round < 50; round++) {
     const a = await freeEntry(event)
     const inv = await inviteOk(a.reg.id, a.profileId)
@@ -209,15 +209,16 @@ test('V-47d 50 rounds: a cross-competition accept vs register_free for the last 
       held(round, 1, () => registerGroup(event, [person], { profileId: buyer, meta })))
     noDeadlock(acc, `round ${round}`)
     noDeadlock(free, `round ${round}`)
-    ok(acc)
     const after = (await competitionOf(into)).taken
+    // Sec M1: the transfer needs a free place too, so exactly one of them takes the last one.
+    assert.equal(after, taken + 1, `round ${round}: never past the limit`)
     if (free.error) {
       assert.match(free.error.message, /^full/, `round ${round}`)
-      assert.equal(after, taken + 1)
-      counts.full++
+      ok(acc)
+      counts.acceptFirst++
     } else {
-      assert.equal(after, taken + 2, `round ${round}: the transfer may pass the limit, register_free never did`)
-      counts.both++
+      assert.equal(acc.error?.message, 'full', `round ${round}`)
+      counts.freeFirst++
     }
     assert.ifError((await db().from('competitions').update({ capacity: 1000 }).eq('category_id', into)).error)
   }
@@ -226,7 +227,7 @@ test('V-47d 50 rounds: a cross-competition accept vs register_free for the last 
   t.diagnostic(`outcomes ${JSON.stringify(counts)}`)
 })
 
-test('V-47d 50 rounds: a cross-competition accept vs confirm_order for the last slot → no 40P01, confirm_order never past the limit', async (t) => {
+test('V-47d 50 rounds: a cross-competition accept vs confirm_order for the last slot → no 40P01, exactly one takes it (sec M1)', async (t) => {
   const event = await paidEvent(1000)
   const [, into] = event.categoryIds
   const counts = { paidFirst: 0, refunded: 0 }
@@ -244,13 +245,15 @@ test('V-47d 50 rounds: a cross-competition accept vs confirm_order for the last 
       held(round, 1, () => confirm(waiting.orderId, att.txn, waiting.total)))
     noDeadlock(acc, `round ${round}`)
     noDeadlock(conf, `round ${round}`)
-    ok(acc)
     const outcome = ok(conf).outcome
     const after = (await competitionOf(into)).taken
     if (outcome === 'confirmed') {
-      assert.equal(after, taken + 2, `round ${round}`)
+      // Sec M1: the payment took the last place, so the transfer into it is refused.
+      assert.equal(acc.error?.message, 'full', `round ${round}`)
+      assert.equal(after, taken + 1, `round ${round}`)
       counts.paidFirst++
     } else {
+      ok(acc)
       assert.equal(outcome, 'late_refund', `round ${round}`)
       assert.equal(conf.data.refund.reason, 'full')
       assert.equal(after, taken + 1)

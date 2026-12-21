@@ -10,7 +10,7 @@ import { entryMoney, entryStatusKey, pendingSurcharge, unconfirmedRefundGrosze }
 import { entryOwedDetails } from './memberDetails.js'
 import { issueView } from './deliveryIssues.js'
 import { warsawDayStart } from './dates.js'
-import { freePlaces } from './capacity.js'
+import { fitsPlaces, freePlaces } from './capacity.js'
 
 const LIVE = new Set(['confirmed', 'pending_payment'])
 const ID_CHUNK = 100
@@ -250,6 +250,8 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     const listPrice = r.list_price ?? 0
     return individual
       .filter((c) => !c.hidden_at || c.category_id === r.category_id)
+      // A move into another competition needs a free place there (apply_transfer's `full`, sec M1).
+      .filter((c) => c.category_id === r.category_id || fitsPlaces(c, 1))
       .filter((c) => (tier ? priceOf.get(`${c.category_id}:${tier}`) ?? null : 0) === listPrice)
       .map((c) => c.category_id)
   }

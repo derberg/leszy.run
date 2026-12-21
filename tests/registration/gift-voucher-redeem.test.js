@@ -10,7 +10,7 @@ import { EDGE_PROXY, localEnv, resetThrottle, sessionFor } from './helpers/stack
 import { acceptAgreement, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { startDpayMock } from './helpers/dpayControl.js'
 import {
-  attemptFor, competitionOf, confirm, confirmOk, consentIds, expireNow, one, orderOf, profileFor, rows, rpc, runnerEmail,
+  attemptFor, competitionOf, confirm, confirmOk, consentIds, db, expireNow, one, orderOf, profileFor, rows, rpc, runnerEmail,
 } from './helpers/orders.js'
 import { adult, orderGroup, orderGroupOk } from './helpers/groups.js'
 import { makeExtra, makeVoucher, vouchersMade } from './helpers/cart.js'
@@ -18,7 +18,7 @@ import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import { assertVoucherInvariant } from './helpers/voucherInvariant.js'
 import { assertHeldInvariant, enableGiftVouchers, lockProbe, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
 import { changeOk } from './helpers/competitionChange.js'
-import { organizerTransfer } from './helpers/transfers.js'
+import { accept, enableTransfers, inviteOk, organizerTransfer, paidEntry } from './helpers/transfers.js'
 
 const OWNER = 'owner@zatyrani-test.local'
 const run = (name, startTime, capacity) => ({ name, discipline: 'run', distanceLabel: name.slice(5), startTime, capacity })
@@ -372,4 +372,71 @@ test('GV-R10 late payment of an expired order with an ordinary code and a gift c
   assert.equal((await voucherOf(plain.id)).used, 1)
   assertSpent(await voucherOf(voucher.id))
   assert.deepEqual(await counts(cat), { taken: 2, held: 0 })
+})
+
+test('GV-R11 a transfer into a competition whose last places gift vouchers hold is refused (full); the voucher then redeems (sec M1)', async () => {
+  const event = await giftEvent([run('Bieg 9 km', '10:00', 10), run('Bieg 5 km', '11:00', 2)], { 'Bieg 9 km': 6000, 'Bieg 5 km': 6000 })
+  const [from, into] = event.categoryIds
+  await enableTransfers(event)
+  const holder = await paidEntry(event, { categoryId: from })
+  await paidEntry(event, { categoryId: into })
+  const voucher = await gift(event, into)
+  assert.deepEqual(await counts(into), { taken: 1, held: 1 })
+
+  // The runner's invite, accepted into the held-full competition, and the organizer's transfer: both full.
+  const t = await inviteOk(holder.reg.id, holder.profileId)
+  // transfer-accept's preview offers only competitions with a free place (the package's own always).
+  const preview = await edge('transfer-accept', { token: t.token })
+  assert.equal(preview.status, 200, JSON.stringify(preview.body))
+  assert.deepEqual(preview.body.data.competitions.map((c) => c.categoryId), [from])
+  const runnerTry = await accept(event, t.hash, { categoryId: into })
+  assert.equal(runnerTry.error?.message, 'full', JSON.stringify(runnerTry))
+  const organizerTry = await organizerTransfer(event, holder.reg.id, ownerId, { categoryId: into })
+  assert.equal(organizerTry.error?.message, 'full', JSON.stringify(organizerTry))
+  assert.deepEqual([await counts(from), await counts(into)], [{ taken: 1, held: 0 }, { taken: 1, held: 1 }])
+  assert.equal((await one('registrations', { id: holder.reg.id })).status, 'confirmed')
+
+
+  const reg = await redeemed(event, into, voucher.code)
+  assertSpent(await voucherOf(voucher.id))
+  assert.equal(reg.category_id, into)
+  assert.deepEqual(await counts(into), { taken: 2, held: 0 })
+})
+
+/** Sets a competition's limit directly (some other path overfilled it); LOCAL stack only. */
+async function setCapacity(categoryId, capacity) {
+  const { error } = await db().from('competitions').update({ capacity }).eq('category_id', categoryId)
+  assert.ifError(error)
+}
+
+test('GV-R12 a competition already over its limit: the gift voucher still redeems, 0 zł at once and with an extra at payment; an ordinary entry stays full (sec M1)', async () => {
+  const event = await giftEvent([run('Bieg 9 km', '10:00', 5)], { 'Bieg 9 km': 6000 })
+  const cat = event.categoryIds[0]
+  await orderGroupOk(event, [adult(cat, 'self', runnerEmail('first'))]).then(async (o) => {
+    const att = await attemptFor(o.orderId, o.total)
+    assert.equal((await confirmOk(o.orderId, att.txn, o.total)).outcome, 'confirmed')
+  })
+  const zero = await gift(event, cat)
+  const paid = await gift(event, cat)
+  assert.deepEqual(await counts(cat), { taken: 1, held: 2 })
+  // Overfilled by some other path: taken + held = 3 > 1.
+  await setCapacity(cat, 1)
+
+  const code100 = await makeVoucher(event.eventId, { percent: 100, max_uses: 5 })
+  const plain = await orderGroup(event, [adult(cat, 'self', runnerEmail('plain'), { voucherCode: code100.code })], { displayed: 0 })
+  assert.equal(plain.error?.message, `full:${cat}`, JSON.stringify(plain))
+
+  // 0 zł: the hold becomes a taken place in one statement, no capacity test.
+  await redeemed(event, cat, zero.code)
+  assertSpent(await voucherOf(zero.id))
+  assert.deepEqual(await counts(cat), { taken: 2, held: 1 })
+
+  // With an extra: create_order and registration_order_fits let it through, payment moves the hold.
+  const { variants } = await makeExtra(event, { price: 4500 })
+  const out = await pendingRedemption(event, cat, paid.code, variants.M)
+  assert.equal((await rpc('registration_order_fits', { p_order_id: out.orderId })).data, true)
+  const att = await attemptFor(out.orderId, 4500)
+  assert.equal((await confirmOk(out.orderId, att.txn, 4500)).outcome, 'confirmed')
+  assertSpent(await voucherOf(paid.id))
+  assert.deepEqual(await counts(cat), { taken: 3, held: 0 })
 })
