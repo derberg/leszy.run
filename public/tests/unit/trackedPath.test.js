@@ -27,6 +27,11 @@ describe('trackedPath (what GA sees)', () => {
     )
   })
 
+  it('a gift voucher code (?kod=, worth a whole entry) stays out', () => {
+    assert.equal(trackedPath('/events/x', '?kod=NBK-7Q4M-X2'), '/events/x')
+    assert.equal(trackedPath('/events/x/zapis/c1', '?kod=NBK-7Q4M-X2&z=1'), '/events/x/zapis/c1?z=1')
+  })
+
   it('trackedLocation drops them from page_location too', () => {
     assert.equal(
       trackedLocation({ origin: 'https://www.leszy.run', pathname: '/events/x/checkin', search: '?p=id&t=token' }),

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import useAuth, { clearAuthCache, resolveUser } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
@@ -23,6 +23,7 @@ import { checkVoucherCode } from '../../lib/voucherCheck.js'
 import { discountedPrice, voucherLineLabel } from '@registration/pricing.js'
 import { normalizeCode } from '@registration/vouchers.js'
 import { useLeaveGuard, confirmLeave } from '../../lib/leaveGuard.js'
+import { kodFromSearch, readStoredKod } from '../../lib/giftVoucherPage.js'
 import { focusCardError, useStepHistory } from '../../lib/useStepHistory.js'
 import { countPl } from '../../lib/plural.js'
 import { warsawToday } from '@registration/dates.js'
@@ -70,7 +71,7 @@ const ADULT_NOTE = 'Ta osoba dostanie e-mail z prośbą o akceptację regulaminu
  * (groupDraft.js); a page with a second person asks before it is closed. `preview` (organizer
  * „Podgląd jako zawodnik”) renders everything with the submit disabled.
  */
-function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
+function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, voucherCode = null }) {
   // The snapshot read again after the server said it is stale (a sold-out extra, a code priced at
   // another tier; review M-1, M-3). The CDN may answer its copy for up to a minute.
   const [freshRaw, setFreshRaw] = useState(null)
@@ -87,7 +88,8 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
   const choices = useMemo(() => addableCompetitions(model), [model])
 
   const [step, setStep] = useState('form')
-  const [draft, setDraft] = useState(() => newDraft(categoryId))
+  // A gift voucher's `?kod=` link (RA1 keeps it for the tab) types the code into card 1.
+  const [draft, setDraft] = useState(() => newDraft(categoryId, { voucherCode }))
   // Which step of the group form is on screen: LIST_STEP or a card's key (see formStep).
   const [at, setAt] = useState(LIST_STEP)
   const [errors, setErrors] = useState({})
@@ -251,6 +253,15 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
     setErrors((e) => ({ ...e, [key]: { ...(e[key] ?? {}), voucherCode: r.error } }))
     return { ok: false, error: r.error }
   }
+
+  // The code a `?kod=` link typed in is checked at once, as „Sprawdź” would.
+  const prefilledChecked = useRef(false)
+  useEffect(() => {
+    if (prefilledChecked.current || preview) return
+    prefilledChecked.current = true
+    const first = draft.cards[0]
+    if (first.voucher.code.trim() !== '' && first.voucher.state === 'idle') checkVoucher(first.key)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on the draft the form opened with
 
   /** The codes typed on `keys` and not yet accepted, checked now; false (errors shown) when one is refused. */
   async function ensureCodes(keys) {
@@ -743,9 +754,12 @@ function Seo({ raw }) {
 
 export default function Zapis() {
   const { slug, categoryId } = useParams()
+  const { search } = useLocation()
+  // `?kod=` from RA1's links, else the code this tab brought to the event (RA1 keeps it).
+  const [voucherCode] = useState(() => kodFromSearch(search) ?? readStoredKod(slug))
   return (
     <RegistrationShell slug={slug}>
-      {(raw) => <><Seo raw={raw} /><ZapisView raw={raw} categoryId={categoryId} backTo={eventPath(raw.slug)} /></>}
+      {(raw) => <><Seo raw={raw} /><ZapisView raw={raw} categoryId={categoryId} backTo={eventPath(raw.slug)} voucherCode={voucherCode} /></>}
     </RegistrationShell>
   )
 }

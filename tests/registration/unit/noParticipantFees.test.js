@@ -15,6 +15,7 @@ const RUNNER_FACING = [
   'public/src/components/registration',
   'public/src/lib/checkout.js',
   'public/src/lib/eventPageModel.js',
+  'public/src/lib/giftVoucherPage.js',
   'public/src/legal/runnerDataInfo.js',
   'public/src/legal/organizerAgreement.js',
   'supabase/functions/_shared/registration/emails.js',

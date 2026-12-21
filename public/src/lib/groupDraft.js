@@ -36,9 +36,14 @@ function realDate(iso) {
 }
 const dayOf = (today) => (today instanceof Date ? warsawToday(today) : today ?? warsawToday())
 
-/** A fresh draft: card 1 („Twoje dane”) in the competition the form was opened for. */
-export function newDraft(categoryId) {
-  return { notRunning: false, cards: [card(categoryId)] }
+/**
+ * A fresh draft: card 1 („Twoje dane”) in the competition the form was opened for. `voucherCode`
+ * (a gift voucher's `?kod=` link) is typed into card 1's code, not yet checked.
+ */
+export function newDraft(categoryId, { voucherCode } = {}) {
+  const first = card(categoryId)
+  if (voucherCode) first.voucher = { ...EMPTY_VOUCHER, code: voucherCode }
+  return { notRunning: false, cards: [first] }
 }
 
 /** People the request registers: every card, less card 1 with „Nie startuję”. */

@@ -21,7 +21,7 @@ const FIELDS = 'Popraw zaznaczone pola.'
 const ACCEPTANCES = 'Zaznacz wymagane zgody.'
 
 // POST { slug, categoryId, occasion, dedication?, from?, buyer: { firstName, lastName, email }, code?,
-//        serviceRegulamin: true, forfeit: true, displayedTotal }
+//        serviceRegulamin: true, forfeit: true, displayedTotal, shownValidUntil? }
 //   → 201 { data: { orderId, redirectUrl } }
 // „Kup voucher w prezencie”: a pending voucher order (create_voucher_order) and its dpay transaction, as
 // create-order does for an entry. In this order: the kill switch (409 payments), the sale start
@@ -109,10 +109,16 @@ Deno.serve(async (req) => {
       console.error('create-voucher-order:', err?.message)
     }
 
-    // The forfeit tick's date as the page showed it (the RPC returns the same, computed in SQL).
-    const shownValidUntil = giftValidUntil({
+    // The forfeit tick's date as the page showed it (body.shownValidUntil), stored as the evidence of
+    // the tick. Only a date within two days of today's computation is taken (a page left open over
+    // midnight); anything else is replaced by the date computed now (the RPC returns the same, from SQL).
+    const computedValidUntil = giftValidUntil({
       paidAt: new Date(), days: settings.gift_voucher_days, closesAt: new Date(settings.closes_at),
-    }).toISOString()
+    })
+    const shownMs = typeof body.shownValidUntil === 'string' ? Date.parse(body.shownValidUntil) : NaN
+    const shownValidUntil = Number.isFinite(shownMs) && Math.abs(shownMs - computedValidUntil.getTime()) <= 2 * 24 * 3600 * 1000
+      ? new Date(shownMs).toISOString()
+      : computedValidUntil.toISOString()
     const { data: created, error } = await admin.rpc('create_voucher_order', {
       p_profile_id: profileId,
       p_buyer_email: email,

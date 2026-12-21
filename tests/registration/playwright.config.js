@@ -32,6 +32,10 @@ export default defineConfig({
       // The local switch for Plan 7's money features (flags.js moneyFeaturesLive, public/src/lib/moneyFeatures.js),
       // consulted only while PAID_REGISTRATION_ENABLED is false; pricing-transfer's V-90 test proves the off header is ignored.
       REGISTRATION_MONEY_TEST: 'on',
+      // Gift vouchers are sold from GIFT_VOUCHERS_FROM (the regulamin's effective date). The dev build
+      // the suite runs starts the sale here instead (giftSaleFrom in public/src/lib/giftVoucherPage.js;
+      // a production build never reads it), as functions.env's GIFT_VOUCHERS_FROM_TEST does for the functions.
+      VITE_GIFT_VOUCHERS_FROM_TEST: '2020-01-01T00:00:00+01:00',
     },
   },
 })

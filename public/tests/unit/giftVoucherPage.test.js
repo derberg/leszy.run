@@ -1,0 +1,167 @@
+import { describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText, kodDirectCategory,
+  kodStorageKey, voucherOrderBody, voucherFailure,
+} from '../../src/lib/giftVoucherPage.js'
+import { newDraft } from '../../src/lib/groupDraft.js'
+
+// A paid event selling gift vouchers (30 days): registration open 1.01–31.03.2027, two adult
+// individual competitions, a kids' one and a team one (neither of those two can be a gift).
+const comp = (over) => ({
+  categoryId: over.categoryId, name: over.name, kind: 'individual', isKids: false, priceGrosze: 9900,
+  capacity: 50, taken: 0, held: 0, ...over,
+})
+const RAW = {
+  slug: 'niebokros-2027', name: 'Niebokros 2027', listed: true,
+  opensAt: '2026-12-31T23:00:00Z', closesAt: '2027-03-31T22:00:00Z',
+  giftVouchers: { enabled: true, days: 30 },
+  competitions: [
+    comp({ categoryId: 'c1', name: 'Bieg 10 km' }),
+    comp({ categoryId: 'c2', name: 'Bieg 5 km', priceGrosze: 6000 }),
+    comp({ categoryId: 'c3', name: 'Bieg dzieci', isKids: true, priceGrosze: 2000 }),
+    comp({ categoryId: 'c4', name: 'Sztafeta', kind: 'team' }),
+  ],
+}
+const NOW = new Date('2027-01-11T22:30:00Z')
+const PAST = '2020-01-01T00:00:00+01:00'
+const model = (raw = RAW, now = NOW, opts = {}) => voucherPageModel(raw, now, { from: PAST, moneyLive: true, ...opts })
+
+describe('voucherPageModel', () => {
+  it('open: the eligible competitions, the first one priced, valid for 30 days from now (Warsaw day), the forfeit sentence', () => {
+    const m = model()
+    assert.equal(m.open, true)
+    assert.equal(m.message, null)
+    assert.deepEqual(m.competitions.map((c) => c.categoryId), ['c1', 'c2'])
+    assert.equal(m.categoryId, 'c1')
+    assert.equal(m.price, 9900)
+    assert.equal(m.priceLabel, '99,00 zł')
+    assert.equal(m.validUntilLabel, '10.02.2027')
+    assert.equal(m.forfeit, 'Voucher ważny do 10.02.2027. Niewykorzystany wygasa bez zwrotu.')
+  })
+
+  it('the chosen competition gives the price', () => {
+    const m = model(RAW, NOW, { categoryId: 'c2' })
+    assert.equal(m.categoryId, 'c2')
+    assert.equal(m.price, 6000)
+    assert.equal(m.priceLabel, '60,00 zł')
+  })
+
+  it('a competition that cannot be a gift falls back to the first eligible one', () => {
+    assert.equal(model(RAW, NOW, { categoryId: 'c3' }).categoryId, 'c1')
+  })
+
+  it('validity never runs past the registration close', () => {
+    const m = model({ ...RAW, closesAt: '2027-01-25T22:59:00Z' })
+    assert.equal(m.validUntilLabel, '25.01.2027')
+    assert.equal(m.validUntil, '2027-01-25T22:59:00.000Z')
+  })
+
+  it('closed reasons, each with its Polish message', () => {
+    const shut = (m) => ({ open: m.open, message: m.message, competitions: m.competitions.length })
+    assert.deepEqual(shut(model(RAW, NOW, { from: '2027-01-12T00:00:00+01:00' })),
+      { open: false, message: 'Sprzedaż voucherów jeszcze się nie rozpoczęła.', competitions: 0 })
+    assert.deepEqual(shut(model({ ...RAW, closesAt: '2027-01-17T22:00:00Z' })),
+      { open: false, message: 'Sprzedaż voucherów jest zamknięta.', competitions: 0 })
+    assert.deepEqual(shut(model({ ...RAW, closesAt: '2027-01-10T22:00:00Z' })),
+      { open: false, message: 'Sprzedaż voucherów jest zamknięta.', competitions: 0 })
+    const full = { ...RAW, competitions: RAW.competitions.map((c) => ({ ...c, taken: 40, held: 10 })) }
+    assert.deepEqual(shut(model(full)), { open: false, message: 'Brak wolnych miejsc', competitions: 0 })
+    assert.deepEqual(shut(model({ ...RAW, giftVouchers: { enabled: false, days: 30 } })),
+      { open: false, message: 'Ten organizator nie sprzedaje voucherów.', competitions: 0 })
+  })
+
+  it('the money kill switch closes the sale', () => {
+    const m = model(RAW, NOW, { moneyLive: false })
+    assert.equal(m.open, false)
+    assert.equal(m.reason, 'payments')
+    assert.equal(m.message, 'Płatności online będą dostępne wkrótce.')
+  })
+
+  it('an unparsable start date fails closed', () => {
+    assert.equal(model(RAW, NOW, { from: 'nonsense' }).reason, 'not_yet')
+  })
+})
+
+describe('giftSaleFrom', () => {
+  const store = (v) => ({ getItem: (k) => (k === GIFT_FROM_TEST_KEY ? v : null) })
+  it('production: the constant, whatever the environment or storage says', () => {
+    const constant = giftSaleFrom({ DEV: false, VITE_GIFT_VOUCHERS_FROM_TEST: PAST }, store('2030-01-01'))
+    assert.match(constant, /^\d{4}-\d\d-\d\dT/)
+    assert.notEqual(constant, PAST)
+    assert.equal(giftSaleFrom({ DEV: true }, store('2030-01-01')), constant)
+    assert.equal(giftSaleFrom(undefined, undefined), constant)
+  })
+  it('a dev build with the test variable: the variable, or the per-tab override', () => {
+    assert.equal(giftSaleFrom({ DEV: true, VITE_GIFT_VOUCHERS_FROM_TEST: PAST }, store(null)), PAST)
+    assert.equal(giftSaleFrom({ DEV: true, VITE_GIFT_VOUCHERS_FROM_TEST: PAST }, store('2030-01-01T00:00:00Z')), '2030-01-01T00:00:00Z')
+  })
+})
+
+describe('?kod=', () => {
+  it('reads a valid code, upper-cased; anything else is null', () => {
+    assert.equal(kodFromSearch('?kod=nbk-7q4m-x2'), 'NBK-7Q4M-X2')
+    assert.equal(kodFromSearch('?x=1'), null)
+    assert.equal(kodFromSearch('?kod=a'), null)
+    assert.equal(kodFromSearch('?kod=<script>'), null)
+  })
+  it('links carry it', () => {
+    assert.equal(withKod('/events/a/zapis/c1', 'NBK-7Q4M'), '/events/a/zapis/c1?kod=NBK-7Q4M')
+    assert.equal(withKod('/events/a/zapis/c1', null), '/events/a/zapis/c1')
+  })
+  it('the strip names the code only', () => {
+    assert.equal(kodStripText('NBK-7Q4M-X2'), 'Masz kod: NBK-7Q4M-X2 — wybierz konkurencję z vouchera.')
+    assert.equal(kodStorageKey('niebokros-2027'), 'leszy:kod:niebokros-2027')
+  })
+  it('goes straight to the form only with exactly one open individual competition', () => {
+    const c = (categoryId, kind, state) => ({ categoryId, kind, state })
+    assert.equal(kodDirectCategory([c('a', 'individual', 'open'), c('t', 'team', 'open')]), 'a')
+    assert.equal(kodDirectCategory([c('a', 'individual', 'open'), c('b', 'individual', 'open')]), null)
+    assert.equal(kodDirectCategory([c('a', 'individual', 'open'), c('b', 'individual', 'full')]), 'a')
+    assert.equal(kodDirectCategory([c('a', 'individual', 'closed')]), null)
+  })
+  it('newDraft pre-fills the first card’s code', () => {
+    const d = newDraft('c1', { voucherCode: 'NBK-7Q4M-X2' })
+    assert.equal(d.cards[0].voucher.code, 'NBK-7Q4M-X2')
+    assert.equal(d.cards[0].voucher.state, 'idle')
+    assert.equal(newDraft('c1').cards[0].voucher.code, '')
+  })
+})
+
+describe('the order request and its refusals', () => {
+  it('the body create-voucher-order takes', () => {
+    const body = voucherOrderBody({
+      slug: 'niebokros-2027', categoryId: 'c1', occasion: 'urodziny', dedication: '  Sto lat! ', from: '',
+      buyer: { firstName: 'Ola', lastName: 'Leśna', email: 'Ola@Example.com ' }, price: 9900,
+      validUntil: '2027-02-10T23:00:00.000Z', code: null,
+    })
+    assert.deepEqual(body, {
+      slug: 'niebokros-2027', categoryId: 'c1', occasion: 'urodziny', dedication: 'Sto lat!', from: null,
+      buyer: { firstName: 'Ola', lastName: 'Leśna', email: 'ola@example.com' },
+      serviceRegulamin: true, forfeit: true, displayedTotal: 9900, shownValidUntil: '2027-02-10T23:00:00.000Z',
+    })
+    assert.equal(voucherOrderBody({ slug: 's', categoryId: 'c', occasion: 'prezent', buyer: {}, price: 1, code: '123456' }).code, '123456')
+  })
+
+  const err = (o) => Object.assign(new Error(o.message ?? ''), o)
+  it('every server refusal is shown with its own Polish message', () => {
+    assert.deepEqual(voucherFailure(err({ status: 409, code: 'full', message: 'Brak wolnych miejsc' })),
+      { step: 'form', message: 'Brak wolnych miejsc', fields: {} })
+    assert.deepEqual(voucherFailure(err({ status: 422, code: 'fields', message: 'Popraw zaznaczone pola.', fields: { dedication: 'Najwyżej 120 znaków.' } })),
+      { step: 'form', message: 'Popraw zaznaczone pola.', fields: { dedication: 'Najwyżej 120 znaków.' } })
+    assert.deepEqual(voucherFailure(err({ status: 409, code: 'price_changed', message: 'Cena się zmieniła. Sprawdź podsumowanie.', total: 12000 })),
+      { step: 'form', message: 'Cena się zmieniła. Sprawdź podsumowanie.', fields: {}, price: 12000 })
+    assert.deepEqual(voucherFailure(err({ status: 401, code: 'code_required', message: 'Wpisz kod wysłany na adres e-mail.' })),
+      { step: 'code', message: 'Wpisz kod wysłany na adres e-mail.', fields: {} })
+    assert.deepEqual(voucherFailure(err({ status: 403, code: 'email_retired', message: 'X' })),
+      { step: 'form', message: 'X', fields: { email: 'X' } })
+    assert.equal(voucherFailure(err({ status: 404, message: 'Not found' })).message, 'Nie znaleźliśmy tej konkurencji. Odśwież stronę.')
+    assert.equal(voucherFailure(err({ status: undefined, message: 'Failed to fetch' })).message, 'Nie udało się połączyć. Spróbuj ponownie.')
+  })
+  it('a wrong code stays on the code step', () => {
+    assert.deepEqual(voucherFailure(err({ status: 401, message: 'Nieprawidłowy kod.' }), { onCode: true }),
+      { step: 'code', message: 'Nieprawidłowy kod.', fields: {} })
+    // The code opened the session, then the sale refused: back to the form.
+    assert.equal(voucherFailure(err({ status: 409, code: 'full', message: 'Brak wolnych miejsc' }), { onCode: true }).step, 'form')
+  })
+})

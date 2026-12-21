@@ -1,0 +1,138 @@
+// „Kup voucher w prezencie” (/events/<slug>/voucher) and the `?kod=` link a voucher's QR carries, as
+// pure functions: Voucher.jsx and RA1 render them, the unit tests check them. The rules themselves are
+// the shared ones (giftVouchers.js: giftOffer, giftValidUntil, the refusal texts); nothing here asks
+// the server about a code. Imports by relative path so node --test loads it.
+import {
+  GIFT_VOUCHERS_FROM, VOUCHER_ORDER_REFUSALS, forfeitSentence, giftOffer, giftValidUntil, giftValidUntilLabel,
+} from '../../../supabase/functions/_shared/registration/giftVouchers.js'
+import { PAYMENTS_OFF_REFUSAL } from '../../../supabase/functions/_shared/registration/moneyLive.js'
+import { normalizeCode } from '../../../supabase/functions/_shared/registration/vouchers.js'
+import { formatPln } from '../../../supabase/functions/_shared/registration/money.js'
+import { MONEY_FEATURES_FLAG } from './moneyFeatures.js'
+
+// ---------------------------------------------------------------- the sale start in tests
+
+// A dev build (the Playwright stack) may start the sale at VITE_GIFT_VOUCHERS_FROM_TEST, and one tab
+// may move it with sessionStorage[GIFT_FROM_TEST_KEY] (GV-P1: „from = tomorrow”). A production build
+// (DEV false) always uses GIFT_VOUCHERS_FROM, the regulamin's effective date.
+export const GIFT_FROM_TEST_KEY = 'leszy:gift-from-test'
+
+/**
+ * @param {Record<string, unknown>|undefined} env import.meta.env
+ * @param {{ getItem: (k: string) => string|null }|undefined} storage sessionStorage
+ */
+export function giftSaleFrom(env, storage) {
+  const test = env?.DEV === true && typeof env.VITE_GIFT_VOUCHERS_FROM_TEST === 'string' && env.VITE_GIFT_VOUCHERS_FROM_TEST.trim()
+  if (!test) return GIFT_VOUCHERS_FROM
+  let override = null
+  try { override = storage?.getItem(GIFT_FROM_TEST_KEY) ?? null } catch { override = null }
+  return override || test
+}
+
+// ---------------------------------------------------------------- the purchase page
+
+const REASON_TEXT = {
+  not_yet: VOUCHER_ORDER_REFUSALS.not_yet[1],
+  off: VOUCHER_ORDER_REFUSALS.gift_vouchers_off[1],
+  closed: VOUCHER_ORDER_REFUSALS.closed[1],
+  too_late: VOUCHER_ORDER_REFUSALS.closed[1],
+  full: VOUCHER_ORDER_REFUSALS.full[1],
+  payments: PAYMENTS_OFF_REFUSAL.error,
+}
+
+/**
+ * What the purchase page shows at `now`: the competitions a voucher can be bought for, the chosen one's
+ * price (the current tier's list price, paid to the organizer), „Ważny do” and the forfeit sentence the
+ * buyer ticks; or why the sale is shut (`message`, Polish).
+ * @param {object} raw /api/event
+ * @param {Date} now
+ * @param {{ categoryId?: string|null, from?: string, moneyLive?: boolean }} [opts]
+ */
+export function voucherPageModel(raw, now, { categoryId = null, from = GIFT_VOUCHERS_FROM, moneyLive = MONEY_FEATURES_FLAG } = {}) {
+  const offer = moneyLive ? giftOffer(raw, now, from) : { open: false, competitions: [], reason: 'payments' }
+  if (!offer.open) {
+    return {
+      open: false, reason: offer.reason, message: REASON_TEXT[offer.reason] ?? REASON_TEXT.closed, competitions: [],
+      categoryId: null, price: null, priceLabel: null, validUntil: null, validUntilLabel: null, forfeit: null,
+    }
+  }
+  const competitions = offer.competitions.map((c) => ({
+    categoryId: c.categoryId, name: c.name, priceGrosze: c.priceGrosze, priceLabel: formatPln(c.priceGrosze),
+  }))
+  const chosen = competitions.find((c) => c.categoryId === categoryId) ?? competitions[0]
+  const validUntil = giftValidUntil({ paidAt: now, days: raw.giftVouchers.days, closesAt: new Date(raw.closesAt) })
+  return {
+    open: true, reason: null, message: null, competitions,
+    categoryId: chosen.categoryId, price: chosen.priceGrosze, priceLabel: chosen.priceLabel,
+    validUntil: validUntil.toISOString(), validUntilLabel: giftValidUntilLabel(validUntil), forfeit: forfeitSentence(validUntil),
+  }
+}
+
+const trimmed = (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null)
+
+/** create-voucher-order's body. Both ticks are true: the page sends nothing until both are ticked. */
+export function voucherOrderBody({ slug, categoryId, occasion, dedication, from, buyer, price, validUntil, code }) {
+  return {
+    slug, categoryId, occasion,
+    dedication: trimmed(dedication), from: trimmed(from),
+    buyer: {
+      firstName: (buyer?.firstName ?? '').trim(), lastName: (buyer?.lastName ?? '').trim(),
+      email: (buyer?.email ?? '').trim().toLowerCase(),
+    },
+    serviceRegulamin: true, forfeit: true, displayedTotal: price,
+    ...(validUntil ? { shownValidUntil: validUntil } : {}),
+    ...(code ? { code } : {}),
+  }
+}
+
+const NOT_FOUND_TEXT = 'Nie znaleźliśmy tej konkurencji. Odśwież stronę.'
+const OFFLINE_TEXT = 'Nie udało się połączyć. Spróbuj ponownie.'
+
+/**
+ * Where a refusal of create-voucher-order (or of the code inside it) is shown, with the server's own
+ * Polish message. On the code step an answer without a code is the code's (wrong, expired, throttled):
+ * it stays there; every refusal of the sale itself goes back to the form.
+ * → { step: 'form'|'code', message, fields, price? }
+ */
+export function voucherFailure(err, { onCode = false } = {}) {
+  const out = (step, message, fields = {}) => ({ step, message, fields })
+  if (err?.status == null) return out(onCode ? 'code' : 'form', OFFLINE_TEXT)
+  if (err.code === 'code_required') return out('code', err.message)
+  if (err.code === 'email_retired') return out('form', err.message, { email: err.message })
+  if (err.status === 404) return out('form', NOT_FOUND_TEXT)
+  if (onCode && !err.code) return out('code', err.message)
+  if (err.code === 'price_changed') return { ...out('form', err.message), ...(Number.isInteger(err.total) ? { price: err.total } : {}) }
+  return out('form', err.message, err.fields ?? {})
+}
+
+// ---------------------------------------------------------------- ?kod= on the event page
+
+/** sessionStorage key of the code a `?kod=` link brought to this event. */
+export const kodStorageKey = (slug) => `leszy:kod:${slug}`
+
+/** The code of a `?kod=` query string, upper-cased, or null. */
+export function kodFromSearch(search) {
+  return normalizeCode(new URLSearchParams(search ?? '').get('kod'))
+}
+
+/** A form link carrying the code. */
+export function withKod(path, kod) {
+  return kod ? `${path}?kod=${encodeURIComponent(kod)}` : path
+}
+
+/** The strip on RA1. It names the code only: the page does not ask the server about it. */
+export const kodStripText = (kod) => `Masz kod: ${kod} — wybierz konkurencję z vouchera.`
+
+/** The one open individual competition a `?kod=` link goes straight to, or null (none, or a choice). */
+export function kodDirectCategory(competitions) {
+  const open = (competitions ?? []).filter((c) => c.kind === 'individual' && c.state === 'open')
+  return open.length === 1 ? open[0].categoryId : null
+}
+
+/** sessionStorage, read and written without throwing (private mode, storage off). */
+export function readStoredKod(slug) {
+  try { return normalizeCode(window.sessionStorage.getItem(kodStorageKey(slug))) } catch { return null }
+}
+export function storeKod(slug, kod) {
+  try { window.sessionStorage.setItem(kodStorageKey(slug), kod) } catch { /* storage off: the link still carries it */ }
+}

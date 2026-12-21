@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import useSeo from '../../hooks/useSeo.js'
 import { eventPageModel, groupCompetitions, startsByTime, statParts, telHref } from '../../lib/eventPageModel.js'
 import { isUnlistedRegistration } from '../../lib/eventListing.js'
 import { linkParts } from '../../lib/linkify.js'
 import { pluralPl } from '../../lib/plural.js'
+import {
+  giftSaleFrom, kodDirectCategory, kodFromSearch, kodStripText, readStoredKod, storeKod, voucherPageModel, withKod,
+} from '../../lib/giftVoucherPage.js'
 import { labelCls, linkCls } from '../../components/registration/ui.js'
 import PartnerLogos from '../../components/PartnerLogos.jsx'
 import ClubLogoTile from '../../components/ClubLogoTile.jsx'
@@ -29,6 +32,12 @@ export const eventPath = (slug) => `/events/${slug}`
 export const coursePath = (slug) => `/events/${slug}/trasa`
 export const formPath = (slug, categoryId) => `/events/${slug}/zapis/${categoryId}`
 export const startListPath = (slug) => `/events/${slug}/lista`
+export const voucherPath = (slug) => `/events/${slug}/voucher`
+
+// The tab's sessionStorage, or nothing where storage is off.
+function sessionStore() {
+  try { return window.sessionStorage } catch { return undefined }
+}
 
 // The same content width as /kalendarz.
 const WRAP = 'max-w-[1200px] mx-auto px-4 sm:px-6'
@@ -169,6 +178,46 @@ function PanelRow({ c, href, opensLabel, single }) {
     : <div data-testid="competition" className={`${cls}${single ? '' : ' opacity-70'}`}>{body}</div>
 }
 
+/** A wrapped present, drawn inline like the heart. */
+function GiftIcon({ size = 18 }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="8" width="18" height="4" />
+      <path d="M12 8v13M19 12v9H5v-9M7.5 8a2.5 2.5 0 1 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 1 1 0 5" />
+    </svg>
+  )
+}
+
+/** „Kup voucher w prezencie” under the sign-up panel, while the sale is open (giftOffer). */
+function GiftVoucherButton({ slug }) {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(voucherPath(slug))} data-testid="gift-voucher-button"
+      className="w-full mt-3 min-h-12 flex items-center justify-center gap-2.5 px-4 border border-apex-border-bright bg-apex-surface text-apex-text-bright font-display font-extrabold text-lg uppercase whitespace-nowrap hover:border-apex-yellow hover:text-apex-yellow transition-colors">
+      <GiftIcon />Kup voucher w prezencie
+    </button>
+  )
+}
+
+/**
+ * The code a gift voucher's `?kod=` link brought to this event (live pages only). The link's code is
+ * kept for the tab (sessionStorage), so the form finds it after a detour; on RA1 a link with exactly
+ * one open individual competition goes straight to its form.
+ */
+function useEventKod(slug, { active, direct, competitions, form }) {
+  const { search } = useLocation()
+  const navigate = useNavigate()
+  const fromLink = active ? kodFromSearch(search) : null
+  const [kod] = useState(() => (active ? fromLink ?? readStoredKod(slug) : null))
+  useEffect(() => {
+    if (!fromLink) return
+    storeKod(slug, fromLink)
+    const target = direct ? kodDirectCategory(competitions) : null
+    if (target && form) navigate(withKod(form(target), fromLink), { replace: true })
+  }, [fromLink]) // eslint-disable-line react-hooks/exhaustive-deps -- once per link
+  return kod
+}
+
 function SignUpPanel({ m, form, startList, opensLabel }) {
   const single = m.competitions.length === 1
   const c0 = m.competitions[0]
@@ -237,7 +286,13 @@ function Chip({ children }) {
  */
 export function EventFrame({ raw, now, preview = false, tab = 'event', links, children }) {
   const m = eventPageModel(raw, now ?? new Date())
-  const form = links ? links.form : (id) => formPath(raw.slug, id)
+  const live = !preview && !links
+  const kod = useEventKod(raw.slug, {
+    active: live, direct: tab === 'event', competitions: m.competitions, form: (id) => formPath(raw.slug, id),
+  })
+  // Every „Zapisz się” of a live page carries the voucher's code.
+  const form = links ? links.form : (id) => withKod(formPath(raw.slug, id), kod)
+  const gift = live && voucherPageModel(raw, now ?? new Date(), { from: giftSaleFrom(import.meta.env, sessionStore()) }).open
   const startList = links ? (links.startList ?? null) : startListPath(raw.slug)
   const opensLabel = raw.opensAt ? warsawDay.format(new Date(raw.opensAt)) : null
   const charity = !!(m.charityGoal || m.charityUrl || m.charityPercent != null)
@@ -266,7 +321,13 @@ export function EventFrame({ raw, now, preview = false, tab = 'event', links, ch
       <div className={`${WRAP} ${tabs ? 'pt-8' : 'pt-2'} grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px] items-start`}>
         {/* On a phone the panel leads the event tab; on the start list the list comes first. */}
         <aside id="zapisy" className={`scroll-mt-[120px] lg:order-2 lg:sticky ${tabs ? 'lg:top-[128px]' : 'lg:top-[72px]'} ${tab === 'list' ? 'order-2' : ''}`}>
+          {kod && (
+            <p className="mb-3 border-l-[3px] border-apex-yellow bg-apex-surface px-4 py-3 text-base text-apex-text-bright break-words" data-testid="kod-strip">
+              {kodStripText(kod)}
+            </p>
+          )}
           <SignUpPanel m={m} form={form} startList={tab === 'list' ? null : startList} opensLabel={opensLabel} />
+          {gift && <GiftVoucherButton slug={raw.slug} />}
         </aside>
         <div className="lg:order-1 flex flex-col gap-8 min-w-0">{children(m)}</div>
       </div>
