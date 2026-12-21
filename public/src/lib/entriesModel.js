@@ -20,6 +20,8 @@ const refundable = (row) => (row.paidAmount > 0 && !row.paidOffline
 /**
  * @param {object[]} rows every row of the event, unfiltered
  * @param {{ id: string, name: string, kind: string, capacity: number }[]} competitions the visible ones
+ * @param {{ giftVoucherIncome?: number }} [extra] list-event-registrations' counts.giftVoucherIncome:
+ *   paid gift vouchers' money not on any row, added to `clubIncome` (a redeemed one's is on its row)
  * @returns {{ listed: { people: number, teams: number }, capacity: { people: number, teams: number },
  *   awaiting: number, awaitingConsent: number, expired: number, cancelled: number, clubIncome: number,
  *   byStatus: Record<string, number>,
@@ -31,11 +33,11 @@ const refundable = (row) => (row.paidAmount > 0 && !row.paidOffline
  *   dpay's acceptance proves money left. It is online money only: an order paid outside the system
  *   is counts.offlineTotal of list-event-registrations (offlineTile).
  */
-export function entryCounts(rows, competitions) {
+export function entryCounts(rows, competitions, { giftVoucherIncome = 0 } = {}) {
   const byStatus = {}
   const slots = new Map()
   const awaitingIn = new Map()
-  let clubIncome = 0
+  let clubIncome = giftVoucherIncome
   for (const row of rows) {
     byStatus[row.statusKey] = (byStatus[row.statusKey] ?? 0) + 1
     if (row.status === 'confirmed') {

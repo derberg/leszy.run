@@ -34,6 +34,8 @@ const RESERVE_REFUSALS = {
   entry_changed: [409, 'Zgłoszenie zmieniło się — odśwież listę.'],
   // dpay: refunds of one payment go one at a time; another one of this payment has no answer yet.
   refund_in_progress: [409, 'Trwa inny zwrot z tej wpłaty. Spróbuj ponownie za kilka minut.'],
+  // A gift voucher's full refund while an unpaid redemption order holds its use.
+  voucher_in_use: [409, 'Voucher jest właśnie wykorzystywany w nieopłaconym zgłoszeniu. Spróbuj po jego wygaśnięciu.'],
 }
 
 /** The answer for a refund in a given state: what this call learned, or a replay of the row. */
@@ -117,6 +119,11 @@ async function afterSettle(admin, req, settings, { finished, outcome, refundId, 
 //   D6-18). registrationId is the entry the panel's dialog was opened for (Plan 7, V-89): when the
 //   line no longer belongs to it (a package transfer moved it meanwhile), 409 entry_changed and
 //   nothing is reserved. Without it the line is refunded whoever holds it (a Plan 6 caller).
+//   A gift voucher's line (kind 'voucher', no registration) is refunded to the voucher's buyer, with
+//   or without registrationId (the redeemed entry's row passes that entry; entry_changed when it is
+//   no longer a live entry on the voucher). Its full refund disables the code (409 voucher_in_use
+//   while an unpaid redemption order holds it); once accepted it releases the held place, or cancels
+//   the redeemed entry (finish_organizer_refund). The e-mail goes to the buyer only.
 //   reserve_organizer_refund (the money is reserved on the line before dpay is called; the same
 //   requestKey is a replay, never a second call) → claimRefundRequest (P3-R10: at most one dpay
 //   call) → executeRefund(…, { partial, organizer }), which logs the exchange, stores dpay's
@@ -132,7 +139,7 @@ async function afterSettle(admin, req, settings, { finished, outcome, refundId, 
 //       reserved and the operator resolves it; the runner is told nothing yet
 //   409 exceeds (with remaining), race_day, not_paid, insufficient_balance, rejected, refund_blocked,
 //       request_key_mismatch, entry_changed, refund_in_progress (another refund of the same payment
-//       has no answer yet); 422 invalid_amount; 503 dpay not configured
+//       has no answer yet), voucher_in_use; 422 invalid_amount; 503 dpay not configured
 // The owner or an admin of the event's club: a member 403, an outsider or a disabled club 404,
 // an unknown line 404. Every reservation and every outcome this call stored is in organizer_actions.
 Deno.serve(async (req) => {
@@ -190,7 +197,7 @@ Deno.serve(async (req) => {
     if (!reserved.replay) {
       await logOrganizerAction(admin, req, {
         ...audit, action: 'refund_requested',
-        payload: { lineId: line.id, orderId: line.order_id, registrationId: line.registration_id, grosze },
+        payload: { lineId: line.id, orderId: line.order_id, registrationId: line.registration_id ?? registrationId ?? null, grosze },
       })
     }
 

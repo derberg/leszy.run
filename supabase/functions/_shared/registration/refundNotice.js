@@ -17,10 +17,12 @@
 // both, so it is given back only when neither copy can have gone out. When one copy went out and
 // the other did not, the claim is kept and the alert names the failed copy (`copy`) and its own
 // status: releasing it would send the delivered copy a second time (follow-up NB-1).
+// A gift voucher's line (orders.kind 'voucher') mails its buyer only (voucherCopies).
 // No address reaches a log or an alert.
 import { sendEmailToEach } from '../email.js'
 import { mailTags } from '../emailTags.js'
 import { organizerRefundEmail } from './emails.js'
+import { giftVoucherRefundedEmail } from './giftVoucherMail.js'
 import { clubSender } from './organizerSender.js'
 import { trySend } from './organizerMail.js'
 import { raiseAlert } from './orderFlow.js'
@@ -54,12 +56,13 @@ async function refundRunnerAddress(admin, registrationId, reg) {
  */
 async function refundCopies(admin, settings, { refundId, orderId, registrationId, grosze, cancelled }) {
   const [order, reg, club] = await Promise.all([
-    single(admin.from('orders').select('buyer_email, event_id').eq('id', orderId).single()),
+    single(admin.from('orders').select('buyer_email, event_id, kind').eq('id', orderId).single()),
     registrationId
       ? single(admin.from('registrations').select('first_name, last_name, email, team_id').eq('id', registrationId).maybeSingle())
       : null,
     single(admin.from('clubs').select('name').eq('id', settings.club_id).single()),
   ])
+  if (order?.kind === 'voucher') return voucherCopies(admin, settings, { refundId, orderId, order, grosze })
   // A team's refund goes to its captain only (user decision 2026-11-02), never to another member:
   // a member's own line (an extra) is the captain's to hear about, like the team's fee.
   const runner = await refundRunnerAddress(admin, registrationId, reg)
@@ -97,6 +100,21 @@ async function refundCopies(admin, settings, { refundId, orderId, registrationId
     copies = [{ copy: null, addresses: to, mail: organizerRefundEmail({ ...base, person: named }) }]
   }
   return { copies, sender, tagsFor, roleOf }
+}
+
+/**
+ * A gift voucher's refund (its order's one line): the money goes back to the voucher's buyer, so the
+ * e-mail goes to the buyer only, never to a runner who redeemed the code (gift voucher spec, „Refund
+ * after redemption”), in the voucher's own wording (giftVoucherRefundedEmail, reason 'organizer'),
+ * from the club. Null without a buyer address (erased).
+ */
+async function voucherCopies(admin, settings, { refundId, orderId, order, grosze }) {
+  const buyer = order.buyer_email?.toLowerCase() ?? null
+  if (!buyer) return null
+  const sender = await clubSender(admin, settings)
+  const mail = giftVoucherRefundedEmail({ event: { name: settings.name }, order: { id: orderId }, amount: grosze, reason: 'organizer' })
+  const tagsFor = () => mailTags({ kind: 'voucher_refunded', toRole: 'buyer', eventId: order.event_id, orderId, refId: refundId })
+  return { copies: [{ copy: null, addresses: [buyer], mail }], sender, tagsFor, roleOf: () => 'buyer' }
 }
 
 /**

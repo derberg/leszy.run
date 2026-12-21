@@ -92,6 +92,14 @@ describe('entryCounts', () => {
     const r = row({ statusKey: 'refund_unconfirmed', refunded: 3000, refundUnconfirmed: 1000, lines: [{ id: 'l', kind: 'entry', amount: 6000, refunded: 3000 }] })
     assert.equal(entryCounts([r], COMPETITIONS).clubIncome, 4000)
   })
+  it('gift vouchers: the money not on any row (counts.giftVoucherIncome) adds in; a redeemed one counts on its row', () => {
+    const redeemed = row({ id: 'g', paidAmount: 10000, lines: [
+      { id: 'e', kind: 'entry', amount: 0, refunded: 0 },
+      { id: 'v', kind: 'voucher', amount: 10000, refunded: 1000, gift: true },
+    ] })
+    assert.equal(entryCounts([redeemed], COMPETITIONS, { giftVoucherIncome: 5000 }).clubIncome, 9000 + 5000)
+    assert.equal(entryCounts([], COMPETITIONS, { giftVoucherIncome: 5000 }).clubIncome, 5000)
+  })
   it('an unpaid order brings in nothing', () => {
     assert.equal(entryCounts([row({ status: 'pending_payment', statusKey: 'awaiting', paidAmount: 0 })], COMPETITIONS).clubIncome, 0)
   })

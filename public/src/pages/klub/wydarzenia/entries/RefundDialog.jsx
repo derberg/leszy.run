@@ -16,7 +16,11 @@ import EntryDialog, { FieldMessage, dialogInput } from './EntryDialog.jsx'
 
 // A competition change's surcharge is a line of its own order (paid separately), refunded against
 // that payment like any other line.
-const LINE_NAME = { entry: 'Opłata startowa', surcharge: 'Dopłata za zmianę konkurencji', extra: 'Dodatek', donation: 'Darowizna' }
+// A gift voucher's line (on the row of the entry it paid for) goes back to the voucher's buyer.
+const LINE_NAME = {
+  entry: 'Opłata startowa', surcharge: 'Dopłata za zmianę konkurencji', extra: 'Dodatek', donation: 'Darowizna',
+  voucher: 'Voucher prezentowy (zwrot dla kupującego)',
+}
 const ENTRY_MONEY = new Set(['entry', 'surcharge'])
 // dpay's final refusals: the refund row under that key is settled for good, so a retry needs a new
 // key (a replay would answer the same refusal forever). Any other failure keeps the key: the
