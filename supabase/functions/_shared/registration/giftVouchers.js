@@ -175,6 +175,29 @@ export function giftVoucherStatus(v, now) {
   return 'aktywny'
 }
 
+const MASK = '•'
+
+/**
+ * A gift voucher's code as the organizer sees it (owner decision 2026-12-21): the club must not be
+ * able to redeem a buyer's voucher before the recipient does, so no organizer answer (the „Sprzedane
+ * vouchery” list, the codes CSV, B3's „Kod rabatowy”) carries the full code, whatever its status.
+ * The code is PRE-XXXX-XXXX (registration_gift_code): the prefix and the last group stay, every middle
+ * group becomes bullets, one per character: NBK-7QHD-W9RM → NBK-••••-W9RM. Any other shape: all but
+ * the last four characters hidden (a code of four or fewer, entirely). Masked on the server only; the
+ * organizer acts on a voucher by its id, never by its code.
+ * @param {string|null} code
+ * @returns {string|null}
+ */
+export function maskGiftCode(code) {
+  if (code == null) return null
+  const parts = String(code).split('-')
+  if (parts.length >= 3) {
+    return [parts[0], ...parts.slice(1, -1).map((p) => MASK.repeat(p.length)), parts[parts.length - 1]].join('-')
+  }
+  const s = String(code)
+  return s.length <= 4 ? MASK.repeat(s.length) : MASK.repeat(s.length - 4) + s.slice(-4)
+}
+
 /**
  * Can a voucher be bought for this registration_raw competition? Individual, adult, paid, with a free place.
  * @param {{ kind: string, isKids: boolean, priceGrosze: number|null, capacity: number, taken: number, held?: number }} c

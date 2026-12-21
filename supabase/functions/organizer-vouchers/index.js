@@ -8,7 +8,7 @@ import { allRows, allRowsIn } from '../_shared/registration/allRows.js'
 import { generateCodes, MAX_GENERATED_CODES, validateVoucherInput } from '../_shared/registration/vouchers.js'
 import { giftVouchersToCsv, vouchersToCsv } from '../_shared/registration/entriesCsv.js'
 import { warsawToday } from '../_shared/registration/dates.js'
-import { giftVoucherLink, giftVoucherStatus } from '../_shared/registration/giftVouchers.js'
+import { giftVoucherLink, giftVoucherStatus, maskGiftCode } from '../_shared/registration/giftVouchers.js'
 import { giftVoucherReminderEmail } from '../_shared/registration/giftVoucherMail.js'
 import { clubSenderWithName } from '../_shared/registration/organizerSender.js'
 import { raiseAlert } from '../_shared/registration/orderFlow.js'
@@ -123,8 +123,8 @@ async function loadVouchers(admin, eventId) {
 const IN_FLIGHT = ['pending', 'unknown']
 
 /**
- * The event's paid gift vouchers („Vouchery prezentowe”), read-only: the buyer's name and nothing
- * else of theirs (no address, occasion, dedication or „Od kogo”). `refundable`: the voucher line has
+ * The event's paid gift vouchers („Vouchery prezentowe”), read-only, each code masked (maskGiftCode:
+ * the list and the codes CSV never carry a full gift code): the buyer's name and nothing else of theirs (no address, occasion, dedication or „Od kogo”). `refundable`: the voucher line has
  * money left, no refund of it is in flight and race day has not begun (Warsaw); also for a redeemed
  * or expired voucher, reserve_organizer_refund decides what happens to the voucher.
  */
@@ -165,7 +165,8 @@ async function loadGiftVouchers(admin, settings, now = new Date()) {
     const reminders = [g.reminder_7_sent_at, g.reminder_2_sent_at, g.manual_reminder_sent_at].filter(Boolean).map(Date.parse)
     return {
       id: g.id,
-      code: g.code,
+      // Masked in every status (owner decision 2026-12-21): the club never redeems a buyer's voucher.
+      code: maskGiftCode(g.code),
       competition: nameOf.get(order.gift_category_id) ?? null,
       buyerName: order.buyer_name ?? null,
       paid: line?.amount ?? 0,
@@ -302,7 +303,7 @@ async function remindGift(admin, req, settings, voucherId, log) {
 // are not pending changes, so every write applies at once, in draft and after publish.
 //   list            → 200 { data: { vouchers: [{ id, code, percent, used, maxUses, validUntil,
 //                     partner: { id, name } | null, categoryIds, note, disabled }],
-//                     giftVouchers: [{ id, code, competition, buyerName, paid, paidAt, validUntil, status, lineId,
+//                     giftVouchers: [{ id, code (masked: maskGiftCode), competition, buyerName, paid, paidAt, validUntil, status, lineId,
 //                     refunded, refundable, remindable, lastReminderAt, entryLines?, entryRefundUnconfirmed? }] (the last two only
 //                     for a redeemed voucher with a confirmed entry: redeemedEntries), partners: [{ id, name, isPublic }] } }
 //                   vouchers are the organizer's codes only (gift_order_id IS NULL); giftVouchers are the

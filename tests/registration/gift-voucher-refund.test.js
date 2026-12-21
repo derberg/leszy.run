@@ -445,3 +445,57 @@ test('GV-F6 refunds stop at 00:00 Warsaw on race day (race_day)', async () => {
   assert.deepEqual(await counts(cat), { taken: 0, held: 1 })
   assert.deepEqual(await rows('refunds', { order_id: g.orderId }), [])
 })
+
+// Owner decision 2026-12-21: the organizer never gets a gift voucher's full code (a club owner or
+// admin could redeem a buyer's voucher before the recipient). Every organizer answer masks it,
+// whatever the voucher's status (ruling: masked always), and the actions work by id.
+test('GV-M1 the organizer never gets a gift code in full (list, codes CSV, B3 list and CSV); remind and refund work by id', async () => {
+  const event = await giftEvent()
+  const active = await paidGift(event)
+  const used = await paidGift(event)
+  const reg = await redeemed(event, used.voucher.code)
+  const masked = (code) => `${code.slice(0, 3)}-••••-${code.slice(-4)}`
+  const full = [active.voucher.code, used.voucher.code]
+  const noFullCode = (what, text) => {
+    for (const code of full) {
+      assert.ok(!text.includes(code), `${what} carries ${code}`)
+      assert.ok(!text.includes(code.slice(4, 8)), `${what} carries the middle of ${code}`)
+    }
+  }
+
+  const list = await callFn('organizer-vouchers', owner, { eventId: event.eventId, action: 'list' })
+  assert.equal(list.status, 200, JSON.stringify(list.body))
+  noFullCode('list', JSON.stringify(list.body))
+  const giftOf = (id) => list.body.data.giftVouchers.find((g) => g.id === id)
+  assert.deepEqual([giftOf(active.voucher.id).code, giftOf(active.voucher.id).status], [masked(active.voucher.code), 'aktywny'])
+  assert.deepEqual([giftOf(used.voucher.id).code, giftOf(used.voucher.id).status], [masked(used.voucher.code), 'wykorzystany'])
+
+  const csv = await callFn('organizer-vouchers', owner, { eventId: event.eventId, action: 'export' })
+  assert.equal(csv.status, 200, JSON.stringify(csv.body))
+  noFullCode('codes CSV', csv.body.data.csv)
+  assert.ok(csv.body.data.csv.includes(`"${masked(active.voucher.code)}";`), 'the masked code in the CSV')
+
+  const entries = await entriesOf(event)
+  noFullCode('B3 list', JSON.stringify(entries))
+  assert.equal(entries.data.find((x) => x.id === reg.id).voucherCode, masked(used.voucher.code))
+  const b3csv = await callFn('export-event-registrations', owner, { eventId: event.eventId })
+  assert.equal(b3csv.status, 200, JSON.stringify(b3csv.body))
+  noFullCode('B3 CSV', JSON.stringify(b3csv.body))
+
+  // „Wyślij przypomnienie” by the list's id: the buyer gets the full code, the organizer's notice does not.
+  const remind = await callFn('organizer-vouchers', owner, { eventId: event.eventId, action: 'remind_gift', id: giftOf(active.voucher.id).id })
+  assert.equal(remind.status, 200, JSON.stringify(remind.body))
+  noFullCode('remind answer', JSON.stringify(remind.body))
+  const mail = (await waitForMail(active.buyer, 2)).find((m) => m.subject.startsWith('Przypomnienie: voucher'))
+  assert.ok(mail?.text.includes(active.voucher.code), 'the buyer\'s reminder carries the code')
+
+  // „Zwróć wpłatę” by the list's lineId: accepted, the hold released; the answer carries no code.
+  const res = await refund(giftOf(active.voucher.id).lineId, PRICE)
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(res.body.data.status, 'accepted')
+  noFullCode('refund answer', JSON.stringify(res.body))
+  assert.equal((await voucherOf(active.voucher.id)).holds_slot, false)
+  const after = await callFn('organizer-vouchers', owner, { eventId: event.eventId, action: 'list' })
+  noFullCode('list after the refund', JSON.stringify(after.body))
+  assert.equal(after.body.data.giftVouchers.find((g) => g.id === active.voucher.id).status, 'zwrócony')
+})

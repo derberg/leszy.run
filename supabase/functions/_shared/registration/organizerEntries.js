@@ -11,6 +11,7 @@ import { entryOwedDetails } from './memberDetails.js'
 import { issueView } from './deliveryIssues.js'
 import { warsawDayStart } from './dates.js'
 import { fitsPlaces, freePlaces } from './capacity.js'
+import { maskGiftCode } from './giftVouchers.js'
 
 const LIVE = new Set(['confirmed', 'pending_payment'])
 const ID_CHUNK = 100
@@ -102,7 +103,8 @@ const groupBy = (items, key) => {
  *   refundPending           a refund of the entry waits for dpay (V-87): no transfer is offered
  *   transferTo          the competitions an organizer transfer may move the entry to (same price
  *                       in its frozen tier, visible, individual; a captain's own), [] when none
- *   voucherCode         the code the entry was bought with, null when none
+ *   voucherCode         the code the entry was bought with, null when none; a gift voucher's masked
+ *                       (maskGiftCode, NBK-••••-W9RM)
  *   missingFields       what a team member still owes (memberDetails.js: the captain gave only the
  *                       name, birth date, gender and e-mail), [] when nothing; the panel's „brak danych”
  *   extras              every extra line of the entry, paid or not: [{ lineId, extraId, name, variantId,
@@ -189,7 +191,8 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
   // V-87 (M-1): ⋯ „Przekaż pakiet” is not offered while a refund of the entry waits for dpay.
   const inFlight = await refundsInFlight(admin, regs.filter((r) => r.status === 'confirmed').map((r) => r.id))
   const partnerName = new Map(partnerRows.map((p) => [p.id, p.name]))
-  const voucherCode = new Map(voucherRows.map((v) => [v.id, v.code]))
+  // A gift voucher's code is masked (maskGiftCode): the organizer never gets one in full.
+  const voucherCode = new Map(voucherRows.map((v) => [v.id, v.gift_order_id ? maskGiftCode(v.code) : v.code]))
   // Gift vouchers (a paid voucher order each): a redeemed one's line is shown on the row of the entry
   // it paid for (giftLineFor), so the organizer refunds it there, to the buyer; every other paid
   // voucher's money is counts.giftVoucherIncome.

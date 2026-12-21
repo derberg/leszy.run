@@ -765,6 +765,9 @@ test('V-36 ruling 11 under the row lock: an edit waiting on a claim sees the use
 // ---------------------------------------------------------------- GV-O (gift voucher, task 10)
 
 /** A paid event selling gift vouchers, one ordinary code and one paid gift voucher → { event, code, gift, line }. */
+/** The organizer's view of a gift code PRE-XXXX-XXXX: the middle group as bullets. */
+const masked = (code) => `${code.slice(0, 3)}-••••-${code.slice(-4)}`
+
 async function eventWithGift() {
   const event = await paidEvent()
   await enableGiftVouchers(event.eventId)
@@ -783,7 +786,7 @@ test('GV-O1 list: codes are the organizer\'s only; giftVouchers carry the paid v
     assert.deepEqual(r.body.data.vouchers.map((v) => v.id), [code.id], `${who}: no gift voucher among the codes`)
     assert.deepEqual(r.body.data.giftVouchers, [{
       id: gift.id,
-      code: gift.code,
+      code: masked(gift.code),
       competition: 'Bieg 9 km',
       buyerName: 'Ola Leśna',
       paid: PRICE,
@@ -796,8 +799,9 @@ test('GV-O1 list: codes are the organizer\'s only; giftVouchers carry the paid v
       remindable: true,
       lastReminderAt: null,
     }], who)
-    // Nothing else of the buyer: no address, no dedication.
+    // Nothing else of the buyer: no address, no dedication. The full code never (owner decision 2026-12-21).
     assert.ok(!JSON.stringify(r.body).includes(order.buyer_email), `${who}: the buyer's address`)
+    assert.ok(!JSON.stringify(r.body).includes(gift.code), `${who}: the full gift code`)
   }
   const m = await vouchers(event.eventId, { action: 'list' }, member)
   assert.equal(m.status, 404, JSON.stringify(m.body))
@@ -856,7 +860,7 @@ test('GV-O3 export: the codes, then the gift vouchers under Kod;Konkurencja;Kupu
   assert.equal(lines[2], '')
   assert.equal(lines[3], '"Kod";"Konkurencja";"Kupujący";"Kwota";"Data zakupu";"Ważny do";"Status"')
   const validUntil = warsawToday(new Date(Date.parse(gift.valid_until) - 1))
-  assert.equal(lines[4], `"${gift.code}";"Bieg 9 km";"Ola Leśna";"60,00";"${warsawToday(new Date(order.paid_at))}";"${validUntil}";"aktywny"`)
+  assert.equal(lines[4], `"${masked(gift.code)}";"Bieg 9 km";"Ola Leśna";"60,00";"${warsawToday(new Date(order.paid_at))}";"${validUntil}";"aktywny"`)
   assert.equal(lines.length, 5)
   assert.deepEqual((await actions(event.eventId, 'vouchers_exported'))[0].payload, { rows: 1, giftVouchers: 1 })
 })

@@ -561,6 +561,9 @@ test.describe('GV-P5 a competition full of held places', () => {
   })
 })
 
+/** The organizer's view of a gift code PRE-XXXX-XXXX (maskGiftCode, server-side): NBK-••••-W9RM. */
+const masked = (code) => `${code.slice(0, 3)}-••••-${code.slice(-4)}`
+
 // The organizer's Płatności: the sold gift vouchers list sits inside „Vouchery na prezent”, under the
 // switch, not in a card of its own below „Kody rabatowe”; it stays there after selling is switched
 // off, and is absent while none is sold.
@@ -575,16 +578,18 @@ test.describe('GV-O1p Płatności: the sold vouchers inside „Vouchery na preze
     const list = settings.getByTestId('gift-vouchers')
     await expect(list).toBeVisible()
     await expect(list.getByRole('heading', { name: 'Sprzedane vouchery' })).toBeVisible()
-    await expect(list.getByTestId(/^gift-voucher-(row|card)$/).filter({ visible: true })).toContainText([voucher.code])
+    await expect(list.getByTestId(/^gift-voucher-(row|card)$/).filter({ visible: true })).toContainText([masked(voucher.code)])
     await expect(page.getByTestId('gift-vouchers')).toHaveCount(1)
     await expect(page.getByTestId('vouchers').getByTestId('gift-vouchers')).toHaveCount(0)
     await expect(page.getByText('Vouchery prezentowe')).toHaveCount(0)
+    // The organizer never sees the full code (owner decision 2026-12-21, masked on the server).
+    await expect(page.locator('body')).not.toContainText(voucher.code)
 
     const { error } = await admin().from('registration_settings').update({ gift_vouchers_enabled: false }).eq('event_id', event.eventId)
     if (error) throw error
     await page.reload()
     await expect(settings.getByTestId('gift-vouchers-enabled')).not.toBeChecked()
-    await expect(settings.getByTestId('gift-vouchers').getByTestId(/^gift-voucher-(row|card)$/).filter({ visible: true })).toContainText([voucher.code])
+    await expect(settings.getByTestId('gift-vouchers').getByTestId(/^gift-voucher-(row|card)$/).filter({ visible: true })).toContainText([masked(voucher.code)])
 
     const none = await giftEvent()
     await page.goto(`/klub/zatyrani-test/wydarzenia/${none.eventId}/platnosci`)
@@ -609,7 +614,7 @@ test.describe('GV-O1p Płatności: the sold vouchers inside „Vouchery na preze
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto(`/klub/zatyrani-test/wydarzenia/${event.eventId}/platnosci`)
     const list = page.getByTestId('gift-voucher-settings').getByTestId('gift-vouchers')
-    const row = list.getByTestId('gift-voucher-row').filter({ hasText: code })
+    const row = list.getByTestId('gift-voucher-row').filter({ hasText: masked(code) })
     await expect(row).toContainText(/aktywny/i)
     await row.getByTestId('gift-voucher-menu').click()
     await page.getByRole('menuitem', { name: 'Zwróć wpłatę' }).click()
@@ -617,7 +622,7 @@ test.describe('GV-O1p Płatności: the sold vouchers inside „Vouchery na preze
     await dialog.getByLabel(/^Kwota zwrotu/).fill('99,00')
     await dialog.getByRole('button', { name: /^Zwróć 99,00 zł/ }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(list.getByTestId('gifts-notice')).toHaveText(`Zwrócono 99,00 zł — Voucher ${code}.`)
+    await expect(list.getByTestId('gifts-notice')).toHaveText(`Zwrócono 99,00 zł — Voucher ${masked(code)}.`)
     await expect(row).toContainText(/zwrócony/i)
     await expect(row.getByTestId('gift-voucher-menu')).toHaveCount(0)
     expect((await dpayRefunds()).map((r) => r.grosze)).toEqual([9900])
@@ -631,7 +636,7 @@ test.describe('GV-O1p Płatności: the sold vouchers inside „Vouchery na preze
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(`/klub/zatyrani-test/wydarzenia/${event.eventId}/platnosci`)
     const list = page.getByTestId('gift-voucher-settings').getByTestId('gift-vouchers')
-    const card = list.getByTestId('gift-voucher-card').filter({ hasText: voucher.code })
+    const card = list.getByTestId('gift-voucher-card').filter({ hasText: masked(voucher.code) })
     await card.getByTestId('gift-voucher-menu').click()
     await expect(page.getByRole('menuitem')).toHaveText(['Wyślij przypomnienie', 'Zwróć wpłatę'])
     await page.getByRole('menuitem', { name: 'Wyślij przypomnienie' }).click()
@@ -643,7 +648,7 @@ test.describe('GV-O1p Płatności: the sold vouchers inside „Vouchery na preze
     expect(box.height).toBeLessThan(60) // one line
     await send.click()
     await expect(dialog).toHaveCount(0)
-    await expect(list.getByTestId('gifts-notice')).toHaveText(`Wysłano przypomnienie — Voucher ${voucher.code}.`)
+    await expect(list.getByTestId('gifts-notice')).toHaveText(`Wysłano przypomnienie — Voucher ${masked(voucher.code)}.`)
     await expect.poll(async () => (await messagesTo(buyer)).filter((m) => m.subject.startsWith('Przypomnienie: voucher')).length,
       { timeout: 15_000 }).toBe(1)
 
@@ -675,7 +680,7 @@ test.describe('GV-O1p Płatności: the sold vouchers inside „Vouchery na preze
     await expect(card.getByRole('heading', { name: 'Vouchery na prezent' })).toBeVisible()
     await expect(card.getByTestId('gift-vouchers-enabled')).toHaveCount(0)
     await expect(card.getByTestId('gift-voucher-rule')).toHaveCount(0)
-    const row = card.getByTestId('gift-voucher-row').filter({ hasText: voucher.code })
+    const row = card.getByTestId('gift-voucher-row').filter({ hasText: masked(voucher.code) })
     await expect(row).toContainText(/wygasły/i)
     await expect(row.getByTestId('gift-voucher-menu')).toBeVisible()
   })

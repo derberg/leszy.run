@@ -9,7 +9,7 @@ import {
   GIFT_MIN_DAYS_LEFT, GIFT_OCCASION_LABELS, GIFT_OCCASIONS, GIFT_VOUCHERS_FROM,
   forfeitSentence, giftEligible, giftOffer, giftValidUntil, giftValidUntilLabel, validateGift,
   GIFT_BUYER_NAME_MAX, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, validateVoucherBuyer, voucherSaleGate,
-  validUntilChangedMessage, GIFT_LINK_COMPETITION, giftVoucherLink, giftLinkCategory,
+  validUntilChangedMessage, GIFT_LINK_COMPETITION, giftVoucherLink, giftLinkCategory, maskGiftCode,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { ORDER_REFUSALS, PRICE_CHANGED } from '../../../supabase/functions/_shared/registration/registrationRequest.js'
 import { POLICY_VERSION } from '../../../public/src/lib/policyVersion.js'
@@ -259,4 +259,21 @@ test('giftLinkCategory reads `k` only as a competition id (a UUID), lower-cased'
   assert.equal(giftLinkCategory('?kod=BLS-7Q4M-X2PA&k=c1'), null)
   assert.equal(giftLinkCategory('?k=<script>'), null)
   assert.equal(giftLinkCategory(undefined), null)
+})
+
+// Owner decision 2026-12-21: the organizer never sees a gift voucher's full code (they could redeem a
+// buyer's voucher before the recipient). The prefix and the last group stay, the middle is bullets.
+test('maskGiftCode keeps the prefix and the last group of PRE-XXXX-XXXX, the middle as bullets', () => {
+  assert.equal(maskGiftCode('NBK-7QHD-W9RM'), 'NBK-••••-W9RM')
+  assert.equal(maskGiftCode('XXX-AAAA-2345'), 'XXX-••••-2345')
+  // Every middle group is hidden, one bullet per character.
+  assert.equal(maskGiftCode('AB-CD-EFG-HIJ'), 'AB-••-•••-HIJ')
+  // Not the gift format: everything but the last four characters hidden; a short code entirely.
+  assert.equal(maskGiftCode('ABCDEFGH'), '••••EFGH')
+  assert.equal(maskGiftCode('A-B'), '•••')
+  assert.equal(maskGiftCode('ABCD'), '••••')
+  assert.equal(maskGiftCode(null), null)
+  assert.equal(maskGiftCode(''), '')
+  // The masked code never holds the random middle.
+  assert.ok(!maskGiftCode('NBK-7QHD-W9RM').includes('7QHD'))
 })
