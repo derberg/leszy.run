@@ -1,6 +1,8 @@
 // Gift voucher fixtures for the LOCAL stack: the organizer's setting written directly, a voucher order
 // through create_voucher_order as service_role (the way create-voucher-order calls it), a paid one, and
 // the held-places invariant every gift voucher test runs in afterEach.
+import postgres from 'postgres'
+import { localEnv } from './stack.js'
 import { attemptFor, confirmOk, db, one, profileFor, rpc, runnerEmail } from './orders.js'
 import {
   GIFT_FORFEIT_VERSION, SERVICE_REGULAMIN_VERSION, giftValidUntil,
@@ -80,5 +82,23 @@ export async function assertHeldInvariant(categoryId) {
   }
   if (competition.held !== holding) {
     throw new Error(`Held invariant broken for ${categoryId}: held ${competition.held}, holding gift vouchers ${holding}`)
+  }
+}
+
+/**
+ * Moves a gift voucher's valid_until (the expiry and reminder tests). vouchers_gift_guard refuses the
+ * change to paid goods, so it is switched off for this one transaction only (ALTER TABLE takes an
+ * exclusive lock, so no other session ever sees the guard off). LOCAL stack only (localEnv).
+ */
+export async function setValidUntil(voucherId, validUntil) {
+  const sql = postgres(localEnv().dbUrl, { max: 1, onnotice: () => {} })
+  try {
+    await sql.begin(async (tx) => {
+      await tx`ALTER TABLE public.vouchers DISABLE TRIGGER vouchers_gift_guard`
+      await tx`UPDATE public.vouchers SET valid_until = ${new Date(validUntil).toISOString()} WHERE id = ${voucherId}`
+      await tx`ALTER TABLE public.vouchers ENABLE TRIGGER vouchers_gift_guard`
+    })
+  } finally {
+    await sql.end()
   }
 }

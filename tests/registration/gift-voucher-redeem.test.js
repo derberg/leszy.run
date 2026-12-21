@@ -10,13 +10,13 @@ import { EDGE_PROXY, localEnv, resetThrottle, sessionFor } from './helpers/stack
 import { acceptAgreement, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { startDpayMock } from './helpers/dpayControl.js'
 import {
-  attemptFor, competitionOf, confirmOk, consentIds, db, expireNow, one, orderOf, profileFor, rows, rpc, runnerEmail,
+  attemptFor, competitionOf, confirmOk, consentIds, expireNow, one, orderOf, profileFor, rows, rpc, runnerEmail,
 } from './helpers/orders.js'
 import { adult, orderGroup, orderGroupOk } from './helpers/groups.js'
 import { makeExtra, makeVoucher, vouchersMade } from './helpers/cart.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import { assertVoucherInvariant } from './helpers/voucherInvariant.js'
-import { assertHeldInvariant, enableGiftVouchers, paidVoucher } from './helpers/giftVouchers.js'
+import { assertHeldInvariant, enableGiftVouchers, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
 import { changeOk } from './helpers/competitionChange.js'
 import { organizerTransfer } from './helpers/transfers.js'
 
@@ -208,18 +208,18 @@ test('GV-R5 late payment of that expired order re-claims the use and moves the h
   assertSpent(await voucherOf(a.id))
   assert.deepEqual(await counts(cat), { taken: 1, held: 0 })
 
-  // B: the voucher expired meanwhile (expire_gift_vouchers' write: the hold released, expired_at set).
+  // B: the voucher expired meanwhile (the real expiry job: the hold released, expired_at set).
   const b = await gift(event, cat)
   const outB = await pendingRedemption(event, cat, b.code, variants.M)
   const attB = await attemptFor(outB.orderId, 4500)
   await expireNow(outB.orderId)
   assert.deepEqual(await counts(cat), { taken: 1, held: 1 })
-  {
-    const { error } = await db().from('vouchers').update({ holds_slot: false, expired_at: new Date().toISOString() }).eq('id', b.id)
-    assert.ifError(error)
-    const { error: cErr } = await db().from('competitions').update({ held: 0 }).eq('category_id', cat)
-    assert.ifError(cErr)
-  }
+  await setValidUntil(b.id, Date.now() - 1_000)
+  const expired = await rpc('expire_gift_vouchers', {})
+  assert.ifError(expired.error)
+  assert.equal(expired.data, 1)
+  assert.ok((await voucherOf(b.id)).expired_at, 'expired by the job')
+  assert.deepEqual(await counts(cat), { taken: 1, held: 0 })
   const doneB = await confirmOk(outB.orderId, attB.txn, 4500)
   assert.equal(doneB.outcome, 'late_refund', JSON.stringify(doneB))
   assert.equal(doneB.refund.reason, 'voucher')

@@ -13,6 +13,8 @@ import { resendTransferEmails } from './transfers.js'
 import { sendSurchargeEmail, sendSurchargeExpired } from './competitionChangeMail.js'
 import { sendAgreementNotices } from './agreementNotices.js'
 import { isEmailRetired } from '../deletedEmails.js'
+import { mailTags } from '../emailTags.js'
+import { giftVoucherReminderEmail } from './giftVoucherMail.js'
 
 // The payment window jobs (plan 3, task 7). pg_cron POSTs here every 15 minutes through pg_net
 // (job `registration-jobs`) with the header x-jobs-secret = REGISTRATION_JOBS_SECRET; anything
@@ -52,6 +54,12 @@ import { isEmailRetired } from '../deletedEmails.js'
 //      A batch of 5 starts only with a SendGrid wait left in the budget (the rest is deferred,
 //      unclaimed), and a row whose arguments cannot be read is alerted once
 //      (refund_email_args_failed, deduplicated per refund) without stopping the others.
+//   7c. gift vouchers (no dpay; runs right after 7, before 7b): expire_gift_vouchers releases the
+//      place held by every unused gift voucher past valid_until (no refund; one whose use a redemption awaiting payment holds waits
+//      for that order), then the buyer's reminders 7 and 2 days before expiry
+//      (claim_gift_voucher_reminders, each once per voucher, never for an erased buyer; an address
+//      isEmailRetired reports keeps the claim and gets nothing). A failed send is alerted
+//      (email_failed, template gift_voucher_reminder), the claim kept, never resent.
 //   8. consent requests (plan 4, D4-24; no dpay, so it runs under P3-R16):
 //      a. a confirmed adult awaiting consent with no request (the function died after the commit)
 //         is issued one (issueConsentRequests: issue_consent_request is the claim, so idempotent).
@@ -97,12 +105,12 @@ import { isEmailRetired } from '../deletedEmails.js'
 // POST body: {} from cron; { budgetMs } may only shorten the budget (tests).
 // → 200 { data: { checked, confirmed, reminders, expiredNotices, confirmationsResent, voucherConfirmationsResent,
 //   refundEmails, refundRetries, stalledRefunds, consentRequestsIssued, consentEmailsResent, consentReminders,
-//   transferEmailsResent, agreementNotices, agreementNoticeEmails, externalRefundsChecked, externalRefundAlerts, externalRefundErrors,
+//   giftVouchersExpired, giftVoucherReminders, transferEmailsResent, agreementNotices, agreementNoticeEmails, externalRefundsChecked, externalRefundAlerts, externalRefundErrors,
 //   alertsEmailed, deferred: [step…], skipped: { step: reason } } }
 
 const BUDGET_MS = 90_000
 const MIN_BUDGET_MS = 5_000
-const LIMIT = { check: 50, reminders: 100, notices: 100, confirmations: 50, refundEmails: 50, retries: 20, stalled: 100, alerts: 200, consent: 50, transfers: 50, agreementNotices: 20, externalRefunds: 20 }
+const LIMIT = { check: 50, reminders: 100, notices: 100, confirmations: 50, refundEmails: 50, retries: 20, stalled: 100, alerts: 200, consent: 50, transfers: 50, agreementNotices: 20, externalRefunds: 20, giftReminders: 100 }
 const CHECK_AHEAD_MS = 20 * 60_000 // a run every 15 min sees each order at least once before expiry
 const CHECK_BEHIND_MS = 2 * 3_600_000 // after this an expired order is told without a dpay check
 const CHECK_GAP_MS = 10 * 60_000
@@ -207,6 +215,49 @@ async function buyerRetired(admin, orderId) {
     console.error('registration-jobs: buyer address check failed:', err?.message)
     await raiseAlert(admin, 'confirmation_email_failed', orderId, { error: String(err?.message ?? err) })
     return true
+  }
+}
+
+// Step 7c: one gift voucher reminder for a claimed voucher. → true when sent. An erased or retired
+// buyer address gets nothing (no alert: nothing failed); a failure is alerted, never resent.
+async function mailGiftReminder(admin, voucherId, daysLeft, site) {
+  let orderId = null
+  try {
+    const { data: v, error } = await admin.from('vouchers')
+      .select('id, code, valid_until, event_id, gift_order_id').eq('id', voucherId).single()
+    if (error) throw error
+    orderId = v.gift_order_id
+    const [order, settings, link] = await Promise.all([
+      admin.from('orders').select('buyer_email, gift_category_id').eq('id', v.gift_order_id).single(),
+      admin.from('registration_settings').select('name, slug').eq('event_id', v.event_id).single(),
+      admin.from('voucher_competitions').select('category_id').eq('voucher_id', v.id).single(),
+    ])
+    for (const r of [order, settings, link]) if (r.error) throw r.error
+    const to = order.data.buyer_email
+    if (to == null || await isEmailRetired(admin, to)) return false
+    const { data: comp, error: cErr } = await admin.from('competitions').select('name')
+      .eq('category_id', link.data.category_id).single()
+    if (cErr) throw cErr
+    const slug = settings.data.slug
+    const res = await sendEmail({
+      to,
+      ...giftVoucherReminderEmail({
+        event: { name: settings.data.name },
+        voucher: { code: v.code, competition: comp.name, validUntil: v.valid_until },
+        daysLeft,
+        eventUrl: slug ? `${site}/events/${encodeURIComponent(slug)}` : site,
+      }),
+      noTracking: true,
+      tags: mailTags({ kind: 'voucher_reminder', toRole: 'buyer', eventId: v.event_id, orderId: v.gift_order_id }),
+    })
+    if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
+    return true
+  } catch (err) {
+    console.error('registration-jobs: gift voucher reminder failed:', err?.message)
+    await raiseAlert(admin, 'email_failed', orderId, {
+      template: 'gift_voucher_reminder', voucherId, daysLeft, error: String(err?.message ?? err),
+    })
+    return false
   }
 }
 
@@ -364,6 +415,7 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
   const counts = {
     checked: 0, confirmed: 0, reminders: 0, expiredNotices: 0, confirmationsResent: 0, refundEmails: 0,
     surchargeReminders: 0, surchargeExpiredNotices: 0, surchargeConfirmationsResent: 0, voucherConfirmationsResent: 0,
+    giftVouchersExpired: 0, giftVoucherReminders: 0,
     refundRetries: 0, stalledRefunds: 0, consentRequestsIssued: 0, consentEmailsResent: 0, consentReminders: 0,
     transferEmailsResent: 0, agreementNotices: 0, agreementNoticeEmails: 0, externalRefundsChecked: 0, externalRefundAlerts: 0, externalRefundErrors: 0,
     alertsEmailed: 0, deferred: [], skipped: {},
@@ -462,6 +514,17 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
         await sendOrderConfirmation(admin, id, { claimed: true })
         counts.voucherConfirmationsResent++
       })
+    }],
+    ['gift_vouchers', 2_000, async () => {
+      const { data: expired, error } = await admin.rpc('expire_gift_vouchers')
+      if (error) throw new Error(`expire_gift_vouchers: ${error.message}`)
+      counts.giftVouchersExpired = expired ?? 0
+      for (const days of [7, 2]) {
+        const ids = await rpcRows(admin, 'claim_gift_voucher_reminders', { p_days: days, p_limit: LIMIT.giftReminders })
+        await eachLimited(ids, async (id) => {
+          if (await mailGiftReminder(admin, id, days, site)) counts.giftVoucherReminders++
+        })
+      }
     }],
     ['refund_emails', 2_000, async () => {
       const { data: due, error } = await admin.from('refunds').select('id, order_id, order_line_id, amount')
