@@ -80,7 +80,8 @@ test('giftVoucherStatus: zwrócony, wykorzystany, wygasły, aktywny', () => {
   const now = new Date('2027-02-01T12:00:00Z')
   const v = { used: 0, redeemedAt: null, expiredAt: null, validUntil: VALID_UNTIL, refunded: false }
   assert.equal(giftVoucherStatus(v, now), 'aktywny')
-  assert.equal(giftVoucherStatus({ ...v, used: 1 }, now), 'wykorzystany')
+  // A use taken by an entry still awaiting payment is not spent yet: an expiring order gives it back.
+  assert.equal(giftVoucherStatus({ ...v, used: 1 }, now), 'aktywny')
   assert.equal(giftVoucherStatus({ ...v, redeemedAt: '2027-01-20T10:00:00Z', used: 1 }, now), 'wykorzystany')
   assert.equal(giftVoucherStatus(v, new Date(VALID_UNTIL)), 'wygasły', 'valid_until is the exclusive end')
   assert.equal(giftVoucherStatus({ ...v, expiredAt: '2027-01-30T00:00:00Z' }, now), 'wygasły')

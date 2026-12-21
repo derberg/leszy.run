@@ -189,6 +189,9 @@ test('GV-K4 registration_order_fits: false for a voucher order when the place we
   assert.equal(await fits(pending.orderId), false)
 
   await paidOrderOk(event, { categoryId: small })
+  // An ordinary order made while the place was still free (it claims nothing until paid).
+  const plain = await createOrder(event, { categoryId: small })
+  assert.ifError(plain.error)
   const { voucher } = await paidVoucher(event, { categoryId: small })
   assert.deepEqual(await counts(small), { taken: 1, held: 1 })
   const { variants } = await makeExtra(event, { price: 4500 })
@@ -197,10 +200,10 @@ test('GV-K4 registration_order_fits: false for a voucher order when the place we
   ], { displayed: 4500 })
   assert.equal(redemption.status, 'pending')
   assert.equal(await fits(redemption.orderId), true)
-  // An ordinary order for the same place does not fit.
-  const plain = await createOrder(event, { categoryId: small })
-  assert.ifError(plain.error)
+  // An ordinary order for the same place does not fit, and a new one is refused (task 5:
+  // create_order's full check counts held, less only the order's own gift holds).
   assert.equal(await fits(plain.data.orderId), false)
+  assert.equal((await createOrder(event, { categoryId: small })).error?.message, 'full')
 })
 
 test('GV-K5 moving a gift-redeemed entry charges only the list-price difference, never refunds', async () => {

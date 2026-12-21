@@ -121,6 +121,9 @@ async function entryRefusal(admin, ctx, now) {
  * extrasNotOffered: [name], eligible, reason?, offlineAck? } with change_competition's numbers
  * (changeQuote): the price in the order's frozen tier (no order: the current tier, which must be
  * 0 zł), the voucher kept only where it is offered, difference = price − (price paid − refunded).
+ * An entry redeemed with a gift voucher is the exception: difference = the target's list price − the
+ * source's list price (both in the order's tier), never below 0, so a cheaper or equal move is free and
+ * refunds nothing, and voucherLost is false (the owner's ruling of 2026-12-20).
  * `reason` is the code the RPC would raise for that target; `offlineAck` marks a cheaper move of an
  * entry paid outside LESZY.RUN (the club gives the difference back by hand and must say so).
  */

@@ -110,16 +110,17 @@ export function forfeitSentence(validUntil) {
 
 /**
  * A gift voucher's status word, as the buyer and the organizer see it. Checked in this order:
- * „zwrócony” (its line refunded in full), „wykorzystany” (redeemed, or its one use taken by an entry
- * awaiting payment), „wygasły” (expired by the job, or past valid_until, the exclusive end), else
- * „aktywny”.
+ * „zwrócony” (its line refunded in full), „wykorzystany” (redeemed: the entry that used it is
+ * confirmed), „wygasły” (expired by the job, or past valid_until, the exclusive end), else „aktywny”.
+ * A use taken by an entry still awaiting payment is not spent (an expiring order gives it back), so
+ * that voucher is still „aktywny”.
  * @param {{ used: number, redeemedAt?: string|null, expiredAt?: string|null, validUntil: string, refunded?: boolean }} v
  * @param {Date} now
  * @returns {'aktywny'|'wykorzystany'|'wygasły'|'zwrócony'}
  */
 export function giftVoucherStatus(v, now) {
   if (v.refunded === true) return 'zwrócony'
-  if (v.redeemedAt != null || v.used > 0) return 'wykorzystany'
+  if (v.redeemedAt != null) return 'wykorzystany'
   if (v.expiredAt != null || now.getTime() >= Date.parse(v.validUntil)) return 'wygasły'
   return 'aktywny'
 }
