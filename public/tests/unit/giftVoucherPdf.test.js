@@ -1,0 +1,132 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { PDFDocument, PDFName } from 'pdf-lib'
+import fontkit from '@pdf-lib/fontkit'
+import {
+  buildGiftVoucherPdf, fontSafeText, giftVoucherFileName, giftVoucherUrl, layoutGiftVoucher, qrMatrix,
+} from '../../src/lib/giftVoucherPdf.js'
+import { OCCASION_STYLES } from '../../src/lib/giftVoucherArt.js'
+
+const file = (path) => new Uint8Array(readFileSync(new URL(`../../${path}`, import.meta.url)))
+const fonts = {
+  display: file('og-fonts/BarlowCondensed-ExtraBold.ttf'),
+  condensed: file('og-fonts/BarlowCondensed-Bold.ttf'),
+  label: file('og-fonts/Rajdhani-SemiBold.ttf'),
+  body: file('og-fonts/Rajdhani-Medium.ttf'),
+  italic: file('og-fonts/Lora-Italic.ttf'),
+}
+const artFor = (occasion) => ({
+  bg: file(`public${OCCASION_STYLES[occasion].bg}`),
+  stubLogo: file(`public${OCCASION_STYLES[occasion].stubLogo}`),
+})
+
+const V = {
+  code: 'NBK7Q4MX', competition: 'Bieg 10 km', validUntil: '2027-01-19T23:00:00.000Z',
+  occasion: 'prezent', dedication: 'Dla Ani — żeby w nowym sezonie biegła po swoje!', from: 'Łukasz',
+}
+const E = { name: 'Niebokros 2027', slug: 'niebokros-2027', eventDate: '2027-03-14', place: 'Puszcza Zielonka' }
+const U = 'https://www.leszy.run/events/niebokros-2027?kod=NBK7Q4MX'
+
+// Measures with the same fonts the PDF embeds.
+async function measurer() {
+  const doc = await PDFDocument.create()
+  doc.registerFontkit(fontkit)
+  const embedded = {}
+  for (const [k, bytes] of Object.entries(fonts)) embedded[k] = await doc.embedFont(bytes, { subset: true })
+  return (text, font, size) => embedded[font].widthOfTextAtSize(text, size)
+}
+
+for (const occasion of ['prezent', 'swieta', 'urodziny', 'walentynki']) {
+  test(`builds an A5 landscape PDF for ${occasion}`, async () => {
+    const bytes = await buildGiftVoucherPdf({ voucher: { ...V, occasion }, event: E, url: U, fonts, art: artFor(occasion) })
+    const doc = await PDFDocument.load(bytes)
+    assert.equal(doc.getPageCount(), 1)
+    const { width, height } = doc.getPage(0).getSize()
+    assert.ok(Math.abs(width - 595.28) < 0.5 && Math.abs(height - 419.53) < 0.5)
+  })
+}
+
+test('max-length texts fit: 120-character dedication with ąćęłńóśźż, 40-character from, 80-character event name', async () => {
+  const dedication = 'Zażółć gęślą jaźń, ąćęłńóśźż! '.repeat(5).slice(0, 120)
+  const from = 'Łucja Żółtowska-Ćwiklińska i Mąż Grzegorz'.slice(0, 40)
+  const name = 'Międzynarodowy Półmaraton Górski Śnieżnik — Łódzkie Źródła Ćwiczeń Ąę 2027 Edycja'.slice(0, 80)
+  assert.equal(dedication.length, 120)
+  assert.equal(from.length, 40)
+  assert.equal(name.length, 80)
+  const voucher = { ...V, dedication, from, competition: 'Półmaraton górski 21 km z przewyższeniem' }
+  const event = { ...E, name, slug: 'miedzynarodowy-polmaraton-gorski-snieznik-2027', place: 'Szklarska Poręba, Polana Jakuszycka' }
+  await buildGiftVoucherPdf({ voucher, event, url: U, fonts, art: artFor('urodziny') })
+
+  const layout = layoutGiftVoucher({ voucher, event, url: U, measure: await measurer() })
+  assert.ok(layout.lines.length > 0)
+  for (const line of layout.lines) {
+    assert.ok(line.width <= line.box + 1e-6, `${line.role} „${line.text}” ${line.width} > ${line.box}`)
+    if (line.side === 'left') assert.ok(line.x + line.width <= layout.stubLeft, `${line.role} crosses the stub`)
+  }
+  assert.ok(layout.dedication.lines.length >= 1 && layout.dedication.lines.length <= 3)
+  // The whole event name and the whole address: a long name wraps, a long slug gets a line of its own.
+  assert.equal(layout.lines.filter(l => l.role === 'title').map(l => l.text).join(' '), name.toLocaleUpperCase('pl-PL'))
+  assert.deepEqual(layout.lines.filter(l => l.role === 'site').map(l => l.text), ['leszy.run/events/', event.slug])
+  // The whole dedication is kept: nothing cut with „…”.
+  assert.equal(layout.dedication.lines.join(' ').replace(/^„|”$/g, ''), dedication.trim())
+  // The left block does not run into the dedication.
+  const top = layout.lines.filter(l => l.role === 'competition').at(-1)
+  assert.ok(top.top + top.lineHeight <= layout.dedication.top)
+})
+
+test('missing dedication and from leave no gap', async () => {
+  const measure = await measurer()
+  const full = layoutGiftVoucher({ voucher: V, event: E, url: U, measure })
+  const noDed = layoutGiftVoucher({ voucher: { ...V, dedication: null }, event: E, url: U, measure })
+  const none = layoutGiftVoucher({ voucher: { ...V, dedication: '', from: '  ' }, event: E, url: U, measure })
+  const fromLine = (l) => l.lines.find(x => x.role === 'from')
+  assert.equal(noDed.dedication.lines.length, 0)
+  // „Od kogo” moves down to where the dedication's last line was: the bottom padding.
+  assert.ok(Math.abs(fromLine(noDed).top + fromLine(noDed).lineHeight - (full.height - 32)) < 1e-6)
+  assert.ok(fromLine(full).top > full.dedication.top)
+  assert.equal(none.lines.filter(l => l.role === 'dedication' || l.role === 'from').length, 0)
+})
+
+test('the QR encodes the ?kod= link', async () => {
+  assert.equal(giftVoucherUrl('niebokros-2027', 'NBK7Q4MX'), U)
+  const m = qrMatrix(U)
+  assert.ok(m.size >= 25)
+  assert.equal(m.size, m.data.length)
+  const trues = m.data.flat().filter(Boolean).length
+  const layout = layoutGiftVoucher({ voucher: V, event: E, url: U, measure: await measurer() })
+  assert.equal(layout.qr.modules, trues)
+  assert.equal(layout.qr.size, m.size)
+  // Every dark module is covered by exactly one drawn rectangle.
+  const covered = layout.qr.rects.reduce((s, r) => s + r.w, 0)
+  assert.equal(covered, trues)
+})
+
+test('characters the fonts lack are dropped, and the PDF still builds', async () => {
+  const has = new Set([...'abc ąź!'].map(c => c.codePointAt(0)))
+  assert.equal(fontSafeText('ab 🎉 c❤️ ą\u0000ź!', has), 'ab c ąź!')
+  const voucher = { ...V, dedication: 'Wszystkiego dobrego 🎂🎉 — biegnij ❤️ 𝓛', from: '👨‍👩‍👧 Rodzina' }
+  const bytes = await buildGiftVoucherPdf({ voucher, event: { ...E, name: 'Bieg 🏃 Leszego' }, url: U, fonts, art: artFor('swieta') })
+  assert.equal((await PDFDocument.load(bytes)).getPageCount(), 1)
+  const layout = layoutGiftVoucher({
+    voucher, event: E, url: U, measure: await measurer(),
+    glyphs: { italic: new Set([...'Wszystkiego dobrego — biegnij„”'].map(c => c.codePointAt(0))), body: new Set([...'— Rodzina'].map(c => c.codePointAt(0))) },
+  })
+  assert.deepEqual(layout.dedication.lines, ['„Wszystkiego dobrego — biegnij”'])
+  assert.equal(layout.lines.find(l => l.role === 'from').text, '— Rodzina')
+})
+
+test('metadata: the title only, nothing naming the buyer', async () => {
+  const bytes = await buildGiftVoucherPdf({ voucher: V, event: E, url: U, fonts, art: artFor('prezent') })
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false })
+  assert.equal(doc.getTitle(), 'Voucher — Niebokros 2027')
+  assert.equal(doc.getAuthor(), undefined)
+  assert.equal(doc.getSubject(), undefined)
+  assert.equal(doc.getKeywords(), undefined)
+  const info = doc.context.lookup(doc.context.trailerInfo.Info)
+  assert.ok(!String(info.get(PDFName.of('Producer')) ?? '').includes('Łukasz'))
+})
+
+test('the file name is voucher-<slug>-<code>.pdf', () => {
+  assert.equal(giftVoucherFileName({ code: 'NBK7Q4MX', event: { slug: 'niebokros-2027' } }), 'voucher-niebokros-2027-NBK7Q4MX.pdf')
+})

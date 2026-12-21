@@ -195,6 +195,19 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await expect(page.getByTestId('gv-from')).toHaveCount(0)
     const { data } = await admin().from('orders').select('gift_occasion, gift_dedication, gift_from').eq('id', orderId)
     expect(data[0]).toEqual({ gift_occasion: 'swieta', gift_dedication: 'Wesołych Świąt!', gift_from: null })
+
+    // „Pobierz PDF” (Task 14): built in the browser, one A5 landscape page, named after the event and code.
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('gv-pdf').click()])
+    expect(download.suggestedFilename()).toBe(`voucher-${event.slug}-${code}.pdf`)
+    const { readFile } = await import('node:fs/promises')
+    const { PDFDocument } = await import('pdf-lib')
+    const bytes = await readFile(await download.path())
+    const pdf = await PDFDocument.load(bytes)
+    expect(pdf.getPageCount()).toBe(1)
+    const { width, height } = pdf.getPage(0).getSize()
+    expect([Math.round(width), Math.round(height)]).toEqual([595, 420])
+    expect(pdf.getTitle()).toMatch(/^Voucher — /)
+    await expect(page.getByTestId('gv-pdf-error')).toHaveCount(0)
     await context.close()
   })
 
@@ -268,6 +281,13 @@ test.describe('GV-P4 the voucher order page: code in use, ended orders', () => {
     await expect(page.getByTestId('gv-status')).toHaveText(/Aktywny/i)
     await expect(page.getByTestId('gv-in-use')).toHaveText('Kod jest właśnie używany do zapisu.')
     await expect(page.getByTestId('gv-edit')).toHaveCount(0)
+    // Still „aktywny”: the PDF can be downloaded. Once it is no longer active, no „Pobierz PDF”.
+    await expect(page.getByTestId('gv-pdf')).toHaveText('Pobierz PDF')
+    const expired = await admin().from('vouchers').update({ used: 0, holds_slot: false, expired_at: new Date().toISOString() }).eq('gift_order_id', orderId)
+    if (expired.error) throw expired.error
+    await page.reload()
+    await expect(page.getByTestId('gv-status')).toHaveText(/Wygasły/i)
+    await expect(page.getByTestId('gv-pdf')).toHaveCount(0)
     await context.close()
   })
 

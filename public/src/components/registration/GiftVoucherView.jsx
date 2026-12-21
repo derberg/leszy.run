@@ -68,6 +68,33 @@ function EditGift({ orderId, initial, onSaved, onCancel, onRefused }) {
   )
 }
 
+// „Pobierz PDF”: the voucher to print or send, built in the browser (giftVoucherPdf.js, loaded on
+// the first click). Only while the voucher is „aktywny”: a spent or expired one is no gift.
+function PdfButton({ voucher }) {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  async function download() {
+    setBusy(true)
+    setFailed(false)
+    try {
+      const { downloadGiftVoucherPdf } = await import('../../lib/giftVoucherPdf.js')
+      await downloadGiftVoucherPdf(voucher)
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <button type="button" onClick={download} disabled={busy} className={primaryBtn} data-testid="gv-pdf">
+        {busy ? 'Chwileczkę…' : 'Pobierz PDF'}
+      </button>
+      {failed && <p className="text-apex-red-text text-base" role="alert" data-testid="gv-pdf-error">Nie udało się przygotować pliku PDF. Spróbuj ponownie.</p>}
+    </div>
+  )
+}
+
 /** @param {{ orderId: string, order: object, eventHref: string|null, onAgain: () => void }} props */
 export default function GiftVoucherView({ orderId, order, eventHref, onAgain }) {
   const [editing, setEditing] = useState(false)
@@ -120,7 +147,7 @@ export default function GiftVoucherView({ orderId, order, eventHref, onAgain }) 
             )}
           </div>
           )}
-      {/* Task 14: „Pobierz PDF” (downloadGiftVoucherPdf) goes here. */}
+      {m.status === 'aktywny' && <PdfButton voucher={saved ? { ...order.voucher, ...saved } : order.voucher} />}
       {eventHref && <Link to={eventHref} className={secondaryBtn} data-testid="order-event-link">Strona zawodów</Link>}
     </div>
   )
