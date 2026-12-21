@@ -176,26 +176,48 @@ export function giftVoucherStatus(v, now) {
 }
 
 const MASK = '•'
+const bullets = (s) => s.replace(/[^-]/g, MASK)
+
+// registration_gift_code (20261221120000_gift_voucher_confirm.sql): the prefix is three of these
+// letters (the slug's consonants, X pads), then two groups of four GIFT_CODE_ALPHABET symbols (= vouchers.js
+// CODE_ALPHABET). The unit test reads both strings and the format back from the SQL function.
+export const GIFT_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+export const GIFT_CODE_PREFIX_LETTERS = 'BCDFGHJKLMNPQRSTVWXZ'
+const GIFT_CODE_RE = new RegExp(`^[${GIFT_CODE_PREFIX_LETTERS}]{3}-[${GIFT_CODE_ALPHABET}]{4}-[${GIFT_CODE_ALPHABET}]{4}$`)
+
+/**
+ * Has the code the shape of a gift voucher code (case-insensitive, as codes are compared upper-cased)?
+ * An organizer's own code of this shape is refused before any write or uniqueness check
+ * (organizer-vouchers, and the trigger vouchers_gift_code_reserved in the database): otherwise
+ * create/update's „Ten kod już istnieje.” would let the club guess a masked gift code back.
+ * @param {string|null} code
+ */
+export function isGiftCodeShape(code) {
+  return typeof code === 'string' && GIFT_CODE_RE.test(code.toUpperCase())
+}
 
 /**
  * A gift voucher's code as the organizer sees it (owner decision 2026-12-21): the club must not be
  * able to redeem a buyer's voucher before the recipient does, so no organizer answer (the „Sprzedane
  * vouchery” list, the codes CSV, B3's „Kod rabatowy”) carries the full code, whatever its status.
- * The code is PRE-XXXX-XXXX (registration_gift_code): the prefix and the last group stay, every middle
- * group becomes bullets, one per character: NBK-7QHD-W9RM → NBK-••••-W9RM. Any other shape: all but
- * the last four characters hidden (a code of four or fewer, entirely). Masked on the server only; the
- * organizer acts on a voucher by its id, never by its code.
+ * The code is PRE-XXXX-XXXX (registration_gift_code): the prefix and the last 2 characters stay, the
+ * rest becomes bullets, one per character: NBK-7QHD-W9RM → NBK-••••-••RM, so 6 of the 8 random
+ * symbols (30 bits) stay hidden. Any other shape: every character but the last 2 hidden, dashes kept
+ * (a code of four characters or fewer, entirely). Masked on the server only; the organizer acts on a
+ * voucher by its id, never by its code.
  * @param {string|null} code
  * @returns {string|null}
  */
 export function maskGiftCode(code) {
   if (code == null) return null
-  const parts = String(code).split('-')
-  if (parts.length >= 3) {
-    return [parts[0], ...parts.slice(1, -1).map((p) => MASK.repeat(p.length)), parts[parts.length - 1]].join('-')
-  }
   const s = String(code)
-  return s.length <= 4 ? MASK.repeat(s.length) : MASK.repeat(s.length - 4) + s.slice(-4)
+  const parts = s.split('-')
+  if (parts.length >= 3) {
+    const last = parts[parts.length - 1]
+    return [parts[0], ...parts.slice(1, -1).map(bullets), bullets(last.slice(0, -2)) + last.slice(-2)].join('-')
+  }
+  if (s.replace(/-/g, '').length <= 4) return bullets(s)
+  return bullets(s.slice(0, -2)) + s.slice(-2)
 }
 
 /**

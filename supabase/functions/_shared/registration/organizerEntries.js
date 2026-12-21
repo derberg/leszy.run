@@ -104,7 +104,7 @@ const groupBy = (items, key) => {
  *   transferTo          the competitions an organizer transfer may move the entry to (same price
  *                       in its frozen tier, visible, individual; a captain's own), [] when none
  *   voucherCode         the code the entry was bought with, null when none; a gift voucher's masked
- *                       (maskGiftCode, NBK-••••-W9RM)
+ *                       (maskGiftCode, NBK-••••-••RM)
  *   missingFields       what a team member still owes (memberDetails.js: the captain gave only the
  *                       name, birth date, gender and e-mail), [] when nothing; the panel's „brak danych”
  *   extras              every extra line of the entry, paid or not: [{ lineId, extraId, name, variantId,

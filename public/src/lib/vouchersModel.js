@@ -64,7 +64,7 @@ const fullDay = (iso) => {
 /**
  * One paid gift voucher of organizer-vouchers' `list` (giftVouchers) as „Vouchery prezentowe” shows it.
  * `status` is giftVoucherStatus's word; `active` marks the only state that still holds a place. `code`
- * arrives masked (maskGiftCode on the server, NBK-••••-W9RM): never key or act on it, use `id`.
+ * arrives masked (maskGiftCode on the server, NBK-••••-••RM): never key or act on it, use `id`.
  * @param {{ id, code, competition, buyerName: string|null, paid: number, paidAt: string|null,
  *   validUntil: string|null, status: 'aktywny'|'wykorzystany'|'wygasły'|'zwrócony', lineId: string|null, refundable: boolean }} g
  */

@@ -10,6 +10,7 @@ import {
   forfeitSentence, giftEligible, giftOffer, giftValidUntil, giftValidUntilLabel, validateGift,
   GIFT_BUYER_NAME_MAX, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, validateVoucherBuyer, voucherSaleGate,
   validUntilChangedMessage, GIFT_LINK_COMPETITION, giftVoucherLink, giftLinkCategory, maskGiftCode,
+  isGiftCodeShape, GIFT_CODE_ALPHABET, GIFT_CODE_PREFIX_LETTERS,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { ORDER_REFUSALS, PRICE_CHANGED } from '../../../supabase/functions/_shared/registration/registrationRequest.js'
 import { POLICY_VERSION } from '../../../public/src/lib/policyVersion.js'
@@ -262,18 +263,34 @@ test('giftLinkCategory reads `k` only as a competition id (a UUID), lower-cased'
 })
 
 // Owner decision 2026-12-21: the organizer never sees a gift voucher's full code (they could redeem a
-// buyer's voucher before the recipient). The prefix and the last group stay, the middle is bullets.
-test('maskGiftCode keeps the prefix and the last group of PRE-XXXX-XXXX, the middle as bullets', () => {
-  assert.equal(maskGiftCode('NBK-7QHD-W9RM'), 'NBK-••••-W9RM')
-  assert.equal(maskGiftCode('XXX-AAAA-2345'), 'XXX-••••-2345')
-  // Every middle group is hidden, one bullet per character.
-  assert.equal(maskGiftCode('AB-CD-EFG-HIJ'), 'AB-••-•••-HIJ')
-  // Not the gift format: everything but the last four characters hidden; a short code entirely.
-  assert.equal(maskGiftCode('ABCDEFGH'), '••••EFGH')
-  assert.equal(maskGiftCode('A-B'), '•••')
-  assert.equal(maskGiftCode('ABCD'), '••••')
+// buyer's voucher before the recipient). The prefix and the last 2 characters stay: 6 of the 8 random
+// symbols (30 bits) are hidden (dual review).
+test('maskGiftCode keeps the prefix and the last 2 characters of PRE-XXXX-XXXX, the rest as bullets', () => {
+  assert.equal(maskGiftCode('NBK-7QHD-W9RM'), 'NBK-••••-••RM')
+  assert.equal(maskGiftCode('XXX-AAAA-2345'), 'XXX-••••-••45')
+  // Not the gift format: everything but the last 2 characters hidden, dashes kept.
+  assert.equal(maskGiftCode('AB-CD-EFG-HIJ'), 'AB-••-•••-•IJ')
+  assert.equal(maskGiftCode('ABCDEFGH'), '••••••GH')
+  assert.equal(maskGiftCode('A-B'), '•-•')
+  assert.equal(maskGiftCode('AB'), '••')
   assert.equal(maskGiftCode(null), null)
   assert.equal(maskGiftCode(''), '')
-  // The masked code never holds the random middle.
-  assert.ok(!maskGiftCode('NBK-7QHD-W9RM').includes('7QHD'))
+  for (const shown of ['7QHD', 'W9', 'QHDW']) assert.ok(!maskGiftCode('NBK-7QHD-W9RM').includes(shown), shown)
+})
+
+// registration_gift_code: three of its consonants (X pads), then two groups of four CODE_ALPHABET symbols.
+// An organizer's own code of that shape is refused (no code_taken oracle on a masked gift code).
+test('isGiftCodeShape is exactly registration_gift_code\'s format, read from the SQL function', () => {
+  for (const c of ['NBK-7QHD-W9RM', 'XXX-AAAA-2345', 'nbk-7qhd-w9rm', 'ZZZ-9999-ABCD']) assert.equal(isGiftCodeShape(c), true, c)
+  for (const c of ['NBK-7QHD-W9R', 'NBK-7QHD-W9RMX', 'NAK-7QHD-W9RM', 'NBK-7QH0-W9RM', 'NBK-7QHI-W9RM', 'NBK-1QHD-W9RM',
+    'NBKX-7QHD-W9RM', 'NBK7QHDW9RM', 'NBK-7QHDW9RM', 'LATO2027', '', null]) assert.equal(isGiftCodeShape(c), false, String(c))
+  // The SQL function's alphabets are the ones the pattern is built from.
+  const sql = readFileSync(new URL('../../../supabase/migrations/20261221120000_gift_voucher_confirm.sql', import.meta.url), 'utf8')
+  assert.match(sql, new RegExp(`c_alphabet\\s+constant text := '${GIFT_CODE_ALPHABET}'`))
+  assert.match(sql, new RegExp(`c_consonants constant text := '${GIFT_CODE_PREFIX_LETTERS}'`))
+  assert.match(sql, /RETURN v_prefix \|\| '-' \|\| substr\(v_random, 1, 4\) \|\| '-' \|\| substr\(v_random, 5, 4\);/)
+  // The database's twin (vouchers_gift_code_reserved) uses the same pattern.
+  const trigger = readFileSync(new URL('../../../supabase/migrations/20261222150000_vouchers_gift_code_reserved.sql', import.meta.url), 'utf8')
+  const g = `[${GIFT_CODE_ALPHABET}]{4}`
+  assert.ok(trigger.includes(`upper(NEW.code) ~ '^[${GIFT_CODE_PREFIX_LETTERS}]{3}-${g}-${g}$'`), 'the trigger\'s pattern')
 })

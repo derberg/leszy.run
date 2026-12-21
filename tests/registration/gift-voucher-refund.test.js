@@ -447,25 +447,33 @@ test('GV-F6 refunds stop at 00:00 Warsaw on race day (race_day)', async () => {
 })
 
 // Owner decision 2026-12-21: the organizer never gets a gift voucher's full code (a club owner or
-// admin could redeem a buyer's voucher before the recipient). Every organizer answer masks it,
+// admin could redeem a buyer's voucher before the recipient). Every organizer answer masks it
+// (prefix and last 2 characters),
 // whatever the voucher's status (ruling: masked always), and the actions work by id.
-test('GV-M1 the organizer never gets a gift code in full (list, codes CSV, B3 list and CSV); remind and refund work by id', async () => {
+test('GV-O5 the organizer never gets a gift code in full (list for owner and admin, codes CSV, B3 list and CSV); remind and refund work by id', async () => {
   const event = await giftEvent()
   const active = await paidGift(event)
   const used = await paidGift(event)
   const reg = await redeemed(event, used.voucher.code)
-  const masked = (code) => `${code.slice(0, 3)}-••••-${code.slice(-4)}`
+  // The prefix and the last 2 characters: 6 of the 8 random symbols hidden.
+  const masked = (code) => `${code.slice(0, 3)}-••••-••${code.slice(-2)}`
   const full = [active.voucher.code, used.voucher.code]
   const noFullCode = (what, text) => {
     for (const code of full) {
       assert.ok(!text.includes(code), `${what} carries ${code}`)
       assert.ok(!text.includes(code.slice(4, 8)), `${what} carries the middle of ${code}`)
+      assert.ok(!text.includes(`-${code.slice(9, 11)}`), `${what} carries the first half of the last group of ${code}`)
     }
   }
 
   const list = await callFn('organizer-vouchers', owner, { eventId: event.eventId, action: 'list' })
   assert.equal(list.status, 200, JSON.stringify(list.body))
   noFullCode('list', JSON.stringify(list.body))
+  // The club's admin reads the same masked list.
+  const byAdmin = await callFn('organizer-vouchers', await sessionFor('admin@zatyrani-test.local'), { eventId: event.eventId, action: 'list' })
+  assert.equal(byAdmin.status, 200, JSON.stringify(byAdmin.body))
+  noFullCode('admin\'s list', JSON.stringify(byAdmin.body))
+  assert.deepEqual(byAdmin.body.data.giftVouchers.map((g) => g.code).sort(), full.map(masked).sort())
   const giftOf = (id) => list.body.data.giftVouchers.find((g) => g.id === id)
   assert.deepEqual([giftOf(active.voucher.id).code, giftOf(active.voucher.id).status], [masked(active.voucher.code), 'aktywny'])
   assert.deepEqual([giftOf(used.voucher.id).code, giftOf(used.voucher.id).status], [masked(used.voucher.code), 'wykorzystany'])

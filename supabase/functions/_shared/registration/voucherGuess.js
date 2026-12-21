@@ -5,8 +5,9 @@
 // hour). voucher_not_applicable (a valid code on a 0 zł entry) is no wrong guess and spends nothing.
 // These routes never touch check-voucher's anonymous event-wide key (voucher-wrong-event:<eventId>):
 // anyone can fill that one, and a full one must never turn a correct code away at the order.
-// A gift voucher's code is never capped: it is a random 40-bit code, so a cap protects nothing, and a
-// paid voucher that met a 429 would lapse unused. Whether a code is a gift voucher of this event is
+// A gift voucher's code is never capped: its random part is 40 bits, and even the organizer, who sees it
+// masked (prefix and last 2 characters, maskGiftCode), has 30 bits left to guess, so a cap protects
+// nothing, and a paid voucher that met a 429 would lapse unused. Whether a code is a gift voucher of this event is
 // decided before any slot is claimed (giftCodes); the lookup tells a guesser nothing.
 // The slots are claimed before the code is judged (claim_throttle_slot, one statement each), so
 // parallel guesses cannot all pass the cap, and given back (release_throttle_slot) for an accepted

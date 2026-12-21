@@ -765,8 +765,8 @@ test('V-36 ruling 11 under the row lock: an edit waiting on a claim sees the use
 // ---------------------------------------------------------------- GV-O (gift voucher, task 10)
 
 /** A paid event selling gift vouchers, one ordinary code and one paid gift voucher → { event, code, gift, line }. */
-/** The organizer's view of a gift code PRE-XXXX-XXXX: the middle group as bullets. */
-const masked = (code) => `${code.slice(0, 3)}-••••-${code.slice(-4)}`
+/** The organizer's view of a gift code PRE-XXXX-XXXX: the prefix and the last 2 characters. */
+const masked = (code) => `${code.slice(0, 3)}-••••-••${code.slice(-2)}`
 
 async function eventWithGift() {
   const event = await paidEvent()
@@ -898,4 +898,39 @@ test('GV-O4 a redeemed voucher carries its confirmed entry\'s money lines as B3 
   const { voucher: other } = await paidVoucher(event, { email: runnerEmail('gift-buyer2'), categoryId: c9 })
   const active = (await vouchers(event.eventId, { action: 'list' })).body.data.giftVouchers.find((x) => x.id === other.id)
   assert.equal('entryLines' in active, false)
+})
+
+// Dual review of the masking: create/update answering code_taken on a clash let an organizer guess a
+// masked gift code back (NBK-••••-••RM). Every organizer code of the gift shape is refused first.
+const RESERVED = 'Ten format kodu jest zarezerwowany dla voucherów prezentowych. Wybierz inny kod.'
+
+test('GV-O6 create and update with a gift-shaped code → 422 on the code field, nothing written, never code_taken (also when the gift code exists)', async () => {
+  const { event, code, gift } = await eventWithGift()
+  const before = (await rows('vouchers', { event_id: event.eventId })).map((v) => v.id).sort()
+  const stored = await one('vouchers', { id: code.id })
+  // The real gift code (upper and lower case), and a gift-shaped code nobody holds.
+  const fresh = `NBK-${'ABCD'}-${'EF23'}`
+  for (const c of [gift.code, gift.code.toLowerCase(), fresh]) {
+    const created = await vouchers(event.eventId, { action: 'create', code: c, percent: 10, maxUses: 1 })
+    assert.deepEqual([created.status, created.body.code, created.body.fields], [422, 'invalid_voucher', { code: RESERVED }], `create ${c}`)
+    const updated = await vouchers(event.eventId, { action: 'update', id: code.id, code: c })
+    assert.deepEqual([updated.status, updated.body.code, updated.body.fields], [422, 'invalid_voucher', { code: RESERVED }], `update ${c}`)
+  }
+  assert.deepEqual((await rows('vouchers', { event_id: event.eventId })).map((v) => v.id).sort(), before, 'no voucher created')
+  assert.deepEqual(await one('vouchers', { id: code.id }), stored, 'the code unchanged')
+  // Only the setup's own code was created; nothing updated.
+  assert.deepEqual((await actions(event.eventId, 'voucher_created')).map((a) => a.target), [code.id])
+  assert.deepEqual(await actions(event.eventId, 'voucher_updated'), [])
+  // Not the gift shape: still a code of the organizer's (one group of five, or no prefix letters).
+  for (const ok of ['NBK-ABCD-EF234', 'NAK-ABCD-EF23']) await createVoucher(event.eventId, { code: ok })
+})
+
+test('GV-O6 the database refuses a gift-shaped code on an organizer\'s voucher too (vouchers_gift_code_reserved), on insert and on a code change', async () => {
+  const { event, code, gift } = await eventWithGift()
+  const failure = async (p) => { try { await p; return null } catch (e) { return e.message } }
+  assert.equal(await failure(sql()`insert into public.vouchers (event_id, code, percent, max_uses) values (${event.eventId}, ${gift.code}, 10, 1)`), 'gift_code_reserved')
+  assert.equal(await failure(sql()`insert into public.vouchers (event_id, code, percent, max_uses) values (${event.eventId}, 'NBK-ABCD-EF23', 10, 1)`), 'gift_code_reserved')
+  assert.equal(await failure(sql()`update public.vouchers set code = 'NBK-ABCD-EF23' where id = ${code.id}`), 'gift_code_reserved')
+  // An update that keeps the code passes (a code made before the rule stays editable).
+  assert.equal(await failure(sql()`update public.vouchers set note = 'x' where id = ${code.id}`), null)
 })

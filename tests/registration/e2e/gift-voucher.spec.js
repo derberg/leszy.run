@@ -561,8 +561,8 @@ test.describe('GV-P5 a competition full of held places', () => {
   })
 })
 
-/** The organizer's view of a gift code PRE-XXXX-XXXX (maskGiftCode, server-side): NBK-••••-W9RM. */
-const masked = (code) => `${code.slice(0, 3)}-••••-${code.slice(-4)}`
+/** The organizer's view of a gift code PRE-XXXX-XXXX (maskGiftCode, server-side): NBK-••••-••RM. */
+const masked = (code) => `${code.slice(0, 3)}-••••-••${code.slice(-2)}`
 
 // The organizer's Płatności: the sold gift vouchers list sits inside „Vouchery na prezent”, under the
 // switch, not in a card of its own below „Kody rabatowe”; it stays there after selling is switched
