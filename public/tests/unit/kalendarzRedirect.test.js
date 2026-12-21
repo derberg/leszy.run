@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { oldAddress, redirectMap } from '../../api/kalendarz-redirect.js'
 
 test('an old address is found with or without a trailing slash or index.html', () => {
@@ -22,19 +22,27 @@ test('vercel.json sends /kalendarz/* with no file to the redirect function befor
   assert.equal(v.bulkRedirectsPath, undefined)
 })
 
-test('the function answers 308 with the query kept, else the shell', async () => {
+// The source index.html stands in for the built shell, so CI runs this without a build.
+const SHELL = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
+
+test('the function answers 308 with the query kept, the shell for an SPA route, else a 404', async () => {
   const { default: handler } = await import('../../api/kalendarz-redirect.js')
   const run = (url) => {
     const res = { headers: {}, setHeader(k, v) { this.headers[k] = v }, end(body) { this.body = body } }
-    handler({ url }, res, redirectMap([{ source: '/kalendarz/stary', destination: '/kalendarz/nowy', statusCode: 308 }]))
+    handler({ url }, res, redirectMap([{ source: '/kalendarz/stary', destination: '/kalendarz/nowy', statusCode: 308 }]), SHELL)
     return res
   }
   const hit = run('/api/kalendarz-redirect?path=stary%2Findex.html&utm_source=fb')
   assert.equal(hit.statusCode, 308)
   assert.equal(hit.headers.Location, '/kalendarz/nowy?utm_source=fb')
-  // The shell is the built dist/index.html, which a test run without a build lacks.
-  if (!existsSync(new URL('../../dist/index.html', import.meta.url))) return
   const miss = run('/api/kalendarz-redirect?path=nie-ma')
-  assert.equal(miss.statusCode, 200)
+  assert.equal(miss.statusCode, 404)
   assert.equal(miss.headers['Content-Type'], 'text/html; charset=utf-8')
+  assert.match(miss.body, /<meta name="robots" content="noindex, follow"/)
+  assert.doesNotMatch(miss.body, /rel="canonical"/)
+  const inApp = run('/api/kalendarz-redirect?path=nie-ma%2F2026-01-01%2Findex.html')
+  assert.equal(inApp.statusCode, 404)
+  const spa = run('/api/kalendarz-redirect?path=dodaj')
+  assert.equal(spa.statusCode, 200)
+  assert.doesNotMatch(spa.body, /noindex/)
 })
