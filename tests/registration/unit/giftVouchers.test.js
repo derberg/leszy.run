@@ -290,7 +290,7 @@ test('isGiftCodeShape is exactly registration_gift_code\'s format, read from the
   assert.match(sql, new RegExp(`c_consonants constant text := '${GIFT_CODE_PREFIX_LETTERS}'`))
   assert.match(sql, /RETURN v_prefix \|\| '-' \|\| substr\(v_random, 1, 4\) \|\| '-' \|\| substr\(v_random, 5, 4\);/)
   // The database's twin (vouchers_gift_code_reserved) uses the same pattern.
-  const trigger = readFileSync(new URL('../../../supabase/migrations/20261222150000_vouchers_gift_code_reserved.sql', import.meta.url), 'utf8')
+  const trigger = readFileSync(new URL('../../../supabase/migrations/20261221233700_vouchers_gift_code_reserved.sql', import.meta.url), 'utf8')
   const g = `[${GIFT_CODE_ALPHABET}]{4}`
   assert.ok(trigger.includes(`upper(NEW.code) ~ '^[${GIFT_CODE_PREFIX_LETTERS}]{3}-${g}-${g}$'`), 'the trigger\'s pattern')
 })

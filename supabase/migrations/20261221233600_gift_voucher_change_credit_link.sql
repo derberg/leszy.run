@@ -1,17 +1,17 @@
 -- Gift voucher, security review round 2: the L1 credit reads the voucher's one competition for sure.
 --
--- 20261222110000 read the voucher's competition with `voucher_competitions … LIMIT 1`, no ORDER BY.
+-- 20261221233300 read the voucher's competition with `voucher_competitions … LIMIT 1`, no ORDER BY.
 -- A gift voucher has exactly one link (registration_confirm_voucher writes it when the voucher is issued),
 -- and the rest of the gift code assumes it. change_competition now asserts that: it reads the link
 -- into v_gift_cat (ORDER BY category_id, so the read is deterministic anyway) and refuses with
 -- `gift_voucher_links` when the voucher has none or more than one, instead of pricing the credit from
 -- an arbitrary row.
 --
--- change_competition recreated from its newest body (20261222110000_gift_voucher_change_credit.sql),
+-- change_competition recreated from its newest body (20261221233300_gift_voucher_change_credit.sql),
 -- changed only where marked `Changed here (sec R2)`. Grants kept explicit. Supabase-only tables: no
 -- Drizzle migration.
 
--- ---------------------------------------------------------------- change_competition (from 20261222110000)
+-- ---------------------------------------------------------------- change_competition (from 20261221233300)
 
 CREATE OR REPLACE FUNCTION public.change_competition(p_registration_id uuid, p_to uuid, p_expected_difference integer,
                                           p_actor uuid, p_actor_kind text, p_request_key uuid,
