@@ -14,11 +14,11 @@ import { localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
 import { messagesTo, startCapture } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { startDpayMock } from './helpers/dpayControl.js'
-import { db, one, orderOf, rows, rpc, runnerEmail } from './helpers/orders.js'
+import { db, expireNow, one, orderOf, rows, rpc, runnerEmail } from './helpers/orders.js'
 import { adult, orderGroupOk } from './helpers/groups.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import { assertVoucherInvariant } from './helpers/voucherInvariant.js'
-import { assertHeldInvariant, enableGiftVouchers, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
+import { assertHeldInvariant, buyVoucher, enableGiftVouchers, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
 import { GIFT_FORFEIT_VERSION, SERVICE_REGULAMIN_VERSION } from '../../supabase/functions/_shared/registration/giftVouchers.js'
 
 const OWNER = 'owner@zatyrani-test.local'
@@ -202,4 +202,33 @@ test('GV-G4 my-registrations of a buyer with only a voucher order lists no event
   const res = await callFn('my-registrations', g.session, {})
   assert.equal(res.status, 200, JSON.stringify(res.body))
   assert.deepEqual(res.body.data, [])
+})
+
+test('GV-G5 the expired-order purge takes ip and user agent off the acceptances of a voucher order that expired unpaid 30+ days ago; a recent one and a paid one keep them', async () => {
+  const event = await giftEvent()
+  const old = await buyVoucher(event, { email: runnerEmail('gift-lapsed'), gift: GIFT })
+  const recent = await buyVoucher(event, { email: runnerEmail('gift-lapsed'), gift: GIFT })
+  const paid = await boughtGift(event)
+  await expireNow(old.orderId)
+  await expireNow(recent.orderId)
+  for (const [id, days] of [[old.orderId, 31], [recent.orderId, 29]]) {
+    const { error } = await db().from('orders').update({ expires_at: new Date(Date.now() - days * DAY).toISOString() }).eq('id', id)
+    assert.ifError(error)
+  }
+  assert.equal((await orderOf(old.orderId)).status, 'expired')
+
+  const first = await db().rpc('purge_expired_registrations')
+  assert.ifError(first.error)
+  assert.ok(first.data >= 2, `the two acceptances are counted, got ${first.data}`)
+
+  const lapsed = await rows('order_acceptances', { order_id: old.orderId })
+  assert.equal(lapsed.length, 2, 'the rows stay')
+  for (const a of lapsed) assert.deepEqual([a.ip, a.user_agent], [null, null])
+  const o = await orderOf(old.orderId)
+  assert.deepEqual([o.buyer_email, o.buyer_name], [null, null], 'no money moved: the buyer goes too')
+  for (const id of [recent.orderId, paid.orderId]) {
+    for (const a of await rows('order_acceptances', { order_id: id })) {
+      assert.deepEqual([a.ip, a.user_agent], ['203.0.113.9', 'test'])
+    }
+  }
 })
