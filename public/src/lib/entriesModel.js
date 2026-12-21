@@ -17,6 +17,28 @@ const refundable = (row) => (row.paidAmount > 0 && !row.paidOffline
   ? (row.lines ?? []).reduce((sum, line) => sum + line.amount - line.refunded, 0)
   : 0)
 
+// The entry's own money: its entry line, paid surcharges and, on an entry a gift voucher paid for, the
+// voucher's line (`gift: true`, refunded to the voucher's buyer).
+const ENTRY_MONEY = new Set(['entry', 'surcharge'])
+const isEntryMoney = (line) => ENTRY_MONEY.has(line.kind) || (line.kind === 'voucher' && line.gift === true)
+
+/**
+ * Whether the refund typed in the dialog cancels the entry, as finish_organizer_refund decides: all
+ * of the entry's money back (its entry and surcharge lines, and a gift entry's voucher line too:
+ * registration_gift_line_settled), counted on accepted refunds only, so while one is unconfirmed the
+ * last grosz cancels nothing yet. Extras and donations never count.
+ * @param {{ lines?: { id: string, kind: string, amount: number, refunded: number, gift?: boolean }[],
+ *   refundUnconfirmed?: number }} row
+ * @param {Record<string, number>} typed grosze typed per line id (0 or missing: nothing)
+ */
+export function refundCancelsEntry(row, typed) {
+  if (row.refundUnconfirmed > 0) return false
+  const lines = (row.lines ?? []).filter(isEntryMoney)
+  const left = lines.reduce((n, l) => n + l.amount - l.refunded, 0)
+  const sum = lines.reduce((n, l) => n + (typed[l.id] ?? 0), 0)
+  return left > 0 && sum > 0 && sum === left
+}
+
 /**
  * @param {object[]} rows every row of the event, unfiltered
  * @param {{ id: string, name: string, kind: string, capacity: number }[]} competitions the visible ones

@@ -369,6 +369,13 @@ export default [
     export: 'giftVoucherRefundedEmail',
     args: [{ event: EVENT, order: { id: PAID_ORDER.id }, amount: 12000, reason: 'organizer' }],
   },
+  {
+    id: 'giftEntryCancelledEmail',
+    title: 'Gift voucher — the runner told a voucher refund cancelled their entry',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftEntryCancelledEmail',
+    args: [{ event: EVENT, person: { firstName: 'Ola', lastName: 'Przykładowa' }, organizer: ORGANIZER, contactEmail: 'zapisy@klub.example' }],
+  },
 
   // ---- registration/agreementNotices.js
   {

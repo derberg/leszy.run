@@ -132,8 +132,8 @@ async function redeemOnline(event, code, email = runnerEmail('redeem')) {
   }, await sessionFor(email))
 }
 /** A confirmed 0 zł redemption of the code → the registration row. */
-async function redeemed(event, code, categoryId = event.categoryIds[0]) {
-  const out = await orderGroupOk(event, [adult(categoryId, 'self', runnerEmail('gift'), { voucherCode: code })], { displayed: 0 })
+async function redeemed(event, code, categoryId = event.categoryIds[0], email = runnerEmail('gift')) {
+  const out = await orderGroupOk(event, [adult(categoryId, 'self', email, { voucherCode: code })], { displayed: 0 })
   assert.equal(out.status, 'paid')
   const [reg] = await rows('registrations', { order_id: out.orderId })
   assert.equal(reg.status, 'confirmed')
@@ -314,7 +314,21 @@ test('GV-F4 B3 refund of a redeemed entry uses the voucher line: the money goes 
 
   const mails = await waitForMail(g.buyer, 1)
   assert.equal(mails.filter((m) => m.subject === `Zwrot płatności za voucher — ${name}`).length, 1)
-  assert.equal((await messagesTo(reg.email)).filter((m) => /Zwrot/.test(m.subject)).length, 0)
+  // The runner is told the entry was cancelled, from the club, with no amount; never the refund mail.
+  const runnerMails = await waitForMail(reg.email, 1)
+  assert.equal(runnerMails.filter((m) => /Zwrot/.test(m.subject)).length, 0)
+  const notice = runnerMails.filter((m) => m.subject === `Zgłoszenie anulowane — ${name}`)
+  assert.equal(notice.length, 1, JSON.stringify(runnerMails.map((m) => m.subject)))
+  assert.match(notice[0].text, /anulował zgłoszenie: /)
+  assert.match(notice[0].text, /wróciła do osoby, która go kupiła/)
+  assert.match(notice[0].text, /\(zapisy@klub\.example\)/)
+  assert.ok(!/zł/.test(notice[0].text), 'no amount')
+  assert.equal(notice[0].replyTo, 'zapisy@klub.example')
+  assert.match(notice[0].fromName, / przez LESZY\.RUN$/)
+  assert.deepEqual(tagsFor(notice[0], reg.email), {
+    app: 'leszyrun', kind: 'voucher_entry_cancelled', to_role: 'runner', event_id: event.eventId,
+    registration_ids: reg.id, order_id: g.orderId, ref_id: res.body.data.refundId,
+  })
 
   const after = await entriesOf(event)
   const gone = after.data.find((x) => x.id === reg.id)
@@ -352,6 +366,19 @@ test('GV-F4b a gift entry ends only when the voucher (to the buyer) and its surc
   assert.equal((await one('registrations', { id: reg.id })).status, 'cancelled')
   assert.deepEqual(await counts(c21), { taken: 0, held: 0 })
   assert.deepEqual(await counts(c9), { taken: 0, held: 0 })
+})
+
+test('GV-F4c a voucher refund that cancels the buyer\'s own redeemed entry sends one e-mail, the refund', async () => {
+  const event = await giftEvent()
+  const name = (await one('registration_settings', { event_id: event.eventId })).name
+  const g = await paidGift(event)
+  const reg = await redeemed(event, g.voucher.code, event.categoryIds[0], g.buyer)
+  const res = await refund(g.line.id, PRICE, reg.id)
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.deepEqual(res.body.data.cancelled, [reg.id])
+  await sleep(1000)
+  const mails = await messagesTo(g.buyer)
+  assert.deepEqual(mails.map((m) => m.subject), [`Zwrot płatności za voucher — ${name}`])
 })
 
 test('GV-F5 a partial refund of the voucher line leaves the code valid and the hold in place', async () => {

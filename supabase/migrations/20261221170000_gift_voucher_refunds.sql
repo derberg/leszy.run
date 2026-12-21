@@ -26,10 +26,25 @@
 -- CREATE OR REPLACE keeps their grants; the REVOKE/GRANT lines are repeated as in the sources.
 -- Supabase-only tables: no Drizzle migration.
 --
+-- email_delivery_events_kind_check gains 'voucher_entry_cancelled': the runner's notice that a voucher
+-- refund cancelled their entry (refundNotice.js voucherCopies), so SendGrid's reports of it are kept.
+--
 -- Lock order (pricing-vouchers-transfers.md): orders → payment_attempts → order_lines → competitions →
 -- vouchers → registrations. reserve takes orders → attempts → lines → vouchers; finish takes the
 -- voucher order with the redeeming entry's own order (registration_lock_entry_orders, id order) →
 -- attempts → lines → competitions → vouchers, and cancel_registration continues from there.
+
+-- ---------------------------------------------------------------- email_delivery_events kinds
+
+ALTER TABLE public.email_delivery_events DROP CONSTRAINT email_delivery_events_kind_check;
+ALTER TABLE public.email_delivery_events ADD CONSTRAINT email_delivery_events_kind_check CHECK (kind IN (
+  'order_confirmation', 'free_confirmation', 'payment_reminder', 'order_expired',
+  'surcharge_request', 'surcharge_expired', 'surcharge_refunded', 'surcharge_confirmation',
+  'competition_changed', 'refund', 'auto_refund', 'consent_request', 'transfer_invite',
+  'transfer_cancelled', 'transfer_accepted', 'transfer_confirmation', 'transfer_holder',
+  'team_swap', 'organizer_message', 'change_notice',
+  'voucher_confirmation', 'voucher_reminder', 'voucher_refunded', 'voucher_entry_cancelled'
+));
 
 -- ---------------------------------------------------------------- registration_gift_line_settled
 

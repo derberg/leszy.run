@@ -157,3 +157,28 @@ export function giftVoucherRefundedEmail({ event, order, amount, reason }) {
   const html = ['<p>Cześć,</p>', `<p>${lead.html}</p>`, htmlBlock(facts), `<p>${escapeHtml(back)}</p>`, '<p>LESZY.RUN</p>'].join('')
   return { subject: `Zwrot płatności za voucher — ${event.name}`, text, html }
 }
+
+/**
+ * The runner's notice that the organizer's refund of the gift voucher that paid for their entry
+ * cancelled it (gift voucher task 8). No amount: the money went back to whoever bought the voucher,
+ * never to the runner. Sent from the club („<club> przez LESZY.RUN”), reply-to its contact address,
+ * plain text like the club's refund e-mail (organizerRefundEmail). No link: nothing for the runner to
+ * open. event { name }, person { firstName, lastName } | null (the entry's own name; null for a
+ * deleted account), organizer { name }, contactEmail the event's contact address (null: left out).
+ */
+export function giftEntryCancelledEmail({ event, person, organizer, contactEmail = null }) {
+  const who = [person?.firstName, person?.lastName].filter(Boolean).join(' ')
+  const text = [
+    'Cześć,',
+    '',
+    `organizator zawodów ${event.name}, ${organizer.name}, anulował ${who ? `zgłoszenie: ${who}` : 'Twoje zgłoszenie'}.`,
+    'Zgłoszenie było opłacone voucherem prezentowym, więc wpłata za voucher wróciła do osoby, która go kupiła.',
+    '',
+    contactEmail
+      ? `Pytania kieruj do organizatora (${contactEmail}): wystarczy odpowiedzieć na tę wiadomość.`
+      : 'Pytania kieruj do organizatora: wystarczy odpowiedzieć na tę wiadomość.',
+    '',
+    organizer.name,
+  ].join('\n')
+  return { subject: `Zgłoszenie anulowane — ${event.name}`, text }
+}

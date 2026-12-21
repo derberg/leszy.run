@@ -4,6 +4,7 @@ import { parsePriceGrosze } from '@registration/sections.js'
 import { callFunction } from '../../../../lib/auth.js'
 import { btnDanger, btnPrimary } from '../../settingsUi.js'
 import EntryDialog, { FieldMessage, dialogInput } from './EntryDialog.jsx'
+import { refundCancelsEntry } from '../../../../lib/entriesModel.js'
 
 // „Zwróć wpłatę” (B3): one row per paid order line of the entry, each with its own amount. Every
 // line is one organizer-refund call with a requestKey made when the dialog opened, so a call
@@ -21,7 +22,6 @@ const LINE_NAME = {
   entry: 'Opłata startowa', surcharge: 'Dopłata za zmianę konkurencji', extra: 'Dodatek', donation: 'Darowizna',
   voucher: 'Voucher prezentowy (zwrot dla kupującego)',
 }
-const ENTRY_MONEY = new Set(['entry', 'surcharge'])
 // dpay's final refusals: the refund row under that key is settled for good, so a retry needs a new
 // key (a replay would answer the same refusal forever). Any other failure keeps the key: the
 // request may have gone through, and the same key replays it.
@@ -63,13 +63,9 @@ export default function RefundDialog({ row, team, charity = false, onClose, onDo
   const parsed = Object.fromEntries(lines.map((l) => [l.id, amountOf(amounts[l.id] ?? '', remainingOf(l))]))
   const invalid = Object.values(parsed).some((p) => p.error)
   const total = Object.values(parsed).reduce((n, p) => n + (p.grosze ?? 0), 0)
-  // All of the entry's money back (registrations.refunded >= price: its entry line and any paid
-  // surcharge lines) cancels the entry (finish_organizer_refund), counted on accepted refunds only:
-  // while one is unconfirmed, the last grosz cancels nothing yet.
-  const entryLines = lines.filter((l) => ENTRY_MONEY.has(l.kind))
-  const entryLeft = entryLines.reduce((n, l) => n + remainingOf(l), 0)
-  const entryTyped = entryLines.reduce((n, l) => n + (parsed[l.id].grosze ?? 0), 0)
-  const cancels = !(row.refundUnconfirmed > 0) && entryLeft > 0 && entryTyped > 0 && entryTyped === entryLeft
+  // All of the entry's money back cancels the entry (finish_organizer_refund): the rule lives in
+  // refundCancelsEntry (entriesModel.js), a gift entry's voucher line included.
+  const cancels = refundCancelsEntry(row, Object.fromEntries(lines.map((l) => [l.id, parsed[l.id].grosze ?? 0])))
   const label = `Zwróć ${formatPln(total)}${cancels ? (team ? ` i anuluj drużynę (${team.size} os.)` : ' i anuluj zgłoszenie') : ''}`
 
   async function refund() {

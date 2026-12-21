@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  giftVoucherIssuedEmail, giftVoucherRefundedEmail, giftVoucherReminderEmail,
+  giftEntryCancelledEmail, giftVoucherIssuedEmail, giftVoucherRefundedEmail, giftVoucherReminderEmail,
 } from '../../../supabase/functions/_shared/registration/giftVoucherMail.js'
 import { forfeitSentence, giftVoucherStatus } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 
@@ -87,4 +87,22 @@ test('giftVoucherStatus: zwrócony, wykorzystany, wygasły, aktywny', () => {
   assert.equal(giftVoucherStatus({ ...v, expiredAt: '2027-01-30T00:00:00Z' }, now), 'wygasły')
   assert.equal(giftVoucherStatus({ ...v, refunded: true }, now), 'zwrócony')
   assert.equal(giftVoucherStatus({ ...v, refunded: true, used: 1 }, now), 'zwrócony')
+})
+
+test('the runner\'s notice that a voucher refund cancelled the entry: no amount, the buyer got the money, the club\'s contact', () => {
+  const m = giftEntryCancelledEmail({
+    event: EVENT, person: { firstName: 'Ola', lastName: 'Leśna' }, organizer: { name: 'Klub Łosia' }, contactEmail: 'zapisy@klub.example',
+  })
+  assert.equal(m.subject, 'Zgłoszenie anulowane — Bieg Łosia')
+  assert.equal(m.html, undefined, 'plain text, like the club\'s refund e-mail')
+  assert.match(m.text, /organizator zawodów Bieg Łosia, Klub Łosia, anulował zgłoszenie: Ola Leśna\./)
+  assert.match(m.text, /wpłata za voucher wróciła do osoby, która go kupiła/)
+  assert.match(m.text, /\(zapisy@klub\.example\)/)
+  assert.ok(!/zł|\d+,\d\d/.test(m.text), 'no amount')
+  assert.ok(!/https?:/.test(m.text), 'no link')
+  assert.ok(m.text.trimEnd().endsWith('Klub Łosia'))
+  assert.ok(!FORBIDDEN.test(m.text))
+  const anon = giftEntryCancelledEmail({ event: EVENT, person: null, organizer: { name: 'Klub Łosia' } })
+  assert.match(anon.text, /anulował Twoje zgłoszenie\./)
+  assert.match(anon.text, /Pytania kieruj do organizatora: wystarczy odpowiedzieć/)
 })
