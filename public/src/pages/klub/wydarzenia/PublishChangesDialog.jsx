@@ -10,13 +10,15 @@ import { FieldError, monoLabel } from './wizardUi.jsx'
 // What is published is what this dialog showed (P2-R28): the preview's stamp
 // goes with the request, and if anything was staged since, the dialog shows
 // the new rows and audience, unticked, and asks again. Tab stays inside it.
+// A date, close or limit change while gift vouchers are active shows the
+// owner's warning (preview_changes' giftVoucherWarnings) above the buttons.
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
 
 export default function PublishChangesDialog({ eventId, eventName, competitions, preview: initial, refresh, onCancel, onPublished }) {
   const titleId = useId()
   const [preview, setPreview] = useState(initial)
-  const { diff, affected, recipientCount } = preview
+  const { diff, affected, recipientCount, giftVoucherWarnings = [] } = preview
   const [send, setSend] = useState(false)
   const [notice, setNotice] = useState(() => defaultNotice(eventName, diff))
   const [busy, setBusy] = useState(false)
@@ -103,6 +105,16 @@ export default function PublishChangesDialog({ eventId, eventName, competitions,
             </div>
           ))}
         </div>
+
+        {giftVoucherWarnings.length > 0 && (
+          <div className="flex flex-col gap-1" data-testid="gift-voucher-warnings">
+            {giftVoucherWarnings.map((w) => (
+              <p key={w.categoryId ?? 'event'} role="note" className="text-apex-yellow font-sans text-[15px] leading-snug">
+                {w.name ? `${w.name}: ${w.text}` : w.text}
+              </p>
+            ))}
+          </div>
+        )}
 
         {offered && (
           <div className="border border-apex-border-mid p-3.5 flex flex-col gap-3">

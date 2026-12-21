@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { parsePriceGrosze } from '@registration/sections.js'
+import { giftVoucherWarnings } from '@registration/giftVouchers.js'
 import { uploadDocument } from '../../../../lib/organizer.js'
 import {
   addTier, assignIds, assignTierIds, capacityLabel, capacityUnit, competitionRow, competitionsSection, dayLabel,
@@ -7,7 +8,7 @@ import {
 } from '../../../../lib/competitionRows.js'
 import { btnGhost } from '../../settingsUi.js'
 import {
-  FieldError, Lock, cardClass, cellInput, monoLabel, sectionErrors, tdClass, thClass,
+  FieldError, GiftVoucherNotes, Lock, cardClass, cellInput, monoLabel, sectionErrors, tdClass, thClass,
 } from '../wizardUi.jsx'
 
 // A3: the event's competitions and the entry fee. A draft competition can be
@@ -156,11 +157,15 @@ function GpxCell({ row, meta, disabled, busy, onFile }) {
   )
 }
 
-export default function Konkurencje({ event, queue, saveState, readOnly, onSaved, reportInvalid }) {
+export default function Konkurencje({ event, liveEvent, queue, saveState, readOnly, onSaved, reportInvalid }) {
   const settings = event.settings
   const state = settings.state
   const published = state !== 'draft'
   const [rows, setRows] = useState(() => (event.competitions ?? []).map(competitionRow))
+  // Active gift vouchers (owner/admin): a limit that differs from the live one is warned about.
+  const liveCapacity = new Map(((liveEvent ?? event).competitions ?? []).map((c) => [c.categoryId, c.capacity]))
+  const limitNotes = (r) => (published && r.categoryId && String(r.capacity).trim() !== String(liveCapacity.get(r.categoryId) ?? '')
+    ? giftVoucherWarnings([{ field: 'competitions.capacity', categoryId: r.categoryId }], event.giftVoucherHolds) : [])
   const [pricingMode, setPricingMode] = useState(settings.pricingMode ?? 'free')
   const [tiers, setTiers] = useState(() => tierColumns(event.tiers, settings.pricingMode))
   // A window shortened in Podstawy after the tiers were saved is named on arrival (M-3).
@@ -361,6 +366,7 @@ export default function Konkurencje({ event, queue, saveState, readOnly, onSaved
                 </Field>
               </div>
               {errors.length > 0 && <FieldError message={errors.join(' ')} />}
+              <GiftVoucherNotes lines={limitNotes(r)} />
             </div>
           )
         })}

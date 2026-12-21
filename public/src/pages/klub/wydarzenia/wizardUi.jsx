@@ -7,6 +7,14 @@ export function FieldError({ message }) {
   return <p className="text-apex-red font-sans text-sm mt-1.5">{message}</p>
 }
 
+// The owner's warning under a field whose change touches sold gift vouchers (giftVoucherWarnings).
+export function GiftVoucherNotes({ lines, testId = 'gift-voucher-warning' }) {
+  if (!lines?.length) return null
+  return lines.map((w) => (
+    <p key={w.categoryId ?? 'event'} role="note" data-testid={testId} className="text-apex-yellow font-sans text-sm mt-1.5">{w.text}</p>
+  ))
+}
+
 export function MonoHint({ children }) {
   return <div className="font-mono text-xs uppercase tracking-wide text-apex-muted mt-1.5">{children}</div>
 }

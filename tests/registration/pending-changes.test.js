@@ -573,7 +573,7 @@ test('W-56 preview_changes: the diff, the audience and how many people a notice 
   // Nothing staged: an empty diff, nobody to tell.
   let r = await preview()
   assert.equal(r.status, 200, JSON.stringify(r.body))
-  assert.deepEqual(r.body.data, { diff: [], affected: { all: false, categoryIds: [] }, recipientCount: 0, updatedAt: null })
+  assert.deepEqual(r.body.data, { diff: [], affected: { all: false, categoryIds: [] }, recipientCount: 0, updatedAt: null, giftVoucherWarnings: [] })
 
   await registerMany(event, bieg, 2, 'preview')
   await registerMany(event, marsz, 1, 'preview')

@@ -14,6 +14,9 @@ import { mailTags } from '../_shared/emailTags.js'
 import { clubSender } from '../_shared/registration/organizerSender.js'
 import { allRows } from '../_shared/registration/allRows.js'
 import { capacityBelowMessage } from '../_shared/registration/capacity.js'
+import {
+  giftVoucherWarnings, loadGiftVoucherHolds, noticeReachesBuyers, voucherWindowLockedMessage,
+} from '../_shared/registration/giftVouchers.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -118,8 +121,11 @@ function checkNotify(notify) {
 /**
  * Confirmed registrants in the audience, one address each → [{ email, registrationIds, toRole }]:
  * the entries the address stands for, and the tag role, 'guardian' when it is only ever the guardian's.
+ * With `buyers` (noticeReachesBuyers: the date or the place changes), also the buyer of every paid
+ * gift voucher that still holds a place (a pending redemption included), toRole 'buyer', unless the
+ * address is already a registrant's.
  */
-async function noticeRecipients(admin, eventId, audience) {
+async function noticeRecipients(admin, eventId, audience, { buyers = false } = {}) {
   if (!audience.all && !audience.categoryIds.length) return []
   const rows = await allRows(() => {
     let q = admin.from('registrations').select('id, email, guardian_email')
@@ -136,7 +142,29 @@ async function noticeRecipients(admin, eventId, audience) {
     to.registrationIds.push(r.id)
     if (r.email) to.toRole = 'runner'
   }
+  if (buyers) {
+    for (const email of await activeVoucherBuyers(admin, eventId)) {
+      if (!byAddress.has(email)) byAddress.set(email, { email, registrationIds: [], toRole: 'buyer' })
+    }
+  }
   return [...byAddress.values()]
+}
+
+const ID_CHUNK = 200
+
+/** The lower-cased buyer addresses of the event's paid gift voucher orders whose voucher holds a place. */
+async function activeVoucherBuyers(admin, eventId) {
+  const vouchers = await allRows(() => admin.from('vouchers').select('id, gift_order_id')
+    .eq('event_id', eventId).eq('holds_slot', true).not('gift_order_id', 'is', null).order('id'))
+  const orderIds = vouchers.map((v) => v.gift_order_id)
+  const out = new Set()
+  for (let i = 0; i < orderIds.length; i += ID_CHUNK) {
+    const { data, error } = await admin.from('orders').select('buyer_email')
+      .in('id', orderIds.slice(i, i + ID_CHUNK)).eq('kind', 'voucher').eq('status', 'paid')
+    if (error) throw error
+    for (const o of data) if (o.buyer_email) out.add(o.buyer_email.toLowerCase())
+  }
+  return [...out]
 }
 
 const changeRefusal = (error) => {
@@ -155,6 +183,9 @@ const changeRefusal = (error) => {
   if (msg === 'extra_locked') {
     return [409, { error: 'Nie można opublikować: dodatku z zamówieniami nie można tak zmienić. Cena i sprzedane warianty zostają, a limit nie spadnie poniżej sprzedanych.', code: 'extra_locked' }]
   }
+  if (msg === 'voucher_window_locked') {
+    return [409, { error: voucherWindowLockedMessage(error.details), code: 'voucher_window_locked' }]
+  }
   if (msg === 'consent_locked') {
     return [409, { error: 'Nie można opublikować: zgody zaakceptowanej przez zapisanych nie można usunąć ani zmienić. Odrzuć zmiany i dodaj nową zgodę.', code: 'consent_locked' }]
   }
@@ -172,7 +203,7 @@ const changeRefusal = (error) => {
 
 // The message row is written first and its count after sending: a crash in
 // between leaves a row saying 0, never mail with no record.
-async function sendChangeNotice(admin, req, session, settings, notify, affected) {
+async function sendChangeNotice(admin, req, session, settings, notify, affected, { buyers = false } = {}) {
   const eventId = settings.event_id
   const { data: message, error } = await admin.from('organizer_messages').insert({
     event_id: eventId, sent_by: session.userId, subject: notify.subject, body: notify.body,
@@ -182,7 +213,7 @@ async function sendChangeNotice(admin, req, session, settings, notify, affected)
     console.error('organizer_messages insert failed, notice not sent:', error.message)
     return { sent: false, recipientCount: 0 }
   }
-  const recipients = await noticeRecipients(admin, eventId, affected)
+  const recipients = await noticeRecipients(admin, eventId, affected, { buyers })
   const byAddress = new Map(recipients.map((r) => [r.email, r]))
   const { sent, failed } = await sendBulkEmail(recipients.map((r) => r.email), {
     subject: notify.subject, text: notify.body, ...(await clubSender(admin, settings)),
@@ -258,7 +289,7 @@ async function publishChanges(admin, req, session, settings, notifyInput, expect
   })
 
   let notice = { sent: false, recipientCount: 0 }
-  if (noticeWanted) notice = await sendChangeNotice(admin, req, session, settings, notify, affected)
+  if (noticeWanted) notice = await sendChangeNotice(admin, req, session, settings, notify, affected, { buyers: noticeReachesBuyers(diff) })
   return json({ data: { diff, affected, notice } }, 200, req)
 }
 
@@ -269,12 +300,17 @@ async function previewChanges(admin, req, settings) {
     .select('payload, updated_at').eq('event_id', settings.event_id).maybeSingle()
   if (error) throw error
   if (!pending) {
-    return json({ data: { diff: [], affected: { all: false, categoryIds: [] }, recipientCount: 0, updatedAt: null } }, 200, req)
+    return json({ data: { diff: [], affected: { all: false, categoryIds: [] }, recipientCount: 0, updatedAt: null, giftVoucherWarnings: [] } }, 200, req)
   }
-  const diff = changeDiff(await liveSnapshot(admin, settings), pending.payload)
+  const live = await liveSnapshot(admin, settings)
+  const diff = changeDiff(live, pending.payload)
   const affected = noticeAudience(diff)
-  const recipients = await noticeRecipients(admin, settings.event_id, affected)
-  return json({ data: { diff, affected, recipientCount: recipients.length, updatedAt: pending.updated_at } }, 200, req)
+  const recipients = await noticeRecipients(admin, settings.event_id, affected, { buyers: noticeReachesBuyers(diff) })
+  const holds = await loadGiftVoucherHolds(admin, settings.event_id, live.competitions)
+  return json({ data: {
+    diff, affected, recipientCount: recipients.length, updatedAt: pending.updated_at,
+    giftVoucherWarnings: giftVoucherWarnings(diff, holds),
+  } }, 200, req)
 }
 
 async function discardChanges(admin, req, session, settings) {
@@ -302,21 +338,25 @@ async function discardChanges(admin, req, session, settings) {
 // (locks re-checked, limit ≥ taken in the writing statement, window and
 // regulamin re-checked). `notify.send` is required; with true, a plain-text
 // email goes to every confirmed registrant the changes concern (date/place:
-// all; start time/distance: that competition), in batches of 1000, as the
+// all, plus the buyers of active gift vouchers; start time/distance: that
+// competition), in batches of 1000, as the
 // club with the event's contact_email as reply-to, at most once an hour per
 // event (429 otherwise, nothing applied). No one concerned: nothing is sent
 // and the hour is not used up.
 // 409 { error, code } when a lock refuses: capacity_below_taken (names the
 // competition), competition_locked, price_locked, consent_locked, immutable,
+// voucher_window_locked (the close before an active gift voucher's valid_until),
 // locked (a foreign key still points at the row), no_changes, and
 // changed when expectedUpdatedAt (preview_changes' updatedAt, ruling P2-R28)
 // is no longer the staged row's updated_at: nothing applied, nothing sent.
 // POST { eventId, action: 'discard_changes' } → 200 { data: { discarded } }.
 // POST { eventId, action: 'preview_changes' }
-//   → 200 { data: { diff, affected: { all, categoryIds }, recipientCount, updatedAt } }:
+//   → 200 { data: { diff, affected: { all, categoryIds }, recipientCount, updatedAt, giftVoucherWarnings } }:
 // what publish_changes would apply and how many confirmed registrants a
-// notice would reach (one per address). Writes nothing; nothing staged gives
-// an empty diff and 0.
+// notice would reach (one per address; a date or place change adds the buyers
+// of active gift vouchers), and the warning lines when the date, the close or
+// a limit changes while gift vouchers are active (giftVoucherWarnings).
+// Writes nothing; nothing staged gives an empty diff and 0.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard

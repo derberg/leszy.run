@@ -156,3 +156,61 @@ test('the voucher order refusals: the brief\'s words, no_price and price_changed
 test('SERVICE_REGULAMIN_VERSION is the regulamin\'s version: POLICY_VERSION', () => {
   assert.equal(SERVICE_REGULAMIN_VERSION, POLICY_VERSION)
 })
+
+// Task 7: the organizer's warning while gift vouchers hold places.
+test('giftVoucherWarnings: the Polish plural for 1, 3 and 7, the latest valid_until, one line per competition', async () => {
+  const { giftVoucherWarnings } = await import('../../../supabase/functions/_shared/registration/giftVouchers.js')
+  const until = '2027-02-10T23:00:00.000Z' // the Warsaw midnight after 10.02.2027
+  const holds = (n) => [{ categoryId: 'a', name: 'Bieg 9 km', active: n, validUntil: until }]
+  const date = [{ field: 'basics.event_date', label: 'Data zawodów', before: '1', after: '2' }]
+  assert.deepEqual(giftVoucherWarnings(date, holds(1)).map((w) => w.text), ['Masz 1 niewykorzystany voucher prezentowy (ważne do 10.02.2027).'])
+  assert.deepEqual(giftVoucherWarnings(date, holds(3)).map((w) => w.text), ['Masz 3 niewykorzystane vouchery prezentowe (ważne do 10.02.2027).'])
+  assert.deepEqual(giftVoucherWarnings(date, holds(7)).map((w) => w.text), ['Masz 7 niewykorzystanych voucherów prezentowych (ważne do 10.02.2027).'])
+
+  const two = [
+    { categoryId: 'a', name: 'Bieg 9 km', active: 2, validUntil: until },
+    { categoryId: 'b', name: 'Bieg 5 km', active: 3, validUntil: '2027-03-01T23:00:00.000Z' },
+  ]
+  // A date or close change concerns every competition: one line for the event, the sum and the latest date.
+  assert.deepEqual(giftVoucherWarnings([{ field: 'basics.closes_at' }], two), [{
+    categoryId: null, name: null, active: 5, validUntil: '2027-03-01T23:00:00.000Z',
+    text: 'Masz 5 niewykorzystanych voucherów prezentowych (ważne do 01.03.2027).',
+  }])
+  // A limit change concerns its competition only.
+  assert.deepEqual(giftVoucherWarnings([{ field: 'competitions.capacity', categoryId: 'a' }, { field: 'competitions.capacity', categoryId: 'c' }], two), [{
+    categoryId: 'a', name: 'Bieg 9 km', active: 2, validUntil: until,
+    text: 'Masz 2 niewykorzystane vouchery prezentowe (ważne do 10.02.2027).',
+  }])
+  assert.deepEqual(giftVoucherWarnings([{ field: 'basics.name' }], two), [])
+  assert.deepEqual(giftVoucherWarnings(date, []), [])
+  assert.deepEqual(giftVoucherWarnings(date, undefined), [])
+})
+
+test('giftVoucherHoldsOf: holding vouchers grouped per competition, the latest valid_until', async () => {
+  const { giftVoucherHoldsOf } = await import('../../../supabase/functions/_shared/registration/giftVouchers.js')
+  const rows = [
+    { valid_until: '2027-02-10T23:00:00+00:00', voucher_competitions: [{ category_id: 'a' }] },
+    { valid_until: '2027-02-12T23:00:00+00:00', voucher_competitions: [{ category_id: 'a' }] },
+    { valid_until: '2027-01-01T23:00:00+00:00', voucher_competitions: [{ category_id: 'b' }] },
+  ]
+  assert.deepEqual(giftVoucherHoldsOf(rows, [{ category_id: 'a', name: 'A' }, { category_id: 'b', name: 'B' }]), [
+    { categoryId: 'a', name: 'A', active: 2, validUntil: '2027-02-12T23:00:00.000Z' },
+    { categoryId: 'b', name: 'B', active: 1, validUntil: '2027-01-01T23:00:00.000Z' },
+  ])
+  assert.deepEqual(giftVoucherHoldsOf([], []), [])
+})
+
+test('noticeReachesBuyers: the date or the place, never only a start time', async () => {
+  const { noticeReachesBuyers } = await import('../../../supabase/functions/_shared/registration/giftVouchers.js')
+  for (const f of ['basics.event_date', 'basics.town_label', 'basics.place_details', 'basics.lat', 'basics.lng']) {
+    assert.equal(noticeReachesBuyers([{ field: f }]), true, f)
+  }
+  assert.equal(noticeReachesBuyers([{ field: 'basics.first_start_time' }, { field: 'competitions.start_time', categoryId: 'a' }]), false)
+  assert.equal(noticeReachesBuyers([]), false)
+})
+
+test('voucherWindowLockedMessage names the last valid day', async () => {
+  const { voucherWindowLockedMessage } = await import('../../../supabase/functions/_shared/registration/giftVouchers.js')
+  assert.equal(voucherWindowLockedMessage('2027-02-10T23:00:00+00:00'),
+    'Nie można skrócić zapisów: niewykorzystane vouchery prezentowe są ważne do 10.02.2027.')
+})

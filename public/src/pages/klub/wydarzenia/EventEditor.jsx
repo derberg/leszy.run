@@ -393,7 +393,7 @@ function Editor({ eventId, stepParam }) {
         formFields={event.settings.formFields ?? null} ageGroups={event.ageGroups ?? []} reckoning={event.settings.ageReckoning ?? 'race_day'}
         charity={event.settings.isCharity === true} />}
       {StepBody && (
-        <StepBody key={`${current}:${generation}`} event={shown} queue={queue} saveState={saveState} readOnly={readOnly || busy} reload={reload}
+        <StepBody key={`${current}:${generation}`} event={shown} liveEvent={event} queue={queue} saveState={saveState} readOnly={readOnly || busy} reload={reload}
           onSaved={onSaved} reportInvalid={reportInvalid} base={base} previewHref={`${base}/podglad`} />
       )}
 

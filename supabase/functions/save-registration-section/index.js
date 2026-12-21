@@ -5,6 +5,7 @@ import { logOrganizerAction } from '../_shared/organizer.js'
 import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { validateSection } from '../_shared/registration/sections.js'
 import { capacityBelowMessage } from '../_shared/registration/capacity.js'
+import { voucherWindowLockedMessage } from '../_shared/registration/giftVouchers.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -35,6 +36,11 @@ function rpcErrorResponse(error, req, competition = null) {
   }
   if (msg === 'competition_linked') {
     return json({ error: 'Tej konkurencji nie można usunąć: wskazują ją kody rabatowe albo dodatki. Najpierw je zmień.', code: 'competition_linked' }, 409, req)
+  }
+  // The latest valid_until of an active gift voucher comes as the error's DETAIL.
+  if (msg === 'voucher_window_locked') {
+    const message = voucherWindowLockedMessage(error.details)
+    return json({ error: message, code: 'voucher_window_locked', fields: { closesOn: message } }, 409, req)
   }
   if (msg === 'consent_locked') {
     return json({ error: 'Tej zgody nie można już usunąć ani zmienić: zaakceptowali ją zapisani. Możesz dodać nową.', code: 'consent_locked' }, 409, req)

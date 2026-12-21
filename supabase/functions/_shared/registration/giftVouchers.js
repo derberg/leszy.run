@@ -7,6 +7,8 @@
 import { warsawDayAfter, warsawToday } from './dates.js'
 import { freePlaces } from './capacity.js'
 import { EMAIL_INVALID_MESSAGE, isValidEmail } from './emailAddress.js'
+import { pluralPl } from './plural.js'
+import { allRows } from './allRows.js'
 
 export const GIFT_OCCASIONS = ['prezent', 'swieta', 'urodziny', 'walentynki']
 export const GIFT_OCCASION_LABELS = { prezent: 'Prezent', swieta: 'Święta', urodziny: 'Urodziny', walentynki: 'Walentynki' }
@@ -193,4 +195,87 @@ export function validateVoucherBuyer(input) {
   if (!isValidEmail(email)) fields.email = EMAIL_INVALID_MESSAGE
   if (Object.keys(fields).length) return { fields }
   return { value: { firstName, lastName, email } }
+}
+
+// ---------------------------------------------------------------- organizer changes after a sale (Task 7)
+
+/**
+ * The active gift vouchers per competition (get-registration-event's `giftVoucherHolds`, owner/admin):
+ * vouchers rows with `holds_slot` (paid, not redeemed, not expired; a pending redemption still holds),
+ * each with its one `voucher_competitions` link. → [{ categoryId, name, active, validUntil }] in the
+ * competitions' order, `validUntil` the latest (ISO), competitions without one left out.
+ * @param {{ valid_until: string, voucher_competitions: { category_id: string }[] }[]} vouchers
+ * @param {{ category_id: string, name: string }[]} competitions
+ */
+export function giftVoucherHoldsOf(vouchers, competitions) {
+  const by = new Map()
+  for (const v of vouchers ?? []) {
+    const categoryId = v.voucher_competitions?.[0]?.category_id
+    if (!categoryId) continue
+    const until = new Date(v.valid_until).toISOString()
+    const h = by.get(categoryId) ?? { active: 0, validUntil: until }
+    h.active += 1
+    if (until > h.validUntil) h.validUntil = until
+    by.set(categoryId, h)
+  }
+  return (competitions ?? []).filter((c) => by.has(c.category_id))
+    .map((c) => ({ categoryId: c.category_id, name: c.name, ...by.get(c.category_id) }))
+}
+
+/** „Masz N niewykorzystanych voucherów prezentowych (ważne do DD.MM.RRRR).” */
+export function giftVoucherWarningText(active, validUntil) {
+  const words = pluralPl(active, 'niewykorzystany voucher prezentowy', 'niewykorzystane vouchery prezentowe',
+    'niewykorzystanych voucherów prezentowych')
+  return `Masz ${active} ${words} (ważne do ${giftValidUntilLabel(validUntil)}).`
+}
+
+const EVENT_WIDE = new Set(['basics.event_date', 'basics.closes_at'])
+
+/**
+ * The warning before a change touches sold gift vouchers (owner's requirement): a change of the event
+ * date or the registration close concerns every competition, so one line for the event (categoryId
+ * null, the sum, the latest valid_until); a limit change one line for its competition. Nothing active,
+ * or no such change → [].
+ * @param {{ field: string, categoryId?: string }[]} diff changeDiff rows (or the wizard's own)
+ * @param {{ categoryId: string, name: string, active: number, validUntil: string }[]} holds giftVoucherHolds
+ * @returns {{ categoryId: string|null, name: string|null, active: number, validUntil: string, text: string }[]}
+ */
+export function giftVoucherWarnings(diff, holds) {
+  const active = (holds ?? []).filter((h) => h.active > 0)
+  if (!active.length) return []
+  const line = (categoryId, name, n, validUntil) => ({ categoryId, name, active: n, validUntil, text: giftVoucherWarningText(n, validUntil) })
+  const out = []
+  if ((diff ?? []).some((d) => EVENT_WIDE.has(d.field))) {
+    const total = active.reduce((sum, h) => sum + h.active, 0)
+    const latest = active.map((h) => new Date(h.validUntil).toISOString()).sort().at(-1)
+    out.push(line(null, null, total, latest))
+  }
+  const limits = new Set((diff ?? []).filter((d) => d.field === 'competitions.capacity').map((d) => d.categoryId))
+  for (const h of active) if (limits.has(h.categoryId)) out.push(line(h.categoryId, h.name, h.active, new Date(h.validUntil).toISOString()))
+  return out
+}
+
+// A change of the date or the place reaches the buyers of active vouchers too (a start time does not).
+const BUYER_NOTICE_FIELDS = new Set(['basics.event_date', 'basics.town_label', 'basics.place_details', 'basics.lat', 'basics.lng'])
+
+/** Does the opt-in change notice of this diff go to the buyers of active gift vouchers? */
+export function noticeReachesBuyers(diff) {
+  return (diff ?? []).some((d) => BUYER_NOTICE_FIELDS.has(d.field))
+}
+
+/** The 409 voucher_window_locked text: the registration cannot close before the latest valid_until. */
+export function voucherWindowLockedMessage(validUntil) {
+  return `Nie można skrócić zapisów: niewykorzystane vouchery prezentowe są ważne do ${giftValidUntilLabel(validUntil)}.`
+}
+
+/**
+ * The event's active gift vouchers (service-role client) → giftVoucherHoldsOf's shape.
+ * @param {object} admin supabase-js client (service role)
+ * @param {string} eventId
+ * @param {{ category_id: string, name: string }[]} competitions the event's competitions, in order
+ */
+export async function loadGiftVoucherHolds(admin, eventId, competitions) {
+  const vouchers = await allRows(() => admin.from('vouchers').select('id, valid_until, voucher_competitions(category_id)')
+    .eq('event_id', eventId).eq('holds_slot', true).not('gift_order_id', 'is', null).order('id'))
+  return giftVoucherHoldsOf(vouchers, competitions)
 }
