@@ -41,11 +41,15 @@ test('the issued voucher e-mail: subject, code, validity, forfeit sentence, the 
   assert.ok(!m.html.includes('<Aniu>'))
 })
 
-test('the reminder names the days left in its subject', () => {
+test('the reminder names the last valid day, never a count of days (a late send stays true)', () => {
   const two = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 2, eventUrl: EVENT_URL })
-  assert.equal(two.subject, 'Twój voucher na Bieg Łosia wygasa za 2 dni')
+  assert.equal(two.subject, 'Twój voucher na Bieg Łosia jest ważny do 10.02.2027')
   const seven = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, eventUrl: EVENT_URL })
-  assert.equal(seven.subject, 'Twój voucher na Bieg Łosia wygasa za 7 dni')
+  assert.equal(seven.subject, 'Twój voucher na Bieg Łosia jest ważny do 10.02.2027')
+  for (const m of [two, seven]) {
+    assert.ok(m.text.includes('Twój voucher na zawody Bieg Łosia jest ważny do 10.02.2027 i nie został jeszcze wykorzystany.'))
+    for (const body of [m.subject, m.text, m.html]) assert.doesNotMatch(body, /za \d+ dni/)
+  }
   for (const body of [two.text, two.html]) {
     assert.ok(body.includes('BLS-7Q4M-X2PA'))
     assert.ok(body.includes('Ważny do 10.02.2027'))

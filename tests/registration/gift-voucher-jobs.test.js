@@ -17,6 +17,7 @@ import { makeExtra } from './helpers/cart.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import { assertVoucherInvariant } from './helpers/voucherInvariant.js'
 import { assertHeldInvariant, enableGiftVouchers, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
+import { giftValidUntilLabel } from '../../supabase/functions/_shared/registration/giftVouchers.js'
 
 const OWNER = 'owner@zatyrani-test.local'
 const DAY = 86_400_000
@@ -113,8 +114,9 @@ async function checkVoucher(event, code) {
   return { status: res.status, body: await res.json() }
 }
 
-const reminderMail = async (email, days) =>
-  (await messagesTo(email)).filter((m) => m.subject.endsWith(`wygasa za ${days} dni`))
+// The reminders name the last valid day (never „za N dni”); which one went out is in the voucher's stamps.
+const reminderMail = async (email) =>
+  (await messagesTo(email)).filter((m) => / jest ważny do \d\d\.\d\d\.\d{4}$/.test(m.subject))
 
 test('GV-E1 an unused voucher past valid_until expires: hold released, disabled, expired_at set; a check of the code is refused', async () => {
   const event = await giftEvent()
@@ -154,17 +156,15 @@ test('GV-E2 reminders: 7 days and 2 days before, once each; a 7-day voucher boug
   const s = await voucherOf(seven.voucher.id)
   assert.ok(s.reminder_7_sent_at, '7-day stamp set')
   assert.equal(s.reminder_2_sent_at, null)
-  const sevenMail = await reminderMail(seven.email, 7)
+  const sevenMail = await reminderMail(seven.email)
   assert.equal(sevenMail.length, 1)
-  assert.equal(sevenMail[0].subject, `Twój voucher na ${name} wygasa za 7 dni`)
+  assert.equal(sevenMail[0].subject, `Twój voucher na ${name} jest ważny do ${giftValidUntilLabel(s.valid_until)}`)
   assert.ok(sevenMail[0].text.includes(seven.voucher.code))
-  assert.equal((await reminderMail(seven.email, 2)).length, 0)
 
   const t = await voucherOf(two.voucher.id)
   assert.equal(t.reminder_7_sent_at, null, 'its 7-day moment precedes the purchase')
   assert.ok(t.reminder_2_sent_at, '2-day stamp set')
-  assert.equal((await reminderMail(two.email, 2)).length, 1)
-  assert.equal((await reminderMail(two.email, 7)).length, 0)
+  assert.equal((await reminderMail(two.email)).length, 1)
 
   const u = await voucherOf(used.voucher.id)
   assert.deepEqual([u.reminder_7_sent_at, u.reminder_2_sent_at], [null, null])

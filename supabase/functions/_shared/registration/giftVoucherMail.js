@@ -95,11 +95,13 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
 
 /**
  * The reminder 7 or 2 days before an unused voucher expires. event { name }, voucher { code,
- * competition, validUntil }, daysLeft 7 | 2, eventUrl.
+ * competition, validUntil }, daysLeft 7 | 2 (which reminder), eventUrl. It names the last valid day,
+ * never „za N dni”: after a jobs outage the 7-day reminder can go out with fewer days left.
  */
 export function giftVoucherReminderEmail({ event, voucher, daysLeft, eventUrl }) {
   if (daysLeft !== 7 && daysLeft !== 2) throw new Error(`giftVoucherReminderEmail: daysLeft ${daysLeft}`)
-  const lead = `Twój voucher na zawody ${event.name} wygasa za ${daysLeft} dni i nie został jeszcze wykorzystany.`
+  const until = giftValidUntilLabel(voucher.validUntil)
+  const lead = `Twój voucher na zawody ${event.name} jest ważny do ${until} i nie został jeszcze wykorzystany.`
   const after = 'Niewykorzystany voucher wygasa bez zwrotu. Aby z niego skorzystać, zapisz się na stronie zawodów i wpisz kod w formularzu zgłoszenia.'
   const text = [
     'Cześć,',
@@ -122,7 +124,7 @@ export function giftVoucherReminderEmail({ event, voucher, daysLeft, eventUrl })
     link(eventUrl, `Strona zawodów: ${eventUrl}`),
     '<p>LESZY.RUN</p>',
   ].join('')
-  return { subject: `Twój voucher na ${event.name} wygasa za ${daysLeft} dni`, text, html }
+  return { subject: `Twój voucher na ${event.name} jest ważny do ${until}`, text, html }
 }
 
 // Why the payment comes back: confirm_order's late refund reasons, its double payment, and an
