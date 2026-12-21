@@ -4,7 +4,7 @@
 // address, dedication, „Od kogo” and the acceptances' ip/ua, and keeps the voucher, its code and the
 // held place (the code is the bearer right): it still redeems, and no mail goes to the erased buyer.
 // The contact purge nulls the dedication and „Od kogo” 30 days after the race. A voucher order is no
-// entry: my-registrations never lists its event.
+// entry: my-registrations never lists its event, only the paid voucher under `vouchers`.
 // LOCAL stack + mock dpay + the e-mail capture server.
 import { test, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -196,12 +196,39 @@ test('GV-G3 the contact purge 30 days after the race nulls dedication and from',
   assert.deepEqual([kept.gift_dedication, kept.gift_from], [GIFT.dedication, GIFT.from])
 })
 
-test('GV-G4 my-registrations of a buyer with only a voucher order lists no event', async () => {
+test('GV-G4 my-registrations of a buyer with only a voucher order lists no event; the paid voucher is under `vouchers`, without the gift texts', async () => {
   const event = await giftEvent()
   const g = await boughtGift(event)
   const res = await callFn('my-registrations', g.session, {})
   assert.equal(res.status, 200, JSON.stringify(res.body))
   assert.deepEqual(res.body.data, [])
+  const rs = await one('registration_settings', { event_id: event.eventId })
+  const [v] = res.body.vouchers
+  assert.equal(res.body.vouchers.length, 1)
+  assert.equal(Date.parse(v.validUntil), Date.parse(g.voucher.valid_until))
+  assert.deepEqual({ ...v, validUntil: null }, {
+    orderId: g.orderId, eventId: event.eventId, slug: rs.slug, eventName: rs.name, eventDate: rs.event_date,
+    competition: 'Bieg 9 km', code: g.voucher.code, status: 'aktywny', validUntil: null,
+  })
+  assert.doesNotMatch(JSON.stringify(res.body), /Wszystkiego najlepszego|Ciocia Basia/)
+})
+
+test('GV-G4b my-registrations: another account sees nobody\'s voucher; an unpaid voucher order is not listed; an expired voucher stays listed as wygasły', async () => {
+  const event = await giftEvent()
+  const g = await boughtGift(event)
+  const stranger = await sessionFor(runnerEmail('gift-stranger'))
+  const other = await callFn('my-registrations', stranger, {})
+  assert.equal(other.status, 200, JSON.stringify(other.body))
+  assert.deepEqual(other.body.vouchers, [])
+
+  // The same buyer starts a second voucher order and does not pay it.
+  const unpaid = await buyVoucher(event, { email: g.email, gift: GIFT })
+  await setValidUntil(g.voucher.id, new Date(Date.now() - DAY).toISOString())
+  const res = await callFn('my-registrations', g.session, {})
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.deepEqual(res.body.vouchers.map((v) => [v.orderId, v.status]), [[g.orderId, 'wygasły']])
+  assert.ok(!res.body.vouchers.some((v) => v.orderId === unpaid.orderId))
+  await expireNow(unpaid.orderId)
 })
 
 test('GV-G5 the expired-order purge takes ip and user agent off the acceptances of a voucher order that expired unpaid 30+ days ago; a recent one and a paid one keep them', async () => {

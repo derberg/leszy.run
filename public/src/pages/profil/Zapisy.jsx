@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import useSeo from '../../hooks/useSeo.js'
 import { callFunction } from '../../lib/auth.js'
 import { formatPln } from '@registration/money.js'
+import { giftValidUntilLabel } from '@registration/giftVouchers.js'
 import { sectionTitle } from './fields.jsx'
 import EntryActions from '../../components/registration/EntryActions.jsx'
 import ActionMenu from '../../components/ActionMenu.jsx'
@@ -16,6 +17,10 @@ import { cardLinks, linksInHeader } from '../../lib/zapisyCard.js'
 // confirmed), close every person's „⋯”, after that person's actions behind a divider (the links
 // alone for a person with no action), so each person has exactly one „⋯”. Only a card with no person
 // line (an order only) puts them in a „⋯” at the end of the header line.
+//
+// „Kupione vouchery” (my-registrations' `vouchers`): the gift vouchers the session paid for, in any
+// status, active first; each with its code, „ważny do” and a link to its order page (PDF, texts).
+// Hidden when there is none.
 
 /** '2026-12-06' → '06.12.2026', no time zone involved. */
 export function dayLabel(isoDate) {
@@ -119,17 +124,69 @@ function EventCard({ ev, today, onChanged }) {
   )
 }
 
+const VOUCHER_STATUS_CLS = {
+  aktywny: 'bg-apex-yellow text-apex-ink border border-apex-yellow',
+  wykorzystany: 'border border-apex-cyan text-apex-cyan-text',
+  'wygasły': 'border border-apex-border-bright text-apex-muted',
+  'zwrócony': 'border border-apex-border-bright text-apex-muted',
+}
+
+function VoucherRow({ v }) {
+  const active = v.status === 'aktywny'
+  return (
+    <li data-testid="zapisy-voucher" className="border border-apex-border border-l-2 hover:border-l-apex-yellow p-3 transition-colors">
+      <div className="flex items-center gap-3 min-w-0">
+        <span className={`font-mono text-[11px] font-semibold flex-shrink-0 ${active ? 'text-apex-yellow' : 'text-apex-muted'}`}>
+          {dayLabel(v.eventDate)}
+        </span>
+        <a href={`/events/${v.slug}`} className="flex-1 min-w-0 truncate font-display font-bold text-sm uppercase text-apex-text-bright no-underline hover:text-apex-yellow">
+          {v.eventName}
+        </a>
+        <span data-testid="zapisy-voucher-status" className={`whitespace-nowrap flex-shrink-0 px-1.5 py-0.5 text-[9px] font-mono uppercase ${VOUCHER_STATUS_CLS[v.status] ?? VOUCHER_STATUS_CLS['wygasły']}`}>
+          {v.status}
+        </span>
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-3 min-w-0 text-xs">
+        <div className="min-w-0 flex flex-col gap-0.5">
+          <span className="truncate text-apex-text">
+            {v.competition}
+            <span className="text-apex-muted whitespace-nowrap"> · ważny do {giftValidUntilLabel(v.validUntil)}</span>
+          </span>
+          <span className={`font-mono text-[13px] tracking-wider ${active ? 'text-apex-text-bright' : 'text-apex-muted'}`} data-testid="zapisy-voucher-code">
+            {v.code}
+          </span>
+        </div>
+        <a href={`/zamowienie/${v.orderId}`} className="whitespace-nowrap flex-shrink-0 px-2.5 py-1.5 border border-apex-border-mid text-apex-text-bright font-mono text-[11px] uppercase no-underline hover:border-apex-yellow hover:text-apex-yellow">
+          Zamówienie
+        </a>
+      </div>
+    </li>
+  )
+}
+
+function VoucherSection({ vouchers }) {
+  if (vouchers.length === 0) return null
+  return (
+    <div className="mt-8" data-testid="zapisy-vouchers">
+      <div className={sectionTitle}>Kupione vouchery</div>
+      <ul className="space-y-3">
+        {vouchers.map((v) => <VoucherRow key={v.orderId} v={v} />)}
+      </ul>
+    </div>
+  )
+}
+
 export default function Zapisy() {
   useSeo({ title: 'Moje zapisy — Leszy.run', path: '/profil/zapisy', noindex: true })
-  const [state, setState] = useState({ status: 'loading', events: [] })
+  const [state, setState] = useState({ status: 'loading', events: [], vouchers: [] })
   // Bumped after a change or an edit: the list is read again (the list stays on screen meanwhile).
   const [reads, setReads] = useState(0)
 
   useEffect(() => {
     let active = true
     callFunction('my-registrations', {})
-      .then((r) => { if (active) setState({ status: 'ok', events: r.data ?? [] }) })
-      .catch(() => { if (active) setState((s) => (s.status === 'ok' ? s : { status: 'error', events: [] })) })
+      .then((r) => { if (active) setState({ status: 'ok', events: r.data ?? [], vouchers: r.vouchers ?? [] }) })
+      .catch(() => { if (active) setState((s) => (s.status === 'ok' ? s : { status: 'error', events: [], vouchers: [] })) })
     return () => { active = false }
   }, [reads])
 
@@ -154,6 +211,7 @@ export default function Zapisy() {
           {state.events.map((ev) => <EventCard key={ev.eventId} ev={ev} today={today} onChanged={() => setReads((n) => n + 1)} />)}
         </div>
       )}
+      {state.status === 'ok' && <VoucherSection vouchers={state.vouchers} />}
     </section>
   )
 }
