@@ -395,4 +395,61 @@ test.describe('GV-P5 a competition full of held places', () => {
     await later.goto(`/events/${event.slug}`)
     await expect(later.getByTestId('signup-panel')).toContainText('Brak miejsc')
   })
+
+  test('check-voucher throttled (429): the ?kod= holder still reaches the open form and create-order decides (0 zł); once the place is taken it stays full', async ({ actors }) => {
+    const event = await giftEvent({ competitions: [{ ...BIEG, capacity: 1 }] })
+    const [categoryId] = event.categoryIds
+    const voucher = paidVoucherInNode(event, { categoryId, email: buyerEmail('held429'), displayedTotal: 9900 })
+    const counts = async () => {
+      const { data } = await admin().from('competitions').select('taken, held').eq('category_id', categoryId).single()
+      return data
+    }
+    const throttle = (route) => route.fulfill({ status: 429, contentType: 'application/json', headers: { 'retry-after': '3600' },
+      body: JSON.stringify({ error: 'Zbyt wiele prób. Spróbuj ponownie później.' }) })
+    let checks = 0
+
+    const page = await actors.viewer.newPage()
+    await page.route(/tile\.openstreetmap\.org|unpkg\.com/, (route) => route.fulfill({ status: 204, body: '' }))
+    await page.route('**/edge/check-voucher', (route) => { checks++; return throttle(route) })
+    await page.goto(`/events/${event.slug}?kod=${voucher.code}`)
+    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${categoryId}\\?kod=${voucher.code}$`))
+    await expect(page.getByTestId('voucher-note')).toHaveText('Zbyt wiele prób. Spróbuj ponownie później.')
+    await expect(page.getByText('Zapisy na tę konkurencję są zamknięte.')).toHaveCount(0)
+    expect(checks).toBeGreaterThanOrEqual(2)
+
+    const email = buyerEmail('holder429')
+    await page.locator('#p-first').fill('Ola')
+    await page.locator('#p-last').fill('Leśna')
+    await page.locator('#p-birth').fill('1990-04-12')
+    await page.getByRole('button', { name: 'Kobieta', exact: true }).click()
+    await page.locator('#p-email').fill(email)
+    await page.locator('#p-phone').fill('600100200')
+    const boxes = page.getByTestId('consents').getByRole('checkbox')
+    for (let i = 0; i < await boxes.count(); i++) await boxes.nth(i).check()
+    await expect(page.getByTestId('registration-submit')).toBeEnabled()
+    await page.getByTestId('registration-submit').click()
+    await expect(page.getByTestId('code-step')).toBeVisible()
+    await page.getByLabel('Kod (6 cyfr)').fill(await codeFor(email))
+    await page.getByRole('button', { name: 'Dalej' }).click()
+    await expect(page.getByTestId('checkout')).toBeVisible()
+    // RA4 could not apply the code; create-order does and answers with its price.
+    await expect(page.getByTestId('checkout-total')).toHaveText(/Razem\s*99,00 zł/)
+    await page.getByTestId('pay').click()
+    await expect(page.getByRole('alert')).toHaveText('Cena się zmieniła. Sprawdź podsumowanie.')
+    await expect(page.getByTestId('checkout-total')).toHaveText(/Razem\s*0,00 zł/)
+    await page.getByTestId('pay').click()
+    await expect(page).toHaveURL(/\/zamowienie\//)
+    await expect.poll(counts, { timeout: 15_000 }).toEqual({ taken: 1, held: 0 })
+    const { data: regs } = await admin().from('registrations').select('status, voucher_id').eq('email', email)
+    expect(regs).toEqual([{ status: 'confirmed', voucher_id: voucher.id }])
+
+    // Genuinely full now (taken 1 of 1): the same link, still throttled, opens nothing.
+    const again = await actors.viewer.newPage()
+    await again.route('**/edge/check-voucher', throttle)
+    await again.goto(`/events/${event.slug}?kod=${voucher.code}`)
+    await expect(again.getByTestId('signup-panel')).toContainText('Brak miejsc')
+    await again.goto(`/events/${event.slug}/zapis/${categoryId}?kod=${voucher.code}`)
+    await expect(again.getByText('Zapisy na tę konkurencję są zamknięte.')).toBeVisible()
+    await expect(again.getByTestId('registration-submit')).toBeDisabled()
+  })
 })

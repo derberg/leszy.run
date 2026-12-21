@@ -2,9 +2,9 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText, kodDirectCategory,
-  kodStorageKey, storeKod, readStoredKod, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
+  kodStorageKey, storeKod, readStoredKod, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, kodPlaces, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
 } from '../../src/lib/giftVoucherPage.js'
-import { newDraft } from '../../src/lib/groupDraft.js'
+import { newDraft, setCardVoucher } from '../../src/lib/groupDraft.js'
 import { eventPageModel } from '../../src/lib/eventPageModel.js'
 
 // A paid event selling gift vouchers (30 days): registration open 1.01–31.03.2027, two adult
@@ -154,6 +154,48 @@ describe('?kod=', () => {
     assert.equal(kodOpensPlace(row, { state: 'idle', holdsPlace: true }), false)
     assert.equal(kodOpensPlace(row, null), false)
     assert.equal(kodOpensPlace({ ...row, taken: 1, held: 0 }, { state: 'ok', holdsPlace: true }), false)
+  })
+  it('kodPlaces: the first competition the code holds; with check-voucher throttled (429), every held-full candidate left unchecked; a refusal or holdsPlace false opens nothing', async () => {
+    const answers = (map) => async (id) => map[id]
+    const OK = { state: 'ok', holdsPlace: true }
+    const NO = { state: 'ok', holdsPlace: false }
+    const LIMIT = { state: 'unchecked', note: 'Za dużo prób.' }
+    const BAD = { state: 'error', error: 'Nieprawidłowy kod.' }
+    assert.deepEqual(await kodPlaces(['a', 'b'], answers({ a: NO, b: OK })), ['b'])
+    assert.deepEqual(await kodPlaces(['a', 'b'], answers({ a: LIMIT, b: OK })), ['b'], 'a confirmed place wins')
+    assert.deepEqual(await kodPlaces(['a', 'b'], answers({ a: LIMIT, b: LIMIT })), ['a', 'b'])
+    assert.deepEqual(await kodPlaces(['a', 'b'], answers({ a: NO, b: LIMIT })), ['b'])
+    assert.deepEqual(await kodPlaces(['a', 'b'], answers({ a: NO, b: BAD })), [])
+    assert.deepEqual(await kodPlaces([], answers({})), [])
+    let asked = 0
+    assert.deepEqual(await kodPlaces(['a', 'b'], async () => { asked++; return LIMIT }, () => asked < 1), ['a'], 'stops once the page is gone')
+  })
+  it('withKodPlace with the throttled candidates opens the held-full ones only, never a competition its entries fill', () => {
+    const model = eventPageModel({ ...RAW, competitions: [
+      comp({ categoryId: 'c1', name: 'Bieg 10 km', capacity: 1, held: 1 }),
+      comp({ categoryId: 'c2', name: 'Bieg 5 km', capacity: 2, taken: 1, held: 1 }),
+      comp({ categoryId: 'c3', name: 'Bieg 21 km', capacity: 1, taken: 1 }),
+    ] }, NOW)
+    assert.deepEqual(model.competitions.map((c) => c.state), ['full', 'full', 'full'])
+    const opened = withKodPlace(model, ['c1', 'c2', 'c3'])
+    assert.deepEqual(opened.competitions.map((c) => c.state), ['open', 'open', 'full'])
+    assert.equal(kodDirectCategory(opened.competitions), null, 'a choice: RA1 does not jump')
+    assert.equal(withKodPlace(model, []), model)
+  })
+  it('kodOpensPlace: a code check-voucher could not check (429: unverified) opens the held-full competition for card 1; a genuinely full one never', () => {
+    const row = { categoryId: 'c1', kind: 'individual', state: 'full', capacity: 1, taken: 0, held: 1 }
+    const draft = newDraft('c1', { voucherCode: 'NBK-AB2C-D3EF' })
+    const key = draft.cards[0].key
+    const throttled = setCardVoucher(draft, key, { state: 'idle', unverified: true }).cards[0].voucher
+    assert.equal(kodOpensPlace(row, throttled), true)
+    assert.equal(kodOpensPlace({ ...row, taken: 1, held: 0 }, throttled), false, 'taken >= capacity never opens')
+    assert.equal(kodOpensPlace({ ...row, state: 'full', capacity: 2, taken: 2, held: 1 }, throttled), false)
+    assert.equal(kodOpensPlace(row, { ...throttled, code: '  ' }), false, 'no code, nothing to decide')
+    // A new code is unchecked again: the throttled mark goes with the old one.
+    assert.equal(kodOpensPlace(row, setCardVoucher(setCardVoucher(draft, key, { state: 'idle', unverified: true }), key, { code: 'NBK-ZZZZ-ZZZZ' }).cards[0].voucher), false)
+    // A later check that answers decides: refused or holding no place there closes it again.
+    assert.equal(kodOpensPlace(row, { ...throttled, state: 'error' }), false)
+    assert.equal(kodOpensPlace(row, { ...throttled, state: 'ok', holdsPlace: false }), false)
   })
   it('forgetKod drops the tab\'s code after a registration took it; storage off never throws', () => {
     const map = new Map()

@@ -178,8 +178,9 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
   const today = warsawToday()
   const variants = cardVariants(draft, today)
   // A competition full only because gift vouchers hold its last places is open to card 1 when its
-  // code (checked by check-voucher) is a gift voucher holding its place there: the holder takes their
-  // own held place, as create_order counts it. Added people never get it (addableCompetitions).
+  // code (checked by check-voucher) is a gift voucher holding its place there, or could not be checked
+  // (a 429: create_order decides): the holder takes their own held place, as create_order counts it.
+  // Added people never get it (addableCompetitions). A competition its entries fill never opens.
   const card1 = draft.cards[0]
   const open = row.state === 'open' || (card1.categoryId === categoryId && kodOpensPlace(row, card1.voucher))
   // While card 1's code is being checked, a held-full competition is not called closed yet.
@@ -250,7 +251,8 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
       return { ok: true }
     }
     if (r.state === 'unchecked') {
-      setDraft((d) => (same(d) ? setCardVoucher(d, key, { state: 'idle' }) : d))
+      // `unverified`: a held-full competition stays open to card 1 (kodOpensPlace); create_order decides.
+      setDraft((d) => (same(d) ? setCardVoucher(d, key, { state: 'idle', unverified: true }) : d))
       clearErrors(key, ['voucherCode'])
       setVoucherNotes((n) => ({ ...n, [key]: r.note }))
       return { ok: true, unchecked: true }

@@ -7,8 +7,8 @@ import { linkParts } from '../../lib/linkify.js'
 import { checkVoucherCode } from '../../lib/voucherCheck.js'
 import { pluralPl } from '../../lib/plural.js'
 import {
-  giftSaleFrom, kodDirectCategory, kodFromSearch, kodHeldCandidates, kodStripText, readStoredKod, sessionStore, storeKod, voucherPageModel,
-  withKodPlace,
+  giftSaleFrom, kodDirectCategory, kodFromSearch, kodHeldCandidates, kodPlaces, kodStripText, readStoredKod, sessionStore, storeKod,
+  voucherPageModel, withKodPlace,
   withKod,
 } from '../../lib/giftVoucherPage.js'
 import { labelCls, linkCls } from '../../components/registration/ui.js'
@@ -218,14 +218,9 @@ function useEventKod(slug, { active, direct, competitions, form }) {
   useEffect(() => {
     if (!candidates.length) return undefined
     let gone = false
-    ;(async () => {
-      for (const categoryId of candidates) {
-        const r = await checkVoucherCode({ slug, categoryId, code: kod })
-        if (gone) return
-        if (r.state === 'ok' && r.holdsPlace) { setPlace(categoryId); return }
-      }
-      setPlace(null)
-    })()
+    // A check that cannot run (429) leaves its held-full competition open for the code: create_order decides.
+    kodPlaces(candidates, (categoryId) => checkVoucherCode({ slug, categoryId, code: kod }), () => !gone)
+      .then((ids) => { if (!gone) setPlace(ids.length ? ids : null) })
     return () => { gone = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, for the code the page opened with
   const went = useRef(false)
@@ -310,7 +305,8 @@ export function EventFrame({ raw, now, preview = false, tab = 'event', links, ch
   const { kod, place } = useEventKod(raw.slug, {
     active: live, direct: tab === 'event', competitions: base.competitions, form: (id) => formPath(raw.slug, id),
   })
-  // The competition whose held place the page's gift code holds is open for it.
+  // The competition whose held place the page's gift code holds (or, the check throttled, each
+  // held-full one) is open for it.
   const m = withKodPlace(base, place)
   // Every „Zapisz się” of a live page carries the voucher's code.
   const form = links ? links.form : (id) => withKod(formPath(raw.slug, id), kod)

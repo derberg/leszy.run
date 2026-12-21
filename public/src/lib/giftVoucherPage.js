@@ -147,23 +147,52 @@ export function kodHeldCandidates(competitions) {
 }
 
 /**
- * eventPageModel's model with `categoryId` open for this page: check-voucher said the page's code is
- * a gift voucher holding its place there (holdsPlace). Its own held place is the holder's to take;
- * create_order counts the order's own holds the same way and stays the judge. Nothing else opens.
+ * eventPageModel's model with `categoryIds` (one id or several, kodPlaces) open for this page:
+ * check-voucher said the page's code is a gift voucher holding its place there (holdsPlace), or could
+ * not answer (kodPlaces). Its own held place is the holder's to take; create_order counts the order's
+ * own holds the same way and stays the judge. Only a competition full because of held places opens,
+ * never one whose confirmed entries fill it (kodHeldCandidates).
  */
-export function withKodPlace(model, categoryId) {
-  if (!categoryId) return model
+export function withKodPlace(model, categoryIds) {
+  const ids = new Set([categoryIds ?? []].flat().filter(Boolean))
+  if (!ids.size) return model
   return {
     ...model,
-    competitions: model.competitions.map((c) => (c.categoryId === categoryId && kodHeldCandidates([c]).length
+    competitions: model.competitions.map((c) => (ids.has(c.categoryId) && kodHeldCandidates([c]).length
       ? { ...c, state: 'open' }
       : c)),
   }
 }
 
-/** Does card 1's checked code open the form's held-full competition (`row`)? Only an accepted code that holds a place there. */
+/**
+ * The page's code checked in each held-full candidate (kodHeldCandidates' ids, in order) → the ids it
+ * opens: the first one check-voucher says the code holds a place in; else, when a check could not run
+ * (429, a server failure, no connection: voucherCheck's 'unchecked'), every candidate left unchecked,
+ * so a throttled check never locks the holder out and create_order decides; else none.
+ * `check(categoryId)` is checkVoucherCode for one competition; `alive()` false stops asking.
+ * @returns {Promise<string[]>}
+ */
+export async function kodPlaces(candidates, check, alive = () => true) {
+  const unchecked = []
+  for (const categoryId of candidates ?? []) {
+    if (!alive()) break
+    const r = await check(categoryId)
+    if (r.state === 'ok' && r.holdsPlace) return [categoryId]
+    if (r.state === 'unchecked') unchecked.push(categoryId)
+  }
+  return unchecked
+}
+
+/**
+ * Does card 1's code open the form's held-full competition (`row`)? An accepted code that holds a
+ * place there, or a code check-voucher could not check (`unverified`: a 429, a server failure, no
+ * connection), which create_order then decides. A refused code, or a check that says it holds no
+ * place there, never does.
+ */
 export function kodOpensPlace(row, voucher) {
-  return kodHeldCandidates(row ? [row] : []).length === 1 && voucher?.state === 'ok' && voucher.holdsPlace === true
+  if (kodHeldCandidates(row ? [row] : []).length !== 1) return false
+  if (voucher?.state === 'ok') return voucher.holdsPlace === true
+  return voucher?.state === 'idle' && voucher.unverified === true && (voucher.code ?? '').trim() !== ''
 }
 
 /** The tab's sessionStorage, or undefined where storage is off. */
