@@ -181,7 +181,7 @@ export async function ownPendingOrder(admin, eventId, people, profileId) {
  *   order, settings, club, lines: [], surcharge: { registrationId, fromCompetition, toCompetition,
  *   startTime } }, with no consent or transfer block (the entry already went through both).
  * A gift voucher order (orders.kind = 'voucher') owns no entry either: → { kind: 'voucher', order,
- *   settings, club, lines: [], voucher: { id, code, status, validUntil, inUse, competition, occasion,
+ *   settings, club, lines: [], voucher: { id, code, status, validUntil, inUse, refundPending, competition, occasion,
  *   dedication, from } | null }, the voucher null until the payment issued it (and for good when the
  *   payment was refunded instead).
  */
@@ -311,7 +311,7 @@ async function surchargeView(admin, order, settings) {
 // („zwrócony” once accepted refunds of its line reach the line's amount).
 async function voucherView(admin, order, settings, lineRows) {
   const [voucherRow, compRow, clubRow] = await Promise.all([
-    admin.from('vouchers').select('id, code, used, valid_until, redeemed_at, expired_at')
+    admin.from('vouchers').select('id, code, used, valid_until, redeemed_at, expired_at, disabled_at')
       .eq('gift_order_id', order.id).maybeSingle(),
     admin.from('competitions').select('name').eq('category_id', order.gift_category_id).maybeSingle(),
     settings?.club_id
@@ -338,6 +338,10 @@ async function voucherView(admin, order, settings, lineRows) {
       // A use taken by an entry still awaiting payment: the voucher is still „aktywny”, but its texts
       // can no longer change (update_voucher_gift refuses voucher_used).
       inUse: v.used > 0 && v.redeemed_at == null,
+      // The organizer's refund of the rest of the line is reserved (reserve_organizer_refund disabled
+      // the code) and dpay has not settled it: the code does not work and its texts cannot change.
+      // A refused refund enables it again; an accepted one makes it „zwrócony”.
+      refundPending: v.disabled_at != null && v.redeemed_at == null && v.expired_at == null && !refunded,
       competition: compRow.data?.name ?? null,
       occasion: order.gift_occasion,
       dedication: order.gift_dedication ?? null,

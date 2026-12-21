@@ -156,7 +156,8 @@ const STATUS_LABELS = { aktywny: 'Aktywny', wykorzystany: 'Wykorzystany', 'wygas
  * What the order page shows of a paid gift voucher (order-status kind 'voucher'), or null when there
  * is none (not paid yet, or the payment was refunded instead of issuing it). The occasion, dedication
  * and „Od kogo” can be changed only while the voucher is „aktywny” and no entry awaiting payment has
- * taken its code (`inUse`; update-voucher-gift refuses that, 409 voucher_used).
+ * taken its code (`inUse`) and no refund of it is reserved (`refundPending`); update-voucher-gift
+ * refuses both, 409 voucher_used.
  * @param {object|null} order order-status's data
  */
 export function giftVoucherViewModel(order) {
@@ -175,7 +176,8 @@ export function giftVoucherViewModel(order) {
     eventName: v.event?.name ?? null,
     eventSlug: v.event?.slug ?? null,
     inUse: v.status === 'aktywny' && v.inUse === true,
-    editable: v.status === 'aktywny' && v.inUse !== true,
+    refundPending: v.status === 'aktywny' && v.refundPending === true,
+    editable: v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true,
   }
 }
 

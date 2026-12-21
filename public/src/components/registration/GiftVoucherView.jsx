@@ -115,7 +115,10 @@ export default function GiftVoucherView({ orderId, order, eventHref, onAgain }) 
       {m.inUse && (
         <p className="text-base text-apex-text-bright" data-testid="gv-in-use">Kod jest właśnie używany do zapisu.</p>
       )}
-      {m.status === 'aktywny' && (
+      {m.refundPending && (
+        <p className="text-base text-apex-text-bright" data-testid="gv-refund-pending">Organizator zwraca płatność za ten voucher. Do czasu rozliczenia zwrotu kodu nie można użyć.</p>
+      )}
+      {m.status === 'aktywny' && !m.refundPending && (
         <p className="text-base">
           Kod wpisuje się w formularzu zapisu, w polu „Kod rabatowy”. Pokrywa opłatę startową w tej konkurencji. Niewykorzystany wygasa bez zwrotu.
         </p>

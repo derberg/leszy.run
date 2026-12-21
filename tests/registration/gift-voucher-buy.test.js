@@ -481,3 +481,23 @@ test('GV-B12 a redemption awaiting payment: order-status keeps „aktywny” wit
   assert.deepEqual([edit.status, edit.body.code], [409, 'voucher_used'])
   assert.deepEqual(await giftOf(orderId), { occasion: 'prezent', dedication: 'Pierwsza', from: null })
 })
+
+test('GV-B12b a reserved refund of the voucher: order-status says refundPending (no edit offered), and the edit is refused', async () => {
+  const { orderId, buyer } = await boughtGift('gift-b12b', { occasion: 'prezent', dedication: 'Pierwsza' })
+  const before = await callFn('order-status', buyer, { orderId })
+  assert.equal(before.body.data.voucher.refundPending, false)
+  const [line] = await rows('order_lines', { order_id: orderId })
+  const reserved = await rpc('reserve_organizer_refund', {
+    p_line_id: line.id, p_grosze: line.amount, p_actor: buyer.profileId, p_request_key: crypto.randomUUID(), p_registration_id: null,
+  })
+  assert.ifError(reserved.error)
+
+  const r = await callFn('order-status', buyer, { orderId })
+  assert.deepEqual([r.body.data.voucher.status, r.body.data.voucher.inUse, r.body.data.voucher.refundPending], ['aktywny', false, true])
+  const edit = await callFn('update-voucher-gift', buyer, { orderId, occasion: 'swieta' })
+  assert.deepEqual([edit.status, edit.body.code], [409, 'voucher_used'])
+  // dpay refuses: the voucher is in use again and editable.
+  assert.ifError((await rpc('finish_organizer_refund', { p_refund_id: reserved.data.refundId, p_outcome: 'rejected' })).error)
+  const after = await callFn('order-status', buyer, { orderId })
+  assert.equal(after.body.data.voucher.refundPending, false)
+})

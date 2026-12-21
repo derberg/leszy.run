@@ -193,13 +193,18 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
     assert.deepEqual(giftVoucherViewModel(order('aktywny')), {
       code: 'NBK-AB2C-D3EF', status: 'aktywny', statusLabel: 'Aktywny', validUntilLabel: '10.02.2027',
       competition: 'Bieg 10 km', occasion: 'urodziny', occasionLabel: 'Urodziny', dedication: 'Sto lat!', from: 'Tata',
-      eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', inUse: false, editable: true,
+      eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', inUse: false, refundPending: false, editable: true,
     })
   })
 
   it('an active voucher whose code an unpaid entry has taken: still „aktywny”, in use, not editable', () => {
     const m = giftVoucherViewModel(order('aktywny', { inUse: true }))
     assert.deepEqual([m.status, m.inUse, m.editable], ['aktywny', true, false])
+  })
+
+  it('an active voucher whose refund is reserved: refund pending, not editable, not „in use”', () => {
+    const m = giftVoucherViewModel(order('aktywny', { refundPending: true }))
+    assert.deepEqual([m.status, m.inUse, m.refundPending, m.editable], ['aktywny', false, true, false])
   })
 
   it('a used, expired or refunded voucher is not editable', () => {
