@@ -129,6 +129,8 @@ const VOUCHER_STATUS_CLS = {
   wykorzystany: 'border border-apex-cyan text-apex-cyan-text',
   'wygasły': 'border border-apex-border-bright text-apex-muted',
   'zwrócony': 'border border-apex-border-bright text-apex-muted',
+  // A full refund of it is reserved or pending at dpay: the code does not work meanwhile.
+  'zwrot w toku': 'border border-apex-border-bright text-apex-text-bright',
 }
 
 function VoucherRow({ v }) {

@@ -253,3 +253,30 @@ test('MV-1 shapeMyVouchers: paid voucher orders only, with the status word, acti
   for (const row of data) assert.ok(!('dedication' in row) && !('from' in row) && !('occasion' in row))
   assert.deepEqual(shapeMyVouchers({ userId: ME, settings, competitions, orders: [], vouchers: [], now: NOW }), [])
 })
+
+// Final review Minor 3: a full refund of the voucher reserved (code disabled) or waiting for dpay is
+// not „aktywny”: the buyer would forward a code check-voucher refuses. The order page's refundPending.
+test('MV-2 shapeMyVouchers: a voucher whose full refund is reserved or pending reads „zwrot w toku”, not „aktywny”', () => {
+  const vo = (over) => ({ buyer_profile_id: ME, kind: 'voucher', status: 'paid', event_id: 'e-future', gift_category_id: 'c1', ...over })
+  const v = (over) => ({ used: 0, redeemed_at: null, expired_at: null, disabled_at: null, valid_until: '2026-11-20T23:00:00Z', ...over })
+  const data = shapeMyVouchers({
+    userId: ME,
+    settings,
+    competitions,
+    orders: [vo({ id: 'oa' }), vo({ id: 'ob' }), vo({ id: 'oc' })],
+    vouchers: [
+      v({ id: 'va', gift_order_id: 'oa', code: 'AKTYWNY1' }),
+      v({ id: 'vb', gift_order_id: 'ob', code: 'WTOKU01', disabled_at: '2026-11-01T10:00:00Z' }),
+      // Accepted in full: „zwrócony” wins over the disabled code.
+      v({ id: 'vc', gift_order_id: 'oc', code: 'ZWROT01', disabled_at: '2026-11-01T10:00:00Z' }),
+    ],
+    lines: [{ id: 'lb', order_id: 'ob', amount: 6000 }, { id: 'lc', order_id: 'oc', amount: 6000 }],
+    lineRefunded: new Map([['lc', 6000]]),
+    now: NOW,
+  })
+  assert.deepEqual(data.map((x) => [x.code, x.status]), [
+    ['AKTYWNY1', 'aktywny'],
+    ['WTOKU01', 'zwrot w toku'],
+    ['ZWROT01', 'zwrócony'],
+  ])
+})

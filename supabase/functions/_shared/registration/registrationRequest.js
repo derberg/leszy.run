@@ -250,6 +250,33 @@ export async function personContexts(admin, settings, compRows) {
  * not serve, or null.
  * `throttles(email)` lists the counters to claim: [{ key, limit, windowSeconds }].
  */
+/**
+ * Who buys, the one gate shared by prepareRegistration and create-voucher-order (the gift voucher):
+ * the buyer's throttles (`throttles(email)`), then a retired address (403 email_retired, `retiredExtra`
+ * added to its body: the buyer's address is answered behind the throttles, as auth-request-code answers
+ * it, Plan 2's W-35), then the session on that address, else the e-mail code (401 code_required without
+ * one; verifyCodeAndOpenSession checks it and logs the buyer in).
+ * → { response } on a refusal, else { profileId, cookie } (cookie null when the session was the buyer's).
+ */
+export async function verifyBuyer(req, admin, { email, code, throttles, retiredExtra = {} }) {
+  for (const t of throttles(email)) {
+    const throttle = await checkAndIncrement(admin, t.key, t.limit, { failOpen: true, windowSeconds: t.windowSeconds })
+    if (!throttle.allowed) return { response: throttled(req, throttle.retryAfterSec) }
+  }
+  if (await isEmailRetired(admin, email)) {
+    return { response: json({ error: RETIRED_EMAIL_MESSAGE, code: 'email_retired', ...retiredExtra }, 403, req) }
+  }
+  const session = await getSession(req, admin)
+  if (session && session.email?.toLowerCase() === email) return { profileId: session.userId, cookie: null }
+  if (!code) return { response: json({ error: 'Wpisz kod wysłany na adres e-mail.', code: 'code_required' }, 401, req) }
+  const verified = await verifyCodeAndOpenSession(admin, { email, code, ip: await clientIp(req) })
+  if (!verified.ok) {
+    const extra = verified.retryAfterSec ? { 'retry-after': String(verified.retryAfterSec) } : {}
+    return { response: json({ error: verified.error, ...(verified.code ? { code: verified.code } : {}) }, verified.status, req, extra) }
+  }
+  return { profileId: verified.profile.id, cookie: verified.cookie }
+}
+
 export async function prepareRegistration(req, admin, body, { pricing, throttles, refusals = REFUSALS, team = false }) {
   const { acceptedConsentIds, serviceRegulamin, code } = body ?? {}
   const legacy = !team && !Array.isArray(body?.people) // Plan 2's `{ categoryId, person }`
@@ -365,40 +392,14 @@ export async function prepareRegistration(req, admin, body, { pricing, throttles
     return { response: json({ error: REFUSALS.consents_changed[1], code: 'consents_required' }, 400, req) }
   }
 
-  for (const t of throttles(email)) {
-    const throttle = await checkAndIncrement(admin, t.key, t.limit, { failOpen: true, windowSeconds: t.windowSeconds })
-    if (!throttle.allowed) return { response: throttled(req, throttle.retryAfterSec) }
-  }
-
-  // ---- a retired address never registers (spec 13.3). The buyer's own address is answered here,
-  // behind the throttles: it is the address the code goes to, and auth-request-code says the same
-  // about it (Plan 2's W-35). Everybody else's is checked after the session step, below.
+  // ---- the throttles, a retired buyer address, the session or the e-mail code (verifyBuyer). A retired
+  // address never registers (spec 13.3): everybody else's is checked after the session step, below.
   const selfIndex = people.findIndex((p) => p.role === 'self')
-  if (await isEmailRetired(admin, email)) {
-    return {
-      response: json({
-        error: RETIRED_EMAIL_MESSAGE, code: 'email_retired', ...(legacy || selfIndex < 0 ? {} : { index: selfIndex }),
-      }, 403, req),
-    }
-  }
-
-  let profileId
-  let cookie = null
-  const session = await getSession(req, admin)
-  if (session && session.email?.toLowerCase() === email) {
-    profileId = session.userId
-  } else {
-    if (!code) return { response: json({ error: 'Wpisz kod wysłany na adres e-mail.', code: 'code_required' }, 401, req) }
-    const verified = await verifyCodeAndOpenSession(admin, { email, code, ip: await clientIp(req) })
-    if (!verified.ok) {
-      const extra = verified.retryAfterSec ? { 'retry-after': String(verified.retryAfterSec) } : {}
-      return {
-        response: json({ error: verified.error, ...(verified.code ? { code: verified.code } : {}) }, verified.status, req, extra),
-      }
-    }
-    profileId = verified.profile.id
-    cookie = verified.cookie
-  }
+  const who = await verifyBuyer(req, admin, {
+    email, code, throttles, retiredExtra: legacy || selfIndex < 0 ? {} : { index: selfIndex },
+  })
+  if (who.response) return { response: who.response }
+  const { profileId, cookie } = who
   const withCookie = cookie ? { 'Set-Cookie': cookie } : {}
 
   // ---- the buyer's people cap: one slot per person (I-2). Fails open like the throttles above.

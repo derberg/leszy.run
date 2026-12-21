@@ -294,3 +294,14 @@ test('isGiftCodeShape is exactly registration_gift_code\'s format, read from the
   const g = `[${GIFT_CODE_ALPHABET}]{4}`
   assert.ok(trigger.includes(`upper(NEW.code) ~ '^[${GIFT_CODE_PREFIX_LETTERS}]{3}-${g}-${g}$'`), 'the trigger\'s pattern')
 })
+
+// Final review Minor 6: one copy of the buyer gate (throttles, retired address, session or e-mail code).
+test('create-voucher-order verifies the buyer through the shared verifyBuyer, never its own copy', () => {
+  const src = readFileSync(new URL('../../../supabase/functions/create-voucher-order/index.js', import.meta.url), 'utf8')
+  assert.match(src, /verifyBuyer\(req, admin, \{ email, code, throttles: orderThrottles\(ip\) \}\)/)
+  for (const copy of ['verifyCodeAndOpenSession', 'isEmailRetired', 'getSession', 'checkAndIncrement']) {
+    assert.ok(!src.includes(copy), `no local ${copy}`)
+  }
+  const shared = readFileSync(new URL('../../../supabase/functions/_shared/registration/registrationRequest.js', import.meta.url), 'utf8')
+  assert.equal(shared.match(/verifyCodeAndOpenSession\(admin/g)?.length, 1, 'one call, in verifyBuyer')
+})

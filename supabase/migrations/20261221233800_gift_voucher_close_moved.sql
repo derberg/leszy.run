@@ -1,4 +1,5 @@
--- Gift voucher, final fix round: the refund reason of a close moved before the accepted validity.
+-- Gift voucher, final fix round: the refund reason of a close moved before the accepted validity, and no
+-- gift text edit once a voucher is past its validity.
 --
 -- registration_confirm_voucher refunded both a payment later than 7 days before the close and a late
 -- payment of an expired order whose gift_valid_until the organizer's moved close now precedes (security
@@ -7,9 +8,14 @@
 -- 'close_moved' (giftVoucherMail.js REFUND_REASONS has its sentence). refunds.reason and
 -- orders.cancelled_reason are free text (no CHECK), so no constraint changes.
 --
+-- update_voucher_gift (final review Minor 5) did not test valid_until: in the up to 15 minutes between
+-- valid_until and the expire_gift_vouchers job the buyer could still edit the gift texts of a voucher
+-- giftVoucherStatus already calls „wygasły”. It now refuses that too (voucher_used, as for an expired one).
+--
 -- registration_confirm_voucher recreated from its newest body (20261221233400_gift_voucher_close_refund.sql),
--- changed only where marked `Changed here (close_moved)`. Grants kept explicit. Supabase-only tables: no
--- Drizzle migration.
+-- changed only where marked `Changed here (close_moved)`; update_voucher_gift recreated from its only body
+-- (20261221210000_gift_voucher_text.sql), changed only where marked `Changed here (final review Minor 5)`.
+-- Grants kept explicit. Supabase-only tables: no Drizzle migration.
 
 -- ---------------------------------------------------------------- registration_confirm_voucher (from 20261221233400)
 
@@ -88,3 +94,51 @@ BEGIN
 END $$;
 REVOKE EXECUTE ON FUNCTION public.registration_confirm_voucher(uuid, uuid, text, integer, text)
   FROM public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------- update_voucher_gift (from 20261221210000)
+
+CREATE OR REPLACE FUNCTION public.update_voucher_gift(p_order_id uuid, p_profile_id uuid, p_gift jsonb)
+  RETURNS jsonb
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = ''
+AS $$
+DECLARE
+  o            public.orders%ROWTYPE;
+  v            public.vouchers%ROWTYPE;
+  v_occasion   text;
+  v_dedication text;
+  v_from       text;
+BEGIN
+  SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR o.kind <> 'voucher' OR p_profile_id IS NULL OR o.buyer_profile_id IS DISTINCT FROM p_profile_id THEN
+    RAISE EXCEPTION 'not_found';
+  END IF;
+  SELECT * INTO v FROM public.vouchers WHERE gift_order_id = o.id FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'not_found';
+  END IF;
+  -- Changed here (final review Minor 5): a voucher past its valid_until is expired (giftVoucherStatus
+  -- says „wygasły”) even before expire_gift_vouchers stamps expired_at, so its texts no longer change.
+  IF v.used > 0 OR v.redeemed_at IS NOT NULL OR v.expired_at IS NOT NULL OR v.disabled_at IS NOT NULL
+     OR now() >= v.valid_until THEN
+    RAISE EXCEPTION 'voucher_used';
+  END IF;
+
+  -- validateGift's twin, as in create_voucher_order.
+  IF jsonb_typeof(p_gift) IS DISTINCT FROM 'object'
+     OR jsonb_typeof(p_gift->'occasion') IS DISTINCT FROM 'string'
+     OR (p_gift->>'occasion') NOT IN ('prezent', 'swieta', 'urodziny', 'walentynki') THEN
+    RAISE EXCEPTION 'invalid_gift';
+  END IF;
+  v_occasion := p_gift->>'occasion';
+  v_dedication := public.registration_gift_text(p_gift->'dedication', 120);
+  v_from := public.registration_gift_text(p_gift->'from', 40);
+
+  UPDATE public.orders
+     SET gift_occasion = v_occasion, gift_dedication = v_dedication, gift_from = v_from
+   WHERE id = o.id;
+  RETURN jsonb_build_object('occasion', v_occasion, 'dedication', v_dedication, 'from', v_from);
+END $$;
+REVOKE EXECUTE ON FUNCTION public.update_voucher_gift(uuid, uuid, jsonb) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.update_voucher_gift(uuid, uuid, jsonb) TO service_role;

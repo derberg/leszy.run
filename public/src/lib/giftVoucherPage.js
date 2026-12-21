@@ -271,6 +271,16 @@ export function readStoredKodCategory(slug) {
   } catch { return null }
 }
 /**
+ * The tab's code for the form of `categoryId`: only when the code was kept with that competition as
+ * its `k` (the voucher's own competition), else null. A code kept without `k`, or with another
+ * competition's, pre-fills no form: typed into card 1 of another competition it would be refused
+ * (`voucher_category`) and spend a slot of check-voucher's wrong-code caps (final review Minor 4).
+ */
+export function storedKodFor(slug, categoryId) {
+  const k = readStoredKodCategory(slug)
+  return k && k === categoryId ? readStoredKod(slug) : null
+}
+/**
  * Keeps a link's code and its `k` for the tab (a link without `k` drops a `k` kept before).
  * → true when the tab now holds the code (read back), false where storage is off: then the links
  * must still carry it (withKod) and the address keeps it.

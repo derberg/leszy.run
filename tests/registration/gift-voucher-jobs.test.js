@@ -239,7 +239,7 @@ test('GV-E3 a voucher with a pending redemption order is not expired; when that 
     await assertHeldInvariant(cat)
     await assertVoucherInvariant(g.id)
   }
-  console.log('GV-E3 race outcomes:', JSON.stringify(outcomes))
+  assert.equal(outcomes.late_confirmed + outcomes.late_refund, 20, `every round one of the two outcomes: ${JSON.stringify(outcomes)}`)
 })
 
 test('GV-E4 a failed reminder send raises email_failed and is not resent', async () => {

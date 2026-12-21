@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText,
-  kodStorageKey, storeKod, readStoredKod, readStoredKodCategory, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, kodPlace, freeLabel, KOD_PLACE_LABEL, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
+  kodStorageKey, storeKod, readStoredKod, readStoredKodCategory, storedKodFor, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, kodPlace, freeLabel, KOD_PLACE_LABEL, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
   kodCategoryFromSearch, kodCandidate, kodLinkTarget, GIFT_LINK_LABEL, searchWithoutKod, dropKodFromAddress,
 } from '../../src/lib/giftVoucherPage.js'
 import { newDraft, setCardVoucher } from '../../src/lib/groupDraft.js'
@@ -218,6 +218,24 @@ describe('?kod=', () => {
       assert.equal(readStoredKodCategory('niebokros-2027'), null)
       globalThis.window = {}
       forgetKod('niebokros-2027')
+    } finally {
+      delete globalThis.window
+    }
+  })
+  it('storedKodFor pre-fills only the form of the competition the tab\'s code belongs to (its k); no k, nothing', () => {
+    const map = new Map()
+    globalThis.window = { sessionStorage: { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) } }
+    try {
+      const K = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+      const OTHER = '1e7f2d4f-8b3c-4d2e-8f9a-23456789abcd'
+      assert.equal(storedKodFor('niebokros-2027', K), null, 'no code kept')
+      storeKod('niebokros-2027', 'NBK-AB2C-D3EF', K)
+      assert.equal(storedKodFor('niebokros-2027', K), 'NBK-AB2C-D3EF', 'the voucher\'s own competition')
+      assert.equal(storedKodFor('niebokros-2027', OTHER), null, 'another competition\'s form stays empty')
+      storeKod('niebokros-2027', 'NBK-ZZZZ-ZZZZ')
+      assert.equal(storedKodFor('niebokros-2027', K), null, 'a code kept without k pre-fills no form')
+      globalThis.window = {}
+      assert.equal(storedKodFor('niebokros-2027', K), null, 'storage off')
     } finally {
       delete globalThis.window
     }

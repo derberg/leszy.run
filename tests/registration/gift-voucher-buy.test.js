@@ -431,6 +431,12 @@ test('GV-B7 update-voucher-gift: the buyer changes the texts of an unused vouche
   assert.ok((await one('vouchers', { id: expired.voucher.id })).expired_at)
   await refused(expired.orderId, expired.buyer)
 
+  // Past its valid_until while the expiry job has not run yet (final review Minor 5): refused as well.
+  const lapsed = await boughtGift('gift-b7-lapsed')
+  await setValidUntil(lapsed.voucher.id, Date.now() - 1_000)
+  assert.equal((await one('vouchers', { id: lapsed.voucher.id })).expired_at, null, 'the job has not run')
+  await refused(lapsed.orderId, lapsed.buyer)
+
   // Refunded in full (the organizer's reserve and dpay's acceptance).
   const refunded = await boughtGift('gift-b7-refunded')
   const [line] = await rows('order_lines', { order_id: refunded.orderId })

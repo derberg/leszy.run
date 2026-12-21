@@ -46,7 +46,8 @@ const REG_COLUMNS = 'id, event_id, category_id, order_id, status, first_name, la
 // my-event-registrations' M-4. Upcoming events first, soonest first, then past ones, latest first.
 // `vouchers` („Kupione vouchery”): the gift vouchers the session's paid voucher orders issued
 // (buyer_profile_id, the owner order-status lets see the order page), in any status, shaped by
-// shapeMyVouchers; never the occasion, dedication or „Od kogo”. 401 without a session.
+// shapeMyVouchers (status „zwrot w toku” while a full refund of it is reserved or pending at dpay);
+// never the occasion, dedication or „Od kogo”. 401 without a session.
 // „Kupione vouchery”: the rows behind the session's paid voucher orders, shaped by shapeMyVouchers.
 async function myVouchers(admin, me, orders) {
   if (orders.length === 0) return []
@@ -55,7 +56,7 @@ async function myVouchers(admin, me, orders) {
   const lines = []
   for (const ids of chunks(orderIds)) {
     vouchers.push(...await allRows(() => admin.from('vouchers')
-      .select('id, gift_order_id, code, used, valid_until, redeemed_at, expired_at')
+      .select('id, gift_order_id, code, used, valid_until, redeemed_at, expired_at, disabled_at')
       .in('gift_order_id', ids).order('id')))
     lines.push(...await allRows(() => admin.from('order_lines').select('id, order_id, amount')
       .eq('kind', 'voucher').in('order_id', ids).order('id')))

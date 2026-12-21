@@ -217,7 +217,7 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await context.close()
   })
 
-  test('GV-P3 a hand-typed /events/<slug>?kod=<code> (no k): RA1 with the strip, no redirect, check-voucher not asked; the form gets the code', async ({ actors }) => {
+  test('GV-P3 a hand-typed /events/<slug>?kod=<code> (no k): RA1 with the strip, no redirect, check-voucher not asked; no form is pre-filled', async ({ actors }) => {
     const page = await actors.viewer.newPage()
     let checks = 0
     await page.route('**/edge/check-voucher', (route) => { checks++; return route.continue() })
@@ -228,12 +228,14 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await page.waitForTimeout(500)
     await expect(page).toHaveURL(new RegExp(`/events/${event.slug}$`), 'the address bar drops the code once the tab keeps it')
     expect(checks).toBe(0)
-    // „Zapisz się” carries no code (the tab keeps it): the form fills it in and checks it, 0,00 zł.
+    // „Zapisz się” carries no code. A code kept without its competition (k) pre-fills no form (final
+    // review Minor 4): the runner types it, and nothing is checked on the form's load.
     await expect(page.locator('a[href*="kod="]')).toHaveCount(0)
     await page.locator(`a[href="/events/${event.slug}/zapis/${event.categoryIds[0]}"]`).first().click()
     await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${event.categoryIds[0]}$`))
-    await expect(page.getByLabel('Kod rabatowy')).toHaveValue(code)
-    await expect(page.getByTestId('voucher-ok')).toHaveText(`99,00 zł − 100% (${code}) = 0,00 zł`)
+    await expect(page.getByLabel('Kod rabatowy')).toHaveValue('')
+    await page.waitForTimeout(500)
+    expect(checks).toBe(0)
   })
 
   test('GV-P3 with a choice of competitions: the strip names the code only, and no „Zapisz się” carries it', async ({ actors }) => {
@@ -268,6 +270,17 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     // The link replaces itself in the history: „back” returns to where the visitor came from, not to the link.
     await page.goBack()
     await expect(page).toHaveURL('about:blank')
+
+    // The tab keeps the code with its competition: the other competition's form is not pre-filled and
+    // asks check-voucher nothing (final review Minor 4); its own form still is.
+    let checks = 0
+    await page.route('**/edge/check-voucher', (route) => { checks++; return route.continue() })
+    await page.goto(`/events/${two.slug}/zapis/${two.categoryIds[0]}`)
+    await expect(page.getByLabel('Kod rabatowy')).toHaveValue('')
+    await page.waitForTimeout(500)
+    expect(checks).toBe(0)
+    await page.goto(`/events/${two.slug}/zapis/${categoryId}`)
+    await expect(page.getByLabel('Kod rabatowy')).toHaveValue(voucher.code)
 
     // A `k` the page does not list (hidden, or not this event's): RA1 with the strip, no guess.
     const other = await actors.viewer.newPage()

@@ -24,7 +24,7 @@ import { discountedPrice, voucherLineLabel } from '@registration/pricing.js'
 import { normalizeCode } from '@registration/vouchers.js'
 import { useLeaveGuard, confirmLeave } from '../../lib/leaveGuard.js'
 import {
-  dropKodFromAddress, forgetKod, kodFromSearch, kodOpensPlace, readStoredKod, readStoredKodCategory, storeKod,
+  dropKodFromAddress, forgetKod, kodFromSearch, kodOpensPlace, readStoredKod, readStoredKodCategory, storeKod, storedKodFor,
 } from '../../lib/giftVoucherPage.js'
 import { focusCardError, useStepHistory } from '../../lib/useStepHistory.js'
 import { countPl } from '../../lib/plural.js'
@@ -768,9 +768,10 @@ export default function Zapis() {
   const { slug, categoryId } = useParams()
   const { search } = useLocation()
   // A `?kod=` on the form's own address wins (RA1's links carry it only where the tab cannot keep it, or an
-  // old bookmark); without one, the code this tab brought to the event (RA1 keeps it).
+  // old bookmark); without one, the code this tab brought to the event (RA1 keeps it), and only on the
+  // form of the competition it was kept for (storedKodFor: its `k`).
   const [fromLink] = useState(() => kodFromSearch(search))
-  const [voucherCode] = useState(() => fromLink ?? readStoredKod(slug))
+  const [voucherCode] = useState(() => fromLink ?? storedKodFor(slug, categoryId))
   // A `?kod=` here is kept for the tab like RA1 keeps it, then dropped from the address bar.
   useEffect(() => {
     if (!fromLink) return

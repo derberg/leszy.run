@@ -137,6 +137,11 @@ export function shapeMyRegistrations({ userId, email = null, settings, orders, r
     .sort((a, b) => compareEvents(a, b, today))
 }
 
+// The organizer's full refund of the voucher is reserved (reserve_organizer_refund disabled the code)
+// and dpay has not settled it: the code does not work, so the row says „zwrot w toku”, as the order
+// page's refundPending does (orderFlow.js). A refused refund enables it again; an accepted one is „zwrócony”.
+const refundPending = (v, refunded) => v.disabled_at != null && v.redeemed_at == null && v.expired_at == null && !refunded
+
 /**
  * „Kupione vouchery” (/profil/zapisy): the gift vouchers the session bought. Only a paid voucher order
  * that issued its voucher is listed, in any status (aktywny, wykorzystany, wygasły, zwrócony, the
@@ -148,7 +153,7 @@ export function shapeMyRegistrations({ userId, email = null, settings, orders, r
  * @param {string} p.userId the session's profile id (the order's buyer_profile_id, as order-status checks)
  * @param {object[]} p.settings registration_settings rows: event_id, slug, name, state, event_date
  * @param {object[]} p.orders orders rows: id, event_id, buyer_profile_id, kind, status, gift_category_id
- * @param {object[]} p.vouchers vouchers rows: id, gift_order_id, code, used, valid_until, redeemed_at, expired_at
+ * @param {object[]} p.vouchers vouchers rows: id, gift_order_id, code, used, valid_until, redeemed_at, expired_at, disabled_at
  * @param {object[]} p.competitions competitions rows: category_id, name
  * @param {object[]} [p.lines] the orders' voucher order_lines: id, order_id, amount
  * @param {Map<string, number>} [p.lineRefunded] order line id → grosze dpay paid back (accepted refunds)
@@ -177,7 +182,7 @@ export function shapeMyVouchers({ userId, settings, orders, vouchers, competitio
       eventDate: s.event_date ?? null,
       competition: compName.get(o.gift_category_id) ?? null,
       code: v.code,
-      status: giftVoucherStatus({
+      status: refundPending(v, refunded) ? 'zwrot w toku' : giftVoucherStatus({
         used: v.used, redeemedAt: v.redeemed_at, expiredAt: v.expired_at, validUntil: v.valid_until, refunded,
       }, now),
       validUntil: v.valid_until,

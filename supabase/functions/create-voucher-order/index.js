@@ -1,15 +1,11 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { guardRequest } from '../_shared/cors.js'
 import { clientIp } from '../_shared/clientIp.js'
-import { getSession } from '../_shared/session.js'
-import { checkAndIncrement } from '../_shared/throttle.js'
-import { verifyCodeAndOpenSession } from '../_shared/verifyCode.js'
-import { isEmailRetired, RETIRED_EMAIL_MESSAGE } from '../_shared/deletedEmails.js'
 import { clubRegistrationEnabled } from '../_shared/organizer.js'
 import { dpayConfig } from '../_shared/dpay.js'
 import { isUuid } from '../_shared/registration/organizerEvent.js'
 import { isValidSlug } from '../_shared/registration/slug.js'
-import { NOT_FOUND, json, orderThrottles, throttled } from '../_shared/registration/registrationRequest.js'
+import { NOT_FOUND, json, orderThrottles, verifyBuyer } from '../_shared/registration/registrationRequest.js'
 import { DPAY_DOWN, PAYMENTS_OFF, startPaymentAttempt } from '../_shared/registration/orderFlow.js'
 import { PAYMENTS_OFF_REFUSAL, giftVouchersFromFor, moneyLiveFor } from '../_shared/registration/moneyLive.js'
 import {
@@ -78,29 +74,12 @@ Deno.serve(async (req) => {
     }
     const { email, firstName, lastName } = buyer.value
 
-    // ---- the throttles, a retired address, who buys
+    // ---- the throttles, a retired address, who buys: create-order's gate (verifyBuyer)
     const ip = await clientIp(req)
-    for (const t of orderThrottles(ip)(email)) {
-      const throttle = await checkAndIncrement(admin, t.key, t.limit, { failOpen: true, windowSeconds: t.windowSeconds })
-      if (!throttle.allowed) return throttled(req, throttle.retryAfterSec)
-    }
-    if (await isEmailRetired(admin, email)) {
-      return json({ error: RETIRED_EMAIL_MESSAGE, code: 'email_retired' }, 403, req)
-    }
-    let profileId
-    const session = await getSession(req, admin)
-    if (session && session.email?.toLowerCase() === email) {
-      profileId = session.userId
-    } else {
-      if (!code) return json({ error: VOUCHER_ORDER_REFUSALS.session_required[1], code: 'code_required' }, 401, req)
-      const verified = await verifyCodeAndOpenSession(admin, { email, code, ip })
-      if (!verified.ok) {
-        const extra = verified.retryAfterSec ? { 'retry-after': String(verified.retryAfterSec) } : {}
-        return json({ error: verified.error, ...(verified.code ? { code: verified.code } : {}) }, verified.status, req, extra)
-      }
-      profileId = verified.profile.id
-      withCookie = { 'Set-Cookie': verified.cookie }
-    }
+    const who = await verifyBuyer(req, admin, { email, code, throttles: orderThrottles(ip) })
+    if (who.response) return who.response
+    const { profileId } = who
+    if (who.cookie) withCookie = { 'Set-Cookie': who.cookie }
     const answer = (payload, status) => json(payload, status, req, withCookie)
 
     // A paid voucher order needs dpay; without its settings the order is cancelled below (503).
