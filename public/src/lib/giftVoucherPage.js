@@ -159,9 +159,22 @@ export function withKodPlace(model, categoryIds) {
   return {
     ...model,
     competitions: model.competitions.map((c) => (ids.has(c.categoryId) && kodHeldCandidates([c]).length
-      ? { ...c, state: 'open' }
+      ? { ...c, state: 'open', kodPlace: true }
       : c)),
   }
+}
+
+/** What a competition row shows instead of „wolne 0” when the page's gift code opened its held place. */
+export const KOD_PLACE_LABEL = 'Miejsce z vouchera'
+
+/**
+ * A competition row's free-places label: KOD_PLACE_LABEL on the row withKodPlace opened, else
+ * „wolne N” (`total`: „wolne N / limit”), or null with no limit.
+ */
+export function freeLabel(c, { total = false } = {}) {
+  if (c.kodPlace) return KOD_PLACE_LABEL
+  if (c.free == null) return null
+  return total ? `wolne ${c.free} / ${c.capacity}` : `wolne ${c.free}`
 }
 
 /**
@@ -242,6 +255,8 @@ export function giftVoucherViewModel(order) {
     inUse: v.status === 'aktywny' && v.inUse === true,
     refundPending: v.status === 'aktywny' && v.refundPending === true,
     editable: v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true,
+    // „Kod wpisuje się w formularzu zapisu…”: only for a code free to use (not in use, no refund reserved).
+    howTo: v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true,
   }
 }
 

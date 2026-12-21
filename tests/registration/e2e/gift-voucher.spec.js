@@ -276,12 +276,14 @@ test.describe('GV-P4 the voucher order page: code in use, ended orders', () => {
     const { context, page } = await pageAs(browser, session)
     await page.goto(`/zamowienie/${orderId}`)
     await expect(page.getByTestId('gv-edit')).toBeVisible()
+    await expect(page.getByTestId('gv-how-to')).toContainText('Kod wpisuje się w formularzu zapisu')
     // What create_order's redemption does while that entry waits for payment (gift-voucher-redeem GV-R2).
     const { error } = await admin().from('vouchers').update({ used: 1 }).eq('gift_order_id', orderId)
     if (error) throw error
     await page.reload()
     await expect(page.getByTestId('gv-status')).toHaveText(/Aktywny/i)
     await expect(page.getByTestId('gv-in-use')).toHaveText('Kod jest właśnie używany do zapisu.')
+    await expect(page.getByTestId('gv-how-to')).toHaveCount(0)
     await expect(page.getByTestId('gv-edit')).toHaveCount(0)
     // Still „aktywny”: the PDF can be downloaded. Once it is no longer active, no „Pobierz PDF”.
     await expect(page.getByTestId('gv-pdf')).toHaveText('Pobierz PDF')

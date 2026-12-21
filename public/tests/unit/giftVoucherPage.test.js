@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText, kodDirectCategory,
-  kodStorageKey, storeKod, readStoredKod, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, kodPlaces, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
+  kodStorageKey, storeKod, readStoredKod, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, kodPlaces, freeLabel, KOD_PLACE_LABEL, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
 } from '../../src/lib/giftVoucherPage.js'
 import { newDraft, setCardVoucher } from '../../src/lib/groupDraft.js'
 import { eventPageModel } from '../../src/lib/eventPageModel.js'
@@ -147,6 +147,23 @@ describe('?kod=', () => {
     const taken = eventPageModel({ ...RAW, competitions: [comp({ categoryId: 'c1', name: 'Bieg 10 km', capacity: 1, taken: 1 })] }, NOW)
     assert.equal(withKodPlace(taken, 'c1').competitions[0].state, 'full')
   })
+  it('freeLabel: the row a ?kod= link opened on its held place says it is the voucher\'s place, never „wolne 0”', () => {
+    const model = eventPageModel({ ...RAW, competitions: [
+      comp({ categoryId: 'c1', name: 'Bieg 10 km', capacity: 1, held: 1 }),
+      comp({ categoryId: 'c2', name: 'Bieg 5 km', capacity: 50, taken: 10 }),
+    ] }, NOW)
+    const [held, other] = withKodPlace(model, 'c1').competitions
+    assert.equal(held.kodPlace, true)
+    assert.equal(freeLabel(held), KOD_PLACE_LABEL)
+    assert.equal(freeLabel(held, { total: true }), KOD_PLACE_LABEL)
+    assert.equal(KOD_PLACE_LABEL, 'Miejsce z vouchera')
+    assert.equal(other.kodPlace, undefined)
+    assert.equal(freeLabel(other), 'wolne 40')
+    assert.equal(freeLabel(other, { total: true }), 'wolne 40 / 50')
+    // Without the code the held-full row still reads „wolne 0”; no limit, no label.
+    assert.equal(freeLabel(model.competitions[0]), 'wolne 0')
+    assert.equal(freeLabel({ free: null, capacity: null }), null)
+  })
   it('kodOpensPlace: the form opens a held place only for a code check-voucher accepted as holding it', () => {
     const row = { categoryId: 'c1', kind: 'individual', state: 'full', capacity: 1, taken: 0, held: 1 }
     assert.equal(kodOpensPlace(row, { state: 'ok', holdsPlace: true }), true)
@@ -277,18 +294,20 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
     assert.deepEqual(giftVoucherViewModel(order('aktywny')), {
       code: 'NBK-AB2C-D3EF', status: 'aktywny', statusLabel: 'Aktywny', validUntilLabel: '10.02.2027',
       competition: 'Bieg 10 km', occasion: 'urodziny', occasionLabel: 'Urodziny', dedication: 'Sto lat!', from: 'Tata',
-      eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', inUse: false, refundPending: false, editable: true,
+      eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', inUse: false, refundPending: false, editable: true, howTo: true,
     })
   })
 
   it('an active voucher whose code an unpaid entry has taken: still „aktywny”, in use, not editable', () => {
     const m = giftVoucherViewModel(order('aktywny', { inUse: true }))
     assert.deepEqual([m.status, m.inUse, m.editable], ['aktywny', true, false])
+    // No „Kod wpisuje się w formularzu zapisu…” for a code an entry is already using.
+    assert.equal(m.howTo, false)
   })
 
   it('an active voucher whose refund is reserved: refund pending, not editable, not „in use”', () => {
     const m = giftVoucherViewModel(order('aktywny', { refundPending: true }))
-    assert.deepEqual([m.status, m.inUse, m.refundPending, m.editable], ['aktywny', false, true, false])
+    assert.deepEqual([m.status, m.inUse, m.refundPending, m.editable, m.howTo], ['aktywny', false, true, false, false])
   })
 
   it('a used, expired or refunded voucher is not editable', () => {

@@ -8,7 +8,7 @@ import { checkVoucherCode } from '../../lib/voucherCheck.js'
 import { pluralPl } from '../../lib/plural.js'
 import {
   giftSaleFrom, kodDirectCategory, kodFromSearch, kodHeldCandidates, kodPlaces, kodStripText, readStoredKod, sessionStore, storeKod,
-  voucherPageModel, withKodPlace,
+  voucherPageModel, withKodPlace, freeLabel,
   withKod,
 } from '../../lib/giftVoucherPage.js'
 import { labelCls, linkCls } from '../../components/registration/ui.js'
@@ -147,8 +147,8 @@ function PanelRow({ c, href, opensLabel, single }) {
         <span className="font-mono text-2xl text-apex-text-bright whitespace-nowrap">{c.priceLabel}</span>
       </div>
       <div className="flex justify-between items-center gap-3 mt-1">
-        <span className="font-mono text-[11px] uppercase text-apex-muted whitespace-nowrap" data-testid="competition-free">
-          {c.free != null ? `wolne ${c.free} / ${c.capacity}` : ''}
+        <span className={`font-mono text-[11px] uppercase whitespace-nowrap ${c.kodPlace ? 'text-apex-yellow' : 'text-apex-muted'}`} data-testid="competition-free">
+          {freeLabel(c, { total: true }) ?? ''}
         </span>
         <span className="font-mono text-[11px] uppercase text-apex-muted whitespace-nowrap">{c.priceUnit}</span>
       </div>
@@ -160,7 +160,7 @@ function PanelRow({ c, href, opensLabel, single }) {
       <div className="flex justify-between items-baseline gap-3">
         <strong className="text-base text-apex-text-bright font-bold leading-tight min-w-0">{c.name}</strong>
         <span className="flex items-baseline gap-3 shrink-0">
-          {c.free != null && <span className="font-mono text-[11px] uppercase text-apex-muted whitespace-nowrap" data-testid="competition-free">wolne {c.free}</span>}
+          {freeLabel(c) != null && <span className={`font-mono text-[11px] uppercase whitespace-nowrap ${c.kodPlace ? 'text-apex-yellow' : 'text-apex-muted'}`} data-testid="competition-free">{freeLabel(c)}</span>}
           <span className={`font-mono whitespace-nowrap ${open ? 'text-apex-yellow' : 'text-apex-muted text-xs uppercase'}`}>
             {open ? `${c.priceLabel ?? ''} →` : stateText(c, opensLabel)}
           </span>

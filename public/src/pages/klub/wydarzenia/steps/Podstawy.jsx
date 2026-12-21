@@ -253,7 +253,7 @@ export default function Podstawy({ event, liveEvent, queue, saveState, readOnly,
 
   return (
     <fieldset disabled={readOnly} className="space-y-8 min-w-0">
-      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] items-end">
+      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] items-start">
         <div className="col-span-full">
           <label htmlFor="ev-name" className={fieldLabel}>Nazwa</label>
           <input id="ev-name" className={fieldInput} value={form.name} onChange={set('name')} />
