@@ -69,11 +69,20 @@ test('unknown refusal throws', () => {
 })
 
 test('GV-K5 a gift-redeemed entry: the difference is the list prices\' difference, never a refund', () => {
-  const dearer = changeQuote({ held: 0, listPriceTarget: 15000, giftSourceListPrice: 10000 })
+  const dearer = changeQuote({ held: 0, listPriceTarget: 15000, giftListPrice: 10000 })
   assert.deepEqual(dearer, { listPrice: 15000, price: 15000, difference: 5000, voucherKept: false })
   assert.equal(changeKind(dearer.difference), 'surcharge')
-  assert.equal(changeQuote({ held: 0, listPriceTarget: 8000, giftSourceListPrice: 10000 }).difference, 0)
-  assert.equal(changeQuote({ held: 0, listPriceTarget: 10000, giftSourceListPrice: 10000 }).difference, 0)
-  // A surcharge already paid on the entry does not change the rule: list prices only.
-  assert.equal(changeQuote({ held: 2000, listPriceTarget: 15000, voucherPercent: 100, voucherCoversTarget: true, giftSourceListPrice: 10000 }).difference, 5000)
+  assert.equal(changeQuote({ held: 0, listPriceTarget: 8000, giftListPrice: 10000 }).difference, 0)
+  assert.equal(changeQuote({ held: 0, listPriceTarget: 10000, giftListPrice: 10000 }).difference, 0)
+})
+
+test('GV-K6 a gift-redeemed entry never pays the same move up twice: surcharges already paid count (sec L1)', () => {
+  // A (100 zł, the voucher's) → B (150 zł): 50 zł paid (held 5000). Back to A: 0, no refund.
+  assert.equal(changeQuote({ held: 5000, listPriceTarget: 10000, giftListPrice: 10000 }).difference, 0)
+  // A → B again: covered by the 50 zł already paid.
+  assert.equal(changeQuote({ held: 5000, listPriceTarget: 15000, giftListPrice: 10000 }).difference, 0)
+  // B → C (200 zł): only the part not paid yet.
+  assert.equal(changeQuote({ held: 5000, listPriceTarget: 20000, voucherPercent: 100, voucherCoversTarget: true, giftListPrice: 10000 }).difference, 5000)
+  // A refunded surcharge counts no more (held is price − refunded).
+  assert.equal(changeQuote({ held: 0, listPriceTarget: 15000, giftListPrice: 10000 }).difference, 5000)
 })

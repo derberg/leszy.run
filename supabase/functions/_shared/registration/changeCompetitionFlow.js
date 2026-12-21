@@ -122,8 +122,9 @@ async function entryRefusal(admin, ctx, now) {
  * (changeQuote): the price in the order's frozen tier (no order: the current tier, which must be
  * 0 zł), the voucher kept only where it is offered, difference = price − (price paid − refunded).
  * An entry redeemed with a gift voucher is the exception: difference = the target's list price − the
- * source's list price (both in the order's tier), never below 0, so a cheaper or equal move is free and
- * refunds nothing, and voucherLost is false (the owner's ruling of 2026-12-20).
+ * voucher's competition's list price (both in the order's tier) − the surcharges already paid, never
+ * below 0, so a cheaper or equal move is free and refunds nothing, a move up is never paid twice, and
+ * voucherLost is false (the owner's ruling of 2026-12-20; sec L1).
  * `reason` is the code the RPC would raise for that target; `offlineAck` marks a cheaper move of an
  * entry paid outside LESZY.RUN (the club gives the difference back by hand and must say so).
  */
@@ -145,9 +146,11 @@ export async function changePreview(admin, registrationId, { now = new Date() } 
   // The entry's code took money off its price; a target the code does not cover (and that costs
   // something) loses that discount, which the dialog says.
   const discounted = Boolean(voucher) && voucher.percent > 0 && reg.list_price > 0 && reg.price < reg.list_price
-  // A gift-redeemed entry pays the list prices' difference only (change_competition's gift rule): its
-  // source list price in the order's tier. Nothing about it is „lost” in a dearer target.
-  const giftSourceListPrice = voucher?.gift ? (prices.get(reg.category_id) ?? 0) : null
+  // A gift-redeemed entry (change_competition's gift rule): the voucher covers its own competition's
+  // list price in the order's tier, and the surcharges already paid (held) count. Nothing about it is
+  // „lost” in a dearer target.
+  const giftCategory = voucher?.gift ? ([...(voucher.categories ?? [])][0] ?? reg.category_id) : null
+  const giftListPrice = giftCategory ? (prices.get(giftCategory) ?? 0) : null
 
   const targets = ctx.comps
     .filter((c) => c.category_id !== reg.category_id && !c.hidden_at && c.kind === 'individual')
@@ -162,7 +165,7 @@ export async function changePreview(admin, registrationId, { now = new Date() } 
       if (listPrice == null) listPrice = 0
       const covers = voucher ? voucher.categories == null || voucher.categories.has(c.category_id) : false
       const quote = changeQuote({
-        held, listPriceTarget: listPrice, voucherPercent: voucher?.percent ?? null, voucherCoversTarget: covers, giftSourceListPrice,
+        held, listPriceTarget: listPrice, voucherPercent: voucher?.percent ?? null, voucherCoversTarget: covers, giftListPrice,
       })
       const kind = changeKind(quote.difference)
       if (!reason) {
@@ -180,7 +183,7 @@ export async function changePreview(admin, registrationId, { now = new Date() } 
         difference: quote.difference,
         kind,
         voucherKept: quote.voucherKept,
-        voucherLost: discounted && giftSourceListPrice == null && !covers && quote.listPrice > 0,
+        voucherLost: discounted && giftListPrice == null && !covers && quote.listPrice > 0,
         extrasNotOffered: extras.filter((e) => e.categories && !e.categories.has(c.category_id)).map((e) => e.name),
         eligible: !reason,
         ...(reason ? { reason } : {}),

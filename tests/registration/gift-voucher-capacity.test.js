@@ -240,6 +240,44 @@ test('GV-K5 moving a gift-redeemed entry charges only the list-price difference,
   await paidVoucher(event, { categoryId: dearer })
   assert.deepEqual(await counts(dearer), { taken: 0, held: 1 })
   const full = (await changePreview(db(), entry.id)).targets.find((t) => t.categoryId === dearer)
-  assert.deepEqual([full.difference, full.reason], [7000, 'full'])
-  assert.equal((await changeCompetition(entry.id, dearer, 7000)).error?.message, 'full')
+  // The voucher covers its own competition (10 km, 100 zł), wherever the entry went since (sec L1).
+  assert.deepEqual([full.difference, full.reason], [5000, 'full'])
+  assert.equal((await changeCompetition(entry.id, dearer, 5000)).error?.message, 'full')
+})
+
+test('GV-K6 a gift-redeemed entry never pays the same move up twice: A → B paid, back to A, A → B again costs 0 (sec L1)', async () => {
+  const event = await giftEvent(
+    [run('Bieg 10 km', '10:00', 50), run('Bieg 15 km', '10:10', 50), run('Bieg 20 km', '10:20', 50)],
+    { 'Bieg 10 km': 10000, 'Bieg 15 km': 15000, 'Bieg 20 km': 20000 },
+  )
+  const [a, b, c] = event.categoryIds
+  const { voucher } = await paidVoucher(event, { categoryId: a })
+  const entry = await redeemed(event, a, voucher.code)
+
+  // A → B: 50 zł, paid.
+  const sur = await changeOk(entry.id, b, 5000)
+  assert.equal(sur.outcome, 'surcharge')
+  const att = await attemptFor(sur.orderId, 5000)
+  assert.equal((await confirmOk(sur.orderId, att.txn, 5000)).outcome, 'surcharge_moved')
+  let row = (await rows('registrations', { id: entry.id }))[0]
+  assert.deepEqual([row.category_id, row.price, row.refunded], [b, 5000, 0])
+
+  // Back to A: nothing given back (owner ruling 2026-12-20).
+  assert.equal((await changeOk(entry.id, a, 0)).outcome, 'moved')
+  assert.equal((await rows('refunds', { order_id: sur.orderId })).length, 0)
+
+  // A → B again: the 50 zł already paid covers it; the preview says the same.
+  const preview = await changePreview(db(), entry.id)
+  const target = (id) => preview.targets.find((t) => t.categoryId === id)
+  assert.deepEqual([target(b).difference, target(b).kind], [0, 'same'])
+  assert.deepEqual([target(c).difference, target(c).kind], [5000, 'surcharge'])
+  assert.equal((await changeCompetition(entry.id, b, 5000)).error?.message, 'price_changed:0')
+  assert.equal((await changeOk(entry.id, b, 0)).outcome, 'moved')
+  row = (await rows('registrations', { id: entry.id }))[0]
+  assert.deepEqual([row.category_id, row.price, row.refunded], [b, 5000, 0])
+
+  // B → C (200 zł): only the part not paid yet, 50 zł.
+  const up = await changeOk(entry.id, c, 5000)
+  assert.deepEqual([up.outcome, up.grosze], ['surcharge', 5000])
+  assert.ifError((await cancelSurcharge(up.orderId)).error)
 })
