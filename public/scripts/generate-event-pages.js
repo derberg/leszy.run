@@ -11,7 +11,7 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { CALENDAR_FIELDS } from '../src/lib/calendarData.js'
 import { buildRedirectHtml } from './lib/formerSlugs.js'
-import { seriesPages, seriesRedirects } from './lib/eventSeries.js'
+import { seriesPages, seriesRedirects, resultsPathOf } from './lib/eventSeries.js'
 import { buildJsonLd, formatPolishDate, editionLabel, pageIndexable } from '../src/lib/racePageSeo.js'
 import { raceTabLabels, raceTabId, racesCount } from '../src/lib/raceTabs.js'
 import { TYPE_LABELS, typeTagClass, distTagClass, atestDistTagClass, atestDistances, eventTypes, formatDateWithWeekday, infoCells } from '../src/lib/eventFacts.js'
@@ -187,6 +187,7 @@ function buildRaceBlock(event, primary, { inTabs = false, index = 0, hidden = fa
     event.status !== 'cancelled' && event.registration_url ? button(event.registration_url, 'Zapisy', true) : '',
     event.website ? button(event.website, 'Strona wydarzenia', false) : '',
     event.regulamin_url ? button(event.regulamin_url, 'Regulamin', false) : '',
+    event.results_path ? `<a href="${escapeHtml(event.results_path)}" class="font-display font-bold text-[12px] tracking-widest uppercase px-6 py-2.5 border-2 border-apex-yellow text-apex-yellow hover:bg-apex-yellow hover:text-apex-ink transition-all no-underline whitespace-nowrap">Wyniki</a>` : '',
   ].join('')
 
   const grid = cells.length
@@ -274,10 +275,23 @@ function buildEventBody(page, races) {
 
 /** What a page embeds for EventPage (#event-data): the edition, its races and the series' editions. */
 export function pageData(page, races) {
-  return { path: page.path, series: page.series, edition: page.edition, lastDate: page.lastDate, isMain: page.isMain, races, editions: page.editions }
+  return { path: page.path, series: page.series, edition: page.edition, lastDate: page.lastDate, isMain: page.isMain, hasResults: !!page.hasResults, races, editions: page.editions }
 }
 
-// Index a series page always (its address is the series'), an edition page until its race is over.
+// Read by Vercel at deploy time (vercel.json `bulkRedirectsPath`), relative to the project root (public/).
+export const BULK_REDIRECTS_FILE = resolve(__dirname, '..', 'generated', 'kalendarz-redirects.json')
+
+/** Every redirect stub as a bulk redirect row (308). */
+export function bulkRedirectRows(stubs) {
+  return [...stubs].map(([source, { target }]) => ({ source, destination: target, statusCode: 308 }))
+}
+
+function writeBulkRedirects(stubs) {
+  mkdirSync(dirname(BULK_REDIRECTS_FILE), { recursive: true })
+  writeFileSync(BULK_REDIRECTS_FILE, JSON.stringify(bulkRedirectRows(stubs)))
+  console.log(`Wrote ${stubs.size} bulk redirect(s) to generated/kalendarz-redirects.json.`)
+}
+
 export const pageRobots = (page, today) => (pageIndexable(page, today) ? 'index, follow' : 'noindex, follow')
 
 function buildEventHtml(page, races, cssLinks, jsScripts, manifest, pathBySlug, today) {
@@ -357,7 +371,35 @@ ${buildRelatedEvents(event, page, manifest, pathBySlug, today)}
 </html>`
 }
 
-function buildSitemap(pages, today) {
+/**
+ * The day a page last changed, for <lastmod>: the latest `changed_at` of its races (publish
+ * stamps it when what a race's page shows changes). The series page shows the series' whole
+ * edition list and switches to the next edition the day after one ends, so it counts every
+ * race of the series and that switch. Null when no race carries a date.
+ */
+export function pageLastmod(page, pages, manifest, today) {
+  const slugs = page.isMain ? pages.filter(p => p.series === page.series).flatMap(p => p.slugs) : page.slugs
+  const days = slugs.map(s => manifest[s]?.changed_at || String(manifest[s]?.created_at || '').slice(0, 10)).filter(Boolean)
+  // A past edition that gained its results changed the day after it ended at the latest
+  // (the „Wyniki” link, and noindex lifted).
+  if (page.hasResults && page.lastDate) {
+    const after = new Date(`${page.lastDate}T00:00:00Z`)
+    after.setUTCDate(after.getUTCDate() + 1)
+    days.push(after.toISOString().slice(0, 10))
+  }
+  if (page.isMain) {
+    const ended = (page.editions || []).map(e => e.lastDate).filter(d => d && d < today).sort().at(-1)
+    if (ended) {
+      const next = new Date(`${ended}T00:00:00Z`)
+      next.setUTCDate(next.getUTCDate() + 1)
+      days.push(next.toISOString().slice(0, 10))
+    }
+  }
+  const latest = days.filter(d => d <= today).sort().at(-1)
+  return latest || null
+}
+
+export function buildSitemap(pages, today, manifest = {}) {
   const staticEntries = [
     { loc: `${BASE_URL}/`, priority: '1.0', changefreq: 'weekly' },
     { loc: `${BASE_URL}/kalendarz`, priority: '0.9', changefreq: 'daily' },
@@ -372,11 +414,12 @@ function buildSitemap(pages, today) {
     // Every series page (its address is permanent) and every edition still to come. A past
     // edition is noindex: keeps Google's crawl budget on indexable URLs.
     if (pageRobots(page, today) !== 'index, follow') { skipped++; continue }
-    // No <lastmod>: the manifest has no updated_at, and the race date (used until
-    // 2026-11) told Google most pages change in the future, which teaches it to ignore
-    // lastmod for the whole sitemap.
+    // <lastmod> only from when what the page shows changed (pageLastmod). The race date,
+    // used until 2026-11, told Google most pages change in the future, which teaches it to
+    // ignore lastmod for the whole sitemap.
+    const lastmod = pageLastmod(page, pages, manifest, today)
     entries.push(
-      `  <url>\n    <loc>${BASE_URL}${page.path}</loc>\n    <changefreq>weekly</changefreq>\n    <priority>${page.isMain ? '0.7' : '0.5'}</priority>\n  </url>`
+      `  <url>\n    <loc>${BASE_URL}${page.path}</loc>\n${lastmod ? `    <lastmod>${lastmod}</lastmod>\n` : ''}    <changefreq>weekly</changefreq>\n    <priority>${page.isMain ? '0.7' : '0.5'}</priority>\n  </url>`
     )
   }
 
@@ -476,6 +519,15 @@ function main() {
   const unassigned = slugs.filter(s => !manifest[s].series).length
   if (unassigned) console.warn(`Warning: ${unassigned} race(s) have no series slug in the manifest; run publish-event-pages.js --apply. Their addresses are provisional.`)
   const { pages, pathBySlug } = seriesPages(manifest, TODAY)
+  // Races LESZY.RUN timed get a „Wyniki” link, and their past edition stays indexed.
+  const eventsPath = resolve(__dirname, '..', 'public', 'events', '.manifest.json')
+  const leszyEvents = existsSync(eventsPath) ? Object.values(JSON.parse(readFileSync(eventsPath, 'utf-8'))) : []
+  for (const race of Object.values(manifest)) {
+    const path = resultsPathOf(race, leszyEvents.filter(e => String(e.date) < TODAY))
+    if (path) race.results_path = path
+  }
+  for (const page of pages) page.hasResults = page.slugs.some(s => manifest[s]?.results_path)
+  console.log(`Linked ${Object.values(manifest).filter(r => r.results_path).length} race(s) to their LESZY.RUN results.`)
   const writePage = (path, html) => {
     const dir = resolve(DIST, path.replace(/^\//, ''))
     mkdirSync(dir, { recursive: true })
@@ -493,6 +545,10 @@ function main() {
   const stubs = seriesRedirects(pages, manifest, pathBySlug)
   for (const [path, { target, event }] of stubs) writePage(path, buildRedirectHtml(event, target, BASE_URL))
   console.log(`Generated ${stubs.size} redirect stub(s) for old and former race addresses.`)
+  // The same addresses as real permanent redirects (Vercel bulk redirects, `bulkRedirectsPath`
+  // in vercel.json): a crawler gets a 308 and hands the old address's standing to the new
+  // page, which a noindex stub does not. The stubs stay for the SPA and as a fallback.
+  writeBulkRedirects(stubs)
 
   // The calendar's data (lib/calendarData.js): every upcoming race with the fields the
   // list, grid and map read, plus the address of its page, so /kalendarz never queries
@@ -508,7 +564,7 @@ function main() {
   console.log(`Generated kalendarz/index.html shell and kalendarz/events.json (${upcoming.length} upcoming races).`)
 
   // 4. Generate sitemap (past events excluded)
-  const { xml, included, skipped } = buildSitemap(pages, TODAY)
+  const { xml, included, skipped } = buildSitemap(pages, TODAY, manifest)
   writeFileSync(resolve(DIST, 'sitemap.xml'), xml)
   console.log(`Generated sitemap.xml with ${included} entries (${skipped} past editions excluded).`)
 }

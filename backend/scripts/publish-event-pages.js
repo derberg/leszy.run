@@ -14,7 +14,7 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { renderEventOg } from '../../public/scripts/generate-event-og.js'
 import { writeRunLog } from './lib/run-log.js'
-import { buildManifestEntry, shareImageView } from './lib/manifestEntry.js'
+import { buildManifestEntry, shareImageView, stampChangedAt } from './lib/manifestEntry.js'
 import { stampPublish, ogSlugsToGenerate } from './lib/publishHelpers.js'
 import { carryFormerSlugs } from '../../public/scripts/lib/formerSlugs.js'
 import { assignSeries } from '../../public/scripts/lib/eventSeries.js'
@@ -183,6 +183,9 @@ async function main() {
   if (merge.length) console.log(`Merging series: ${merge.map(([a, b]) => `${a} → ${b}`).join(', ')}\n`)
   const reseries = assignSeries(oldManifest, newManifest, registry, { reslug, merge })
   const seriesCount = new Set(Object.values(newManifest).map(e => e.series)).size
+  // The day each race's page last changed (sitemap <lastmod>). After the series, which is part
+  // of what the page shows.
+  const changedToday = stampChangedAt(oldManifest, newManifest, new Date().toISOString().slice(0, 10)) // UTC, as generate-event-pages.js's TODAY
 
   // 7. Diff
   const oldSlugs = new Set(Object.keys(oldManifest))
@@ -214,6 +217,7 @@ async function main() {
   console.log(`  Changed:   ${changed.length}`)
   console.log(`  Removed:   ${removed.length}`)
   console.log(`  Unchanged: ${unchanged}`)
+  console.log(`  Pages changed today (sitemap lastmod): ${changedToday}`)
 
   if (added.length > 0) {
     console.log('\n  New events:')
