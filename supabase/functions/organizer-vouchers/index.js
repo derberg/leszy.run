@@ -4,7 +4,7 @@ import { getSession } from '../_shared/session.js'
 import { logOrganizerAction } from '../_shared/organizer.js'
 import { isUuid, loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { moneyLiveFor, PAYMENTS_OFF_REFUSAL } from '../_shared/registration/moneyLive.js'
-import { allRows } from '../_shared/registration/allRows.js'
+import { allRows, allRowsIn } from '../_shared/registration/allRows.js'
 import { generateCodes, MAX_GENERATED_CODES, validateVoucherInput } from '../_shared/registration/vouchers.js'
 import { giftVouchersToCsv, vouchersToCsv } from '../_shared/registration/entriesCsv.js'
 import { warsawToday } from '../_shared/registration/dates.js'
@@ -176,21 +176,23 @@ async function loadGiftVouchers(admin, settings, now = new Date()) {
 async function redeemedEntries(admin, eventId, gifts) {
   const redeemed = gifts.filter((g) => g.redeemed_at)
   if (redeemed.length === 0) return new Map()
-  const regs = await allRows(() => admin.from('registrations').select('id, voucher_id, created_at')
-    .eq('event_id', eventId).eq('status', 'confirmed').in('voucher_id', redeemed.map((g) => g.id))
+  // The id lists go in chunks (allRowsIn): one URL never carries more than IN_CHUNK ids. A voucher's
+  // registrations all come in its own chunk, so „newest first” holds per voucher.
+  const regs = await allRowsIn(redeemed.map((g) => g.id), (chunk) => admin.from('registrations').select('id, voucher_id, created_at')
+    .eq('event_id', eventId).eq('status', 'confirmed').in('voucher_id', chunk)
     .order('created_at', { ascending: false }).order('id'))
   const regOf = new Map()
   for (const r of regs) if (!regOf.has(r.voucher_id)) regOf.set(r.voucher_id, r.id)
   const regIds = [...regOf.values()]
   if (regIds.length === 0) return new Map()
-  const lines = await allRows(() => admin.from('order_lines')
+  const lines = await allRowsIn(regIds, (chunk) => admin.from('order_lines')
     .select('id, kind, registration_id, amount, refunded, orders!inner(status)')
-    .in('registration_id', regIds).in('kind', ['entry', 'surcharge']).order('id'))
+    .in('registration_id', chunk).in('kind', ['entry', 'surcharge']).order('id'))
   // entryMoney's order: the entry line, then the paid surcharges.
   const own = [...lines.filter((l) => l.kind === 'entry'), ...lines.filter((l) => l.kind === 'surcharge' && l.orders?.status === 'paid')]
   const refunds = own.length
-    ? await allRows(() => admin.from('refunds').select('id, order_line_id, amount, kind, dpay_status')
-      .in('order_line_id', own.map((l) => l.id)).order('id'))
+    ? await allRowsIn(own.map((l) => l.id), (chunk) => admin.from('refunds').select('id, order_line_id, amount, kind, dpay_status')
+      .in('order_line_id', chunk).order('id'))
     : []
   const out = new Map()
   for (const [voucherId, regId] of regOf) {
