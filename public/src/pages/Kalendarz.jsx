@@ -14,33 +14,9 @@ import useAuth from '../hooks/useAuth.js'
 import useFavorites from '../hooks/useFavorites.js'
 import { haversineKm } from '../lib/haversine.js'
 import FeedbackModal from '../components/FeedbackModal.jsx'
+import { dedup } from '../lib/calendarDedup.js'
 
 const PAGE_SIZE = 50
-
-function normName(name) {
-  return name.toLowerCase().replace(/[^a-z0-9ąćęłńóśźż ]/g, '').replace(/\s+/g, ' ').trim()
-}
-
-function nameSimilar(a, b) {
-  const na = normName(a), nb = normName(b)
-  // One contains the other or starts with the same prefix (first 60% of shorter)
-  if (na.includes(nb) || nb.includes(na)) return true
-  const minLen = Math.min(na.length, nb.length)
-  const prefixLen = Math.floor(minLen * 0.6)
-  if (prefixLen > 5 && na.slice(0, prefixLen) === nb.slice(0, prefixLen)) return true
-  return false
-}
-
-function dedup(events) {
-  const seen = []
-  return events.filter(e => {
-    // Same town too: "Bieg Niepodległości" in Kraków and "Bieg Niepodległości Rumia" share a
-    // date and a name prefix, and the name test alone hid one of them.
-    const isDup = seen.some(s => s.date === e.date && normName(s.location || '') === normName(e.location || '') && nameSimilar(s.name, e.name))
-    if (!isDup) { seen.push(e); return true }
-    return false
-  })
-}
 
 function toLocalDateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

@@ -270,8 +270,9 @@ async function main() {
     // Without it every page rendered more events than its own h1 claimed.
     // Each race links to its series or edition page (lib/eventSeries.js), the same
     // address generate-event-pages.js wrote it under.
-    const { pathBySlug } = seriesPages(kalendarz, today)
-    futureEvents = selectDisplayEvents(kalendarz, today).map(x => ({ ...x, path: pathBySlug[x.slug] || `/kalendarz/${x.slug}` }))
+    const { linkBySlug } = seriesPages(kalendarz, today)
+    // A race's own tab on a page of several (`#<slug>`), so a kids' race opens on its tab.
+    futureEvents = selectDisplayEvents(kalendarz, today).map(x => ({ ...x, path: linkBySlug[x.slug] || `/kalendarz/${x.slug}` }))
     console.log(`Loaded ${futureEvents.length} listable events from kalendarz manifest (of ${Object.keys(kalendarz).length} total).`)
   } else {
     console.log(`kalendarz manifest not found at ${KALENDARZ_MANIFEST_PATH} — static event lists will be empty.`)

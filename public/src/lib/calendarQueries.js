@@ -13,8 +13,9 @@ const byDate = (a, b) => day(a.date).localeCompare(day(b.date))
 export const todayIso = (now = new Date()) => now.toISOString().slice(0, 10)
 
 // A race of the page's own series (the kids' race, the other day) is already on the page.
+const pagePath = (path) => String(path).split('#')[0]
 const sameSeries = (e, event) => !!event.series && !!e.path
-  && (e.path === `/kalendarz/${event.series}` || e.path.startsWith(`/kalendarz/${event.series}/`))
+  && (pagePath(e.path) === `/kalendarz/${event.series}` || pagePath(e.path).startsWith(`/kalendarz/${event.series}/`))
 
 /**
  * "W okolicy tego weekendu": active races in the same voivodeship within 3 days of the

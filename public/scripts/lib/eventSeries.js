@@ -353,6 +353,7 @@ const raceOrder = manifest => (a, b) =>
  *   pages: { path: string, series: string, edition: string, isMain: boolean, lastDate: string,
  *            slugs: string[], editions: { edition: string, path: string, isMain: boolean, lastDate: string, name: string }[] }[],
  *   pathBySlug: Record<string, string>,
+ *   linkBySlug: Record<string, string>,
  *   mainBySeries: Record<string, string>,
  * }}
  */
@@ -368,6 +369,8 @@ export function seriesPages(manifest, today) {
 
   const pages = []
   const pathBySlug = {}
+  // A link to one race: its page, plus `#<slug>` (its tab, raceTabId) when the page has more than one.
+  const linkBySlug = {}
   const mainBySeries = {}
   for (const [series, slugs] of [...bySeries.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     slugs.sort((a, b) => dayOf(manifest[a].date).localeCompare(dayOf(manifest[b].date)) || a.localeCompare(b))
@@ -398,11 +401,14 @@ export function seriesPages(manifest, today) {
     mainBySeries[series] = `/kalendarz/${series}`
     const summary = list.map(({ edition, path, isMain, lastDate, name }) => ({ edition, path, isMain, lastDate, name }))
     for (const e of list) {
-      for (const s of e.slugs) pathBySlug[s] = e.path
+      for (const s of e.slugs) {
+        pathBySlug[s] = e.path
+        linkBySlug[s] = e.slugs.length > 1 ? `${e.path}#${s}` : e.path
+      }
       pages.push({ path: e.path, series, edition: e.edition, isMain: e.isMain, lastDate: e.lastDate, slugs: e.slugs, editions: summary })
     }
   }
-  return { pages, pathBySlug, mainBySeries }
+  return { pages, pathBySlug, linkBySlug, mainBySeries }
 }
 
 const DATE_AT_END = /(\d{4}-\d{2}-\d{2})(-[0-9a-f]{4})?$/

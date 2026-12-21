@@ -162,9 +162,11 @@ test('with no edition ahead, the last one is the main page', () => {
     e('a', 'IX Cartusia Półmaraton', '2025-03-29', 'Kartuzy'),
     e('b', 'X Cartusia Półmaraton', '2026-04-04', 'Kartuzy'),
   )
-  const { pathBySlug } = seriesPages(m, '2026-12-20')
+  const { pathBySlug, linkBySlug } = seriesPages(m, '2026-12-20')
   assert.equal(pathBySlug['b-slug'], '/kalendarz/cartusia-polmaraton')
   assert.equal(pathBySlug['a-slug'], '/kalendarz/cartusia-polmaraton/2025-03-29')
+  // a page with one race needs no tab anchor
+  assert.equal(linkBySlug['b-slug'], '/kalendarz/cartusia-polmaraton')
 })
 
 test('races within three days share an edition page, adults first', () => {
@@ -172,9 +174,11 @@ test('races within three days share an edition page, adults first', () => {
     e('k', 'XVI Cross Straceńców BIEG Cross Junior', '2026-04-26', 'Głogów'),
     e('a', 'XVI Cross Straceńców', '2026-04-25', 'Głogów'),
   )
-  const { pages } = seriesPages(m, '2026-01-01')
+  const { pages, linkBySlug } = seriesPages(m, '2026-01-01')
   assert.equal(pages.length, 1)
   assert.deepEqual(pages[0].slugs, ['a-slug', 'k-slug'])
+  // a link to one race of the page opens its tab
+  assert.equal(linkBySlug['k-slug'], `${pages[0].path}#k-slug`)
   assert.equal(pages[0].edition, '2026-04-25')
   assert.equal(pages[0].lastDate, '2026-04-26')
 })
