@@ -461,8 +461,10 @@ test('GV-O5 the organizer never gets a gift code in full (list for owner and adm
   const noFullCode = (what, text) => {
     for (const code of full) {
       assert.ok(!text.includes(code), `${what} carries ${code}`)
-      assert.ok(!text.includes(code.slice(4, 8)), `${what} carries the middle of ${code}`)
-      assert.ok(!text.includes(`-${code.slice(9, 11)}`), `${what} carries the first half of the last group of ${code}`)
+      // Anchored on the code's own dashes, so a UUID or a number that happens to hold the same
+      // characters ("-43" in an id) never fails the test.
+      assert.ok(!text.includes(code.slice(0, 8)) && !text.includes(`${code.slice(4, 8)}-`), `${what} carries the middle of ${code}`)
+      assert.ok(!text.includes(`-${code.slice(9)}`) && !text.includes(`-${code.slice(9, 11)}••`), `${what} carries the first half of the last group of ${code}`)
     }
   }
 
