@@ -4,12 +4,16 @@
 // so without this every upcoming event shared as the homepage. The page itself
 // is unchanged: the same index.html and bundle, and useSeo() still sets the
 // tags in the browser. A past event keeps its pre-rendered page, which Vercel
-// serves before any rewrite.
+// serves before any rewrite. A slug that names no public or unlisted event gets a real
+// 404 with the noindex shell (the app still boots and shows its own "not found"); before,
+// it was the shell at HTTP 200, a soft 404 for Google. A failed read still sends the
+// plain shell at 200, uncached.
 //
 // Imports by relative path only (see api/event.js).
 import { readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import { injectShareMeta, isEventSlug, readEventShareFields } from '../src/lib/eventShareMeta.js'
+import { sendNotFound } from '../src/lib/notFoundPage.js'
 
 // Copied into the function by `includeFiles` in vercel.json.
 const SHELL_URL = new URL('../dist/index.html', import.meta.url)
@@ -52,12 +56,13 @@ export default async function handler(req, res) {
   const slug = params.get('slug')
   // ?z=1: the link a runner shares from the registration page.
   const signedUp = params.get('z') === '1'
-  // Anything this cannot describe still gets the app, which shows its own
-  // "not found": the page must never break because the preview could not be made.
-  if (!isEventSlug(slug)) return send(res, shell, CACHED)
+  // An address that names no event gets the app too, which shows its own "not found",
+  // but at HTTP 404: the page must never break because the preview could not be made.
+  if (!isEventSlug(slug)) return sendNotFound(res, shell, CACHED)
   try {
     const fields = await readEventShareFields(client(), slug)
-    send(res, fields ? injectShareMeta(shell, fields, slug, { signedUp }) : shell, CACHED)
+    if (!fields) return sendNotFound(res, shell, CACHED)
+    send(res, injectShareMeta(shell, fields, slug, { signedUp }), CACHED)
   } catch (err) {
     console.error(`[api/event-page] ${slug}: ${err.message}`)
     send(res, shell, NO_STORE)

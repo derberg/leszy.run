@@ -22,7 +22,7 @@ test('vercel.json sends /kalendarz/* with no file to the redirect function befor
   assert.equal(v.bulkRedirectsPath, undefined)
 })
 
-test('the function answers 308 with the query kept, else the shell', async () => {
+test('the function answers 308 with the query kept, the shell for an SPA route, else a 404', async () => {
   const { default: handler } = await import('../../api/kalendarz-redirect.js')
   const run = (url) => {
     const res = { headers: {}, setHeader(k, v) { this.headers[k] = v }, end(body) { this.body = body } }
@@ -35,6 +35,13 @@ test('the function answers 308 with the query kept, else the shell', async () =>
   // The shell is the built dist/index.html, which a test run without a build lacks.
   if (!existsSync(new URL('../../dist/index.html', import.meta.url))) return
   const miss = run('/api/kalendarz-redirect?path=nie-ma')
-  assert.equal(miss.statusCode, 200)
+  assert.equal(miss.statusCode, 404)
   assert.equal(miss.headers['Content-Type'], 'text/html; charset=utf-8')
+  assert.match(miss.body, /<meta name="robots" content="noindex, follow"/)
+  assert.doesNotMatch(miss.body, /rel="canonical"/)
+  const inApp = run('/api/kalendarz-redirect?path=nie-ma%2F2026-01-01%2Findex.html')
+  assert.equal(inApp.statusCode, 404)
+  const spa = run('/api/kalendarz-redirect?path=dodaj')
+  assert.equal(spa.statusCode, 200)
+  assert.doesNotMatch(spa.body, /noindex/)
 })
