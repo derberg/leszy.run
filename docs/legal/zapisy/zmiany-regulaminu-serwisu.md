@@ -109,7 +109,7 @@ Obecne ust. 1–5 **zastąpić** ust. 1–9:
 ## Uwagi do obecnego tekstu (niezależne od zapisów online)
 
 - §5 ust. 5 obecnej wersji powołuje już „art. 38 ust. 1 pkt 12” ustawy o prawach konsumenta (poprawione 2026-11-02 w PR #343, które zmieniło też definicję Organizatora w §1, bez podbicia `POLICY_VERSION`); proponowany §5 ust. 9 brzmi tak samo.
-- Zmiana z PR #308 (przyjmowanie opłat w imieniu Organizatora) została wdrożona 25.10.2026 pod wersją `2026-10-20`; 28.10.2026 `POLICY_VERSION` podbito do `2026-10-28` (PR #317). §10 zapowiada powiadomienie 14 dni przed wejściem zmiany w życie. Zob. raport zadania.
+- Zmiana z PR #308 (przyjmowanie opłat w imieniu Organizatora) została wdrożona 25.10.2026 pod wersją `2026-10-20`; 28.10.2026 `POLICY_VERSION` podbito do `2026-10-28` (PR #317). §10 w wersji do 2026-12-20 zapowiadał powiadomienie 14 dni przed wejściem zmiany w życie (od 2026-12-22 tylko przy zmianie na niekorzyść Użytkowników). Zob. raport zadania.
 
 ---
 
