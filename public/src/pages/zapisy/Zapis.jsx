@@ -767,8 +767,8 @@ function Seo({ raw }) {
 export default function Zapis() {
   const { slug, categoryId } = useParams()
   const { search } = useLocation()
-  // The code this tab brought to the event (RA1 keeps it), else a `?kod=` on the form's own address (RA1's
-  // links carry it only where the tab cannot keep it, or an old bookmark).
+  // A `?kod=` on the form's own address wins (RA1's links carry it only where the tab cannot keep it, or an
+  // old bookmark); without one, the code this tab brought to the event (RA1 keeps it).
   const [fromLink] = useState(() => kodFromSearch(search))
   const [voucherCode] = useState(() => fromLink ?? readStoredKod(slug))
   // A `?kod=` here is kept for the tab like RA1 keeps it, then dropped from the address bar.
