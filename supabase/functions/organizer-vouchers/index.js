@@ -13,7 +13,7 @@ import { giftVoucherReminderEmail } from '../_shared/registration/giftVoucherMai
 import { clubSenderWithName } from '../_shared/registration/organizerSender.js'
 import { raiseAlert } from '../_shared/registration/orderFlow.js'
 import { sendEmail } from '../_shared/email.js'
-import { isEmailRetired } from '../_shared/deletedEmails.js'
+import { hashEmail, isEmailRetired } from '../_shared/deletedEmails.js'
 import { mailTags } from '../_shared/emailTags.js'
 
 // Codes are the organizer's commercial data: never cached.
@@ -150,6 +150,7 @@ async function loadGiftVouchers(admin, settings, now = new Date()) {
   const lineOf = new Map(lines.map((l) => [l.order_id, l]))
   const nameOf = new Map(competitions.map((c) => [c.category_id, c.name]))
   const raceDay = settings.event_date ? warsawToday(now) >= settings.event_date : false
+  const retired = await retiredBuyers(admin, orders)
   return gifts.map((g) => {
     const order = orderOf.get(g.gift_order_id) ?? {}
     const line = lineOf.get(g.gift_order_id) ?? null
@@ -178,7 +179,7 @@ async function loadGiftVouchers(admin, settings, now = new Date()) {
       // „Wyślij przypomnienie”: claim_gift_voucher_manual_reminder's voucher_inactive and buyer_erased,
       // read ahead (the 24 h throttle is the server's answer only). The address itself never leaves.
       remindable: status === 'aktywny' && g.used === 0 && g.holds_slot === true && g.disabled_at == null
-        && line != null && line.refunded < line.amount && !inFlight && order.buyer_email != null,
+        && line != null && line.refunded < line.amount && !inFlight && order.buyer_email != null && !retired.has(order.id),
       lastReminderAt: reminders.length ? new Date(Math.max(...reminders)).toISOString() : null,
       // A redeemed voucher whose entry is confirmed: that entry's own money (its entry line and paid
       // surcharges) and its unconfirmed refunds, so the dialog says „i anuluj zgłoszenie” only when
@@ -186,6 +187,17 @@ async function loadGiftVouchers(admin, settings, now = new Date()) {
       ...(entryOf.has(g.id) ? entryOf.get(g.id) : {}),
     }
   })
+}
+
+/** The ids of the voucher orders whose buyer address a deleted account retired (one read, in chunks). */
+async function retiredBuyers(admin, orders) {
+  const withEmail = orders.filter((o) => o.buyer_email != null)
+  if (withEmail.length === 0) return new Set()
+  const hashOf = new Map(await Promise.all(withEmail.map(async (o) => [o.id, await hashEmail(o.buyer_email)])))
+  const found = await allRowsIn([...new Set(hashOf.values())], (chunk) => admin.from('deleted_email_hashes')
+    .select('email_hash').in('email_hash', chunk).order('email_hash'))
+  const hit = new Set(found.map((r) => r.email_hash))
+  return new Set([...hashOf].filter(([, h]) => hit.has(h)).map(([id]) => id))
 }
 
 /**
@@ -237,6 +249,13 @@ async function voucherOf(admin, eventId, id) {
 async function remindGift(admin, req, settings, voucherId, log) {
   if (!isUuid(voucherId)) return json(NOT_FOUND, 404, req)
   const eventId = settings.event_id
+  // A retired buyer address (a deleted account) is refused before the claim: no stamp, no audit row.
+  const own = await single(admin.from('vouchers').select('gift_order_id')
+    .eq('id', voucherId).eq('event_id', eventId).not('gift_order_id', 'is', null).maybeSingle())
+  if (own) {
+    const { buyer_email: buyer } = await single(admin.from('orders').select('buyer_email').eq('id', own.gift_order_id).single())
+    if (buyer != null && await isEmailRetired(admin, buyer)) return refuse(req, 'buyer_erased')
+  }
   const { data: remindedAt, error } = await admin.rpc('claim_gift_voucher_manual_reminder', { p_voucher_id: voucherId, p_event_id: eventId })
   if (error) return refusalOrThrow(req, error)
   await log('gift_voucher_reminded', voucherId)
@@ -249,7 +268,7 @@ async function remindGift(admin, req, settings, voucherId, log) {
       single(admin.from('voucher_competitions').select('category_id').eq('voucher_id', v.id).single()),
       single(admin.from('registration_settings').select('name, slug').eq('event_id', eventId).single()),
     ])
-    // An address a deleted account retired: nothing is sent (the claim stays, nothing failed).
+    // Retired between the check and the claim: nothing is sent (the claim stays, nothing failed).
     if (order.buyer_email == null || await isEmailRetired(admin, order.buyer_email)) return refuse(req, 'buyer_erased')
     const comp = await single(admin.from('competitions').select('name').eq('category_id', link.category_id).single())
     const { name: club, sender } = await clubSenderWithName(admin, settings)

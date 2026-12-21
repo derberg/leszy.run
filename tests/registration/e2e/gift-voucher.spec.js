@@ -626,7 +626,7 @@ test.describe('GV-O1p Płatności: the sold vouchers inside „Vouchery na preze
     // The next confirm names the day of the last one; the server refuses a second within 24 h.
     await card.getByTestId('gift-voucher-menu').click()
     await page.getByRole('menuitem', { name: 'Wyślij przypomnienie' }).click()
-    await expect(dialog.getByTestId('remind-gift-last')).toHaveText(/^OSTATNIE PRZYPOMNIENIE: \d{2}\.\d{2}\.\d{4}$/)
+    await expect(dialog.getByTestId('remind-gift-last')).toHaveText(/^OSTATNIO: \d{2}\.\d{2}\.\d{4}$/)
     await dialog.getByRole('button', { name: 'Wyślij', exact: true }).click()
     await expect(dialog.getByRole('alert')).toContainText('wysłano w ciągu ostatnich 24 godzin')
   })

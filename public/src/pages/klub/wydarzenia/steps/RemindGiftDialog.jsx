@@ -32,7 +32,7 @@ export default function RemindGiftDialog({ eventId, voucher, onClose, onDone, on
       actions={<button type="button" className={`${btnPrimary} whitespace-nowrap`} disabled={busy} onClick={send}>Wyślij</button>}>
       <p className="font-sans text-base text-apex-text-bright">Wyślij przypomnienie do kupującego?</p>
       {voucher.lastReminder && (
-        <p className="font-mono text-sm text-apex-muted" data-testid="remind-gift-last">OSTATNIE PRZYPOMNIENIE: {voucher.lastReminder}</p>
+        <p className="font-mono text-sm text-apex-muted whitespace-nowrap" data-testid="remind-gift-last">OSTATNIO: {voucher.lastReminder}</p>
       )}
     </EntryDialog>
   )

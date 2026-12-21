@@ -4,6 +4,7 @@
 // the e-mail goes out; an organizer_actions row with ids only. LOCAL stack + e-mail capture.
 import { test, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import { localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
 import { acceptAgreement, callFn, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { messagesTo, startCapture } from './helpers/emailCapture.js'
@@ -175,6 +176,20 @@ test('used, expired, refund reserved or erased buyer → 409, nothing claimed, n
   assert.equal(r.status, 409)
   assert.equal(r.body.code, 'buyer_erased')
   assert.equal((await rows('organizer_actions', { target: erased.voucher.id, action: 'gift_voucher_reminded' })).length, 0)
+})
+
+test('a retired buyer address (a deleted account) → 409 buyer_erased before the claim: no stamp, no audit row, not remindable', async () => {
+  const event = await giftEvent()
+  const { buyer, voucher } = await sold(event)
+  const hash = crypto.createHash('sha256').update(buyer.trim().toLowerCase()).digest('hex')
+  assert.ifError((await db().from('deleted_email_hashes').upsert({ email_hash: hash }, { onConflict: 'email_hash' })).error)
+  assert.equal((await listed(event, voucher.id)).remindable, false)
+  const r = await remind(event, voucher.id)
+  assert.equal(r.status, 409, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'buyer_erased')
+  assert.equal((await one('vouchers', { id: voucher.id })).manual_reminder_sent_at, null, 'not claimed')
+  assert.equal((await rows('organizer_actions', { target: voucher.id, action: 'gift_voucher_reminded' })).length, 0)
+  assert.equal((await reminders(buyer)).length, 0)
 })
 
 test('the claim is service-role only', async () => {
