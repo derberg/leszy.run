@@ -114,7 +114,7 @@ ${items}
 // Renders as static <a href="/kalendarz/:slug"> so Googlebot has a crawlable link from this
 // page to siblings \u2014 fixes the "Discovered \u2013 currently not indexed" orphan pattern for events
 // that don't yet appear on a small-enough listy page to be reliably crawled.
-function buildRelatedEvents(event, page, manifest, pathBySlug, today) {
+function buildRelatedEvents(event, page, manifest, pathBySlug, today, linkBySlug = pathBySlug) {
   const currentTypes = new Set(Array.isArray(event.event_type) ? event.event_type : (event.event_type ? [event.event_type] : []))
   const currentRegion = event.voivodeship || null
   const currentDateStr = event.date ? event.date.slice(0, 10) : today
@@ -134,20 +134,20 @@ function buildRelatedEvents(event, page, manifest, pathBySlug, today) {
     if (!sharesType && !sameRegion) continue
     const score = (sameRegion ? 3 : 0) + (sharesType ? 2 : 0)
     const proximity = Math.abs(new Date(d + 'T00:00:00').getTime() - currentTime)
-    candidates.push({ path: pathBySlug[slug], e, score, proximity })
+    candidates.push({ path: pathBySlug[slug], href: linkBySlug[slug], e, score, proximity })
   }
   candidates.sort((a, b) => b.score - a.score || a.proximity - b.proximity)
   // One link per page: a series' adults' and kids' races share one.
   const top = candidates.filter(c => c.path && !seen.has(c.path) && seen.add(c.path)).slice(0, RELATED_EVENTS_MAX)
   if (top.length === 0) return ''
 
-  const items = top.map(({ path, e }) => {
+  const items = top.map(({ path, href, e }) => {
     const dateLabel = e.date ? formatPolishDate(e.date.slice(0, 10)) : ''
     const parts = [e.name]
     if (dateLabel) parts.push(dateLabel)
     if (e.location) parts.push(e.location)
     const label = escapeHtml(parts.join(' \u2014 '))
-    return `      <li style="margin:0"><a href="${escapeHtml(path)}" style="color:#AEB59E;text-decoration:none;display:block;padding:0.25rem 0">${label}</a></li>`
+    return `      <li style="margin:0"><a href="${escapeHtml(href || path)}" style="color:#AEB59E;text-decoration:none;display:block;padding:0.25rem 0">${label}</a></li>`
   }).join('\n')
 
   return `  <nav aria-label="Powi\u0105zane biegi" style="padding:1.25rem 1.5rem;background:#0D110C;border-top:1px solid #222C1D;font-family:'Rajdhani',sans-serif">
@@ -293,7 +293,7 @@ function writeBulkRedirects(stubs) {
 
 export const pageRobots = (page, today) => (pageIndexable(page, today) ? 'index, follow' : 'noindex, follow')
 
-function buildEventHtml(page, races, cssLinks, jsScripts, manifest, pathBySlug, today) {
+function buildEventHtml(page, races, cssLinks, jsScripts, manifest, pathBySlug, today, linkBySlug = pathBySlug) {
   const event = races[0]
   // City in the title improves matching for "<bieg> <miasto> <rok>" queries where the
   // event name itself doesn't contain the city.
@@ -363,7 +363,7 @@ function buildEventHtml(page, races, cssLinks, jsScripts, manifest, pathBySlug, 
   <body>
     <div id="root">${buildEventBody(page, races)}</div>
     ${buildRelatedNav(event)}
-${buildRelatedEvents(event, page, manifest, pathBySlug, today)}
+${buildRelatedEvents(event, page, manifest, pathBySlug, today, linkBySlug)}
     <script id="event-data" type="application/json">${eventJson}</script>
     ${jsScripts}
   </body>
@@ -517,7 +517,7 @@ function main() {
   // a race without one gets a slug here that is never stored, so its address can change.
   const unassigned = slugs.filter(s => !manifest[s].series).length
   if (unassigned) console.warn(`Warning: ${unassigned} race(s) have no series slug in the manifest; run publish-event-pages.js --apply. Their addresses are provisional.`)
-  const { pages, pathBySlug } = seriesPages(manifest, TODAY)
+  const { pages, pathBySlug, linkBySlug } = seriesPages(manifest, TODAY)
   // Races LESZY.RUN timed get a „Wyniki” link, and their past edition stays indexed.
   const eventsPath = resolve(__dirname, '..', 'public', 'events', '.manifest.json')
   const leszyEvents = existsSync(eventsPath) ? Object.values(JSON.parse(readFileSync(eventsPath, 'utf-8'))) : []
@@ -535,7 +535,7 @@ function main() {
   let noindexCount = 0
   for (const page of pages) {
     const races = page.slugs.map(slug => ({ ...manifest[slug], slug }))
-    writePage(page.path, buildEventHtml(page, races, cssLinks, jsScripts, manifest, pathBySlug, TODAY))
+    writePage(page.path, buildEventHtml(page, races, cssLinks, jsScripts, manifest, pathBySlug, TODAY, linkBySlug))
     if (pageRobots(page, TODAY) !== 'index, follow') noindexCount++
   }
   const seriesCount = new Set(pages.map(p => p.series)).size
@@ -550,7 +550,7 @@ function main() {
   // list, grid and map read, plus the address of its page, so /kalendarz never queries
   // Supabase per visitor.
   const upcoming = slugs
-    .map(slug => ({ slug, path: pathBySlug[slug], event: manifest[slug] }))
+    .map(slug => ({ slug, path: linkBySlug[slug], event: manifest[slug] }))
     .filter(({ event, path }) => path && event.date && event.date.slice(0, 10) >= TODAY && (event.status === 'active' || event.status === 'cancelled'))
     .sort((a, b) => a.event.date.localeCompare(b.event.date))
   const calendarData = upcoming.map(({ event, path }) => ({ ...Object.fromEntries(CALENDAR_FIELDS.map(f => [f, event[f] ?? null])), path }))
