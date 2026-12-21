@@ -259,3 +259,39 @@ test('GV-G5 the expired-order purge takes ip and user agent off the acceptances 
     }
   }
 })
+
+test('GV-G6 the expired-order purge also nulls the dedication and „Od kogo” of a voucher order that expired unpaid or was cancelled 30+ days ago; the occasion, a recent one and a paid one keep them (sec L3)', async () => {
+  const event = await giftEvent()
+  const lapsed = await buyVoucher(event, { email: runnerEmail('gift-lapsed'), gift: GIFT })
+  const cancelled = await buyVoucher(event, { email: runnerEmail('gift-cancelled'), gift: GIFT })
+  const recent = await buyVoucher(event, { email: runnerEmail('gift-recent'), gift: GIFT })
+  const paid = await boughtGift(event)
+  await expireNow(lapsed.orderId)
+  await expireNow(recent.orderId)
+  for (const [id, values] of [
+    [lapsed.orderId, { expires_at: new Date(Date.now() - 31 * DAY).toISOString() }],
+    [recent.orderId, { expires_at: new Date(Date.now() - 29 * DAY).toISOString() }],
+    [cancelled.orderId, { status: 'cancelled', cancelled_at: new Date(Date.now() - 31 * DAY).toISOString() }],
+  ]) {
+    const { error } = await db().from('orders').update(values).eq('id', id)
+    assert.ifError(error)
+  }
+  const texts = async (id) => {
+    const o = await orderOf(id)
+    return [o.gift_occasion, o.gift_dedication, o.gift_from]
+  }
+  assert.deepEqual(await texts(lapsed.orderId), [GIFT.occasion, GIFT.dedication, GIFT.from])
+
+  const r = await db().rpc('purge_expired_registrations')
+  assert.ifError(r.error)
+  for (const id of [lapsed.orderId, cancelled.orderId]) {
+    assert.deepEqual(await texts(id), [GIFT.occasion, null, null], 'the texts go, the occasion stays')
+  }
+  for (const id of [recent.orderId, paid.orderId]) {
+    assert.deepEqual(await texts(id), [GIFT.occasion, GIFT.dedication, GIFT.from])
+  }
+  // A second run finds nothing more to null.
+  const again = await db().rpc('purge_expired_registrations')
+  assert.ifError(again.error)
+  assert.deepEqual(await texts(lapsed.orderId), [GIFT.occasion, null, null])
+})
