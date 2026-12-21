@@ -9,6 +9,7 @@ import { generateCodes, MAX_GENERATED_CODES, validateVoucherInput } from '../_sh
 import { giftVouchersToCsv, vouchersToCsv } from '../_shared/registration/entriesCsv.js'
 import { warsawToday } from '../_shared/registration/dates.js'
 import { giftVoucherLink, giftVoucherStatus, isGiftCodeShape, maskGiftCode } from '../_shared/registration/giftVouchers.js'
+import { normalizeCode } from '../_shared/registration/vouchers.js'
 import { giftVoucherReminderEmail } from '../_shared/registration/giftVoucherMail.js'
 import { clubSenderWithName } from '../_shared/registration/organizerSender.js'
 import { raiseAlert } from '../_shared/registration/orderFlow.js'
@@ -393,7 +394,7 @@ Deno.serve(async (req) => {
       const errors = { ...(checked.errors ?? {}) }
       if (note === undefined) errors.note = REFUSALS.invalid_note[1]
       // Before any write or uniqueness check: a clash's code_taken would let the club guess a masked gift code.
-      if (!generating && isGiftCodeShape(body.code)) errors.code = REFUSALS.gift_code_reserved[1]
+      if (!generating && isGiftCodeShape(normalizeCode(String(body.code ?? '')))) errors.code = REFUSALS.gift_code_reserved[1]
       let codes
       if (generating) {
         try {
@@ -450,7 +451,7 @@ Deno.serve(async (req) => {
       if ('code' in body && checked.ok && checked.value.code == null) errors.code = REFUSALS.invalid_code[1]
       // A new code of the gift voucher shape, before update_voucher's uniqueness check (no code_taken oracle).
       // The code the voucher already has is no guess, so a code made before this rule stays editable.
-      if ('code' in body && isGiftCodeShape(body.code) && String(body.code).toUpperCase() !== voucher.code) {
+      if ('code' in body && isGiftCodeShape(normalizeCode(String(body.code ?? ''))) && normalizeCode(String(body.code ?? '')) !== voucher.code) {
         errors.code = REFUSALS.gift_code_reserved[1]
       }
       if (!checked.ok || Object.keys(errors).length) return invalid(req, errors)
