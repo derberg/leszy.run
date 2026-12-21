@@ -189,7 +189,8 @@ function dayBefore(isoDate) {
 }
 
 // „Vouchery na prezent” (gift voucher): part of `payments`, like the transfer. Paid events only, and only
-// while money features are live (the save strips the switch otherwise: payloadWithoutMoneyFeatures).
+// while money features are live (otherwise save-registration-section refuses turning it on, 409 payments,
+// and the preview drops a staged switch: payloadWithoutMoneyFeatures).
 const GIFT_DAYS = [7, 14, 21, 30, 45, 60, 90]
 const GIFT_RULE = 'Voucher trzyma miejsce do wykorzystania lub wygaśnięcia; niewykorzystany wygasa bez zwrotu.'
 

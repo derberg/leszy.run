@@ -65,3 +65,15 @@ export function payloadWithoutMoneyFeatures(payload) {
   }
   return rest
 }
+
+/**
+ * Whether save-registration-section refuses this section's validated value (PAYMENTS_OFF_REFUSAL)
+ * because it switches a money feature on while the features are off: „Vouchery na prezent”
+ * (`payments.gift_vouchers_enabled: true`). Switching it off is always allowed.
+ * @param {string} section
+ * @param {object|null} value validateSection's value (column names)
+ * @param {boolean} moneyLive moneyLiveFor(req)
+ */
+export function moneySettingRefused(section, value, moneyLive) {
+  return !moneyLive && section === 'payments' && value?.gift_vouchers_enabled === true
+}

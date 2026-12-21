@@ -6,6 +6,7 @@ import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { validateSection } from '../_shared/registration/sections.js'
 import { capacityBelowMessage } from '../_shared/registration/capacity.js'
 import { voucherWindowLockedMessage } from '../_shared/registration/giftVouchers.js'
+import { PAYMENTS_OFF_REFUSAL, moneyLiveFor, moneySettingRefused } from '../_shared/registration/moneyLive.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -123,6 +124,8 @@ Deno.serve(async (req) => {
     if (section === 'form' && value?.legOrder) ctx.teamCategoryIds = await teamCategoryIds(admin, eventId, staged)
     const checked = validateSection(section, value, ctx)
     if (!checked.ok) return json({ error: 'Popraw zaznaczone pola.', fields: checked.errors }, 422, req)
+    // The gift voucher switch is a money feature: off with them, as every money path answers.
+    if (moneySettingRefused(section, checked.value, moneyLiveFor(req))) return json(PAYMENTS_OFF_REFUSAL, 409, req)
 
     const { data, error } = staged
       ? await admin.rpc('stage_registration_section', {

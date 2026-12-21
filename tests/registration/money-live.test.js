@@ -142,6 +142,12 @@ test('V-90 flag on: transfers stay live for free entries (runner invite and orga
   assert.equal(org.status, 200, org.text)
 })
 
+test('V-90 flag on: save-registration-section stores „Vouchery na prezent” on a paid event despite the off header (moneySettingRefused refuses it only with the features off)', async () => {
+  const event = await createPublishedPaidEvent(owner, { prices: { 'Bieg 9 km': 6000 } })
+  const r = await call('save-registration-section', { eventId: event.eventId, section: 'payments', value: { giftVouchersEnabled: true, giftVoucherDays: 21 } }, owner)
+  assert.equal(r.status, 200, r.text)
+})
+
 // Plan 7 follow-up NB-3 (V-97): „Podgląd jako zawodnik” shows the organizer the page a runner
 // sees. With the money features live, /api/event serves donations and extras, so the preview shows
 // them too, live and staged, whatever the off header says.
