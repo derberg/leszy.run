@@ -6,6 +6,7 @@ import { clubHasAgreement, loadOrganizerEvent } from '../_shared/registration/or
 import { publishChecklist } from '../_shared/registration/checklist.js'
 import { payoutState } from '../_shared/registration/eventPayout.js'
 import { warsawToday } from '../_shared/registration/dates.js'
+import { loadGiftVoucherHolds } from '../_shared/registration/giftVouchers.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -100,6 +101,19 @@ Deno.serve(async (req) => {
       })))
       : null
 
+    // Owner/admin only: the active gift vouchers per competition (holding a place, a pending redemption
+    // included). The wizard warns under the date, the close and a limit while there are any.
+    const giftVoucherHolds = writer ? await loadGiftVoucherHolds(admin, eventId, competitions) : null
+    // Owner/admin only: whether any gift voucher was ever sold (any status). Płatności lists them with
+    // „Zwróć wpłatę”, so the step stays on an event switched to free pricing since (wizardSteps).
+    let giftVouchersSold = null
+    if (writer) {
+      const sold = await admin.from('vouchers').select('id', { count: 'exact', head: true })
+        .eq('event_id', eventId).not('gift_order_id', 'is', null)
+      if (sold.error) throw sold.error
+      giftVouchersSold = (sold.count ?? 0) > 0
+    }
+
     const categoryIds = competitions.map((c) => c.category_id)
     const [prices, ageGroups, kidsGroups] = categoryIds.length
       ? await Promise.all([
@@ -146,6 +160,8 @@ Deno.serve(async (req) => {
       pending: pendingRows[0] ? camel(pendingRows[0]) : null,
       registeredCount: registered.count ?? 0,
       role,
+      ...(giftVoucherHolds ? { giftVoucherHolds } : {}),
+      ...(giftVouchersSold != null ? { giftVouchersSold } : {}),
       clubContact: { email: clubRows[0]?.contact_email ?? null, phone: clubRows[0]?.contact_phone ?? null },
       // Only the checklist sees the payout, as { mode, ready }; the account
       // itself is get-event-payout's alone (ruling P3-R1).

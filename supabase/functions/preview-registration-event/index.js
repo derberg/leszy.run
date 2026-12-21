@@ -39,8 +39,8 @@ function stagedUploadIds(payload) {
 // changes ({ payload, changedFields, updatedAt, uploads: { id: { path, meta } }, sold: { variantId: n } })
 // for mergePending() in public/src/lib/eventPageModel.js; else null. Everyone
 // else, anonymous included, gets 404: the preview must not reveal that a draft
-// exists. With Plan 7's money features off (moneyLiveFor), both are stripped of donations and
-// extras exactly as /api/event strips the public page, so the preview never shows what a runner
+// exists. With Plan 7's money features off (moneyLiveFor), both are stripped of donations,
+// extras and the gift voucher offer exactly as /api/event strips the public page, so the preview never shows what a runner
 // cannot see (NB-3). `raw.partners` is the event's public partners, as /api/event adds them.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
@@ -71,7 +71,9 @@ Deno.serve(async (req) => {
       if (pErr) throw pErr
       if (row) {
         const payload = moneyLive ? row.payload : payloadWithoutMoneyFeatures(row.payload)
-        const changedFields = moneyLive ? row.changed_fields : (row.changed_fields ?? []).filter((f) => f !== 'extras')
+        // The staged gift voucher switch goes with it (payloadWithoutMoneyFeatures drops it).
+        const changedFields = moneyLive ? row.changed_fields
+          : (row.changed_fields ?? []).filter((f) => f !== 'extras' && f !== 'payments.gift_vouchers_enabled')
         const ids = stagedUploadIds(payload)
         const { data: files, error: uErr } = ids.length
           ? await admin.from('registration_uploads').select('id, kind, path, meta').eq('event_id', eventId).in('id', ids)

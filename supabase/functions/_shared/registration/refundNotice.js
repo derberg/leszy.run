@@ -17,10 +17,14 @@
 // both, so it is given back only when neither copy can have gone out. When one copy went out and
 // the other did not, the claim is kept and the alert names the failed copy (`copy`) and its own
 // status: releasing it would send the delivered copy a second time (follow-up NB-1).
+// A gift voucher's line (orders.kind 'voucher') mails its buyer the refund and, when it cancelled
+// the redeemed entry, that entry's runner a cancellation notice without an amount, or, when the
+// runner's address is the buyer's, names the cancelled entry in the buyer's refund (voucherCopies).
 // No address reaches a log or an alert.
 import { sendEmailToEach } from '../email.js'
 import { mailTags } from '../emailTags.js'
 import { organizerRefundEmail } from './emails.js'
+import { giftEntryCancelledEmail, giftVoucherRefundedEmail } from './giftVoucherMail.js'
 import { clubSender } from './organizerSender.js'
 import { trySend } from './organizerMail.js'
 import { raiseAlert } from './orderFlow.js'
@@ -54,12 +58,13 @@ async function refundRunnerAddress(admin, registrationId, reg) {
  */
 async function refundCopies(admin, settings, { refundId, orderId, registrationId, grosze, cancelled }) {
   const [order, reg, club] = await Promise.all([
-    single(admin.from('orders').select('buyer_email, event_id').eq('id', orderId).single()),
+    single(admin.from('orders').select('buyer_email, event_id, kind').eq('id', orderId).single()),
     registrationId
       ? single(admin.from('registrations').select('first_name, last_name, email, team_id').eq('id', registrationId).maybeSingle())
       : null,
     single(admin.from('clubs').select('name').eq('id', settings.club_id).single()),
   ])
+  if (order?.kind === 'voucher') return voucherCopies(admin, settings, { refundId, orderId, order, grosze })
   // A team's refund goes to its captain only (user decision 2026-11-02), never to another member:
   // a member's own line (an extra) is the captain's to hear about, like the team's fee.
   const runner = await refundRunnerAddress(admin, registrationId, reg)
@@ -96,6 +101,79 @@ async function refundCopies(admin, settings, { refundId, orderId, registrationId
   } else {
     copies = [{ copy: null, addresses: to, mail: organizerRefundEmail({ ...base, person: named }) }]
   }
+  return { copies, sender, tagsFor, roleOf }
+}
+
+/**
+ * The entry this voucher refund cancelled, or null: the registration on the order's gift voucher that
+ * finish_organizer_refund cancelled in the same transaction that stored the acceptance (cancelled_at
+ * equals the refund's responded_at, both now()). Works for the function's send and the job's catch-up.
+ */
+async function cancelledGiftEntry(admin, { refundId, orderId }) {
+  const [refund, voucher] = await Promise.all([
+    single(admin.from('refunds').select('responded_at, dpay_status').eq('id', refundId).single()),
+    single(admin.from('vouchers').select('id').eq('gift_order_id', orderId).maybeSingle()),
+  ])
+  if (!voucher || refund?.dpay_status !== 'accepted' || !refund.responded_at) return null
+  const regs = await single(admin.from('registrations')
+    .select('id, first_name, last_name, email, guardian_email, team_id, category_id')
+    .eq('voucher_id', voucher.id).eq('status', 'cancelled').eq('cancelled_at', refund.responded_at)
+    .order('created_at', { ascending: false }).limit(1))
+  return regs?.[0] ?? null
+}
+
+/**
+ * A gift voucher's refund (its order's one line): the money goes back to the voucher's buyer, so the
+ * refund e-mail goes to the buyer only (giftVoucherRefundedEmail, reason 'organizer'), never to a
+ * runner who redeemed the code (gift voucher spec, „Refund after redemption”). When the refund
+ * cancelled the redeemed entry, that entry's runner (an adult's own address, a team member's
+ * captain, a child's guardian) gets the club's cancellation notice (giftEntryCancelledEmail, no
+ * amount) as a copy of its own, 'holder'. When it is the buyer's own address, there is one e-mail:
+ * the buyer's refund also says that entry (its competition, the event) was cancelled. Both from the
+ * club. Null with no address at all.
+ */
+async function voucherCopies(admin, settings, { refundId, orderId, order, grosze }) {
+  const buyer = order.buyer_email?.toLowerCase() ?? null
+  const reg = await cancelledGiftEntry(admin, { refundId, orderId })
+  let runner = null
+  let cancelledEntry = null
+  if (reg) {
+    const own = await refundRunnerAddress(admin, reg.id, reg)
+    runner = own.email
+      ? { ...own, email: own.email.toLowerCase() }
+      : (reg.guardian_email ? { email: reg.guardian_email.toLowerCase(), registrationId: reg.id, role: 'guardian' } : null)
+    if (runner?.email === buyer) {
+      // The buyer is the one told about the entry: their refund names it (regulamin §5 ust. 11).
+      const { name: competition } = await single(admin.from('competitions').select('name').eq('category_id', reg.category_id).single())
+      cancelledEntry = {
+        competition,
+        person: reg.first_name === 'Usunięte konto' ? null : { firstName: reg.first_name, lastName: reg.last_name },
+      }
+      runner = null
+    }
+  }
+  if (!buyer && !runner) return null
+  const sender = await clubSender(admin, settings)
+  const copies = []
+  if (buyer) {
+    copies.push({ copy: runner ? 'payer' : null, addresses: [buyer],
+      mail: giftVoucherRefundedEmail({ event: { name: settings.name }, order: { id: orderId }, amount: grosze, reason: 'organizer', cancelledEntry }) })
+  }
+  if (runner) {
+    const deleted = reg.first_name === 'Usunięte konto'
+    const { name: club } = await single(admin.from('clubs').select('name').eq('id', settings.club_id).single())
+    copies.push({ copy: 'holder', addresses: [runner.email], mail: giftEntryCancelledEmail({
+      event: { name: settings.name },
+      person: deleted ? null : { firstName: reg.first_name, lastName: reg.last_name },
+      organizer: { name: club },
+      contactEmail: settings.contact_email ?? null,
+    }) })
+  }
+  const roleOf = (address) => (address === buyer ? 'buyer' : runner.role)
+  const tagsFor = (address) => (address === buyer
+    ? mailTags({ kind: 'voucher_refunded', toRole: 'buyer', eventId: order.event_id, orderId, refId: refundId })
+    : mailTags({ kind: 'voucher_entry_cancelled', toRole: runner.role, eventId: order.event_id,
+      registrationIds: [runner.registrationId], orderId, refId: refundId }))
   return { copies, sender, tagsFor, roleOf }
 }
 

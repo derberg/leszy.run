@@ -56,7 +56,7 @@ export function stepForBlocking(key) {
   return BLOCKING_STEP[key] ?? 'publikacja'
 }
 
-export function wizardSteps({ pricingMode, hasPricedExtras = false, donationsEnabled = false, hasKidsCompetition, moneyLive = true, state = {} }) {
+export function wizardSteps({ pricingMode, hasPricedExtras = false, donationsEnabled = false, hasGiftVouchers = false, hasKidsCompetition, moneyLive = true, state = {} }) {
   const { checklist = { blocking: [], missing: [] }, current = null } = state
   const open = new Set([
     ...checklist.blocking.map((b) => stepForBlocking(b.key)),
@@ -64,8 +64,10 @@ export function wizardSteps({ pricingMode, hasPricedExtras = false, donationsEna
   ])
   // With Plan 7's money features off (get-registration-event's moneyLive, flags.js), extras and
   // donations take no money and Dodatki is not offered (final review I-1 + I-4).
+  // Sold gift vouchers keep Płatności on an event switched to free pricing since (every voucher
+  // expired, so nothing locked the pricing mode): their list and „Zwróć wpłatę” live there.
   const paidMode = pricingMode != null && pricingMode !== 'free'
-  const money = paidMode || (moneyLive && (!!hasPricedExtras || !!donationsEnabled))
+  const money = paidMode || (moneyLive && (!!hasPricedExtras || !!donationsEnabled || !!hasGiftVouchers))
   const steps = STEPS.filter((s) => (s.key !== 'platnosci' || money) && (s.key !== 'dodatki' || moneyLive))
   const currentIndex = steps.findIndex((s) => s.key === current)
 

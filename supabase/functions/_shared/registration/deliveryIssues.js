@@ -26,6 +26,10 @@ export const KIND_LABELS = {
   team_swap: 'informacja o zmianie składu',
   organizer_message: 'wiadomość od organizatora',
   change_notice: 'informacja o zmianach w wydarzeniu',
+  voucher_confirmation: 'voucher po zakupie',
+  voucher_reminder: 'przypomnienie o voucherze',
+  voucher_refunded: 'informacja o zwrocie za voucher',
+  voucher_entry_cancelled: 'informacja o anulowaniu zgłoszenia opłaconego voucherem',
 }
 
 export const OUTCOME_LABELS = {

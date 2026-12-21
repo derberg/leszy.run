@@ -66,6 +66,19 @@ Lista `/podmioty-przetwarzajace` ma ten wiersz od 2026-10-29 (PR #326):
 
 > W sprawie danych z zapisu na zawody administratorem jest Organizator — do niego kieruj wnioski. Pomagamy mu je zrealizować. Eksport danych w profilu obejmuje także Twoje zgłoszenia, zamówienia, akceptacje i przekazania pakietów.
 
+## Voucher w prezencie — wprowadzone w wersji `2026-12-22`
+
+Obowiązująca Polityka (wersja `2026-12-22`, polska i angielska) opisuje już Kupującego voucher prezentowy, zgodnie z ROPA pkt 14a i umową organizatora §4a i §10:
+
+- sekcja 1: akapit „Wyjątek: voucher w prezencie” — Organizator jest administratorem danych zamówienia vouchera, LESZY.RUN podmiotem przetwarzającym (art. 28 RODO); konto Kupującego oraz płatności i zwroty — LESZY.RUN jako administrator;
+- sekcja 2: zakres danych Kupującego (imię i nazwisko, e-mail, konto, okazja, dedykacja, podpis „Od kogo”, akceptacje z adresem IP i identyfikatorem przeglądarki, kod, dane płatności przez dpay.pl);
+- sekcja 3: podstawy prawne jak w ROPA (art. 6 ust. 1 lit. b, c, f), przypomnienia e-mailem 7 i 2 dni przed końcem ważności i przypomnienie wysyłane przez Organizatora;
+- sekcja 4: retencja (dedykacja i podpis 30 dni po zawodach albo po wygaśnięciu lub anulowaniu nieopłaconego zamówienia; zamówienie opłacone z akceptacjami 5 lat jak dowody płatności);
+- sekcja 5: co widzi Organizator (imię i nazwisko, zamaskowany kod, status, ważność — nigdy e-mail, dedykacja ani podpis) i obdarowany (to, co Kupujący przekaże w PDF);
+- sekcja 6: eksport, „Kupione vouchery” i skutki usunięcia konta (niewykorzystany voucher pozostaje ważny, przypomnienia nie są wysyłane).
+
+Przy wdrożeniu reszty tego projektu akapit z sekcji 1 trzeba połączyć z nowym brzmieniem sekcji 1 (Organizator jako administrator dla wszystkich zapisów), żeby wyjątek nie dublował zasady.
+
 ---
 
 ## Do weryfikacji

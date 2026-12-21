@@ -24,6 +24,13 @@ describe('moneyFeatures (V-90)', () => {
     assert.deepEqual(out.competitions, RAW.competitions)
     assert.equal(RAW.extras.length, 2, 'the input is not changed')
   })
+  it('off: gift vouchers are switched off, their validity kept', () => {
+    const raw = { ...RAW, giftVouchers: { enabled: true, days: 30 } }
+    const out = withoutMoneyFeatures(raw)
+    assert.deepEqual(out.giftVouchers, { enabled: false, days: 30 })
+    assert.equal(raw.giftVouchers.enabled, true, 'the input is not changed')
+    assert.equal(withoutMoneyFeatures(RAW).giftVouchers.enabled, false, 'an event without the key gets it off')
+  })
   it('the flag is on: live everywhere, on https and locally, and the off header is ignored', () => {
     assert.equal(MONEY_FEATURES_FLAG, true)
     const local = 'http://127.0.0.1:54421'

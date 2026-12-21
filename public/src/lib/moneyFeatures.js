@@ -1,4 +1,4 @@
-// Plan 7's money features (donations, extras, vouchers) in the public app's read model (final review
+// Plan 7's money features (donations, extras, vouchers, gift vouchers) in the public app's read model (final review
 // I-1 + I-4; the rule is flags.js moneyFeaturesLive). Only while PAID_REGISTRATION_ENABLED is false,
 // /api/event drops them from the event it serves, so the form shows no donation chips, no extras and
 // no code field, exactly as before Plan 7.
@@ -20,7 +20,7 @@ export function moneyLiveForApi(env, offHeader) {
   return env?.REGISTRATION_MONEY_TEST === 'on' && LOCAL_SUPABASE.test(String(env?.VITE_SUPABASE_URL ?? '').trim()) && offHeader !== 'off'
 }
 
-/** The event as the public may see it with the money features off: no donations, no extras. */
+/** The event as the public may see it with the money features off: no donations, no extras, no gift vouchers. */
 export function withoutMoneyFeatures(raw) {
-  return { ...raw, donationsEnabled: false, extras: [] }
+  return { ...raw, donationsEnabled: false, extras: [], giftVouchers: { ...(raw.giftVouchers ?? {}), enabled: false } }
 }

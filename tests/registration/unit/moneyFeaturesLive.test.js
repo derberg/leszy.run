@@ -9,8 +9,10 @@ import {
   MONEY_OFF_HEADER, MONEY_TEST_ENV, PAID_REGISTRATION_ENABLED, moneyFeaturesLive,
 } from '../../../supabase/functions/_shared/registration/flags.js'
 import {
-  moneyLiveFor, payloadWithoutMoneyFeatures, rawWithoutMoneyFeatures,
+  GIFT_FROM_TEST_ENV, GIFT_FROM_TEST_HEADER, giftVouchersFromFor, moneyLiveFor, moneySettingRefused, payloadWithoutMoneyFeatures,
+  rawWithoutMoneyFeatures,
 } from '../../../supabase/functions/_shared/registration/moneyLive.js'
+import { GIFT_VOUCHERS_FROM } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { moneyLiveForApi, withoutMoneyFeatures } from '../../../public/src/lib/moneyFeatures.js'
 
 // [supabaseUrl, testSwitch, offHeader]: every address, test switch and header a request can carry.
@@ -99,8 +101,10 @@ describe('moneyLiveFor(req) (edge, V-98)', () => {
 
 describe('the preview\'s strip (NB-3, V-97)', () => {
   it('rawWithoutMoneyFeatures is the public page\'s withoutMoneyFeatures', () => {
-    const raw = { isCharity: true, donationsEnabled: true, extras: [{ id: 'x', name: 'Koszulka' }], name: 'Bieg' }
+    const raw = { isCharity: true, donationsEnabled: true, extras: [{ id: 'x', name: 'Koszulka' }], name: 'Bieg',
+      giftVouchers: { enabled: true, days: 30 } }
     assert.deepEqual(rawWithoutMoneyFeatures(raw), withoutMoneyFeatures(raw))
+    assert.equal(rawWithoutMoneyFeatures(raw).giftVouchers.enabled, false)
     assert.equal(raw.extras.length, 1, 'the input is not changed')
     assert.equal(rawWithoutMoneyFeatures(null), null)
   })
@@ -118,6 +122,56 @@ describe('the preview\'s strip (NB-3, V-97)', () => {
     assert.equal(payload.basics.donations_enabled, true, 'the input is not changed')
     assert.ok(payload.extras)
     assert.deepEqual(payloadWithoutMoneyFeatures({ office: { hours: [] } }), { office: { hours: [] } })
+    // A staged gift voucher switch goes; the rest of the payments section stays.
+    const pay = { payments: { gift_vouchers_enabled: true, gift_voucher_days: 21, payment_window_hours: 24 } }
+    assert.deepEqual(payloadWithoutMoneyFeatures(pay), { payments: { gift_voucher_days: 21, payment_window_hours: 24 } })
+    assert.equal(pay.payments.gift_vouchers_enabled, true, 'the input is not changed')
     assert.equal(payloadWithoutMoneyFeatures(null), null)
+  })
+})
+
+describe('giftVouchersFromFor(req): the sale start, moved only on the local test stack', () => {
+  const saved = globalThis.Deno
+  afterEach(() => {
+    if (saved === undefined) delete globalThis.Deno
+    else globalThis.Deno = saved
+  })
+  const withEnv = (vars) => {
+    globalThis.Deno = { env: { get: (k) => vars[k] } }
+  }
+  const req = (headers = {}) => new Request('http://localhost/x', { method: 'POST', headers })
+  const PAST = '2020-01-01T00:00:00+01:00'
+  const TOMORROW = '2030-01-01T00:00:00+01:00'
+
+  it('production ignores the env and the header', () => {
+    withEnv({ SUPABASE_URL: 'https://abcdefghijklmnop.supabase.co', REGISTRATION_MONEY_TEST: 'on', [GIFT_FROM_TEST_ENV]: PAST })
+    assert.equal(giftVouchersFromFor(req({ [GIFT_FROM_TEST_HEADER]: PAST })), GIFT_VOUCHERS_FROM)
+  })
+
+  it('a local stack without the test switch ignores them', () => {
+    withEnv({ SUPABASE_URL: 'http://127.0.0.1:54321', [GIFT_FROM_TEST_ENV]: PAST })
+    assert.equal(giftVouchersFromFor(req({ [GIFT_FROM_TEST_HEADER]: PAST })), GIFT_VOUCHERS_FROM)
+  })
+
+  it('the local test stack: the header, else the env, else the constant', () => {
+    withEnv({ SUPABASE_URL: 'http://kong:8000', REGISTRATION_MONEY_TEST: 'on', [GIFT_FROM_TEST_ENV]: PAST })
+    assert.equal(giftVouchersFromFor(req({ [GIFT_FROM_TEST_HEADER]: TOMORROW })), TOMORROW)
+    assert.equal(giftVouchersFromFor(req()), PAST)
+    withEnv({ SUPABASE_URL: 'http://kong:8000', REGISTRATION_MONEY_TEST: 'on' })
+    assert.equal(giftVouchersFromFor(req()), GIFT_VOUCHERS_FROM)
+  })
+})
+
+describe('moneySettingRefused (save-registration-section, the gift voucher switch)', () => {
+  it('money off: turning „Vouchery na prezent” on is refused; turning it off, and every other payments field, is not', () => {
+    assert.equal(moneySettingRefused('payments', { gift_vouchers_enabled: true, gift_voucher_days: 30 }, false), true)
+    assert.equal(moneySettingRefused('payments', { gift_vouchers_enabled: false, gift_voucher_days: 30 }, false), false)
+    assert.equal(moneySettingRefused('payments', { transfer_enabled: true, payment_window_hours: 24 }, false), false)
+    assert.equal(moneySettingRefused('basics', { gift_vouchers_enabled: true }, false), false)
+    assert.equal(moneySettingRefused('payments', null, false), false)
+  })
+
+  it('money live: nothing is refused', () => {
+    assert.equal(moneySettingRefused('payments', { gift_vouchers_enabled: true }, true), false)
   })
 })

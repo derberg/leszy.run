@@ -13,6 +13,7 @@ import { ageOn } from './ageGroups.js'
 import { currentTier } from './pricing.js'
 import { warsawDayStart, warsawToday } from './dates.js'
 import { changeKind, changeQuote, PAYING_CLOSES_BEFORE_MS } from './competitionChange.js'
+import { fitsPlaces } from './capacity.js'
 import { claimRefundRequest, executeRefund, raiseAlert } from './orderFlow.js'
 import { refundsInFlight } from './refundInFlight.js'
 import { sendCompetitionChanged, sendSurchargeEmail } from './competitionChangeMail.js'
@@ -42,7 +43,7 @@ async function loadContext(admin, registrationId) {
       ? single(admin.from('orders').select('id, tier_id, status, paid_offline_at').eq('id', reg.order_id).maybeSingle())
       : null,
     single(admin.from('competitions')
-      .select('category_id, name, kind, hidden_at, min_age, max_age, capacity, taken, sort_order')
+      .select('category_id, name, kind, hidden_at, min_age, max_age, capacity, taken, held, sort_order')
       .eq('event_id', reg.event_id).order('sort_order').order('category_id')),
     reg.order_id
       ? single(admin.from('order_lines').select('extra_variant_id, amount, refunded')
@@ -67,15 +68,15 @@ async function listPrices(admin, ctx) {
   return new Map((rows ?? []).map((p) => [p.category_id, p.amount]))
 }
 
-/** The entry's voucher: { percent, categories: Set | null (offered everywhere) } or null. */
+/** The entry's voucher: { percent, gift (a gift voucher), categories: Set | null (offered everywhere) } or null. */
 async function voucherOf(admin, voucherId) {
   if (!voucherId) return null
   const [v, links] = await Promise.all([
-    single(admin.from('vouchers').select('percent').eq('id', voucherId).maybeSingle()),
+    single(admin.from('vouchers').select('percent, gift_order_id').eq('id', voucherId).maybeSingle()),
     single(admin.from('voucher_competitions').select('category_id').eq('voucher_id', voucherId)),
   ])
   if (!v) return null
-  return { percent: v.percent, categories: links?.length ? new Set(links.map((l) => l.category_id)) : null }
+  return { percent: v.percent, gift: v.gift_order_id != null, categories: links?.length ? new Set(links.map((l) => l.category_id)) : null }
 }
 
 /** The extras the entry holds: [{ name, categories: Set | null }]. */
@@ -120,6 +121,10 @@ async function entryRefusal(admin, ctx, now) {
  * extrasNotOffered: [name], eligible, reason?, offlineAck? } with change_competition's numbers
  * (changeQuote): the price in the order's frozen tier (no order: the current tier, which must be
  * 0 zł), the voucher kept only where it is offered, difference = price − (price paid − refunded).
+ * An entry redeemed with a gift voucher is the exception: difference = the target's list price − the
+ * voucher's competition's list price (both in the order's tier) − the surcharges already paid, never
+ * below 0, so a cheaper or equal move is free and refunds nothing, a move up is never paid twice, and
+ * voucherLost is false (the owner's ruling of 2026-12-20; sec L1).
  * `reason` is the code the RPC would raise for that target; `offlineAck` marks a cheaper move of an
  * entry paid outside LESZY.RUN (the club gives the difference back by hand and must say so).
  */
@@ -141,6 +146,11 @@ export async function changePreview(admin, registrationId, { now = new Date() } 
   // The entry's code took money off its price; a target the code does not cover (and that costs
   // something) loses that discount, which the dialog says.
   const discounted = Boolean(voucher) && voucher.percent > 0 && reg.list_price > 0 && reg.price < reg.list_price
+  // A gift-redeemed entry (change_competition's gift rule): the voucher covers its own competition's
+  // list price in the order's tier, and the surcharges already paid (held) count. Nothing about it is
+  // „lost” in a dearer target.
+  const giftCategory = voucher?.gift ? ([...(voucher.categories ?? [])][0] ?? reg.category_id) : null
+  const giftListPrice = giftCategory ? (prices.get(giftCategory) ?? 0) : null
 
   const targets = ctx.comps
     .filter((c) => c.category_id !== reg.category_id && !c.hidden_at && c.kind === 'individual')
@@ -154,14 +164,16 @@ export async function changePreview(admin, registrationId, { now = new Date() } 
       else if (order && listPrice == null) reason = 'no_price'
       if (listPrice == null) listPrice = 0
       const covers = voucher ? voucher.categories == null || voucher.categories.has(c.category_id) : false
-      const quote = changeQuote({ held, listPriceTarget: listPrice, voucherPercent: voucher?.percent ?? null, voucherCoversTarget: covers })
+      const quote = changeQuote({
+        held, listPriceTarget: listPrice, voucherPercent: voucher?.percent ?? null, voucherCoversTarget: covers, giftListPrice,
+      })
       const kind = changeKind(quote.difference)
       if (!reason) {
         if (kind === 'refund' && !order) reason = 'no_payer'
         else if (kind === 'refund' && !offlinePaid && refundsClosed) reason = 'race_day'
         else if (kind === 'surcharge' && !order) reason = 'no_payer'
         else if (kind === 'surcharge' && payingClosed) reason = 'paying_closed'
-        else if (c.taken + 1 > c.capacity) reason = 'full'
+        else if (!fitsPlaces(c, 1)) reason = 'full'
       }
       return {
         categoryId: c.category_id,
@@ -171,7 +183,7 @@ export async function changePreview(admin, registrationId, { now = new Date() } 
         difference: quote.difference,
         kind,
         voucherKept: quote.voucherKept,
-        voucherLost: discounted && !covers && quote.listPrice > 0,
+        voucherLost: discounted && giftListPrice == null && !covers && quote.listPrice > 0,
         extrasNotOffered: extras.filter((e) => e.categories && !e.categories.has(c.category_id)).map((e) => e.name),
         eligible: !reason,
         ...(reason ? { reason } : {}),

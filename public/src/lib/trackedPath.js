@@ -3,8 +3,9 @@
 // page); `p` and `t` are the check-in link's participant id and token; `pin`
 // is the volunteer link's checkpoint PIN; `email` and `code` arrive on a magic
 // login link (/login?email=&code=). `u` and `t` also carry the weekly digest's unsubscribe link
-// (/wypisz-podsumowanie?u=<profile id>&t=<token>).
-export const PRIVATE_PARAMS = ['nr', 'p', 't', 'pin', 'email', 'code', 'u']
+// (/wypisz-podsumowanie?u=<profile id>&t=<token>). `kod` is a gift voucher's code (its QR link,
+// /events/<slug>?kod=), which pays a whole entry.
+export const PRIVATE_PARAMS = ['nr', 'p', 't', 'pin', 'email', 'code', 'u', 'kod']
 const PRIVATE = PRIVATE_PARAMS
 
 export function trackedPath(pathname, search) {

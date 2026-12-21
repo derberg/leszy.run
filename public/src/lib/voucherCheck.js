@@ -6,17 +6,30 @@
 import { callFunction } from './auth.js'
 
 export const NO_CONNECTION = 'Nie udało się połączyć. Spróbuj ponownie.'
+// RA1's voucher link waits this long for check-voucher behind its placeholder.
+export const KOD_CHECK_TIMEOUT_MS = 8000
 
 /**
- * → { state: 'ok', percent, price } | { state: 'error', error } | { state: 'unchecked', note }
+ * → { state: 'ok', percent, price, holdsPlace } | { state: 'error', error } | { state: 'unchecked', note }
+ * `timeoutMs`: a check with no answer by then is aborted and counts as no connection ('unchecked',
+ * like a 429), so a page waiting on it never waits forever.
  */
-export async function checkVoucherCode({ slug, categoryId, code }, call = callFunction) {
+export async function checkVoucherCode({ slug, categoryId, code }, call = callFunction, { timeoutMs = null } = {}) {
+  const controller = timeoutMs ? new AbortController() : null
+  let timer = null
   try {
-    const r = await call('check-voucher', { slug, categoryId, code })
-    return { state: 'ok', percent: r.data.percent, price: r.data.price }
+    const request = call('check-voucher', { slug, categoryId, code }, ...(controller ? [{ signal: controller.signal }] : []))
+    const r = controller
+      ? await Promise.race([request, new Promise((_, reject) => {
+        timer = setTimeout(() => { controller.abort(); reject(new Error('timeout')) }, timeoutMs)
+      })])
+      : await request
+    return { state: 'ok', percent: r.data.percent, price: r.data.price, holdsPlace: r.data.holdsPlace === true }
   } catch (err) {
     if (err.status == null) return { state: 'unchecked', note: NO_CONNECTION }
     if (err.status === 429 || err.status >= 500) return { state: 'unchecked', note: err.message }
     return { state: 'error', error: err.message }
+  } finally {
+    clearTimeout(timer)
   }
 }

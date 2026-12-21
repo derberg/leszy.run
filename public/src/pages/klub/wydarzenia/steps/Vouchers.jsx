@@ -18,6 +18,9 @@ import ConfirmDelete from './ConfirmDelete.jsx'
 // which organizer-vouchers' `list` carries, hidden partners marked „(ukryty)”.
 // A dialog keeps the dialogs of the entries panel (EntryDialog): a 422 marks its fields, any other
 // refusal reads next to the buttons. A row action's refusal reads under its card.
+// One organizer-vouchers `list` feeds both this card and the sold gift vouchers: Płatności loads it
+// with useOrganizerVouchers and passes it here and to GiftVoucherList.jsx, which renders the gift
+// vouchers inside „Vouchery na prezent”.
 
 const vouchersCall = (eventId, body) => callFunction('organizer-vouchers', { eventId, ...body })
 const failure = (err) => (err.status == null ? 'Brak połączenia.' : err.message)
@@ -121,30 +124,41 @@ function CodeDialog({ eventId, generate, partners, competitions, onClose, onDone
   )
 }
 
-const EMPTY = { status: 'loading', vouchers: [], partners: [] }
+const EMPTY = { status: 'loading', vouchers: [], giftVouchers: [], partners: [] }
 
 /**
- * @param {{ eventId: string, competitions: { categoryId: string, name: string, hiddenAt?: string|null }[] }} props
+ * organizer-vouchers' `list`, loaded once for Płatności: the codes (this card) and the sold gift
+ * vouchers (GiftVoucherList). `enabled` false (a member, money features off) never calls it.
+ * @returns {{ state: { status: 'loading'|'ok'|'error', vouchers: object[], giftVouchers: object[], partners: object[] },
+ *   reload: () => Promise<void> }}
  */
-export default function Vouchers({ eventId, competitions }) {
+export function useOrganizerVouchers(eventId, enabled = true) {
   const [state, setState] = useState(EMPTY)
+  const reload = useCallback(async () => {
+    try {
+      const r = await vouchersCall(eventId, { action: 'list' })
+      setState({ status: 'ok', vouchers: r.data.vouchers ?? [], giftVouchers: r.data.giftVouchers ?? [], partners: r.data.partners ?? [] })
+    } catch {
+      setState((s) => (s.status === 'ok' ? s : { ...EMPTY, status: 'error' }))
+    }
+  }, [eventId])
+  useEffect(() => { if (enabled) reload() }, [enabled, reload])
+  return { state, reload }
+}
+
+/**
+ * @param {{ eventId: string, competitions: { categoryId: string, name: string, hiddenAt?: string|null }[],
+ *   list: ReturnType<typeof useOrganizerVouchers> }} props
+ *   `list`: the shared organizer-vouchers list and its reload.
+ */
+export default function Vouchers({ eventId, competitions, list }) {
+  const { state, reload: load } = list
   const [dialog, setDialog] = useState(null) // { kind: 'code' | 'generate', trigger }
   const [notice, setNotice] = useState(null) // { text, error, card: 'codes' }
   const [busyRow, setBusyRow] = useState(null)
   const [exporting, setExporting] = useState(false)
   const [confirm, setConfirm] = useState(null) // { question, card, rowId, body, text, trigger }
   const shown = competitions.filter((c) => c.categoryId && !c.hiddenAt)
-
-  const load = useCallback(async () => {
-    try {
-      const r = await vouchersCall(eventId, { action: 'list' })
-      setState({ status: 'ok', vouchers: r.data.vouchers ?? [], partners: r.data.partners ?? [] })
-    } catch {
-      setState((s) => (s.status === 'ok' ? s : { ...EMPTY, status: 'error' }))
-    }
-  }, [eventId])
-
-  useEffect(() => { load() }, [load])
 
   async function act(card, rowId, body, text) {
     setBusyRow(rowId)
@@ -233,7 +247,7 @@ export default function Vouchers({ eventId, competitions }) {
           <div className="flex flex-wrap gap-2">
             <button type="button" className={btnGhost} onClick={(e) => open('code', e)}>+ Kod</button>
             <button type="button" className={btnGhost} onClick={(e) => open('generate', e)}>Wygeneruj kody</button>
-            <button type="button" className={btnGhost} disabled={exporting || !rows.length} onClick={exportCsv}>Eksport CSV</button>
+            <button type="button" className={btnGhost} disabled={exporting || !(rows.length || state.giftVouchers.length)} onClick={exportCsv}>Eksport CSV</button>
           </div>
         </div>
         <Notice card="codes" />

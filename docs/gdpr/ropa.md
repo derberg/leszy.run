@@ -3,7 +3,7 @@
 **Administrator:** Wookiee Łukasz Górnicki, ul. Wierzbowa 2, 44-144 Nieborowice, NIP 6292248418, REGON 385416140, prowadzący serwis Leszy.run
 **Kontakt:** lukasz@leszy.run
 **Data ostatniej aktualizacji:** 2026-12-21
-**Wersja:** 1.16
+**Wersja:** 1.17
 
 ## Rola Leszy.run
 
@@ -191,7 +191,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Podstawa prawna:** art. 6(1)(b) RODO — umowa o udział w zawodach (informacje o zawodach, wydanie pakietów, pomiar czasu); art. 6(1)(f) — rozliczalność (dziennik `organizer_actions`) i ochrona przed nadużyciem (limity wysyłki).
 - **Kategorie danych:**
   - wiadomości: adresy odbiorców są ustalane **w chwili wysyłki** z bieżących zgłoszeń (jeden e-mail na adres; dziecko przez adres opiekuna; nic do zgłoszeń anulowanych, wygasłych i nieopłaconych po terminie) i **nie są zapisywane per odbiorca**. W `organizer_messages` zostaje: wydarzenie, konto nadawcy (`sent_by`), temat, treść, filtr odbiorców (konkurencje, status, członkowie drużyn albo kapitanowie; przy wiadomości do jednego zawodnika — identyfikator jego zgłoszenia) i liczba wysłanych e-maili, a także identyfikatory obrazów wstawionych do wiadomości (`image_upload_ids`). Treść pisze Organizator, więc może zawierać dane osobowe. Obrazy wstawione przez Organizatora (mapa trasy, plakat) leżą w publicznym zasobniku `registration-files` pod adresem, który zna tylko odbiorca wiadomości; z założenia nie są danymi osobowymi. W `organizer_actions` — wpis `message_sent` (identyfikator wiadomości, liczba wysłanych i nieudanych, filtr) albo `message_test_sent` (wiadomość próbna, tylko na adres nadawcy);
-  - eksport CSV: numer startowy, imię, nazwisko, data urodzenia, płeć, kategoria wiekowa, konkurencja, nazwa drużyny, klub, miejscowość, narodowość, e-mail, telefon, kontakt ICE (imię i telefon), opiekun (imię i nazwisko oraz e-mail opiekuna dziecka), status, wpłata i kwota zwrócona, stan akceptacji regulaminu, partner, kod rabatowy, data zapisu, brakujące dane, notatka klubu o wpłacie poza systemem, oczekująca dopłata i konkurencja docelowa, zamówione produkty dodatkowe — dla wierszy wybranych filtrem panelu. Plik powstaje na żądanie i nie jest zapisywany po stronie LESZY.RUN. Każdy eksport zapisuje w `organizer_actions` wpis `csv_exported`: liczbę wierszy, **nazwy** użytych filtrów (konkurencja, status, partner, produkt dodatkowy, problemy z doręczeniem e-maili) i to, czy użyto wyszukiwania — **nigdy wpisanego tekstu wyszukiwania**;
+  - eksport CSV: numer startowy, imię, nazwisko, data urodzenia, płeć, kategoria wiekowa, konkurencja, nazwa drużyny, klub, miejscowość, narodowość, e-mail, telefon, kontakt ICE (imię i telefon), opiekun (imię i nazwisko oraz e-mail opiekuna dziecka), status, wpłata i kwota zwrócona, stan akceptacji regulaminu, partner, kod rabatowy (kod vouchera prezentowego zamaskowany: widać tylko jego początek i dwa ostatnie znaki), data zapisu, brakujące dane, notatka klubu o wpłacie poza systemem, oczekująca dopłata i konkurencja docelowa, zamówione produkty dodatkowe — dla wierszy wybranych filtrem panelu. Plik powstaje na żądanie i nie jest zapisywany po stronie LESZY.RUN. Każdy eksport zapisuje w `organizer_actions` wpis `csv_exported`: liczbę wierszy, **nazwy** użytych filtrów (konkurencja, status, partner, produkt dodatkowy, problemy z doręczeniem e-maili) i to, czy użyto wyszukiwania — **nigdy wpisanego tekstu wyszukiwania**;
   - każdy wpis `organizer_actions` zawiera konto osoby działającej, klub, wydarzenie, adres IP i user agent.
 - **Kategorie osób:** zawodnicy i osoby zapisujące, opiekunowie dzieci (odbiorcy wiadomości i osoby w eksporcie); właściciele i administratorzy klubów (nadawcy, autorzy eksportu).
 - **Odbiorcy:** Twilio / SendGrid (wysyłka wiadomości, nadawca „<klub> przez LESZY.RUN”, odpowiedź na adres kontaktowy wydarzenia, nigdy na prywatny adres członka klubu); Supabase, Inc.; Organizator — plik CSV pobrany przez właściciela lub administratora klubu, od tej chwili w jego posiadaniu i na jego odpowiedzialność jako administratora danych zgłoszeń.
@@ -205,7 +205,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
   - komórki CSV zabezpieczone przed formułami arkusza (tekst zawodnika zaczynający się od `=`, `+`, `-`, `@` jest poprzedzony apostrofem); odpowiedź bez zapisu w pamięci podręcznej (`Cache-Control: no-store`);
   - żaden adres nie trafia do logów funkcji.
 
-## 14. Kody rabatowe, partnerzy i przekazanie pakietu innej osobie
+## 14. Kody rabatowe, partnerzy, vouchery prezentowe i przekazanie pakietu innej osobie
 
 - **Rola:** jak w pkt 10 — dane zgłoszeń LESZY.RUN przetwarza w imieniu Organizatora (art. 28 RODO, rejestr z art. 30 ust. 2); konta i dane płatności — LESZY.RUN jako administrator.
 - **Cel:** obniżenie opłaty kodem rabatowym i przypisanie zgłoszenia partnerowi Organizatora (np. sklepowi, który rozdał kod) na potrzeby rozliczeń Organizatora; przekazanie opłaconego pakietu startowego innej osobie przez zawodnika (zaproszenie e-mailem) albo przez Organizatora w panelu.
@@ -233,6 +233,29 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
   - jedno przekazanie oczekujące na zgłoszenie; przyjęcie w jednej transakcji, warunkowane `UPDATE … WHERE status = 'pending' AND expires_at > now()`;
   - osoba przyjmująca potwierdza swój adres kodem wysłanym e-mailem (albo sesją na ten adres); limity: 10 wywołań na token i 300 na adres IP na godzinę, 5 zaproszeń na zgłoszenie na dobę;
   - e-maile z linkiem z tokenem bez śledzenia kliknięć (link nie jest przepisywany).
+
+### 14a. Vouchery prezentowe („Voucher w prezencie”)
+
+- **Rola:** jak w pkt 10 — dane zamówienia vouchera (Kupujący, dedykacja, „Od kogo”, akceptacje) LESZY.RUN przetwarza w imieniu Organizatora (umowa organizatora §4a i §10, art. 28 RODO); dane płatności — LESZY.RUN jako administrator.
+- **Cel:** sprzedaż vouchera na start w imieniu Organizatora (zamówienie `orders.kind = 'voucher'`, płatność dpay), wydanie kodu, zarezerwowanie miejsca w konkurencji, wydruk vouchera (PDF w przeglądarce Kupującego), przypomnienia o upływie ważności, zwroty, dowód akceptacji warunku „Niewykorzystany wygasa bez zwrotu”, rozliczenie z Organizatorem.
+- **Podstawa prawna:** art. 6(1)(b) RODO — umowa sprzedaży vouchera; art. 6(1)(c) — dowody płatności (przepisy podatkowe); art. 6(1)(f) — dowód akceptacji warunków (ustalenie, dochodzenie i obrona roszczeń).
+- **Kategorie danych:**
+  - `orders` zamówienia vouchera — imię i nazwisko (`buyer_name`) i adres e-mail Kupującego (`buyer_email`), powiązanie z kontem, kwota, konkurencja (`gift_category_id`), liczba dni ważności i data ważności ustalona przy zamówieniu (`gift_days`, `gift_valid_until`), okazja (`gift_occasion`), dedykacja (`gift_dedication`, do 120 znaków) i podpis „Od kogo” (`gift_from`, do 40 znaków) — tekst wpisany przez Kupującego, który może zawierać dane jego i obdarowanego;
+  - `order_acceptances` — akceptacja regulaminu serwisu i oświadczenia o wygaśnięciu bez zwrotu: rodzaj, wersja tekstu, data ważności pokazana przy zaznaczeniu, data, adres IP, identyfikator przeglądarki;
+  - `vouchers` — kod, data ważności, powiązanie z zamówieniem (`gift_order_id`), rezerwacja miejsca (`holds_slot`), daty wykorzystania, wygaśnięcia i przypomnień; kod nie wskazuje osoby, a zapis dokonany z kodem jest zgłoszeniem osoby zapisanej (pkt 10); voucher można kupić także na konkurencję dziecięcą, a zapisu osoby niepełnoletniej z kodem dokonuje jej opiekun, na zasadach pkt 10;
+  - płatności i zwroty — jak w pkt 10.
+- **Kategorie osób:** Kupujący (wyłącznie zalogowani); osoby wymienione w dedykacji lub podpisie.
+- **Odbiorcy:** Organizator widzi w panelu i w eksporcie CSV („Sprzedane vouchery”) kod zamaskowany (widać tylko jego początek i dwa ostatnie znaki), konkurencję, imię i nazwisko Kupującego, kwotę, datę zakupu, ważność i status — nigdy adresu e-mail, dedykacji ani podpisu; okazja, dedykacja i podpis trafiają wyłącznie na stronę zamówienia Kupującego, do jego e-maili i do PDF, który sam pobiera i przekazuje; Organizator może wysłać Kupującemu przypomnienie o voucherze („Wyślij przypomnienie”, najwyżej raz na 24 godziny dla jednego vouchera): Serwis wysyła e-mail na adres Kupującego, którego Organizator nie widzi, a w `organizer_actions` zapisuje tylko zdarzenie `gift_voucher_reminded` z identyfikatorem vouchera, bez danych Kupującego; voucher ani Kupujący nie trafiają na listę startową, stronę zawodów ani do wyników; po zwrocie, który anuluje zapis dokonany z voucherem, zawodnik (przy zapisie osoby niepełnoletniej — jej opiekun) dostaje e-mail o anulowaniu bez kwot i bez danych Kupującego; Payments Lab (dpay.pl), Supabase, SendGrid — jak w pkt 10.
+- **Transfery poza EOG:** jak w pkt 1.
+- **Okres przechowywania:**
+  - dedykacja i podpis „Od kogo” — **30 dni po dniu zawodów** (czas warszawski), razem z danymi kontaktowymi zgłoszeń (`purge_registration_contact_data`), a w zamówieniu nieopłaconym lub anulowanym wcześniej (niżej); okazja, kod i zamówienie zostają;
+  - zamówienie opłacone (lub zwrócone) z akceptacjami, adresem i imieniem Kupującego — jak dowody płatności w pkt 10: **5 lat od końca roku kalendarzowego, w którym dokonano płatności**; akceptacje są dowodem przyjęcia warunku o wygaśnięciu bez zwrotu;
+  - zamówienie nieopłacone (wygasłe) lub anulowane — po **30 dniach** od wygaśnięcia lub anulowania adres IP i identyfikator przeglądarki akceptacji są usuwane, dedykacja i podpis „Od kogo” zamówienia vouchera także (voucher nie został wydany), a w zamówieniu bez ruchu pieniędzy także `buyer_email` i `buyer_name` (`purge_expired_registrations`, zadanie pg_cron `registration-purge-expired`).
+- **Prawa osób:**
+  - eksport (`export-my-data`) obejmuje zamówienia vouchera Kupującego z obiektem `voucher` (konkurencja, kod, ważność, status, okazja, dedykacja, podpis) i akceptacjami (rodzaj, wersja, data, adres IP i identyfikator przeglądarki Kupującego);
+  - usunięcie konta (`delete-my-account`) usuwa z zamówienia `buyer_email`, `buyer_name`, dedykację i podpis oraz adres IP i identyfikator przeglądarki akceptacji (wiersze zostają); niewykorzystany voucher pozostaje ważny (kod jest uprawnieniem na okaziciela), ale przypomnienia przestają być wysyłane;
+  - opłacone zamówienia vouchera są widoczne wyłącznie na koncie Kupującego, na stronie „Moje zapisy” (`/profil/zapisy`), w sekcji „Kupione vouchery”: zawody, konkurencja, kod, status i data ważności, nigdy okazja, dedykacja ani podpis „Od kogo”.
+- **Środki bezpieczeństwa:** `order_acceptances` z RLS i `REVOKE ALL … FROM anon, authenticated`, zapis tylko przez funkcje bazy SECURITY DEFINER; strona zamówienia i zmiana tekstów vouchera tylko w sesji Kupującego (`order-status`, `update-voucher-gift`), inni dostają 404; teksty bez znaków sterujących, z limitem długości sprawdzanym w funkcji brzegowej i w bazie; kod z 40 bitów losowości, bez znaków mylących (0/O, 1/I); limity zamówień jak przy zapisie (`order:<email>`, `order-ip:<ip>`, najwyżej 2 nieopłacone zamówienia vouchera na zawody); kill switch płatności wyłącza sprzedaż.
 
 ## 15. Zmiana konkurencji i poprawianie danych przez zawodnika (`registration_changes`, zamówienia dopłat)
 
@@ -275,6 +298,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 
 | Wersja | Data | Opis |
 |---|---|---|
+| 1.17 | 2026-12-21 | Pkt 14a: vouchery prezentowe (zamówienie vouchera, dedykacja i podpis „Od kogo” usuwane 30 dni po zawodach, akceptacje warunku o wygaśnięciu bez zwrotu przechowywane z dowodami płatności 5 lat, dedykacja i podpis „Od kogo” zamówienia wygasłego bez płatności lub anulowanego usuwane 30 dni po wygaśnięciu lub anulowaniu, kod zamaskowany w panelu i eksporcie CSV Organizatora, sekcja „Kupione vouchery” w „Moich zapisach” Kupującego, przypomnienie wysyłane przez Organizatora, eksport i usuwanie konta; voucher także na konkurencję dziecięcą, zapis osoby niepełnoletniej z voucherem składa jej opiekun). |
 | 1.16 | 2026-12-21 | Dodano sekcję 17 (obserwowane biegi i cotygodniowe podsumowanie e-mailem: podstawa Art. 6(1)(b) zamiast zgody, włączone dla każdego konta, wypisanie linkiem w każdej wiadomości). |
 | 1.15 | 2026-12-20 | Pkt 2: kopia `gate_crossings` w Supabase usuwana automatycznie po 90 dniach (pg_cron `purge-gate-crossings`), bazy na Raspberry Pi czyszczone ręcznie; surowe przejścia nie są już dostępne publicznym kluczem. |
 | 1.14 | 2026-12-20 | Korekty zgodne z kodem: pkt 2 (kopia `gate_crossings` w Supabase nie jest usuwana po 90 dniach), pkt 3 (treść SMS), pkt 9 (zadanie scheduler bez dostępu do zdjęć), pkt 10 (usuwane także `buyer_name` i `offline_note`), pkt 11 (klucze limitów, limit 200 zapisów na IP), pkt 12 (nazwa drużyny odczytywana przez host bez zapisu), pkt 13 (kolumny i filtry eksportu CSV), pkt 14 (limit 300 na IP). |

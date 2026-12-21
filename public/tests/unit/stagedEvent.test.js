@@ -141,3 +141,18 @@ test('a staged consent carries minorsOnly (the guardian consent), false when not
   const e = stagedEvent({ ...live, pending: { payload: { form: { consents: [{ id: null, text: 'Opiekun.', minorsOnly: true }, { id: null, text: 'Wszyscy.' }] } } } })
   assert.deepEqual(e.consents.filter((k) => k.kind === 'custom').map((k) => [k.text, k.minorsOnly]), [['Opiekun.', true], ['Wszyscy.', false]])
 })
+
+test('GV-K a staged competition keeps the live `held` (gift vouchers), and the wizard minimum is taken + held', async () => {
+  const { competitionRow } = await import('../../src/lib/competitionRows.js')
+  const withHeld = { ...live, competitions: [{ ...live.competitions[0], held: 2 }] }
+  const item = { category_id: C1, name: 'Bieg 9 km', kind: 'individual', start_time: '10:00', capacity: 50 }
+  const e = stagedEvent({ ...withHeld, pending: { payload: { competitions: { pricing_mode: 'free', items: [item] } } } })
+  assert.equal(e.competitions[0].held, 2)
+  assert.equal(e.competitions[0].taken, 3)
+  const fresh = stagedEvent({ ...withHeld, pending: { payload: { competitions: { pricing_mode: 'free', items: [{ ...item, category_id: null }] } } } })
+  assert.equal(fresh.competitions[0].held, 0)
+  const row = competitionRow(e.competitions[0])
+  assert.equal(row.held, 2)
+  assert.equal(row.minCapacity, 5)
+  assert.equal(competitionRow({ ...e.competitions[0], held: undefined }).minCapacity, 3)
+})

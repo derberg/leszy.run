@@ -11,11 +11,12 @@ import { acceptAgreement, callFn, createPublishedPaidEvent } from './helpers/reg
 import { dpayIpns, dpayRefunds, dpayReset, payMock, startDpayMock } from './helpers/dpayControl.js'
 import {
   attemptFor, competitionOf, db, expireNow, minutesFromNow, one, orderOf, orderOk, paidOrderOk, profileFor, registrationsOf,
-  rows, runnerEmail, setSettings,
+  rows, rpc, runnerEmail, setSettings,
 } from './helpers/orders.js'
 import { adult, orderGroupOk } from './helpers/groups.js'
 import { paidTeamEvent, teamOk } from './helpers/teams.js'
 import { nodeDpay } from './helpers/organizerRefund.js'
+import { buyVoucher, enableGiftVouchers } from './helpers/giftVouchers.js'
 import { registerTransaction } from '../../supabase/functions/_shared/dpay.js'
 import { warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
 
@@ -368,4 +369,35 @@ test('OP-13 delete-my-account: the buyer\'s offline-paid order keeps its amounts
   assert.equal(order.total, PRICE)
   assert.equal(order.offline_note, null)
   assert.equal(order.buyer_email, null)
+})
+
+// ---------------------------------------------------------------- OP-16 a gift voucher order
+
+test('OP-16 a pending gift voucher order: mark_paid_offline, extend and remind_payment → 409 voucher_order (and both RPCs refuse it); the order is unchanged, no voucher, no audit', async () => {
+  const event = await paidEvent()
+  await enableGiftVouchers(event.eventId)
+  const email = runnerEmail('off-gift')
+  const { orderId } = await buyVoucher(event, { email })
+  const before = await orderOf(orderId)
+  const heldBefore = (await competitionOf(event.categoryIds[0])).held
+  const until = new Date(Date.now() + 2 * 86400000).toISOString()
+  const message = 'To jest zamówienie vouchera w prezencie: opłaca je tylko kupujący, online.'
+
+  for (const body of [{ action: 'mark_paid_offline', note: NOTE }, { action: 'extend', until }, { action: 'remind_payment' }]) {
+    const r = await callFn('organizer-entry-action', owner, { ...body, orderId })
+    assert.deepEqual([r.status, r.body.code, r.body.error], [409, 'voucher_order', message], body.action)
+  }
+  const offline = await rpc('organizer_mark_paid_offline', { p_order_id: orderId, p_actor: ownerId, p_note: NOTE })
+  assert.equal(offline.error?.message, 'voucher_order')
+  const extended = await rpc('extend_order_window', { p_order_id: orderId, p_until: until, p_actor: ownerId })
+  assert.equal(extended.error?.message, 'voucher_order')
+
+  assert.deepEqual(await orderOf(orderId), before)
+  assert.equal((await rows('vouchers', { gift_order_id: orderId })).length, 0)
+  assert.equal((await competitionOf(event.categoryIds[0])).held, heldBefore)
+  for (const name of ['order_marked_paid_offline', 'window_extended', 'payment_reminded']) {
+    assert.equal((await actions(event.eventId, name)).length, 0, name)
+  }
+  await sleep(300)
+  assert.equal((await messagesTo(email)).length, 0, 'no reminder e-mail')
 })

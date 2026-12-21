@@ -43,6 +43,8 @@ export function stagedEvent(event) {
           categoryId: i.category_id ?? null,
           priceGrosze: price ?? null,
           taken: was?.taken ?? 0,
+          // Places paid gift vouchers hold: never in the staged item, the live row's count.
+          held: was?.held ?? 0,
           // Neither is in the staged item, and a team awaiting payment has taken 0: only inUse locks it.
           inUse: was?.inUse ?? false,
           legOrderEnabled: was?.legOrderEnabled ?? false,

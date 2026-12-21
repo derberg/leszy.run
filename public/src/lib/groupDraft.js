@@ -36,10 +36,35 @@ function realDate(iso) {
 }
 const dayOf = (today) => (today instanceof Date ? warsawToday(today) : today ?? warsawToday())
 
-/** A fresh draft: card 1 („Twoje dane”) in the competition the form was opened for. */
-export function newDraft(categoryId) {
-  return { notRunning: false, cards: [card(categoryId)] }
+/**
+ * A fresh draft: card 1 („Twoje dane”) in the competition the form was opened for. `voucherCode`
+ * (a gift voucher's `?kod=` link) is typed into card 1's code, not yet checked. `kids`: the form is a
+ * kids competition's (gift voucher for a child, owner 2026-12-21): the person who opens the link is
+ * the guardian, so it opens with „Nie startuję” on, card 1 their own data (payer and guardian) and
+ * the code on card 2, the child's, the first person the request registers. `kodCard` is the key of
+ * the card holding the link's code (kodCardOf).
+ */
+export function newDraft(categoryId, { voucherCode, kids = false } = {}) {
+  const first = card(categoryId)
+  if (!voucherCode) return { notRunning: false, cards: [first] }
+  const code = { ...EMPTY_VOUCHER, code: voucherCode }
+  if (kids) {
+    const child = { ...card(categoryId), voucher: code }
+    return { notRunning: true, cards: [first, child], autoCard: child.key, kodCard: child.key }
+  }
+  first.voucher = code
+  return { notRunning: false, cards: [first], kodCard: first.key }
 }
+
+/**
+ * The card holding the voucher link's code (newDraft's `kodCard`, moved by setNotRunning), else card 1.
+ * Its competition is the one a held-full place opens to (Zapis.jsx, kodOpensPlace).
+ */
+export function kodCardOf(draft) {
+  return draft.cards.find((c) => c.key === draft.kodCard) ?? draft.cards[0]
+}
+
+const hasCode = (c) => (c?.voucher?.code ?? '').trim() !== ''
 
 /** People the request registers: every card, less card 1 with „Nie startuję”. */
 export function peopleCount(draft) {
@@ -152,7 +177,7 @@ export function setCardVoucher(draft, key, patch) {
   return mapCard(draft, key, (c) => {
     const prev = c.voucher ?? EMPTY_VOUCHER
     const next = { ...prev, ...patch }
-    if ('code' in patch && patch.code !== prev.code) Object.assign(next, { state: 'idle', percent: null, price: null })
+    if ('code' in patch && patch.code !== prev.code) Object.assign(next, { state: 'idle', percent: null, price: null, holdsPlace: false, unverified: false })
     return { ...c, voucher: next }
   })
 }
@@ -201,11 +226,26 @@ export function setNotRunning(draft, value) {
     const next = { ...rest, notRunning: true }
     if (next.cards.length !== 1) return next
     const added = addPerson(next, { categoryId: next.cards[0].categoryId })
-    return { ...added, autoCard: added.cards[1].key }
+    const [first, other] = added.cards
+    // A voucher link's code on card 1 goes with the person who runs: card 1 is only the payer now
+    // (a guardian signing up a child with a gift voucher).
+    if (hasCode(first) && first.key === kodCardOf(added).key) {
+      return {
+        ...added, autoCard: other.key, kodCard: other.key,
+        cards: [{ ...first, voucher: EMPTY_VOUCHER }, { ...other, voucher: first.voucher }],
+      }
+    }
+    return { ...added, autoCard: other.key }
   }
   const next = { ...rest, notRunning: false }
   const auto = autoCard && next.cards.find((c) => c.key === autoCard)
-  return auto && cardEmpty(auto) ? { ...next, cards: next.cards.filter((c) => c.key !== autoCard) } : next
+  if (!(auto && cardEmpty(auto))) return next
+  const cards = next.cards.filter((c) => c.key !== autoCard)
+  // The link's code on that card comes back to card 1, now the runner, unless card 1 has a code of its own.
+  if (hasCode(auto) && next.kodCard === auto.key && !hasCode(cards[0])) {
+    return { ...next, kodCard: cards[0].key, cards: [{ ...cards[0], voucher: auto.voucher }, ...cards.slice(1)] }
+  }
+  return { ...next, cards }
 }
 
 /** 'minor' when the birth date is under 18 on today's Warsaw date, otherwise 'adult'. */

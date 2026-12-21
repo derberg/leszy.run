@@ -455,6 +455,7 @@ export default function Zgloszenia({
         status: 'ok', rows: r.data ?? [], teams: r.teams ?? [], competitions: r.competitions ?? [], event: r.event ?? null,
         partners: r.partners ?? [], extras: r.extras ?? [], dpayFee: r.counts?.dpayFee ?? 0,
         offline: { offlineTotal: r.counts?.offlineTotal ?? 0, offlineOrders: r.counts?.offlineOrders ?? 0 },
+        giftVoucherIncome: r.counts?.giftVoucherIncome ?? 0,
       })
     } catch {
       setState((s) => (s.status === 'ok' ? s : { ...EMPTY, status: 'error' }))
@@ -463,7 +464,8 @@ export default function Zgloszenia({
 
   useEffect(() => { load() }, [load])
 
-  const counts = useMemo(() => entryCounts(state.rows, state.competitions), [state.rows, state.competitions])
+  const counts = useMemo(() => entryCounts(state.rows, state.competitions, { giftVoucherIncome: state.giftVoucherIncome }),
+    [state.rows, state.competitions, state.giftVoucherIncome])
 
   if (state.status === 'loading') {
     return <div className="flex flex-col gap-1.5" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="h-11 bg-apex-surface" />)}</div>

@@ -67,6 +67,9 @@ function writeConsent(decision) {
 
 export default function CookieBanner() {
   const [visible, setVisible] = useState(false)
+  // A stored choice under an older POLICY_VERSION: the regulamin or the privacy policy changed since.
+  // The banner is the in-service message regulamin §10 promises for every change.
+  const [changed, setChanged] = useState(false)
   const bannerRef = useRef(null)
 
   useEffect(() => {
@@ -76,6 +79,7 @@ export default function CookieBanner() {
       return
     }
     if (consent.policyVersion !== POLICY_VERSION) {
+      setChanged(true)
       setVisible(true)
       return
     }
@@ -94,6 +98,7 @@ export default function CookieBanner() {
   function accept() {
     const record = writeConsent('accepted')
     loadGA()
+    setChanged(false)
     setVisible(false)
     logConsentServerSide(record.decision)
   }
@@ -101,6 +106,7 @@ export default function CookieBanner() {
   function reject() {
     const record = writeConsent('rejected')
     removeGA()
+    setChanged(false)
     setVisible(false)
     logConsentServerSide(record.decision)
   }
@@ -133,6 +139,11 @@ export default function CookieBanner() {
     <div ref={bannerRef} className="fixed bottom-0 left-0 right-0 z-50 border-t border-apex-border bg-apex-surface p-4">
       <div className="mx-auto flex max-w-4xl flex-col items-center gap-3 sm:flex-row sm:justify-between">
         <p className="text-sm text-apex-text">
+          {changed && (
+            <span data-testid="policy-changed">
+              Zaktualizowaliśmy <a href="/regulamin" className="text-apex-yellow underline">Regulamin</a> lub politykę prywatności (wersja {POLICY_VERSION}).{' '}
+            </span>
+          )}
           Używamy plików cookie do analizy ruchu (Google Analytics). Wyrażenie zgody jest opcjonalne. Szczegóły w <a href="/polityka-prywatnosci" className="text-apex-yellow underline">polityce prywatności</a>.
         </p>
         <div className="flex shrink-0 gap-2">

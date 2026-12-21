@@ -18,6 +18,7 @@ import { registrationWindow, warsawToday } from './dates.js'
 import { MAX_PEOPLE_PER_REQUEST, MIN_TEAM_SIZE } from './flags.js'
 import { validateTiers } from './pricing.js'
 import { isValidEmail } from './emailAddress.js'
+import { GIFT_DAYS_MAX, GIFT_DAYS_MIN } from './giftVouchers.js'
 
 export const SECTIONS = ['basics', 'office', 'competitions', 'categories', 'timing', 'form', 'payments', 'extras']
 
@@ -532,8 +533,19 @@ function validateTransfer(value, ctx, c, out) {
 }
 
 function validatePayments(value, ctx, c) {
-  checkKeys(value, ['paymentWindowHours', 'paymentWindowUntilClose', 'transferEnabled', 'transferUntil', 'runnerCompetitionChange'], c)
+  checkKeys(value, ['paymentWindowHours', 'paymentWindowUntilClose', 'transferEnabled', 'transferUntil', 'runnerCompetitionChange',
+    'giftVouchersEnabled', 'giftVoucherDays'], c)
   const out = {}
+  // „Vouchery na prezent” and „Ważność vouchera” (gift voucher). The column CHECK holds 7..90 too.
+  if ('giftVouchersEnabled' in value) {
+    if (typeof value.giftVouchersEnabled === 'boolean') out.gift_vouchers_enabled = value.giftVouchersEnabled
+    else c.fail('giftVouchersEnabled', 'Nieprawidłowa wartość.')
+  }
+  if ('giftVoucherDays' in value) {
+    const d = value.giftVoucherDays
+    if (Number.isInteger(d) && d >= GIFT_DAYS_MIN && d <= GIFT_DAYS_MAX) out.gift_voucher_days = d
+    else c.fail('giftVoucherDays', `Ważność vouchera: od ${GIFT_DAYS_MIN} do ${GIFT_DAYS_MAX} dni.`)
+  }
   // „Zgadzam się, by zawodnik mógł sam zmienić konkurencję” (Plan 8): false refuses the runner's own change.
   if ('runnerCompetitionChange' in value) {
     if (typeof value.runnerCompetitionChange === 'boolean') out.runner_competition_change = value.runnerCompetitionChange

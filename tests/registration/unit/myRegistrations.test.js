@@ -1,7 +1,7 @@
 // W-87: „Moje zapisy” — shapeMyRegistrations, the pure half of the my-registrations function.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compareEvents, shapeMyRegistrations } from '../../../supabase/functions/_shared/registration/myRegistrations.js'
+import { compareEvents, shapeMyRegistrations, shapeMyVouchers } from '../../../supabase/functions/_shared/registration/myRegistrations.js'
 
 const ME = 'me'
 // 2026-11-02 12:00 in Warsaw.
@@ -203,4 +203,80 @@ test('RS-15b hasChangeTarget: another visible individual competition than the en
   assert.equal(hasChangeTarget(new Set(['c2']), 'c1'), true)
   assert.equal(hasChangeTarget(null, 'c1'), false)
   assert.equal(hasChangeTarget([], 'c1'), false)
+})
+
+// „Kupione vouchery”: shapeMyVouchers, the gift vouchers the session bought (paid voucher orders only).
+test('MV-1 shapeMyVouchers: paid voucher orders only, with the status word, active first then by date; no gift texts', () => {
+  const vo = (over) => ({ buyer_profile_id: ME, kind: 'voucher', status: 'paid', event_id: 'e-future', gift_category_id: 'c1', gift_dedication: 'Sto lat', gift_from: 'Ciocia', ...over })
+  const v = (over) => ({ used: 0, redeemed_at: null, expired_at: null, valid_until: '2026-12-01T23:00:00Z', ...over })
+  const data = shapeMyVouchers({
+    userId: ME,
+    settings,
+    competitions,
+    orders: [
+      vo({ id: 'oa' }),
+      vo({ id: 'ob', event_id: 'e-past' }),
+      vo({ id: 'oc', event_id: 'e-soon' }),
+      vo({ id: 'od' }),
+      vo({ id: 'oe', event_id: 'e-past' }),
+      vo({ id: 'of', status: 'pending' }),
+      vo({ id: 'og', status: 'expired' }),
+      vo({ id: 'oh', buyer_profile_id: 'someone-else' }),
+      vo({ id: 'oi', event_id: 'e-draft' }),
+      order({ id: 'oj', event_id: 'e-future', kind: 'registration' }),
+    ],
+    vouchers: [
+      v({ id: 'va', gift_order_id: 'oa', code: 'AKTYWNY1', valid_until: '2026-11-20T23:00:00Z' }),
+      v({ id: 'vb', gift_order_id: 'ob', code: 'UZYTY01', used: 1, redeemed_at: '2026-08-01T10:00:00Z', valid_until: '2026-08-20T22:00:00Z' }),
+      v({ id: 'vc', gift_order_id: 'oc', code: 'AKTYWNY2', valid_until: '2026-11-02T23:00:00Z' }),
+      v({ id: 'vd', gift_order_id: 'od', code: 'ZWROT01' }),
+      v({ id: 've', gift_order_id: 'oe', code: 'MINAL01', valid_until: '2026-10-01T22:00:00Z' }),
+      v({ id: 'vf', gift_order_id: 'of', code: 'NIE01' }),
+      v({ id: 'vh', gift_order_id: 'oh', code: 'OBCY01' }),
+      v({ id: 'vi', gift_order_id: 'oi', code: 'SZKIC01' }),
+    ],
+    lines: [{ id: 'ld', order_id: 'od', amount: 6000 }, { id: 'la', order_id: 'oa', amount: 6000 }],
+    lineRefunded: new Map([['ld', 6000], ['la', 1000]]),
+    now: NOW,
+  })
+  assert.deepEqual(data.map((x) => [x.orderId, x.code, x.status]), [
+    ['oc', 'AKTYWNY2', 'aktywny'],
+    ['oa', 'AKTYWNY1', 'aktywny'],
+    ['od', 'ZWROT01', 'zwrócony'],
+    ['oe', 'MINAL01', 'wygasły'],
+    ['ob', 'UZYTY01', 'wykorzystany'],
+  ])
+  assert.deepEqual(data[1], {
+    orderId: 'oa', eventId: 'e-future', slug: 'bieg-przyszly', eventName: 'Bieg Przyszły', eventDate: '2026-12-06',
+    competition: 'Bieg 10 km', code: 'AKTYWNY1', status: 'aktywny', validUntil: '2026-11-20T23:00:00Z',
+  })
+  for (const row of data) assert.ok(!('dedication' in row) && !('from' in row) && !('occasion' in row))
+  assert.deepEqual(shapeMyVouchers({ userId: ME, settings, competitions, orders: [], vouchers: [], now: NOW }), [])
+})
+
+// Final review Minor 3: a full refund of the voucher reserved (code disabled) or waiting for dpay is
+// not „aktywny”: the buyer would forward a code check-voucher refuses. The order page's refundPending.
+test('MV-3 shapeMyVouchers: a voucher whose full refund is reserved or pending reads „zwrot w toku”, not „aktywny”', () => {
+  const vo = (over) => ({ buyer_profile_id: ME, kind: 'voucher', status: 'paid', event_id: 'e-future', gift_category_id: 'c1', ...over })
+  const v = (over) => ({ used: 0, redeemed_at: null, expired_at: null, disabled_at: null, valid_until: '2026-11-20T23:00:00Z', ...over })
+  const data = shapeMyVouchers({
+    userId: ME,
+    settings,
+    competitions,
+    orders: [vo({ id: 'oa' }), vo({ id: 'ob' }), vo({ id: 'oc' })],
+    vouchers: [
+      v({ id: 'va', gift_order_id: 'oa', code: 'AKTYWNY1' }),
+      v({ id: 'vb', gift_order_id: 'ob', code: 'WTOKU01', disabled_at: '2026-11-01T10:00:00Z' }),
+      // Accepted in full: „zwrócony” wins over the disabled code.
+      v({ id: 'vc', gift_order_id: 'oc', code: 'ZWROT01', disabled_at: '2026-11-01T10:00:00Z' }),
+    ],
+    lines: [{ id: 'lb', order_id: 'ob', amount: 6000 }, { id: 'lc', order_id: 'oc', amount: 6000 }],
+    lineRefunded: new Map([['lc', 6000]]),
+    now: NOW,
+  })
+  assert.deepEqual(data.map((x) => [x.code, x.status]), [
+    ['AKTYWNY1', 'aktywny'],
+    ['WTOKU01', 'zwrot w toku'],
+    ['ZWROT01', 'zwrócony'],
+  ])
 })

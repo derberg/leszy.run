@@ -4,6 +4,9 @@ import { getSession } from '../_shared/session.js'
 import { logOrganizerAction } from '../_shared/organizer.js'
 import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { validateSection } from '../_shared/registration/sections.js'
+import { capacityBelowMessage } from '../_shared/registration/capacity.js'
+import { voucherWindowLockedMessage } from '../_shared/registration/giftVouchers.js'
+import { PAYMENTS_OFF_REFUSAL, moneyLiveFor, moneySettingRefused } from '../_shared/registration/moneyLive.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -14,8 +17,9 @@ function json(body, status, req) {
 
 const INVALID = 'Nieprawidłowe dane.'
 
-// RPC errors the organizer can act on; anything else is a 500.
-function rpcErrorResponse(error, req) {
+// RPC errors the organizer can act on; anything else is a 500. `competition` is the row a
+// capacity_below_taken names (its taken and held), read by the caller.
+function rpcErrorResponse(error, req, competition = null) {
   const msg = error?.message ?? ''
   if (msg === 'not_draft') return json({ error: 'Wydarzenie jest już opublikowane.', code: 'not_draft' }, 409, req)
   if (msg === 'slug_taken') {
@@ -34,6 +38,11 @@ function rpcErrorResponse(error, req) {
   if (msg === 'competition_linked') {
     return json({ error: 'Tej konkurencji nie można usunąć: wskazują ją kody rabatowe albo dodatki. Najpierw je zmień.', code: 'competition_linked' }, 409, req)
   }
+  // The latest valid_until of an active gift voucher comes as the error's DETAIL.
+  if (msg === 'voucher_window_locked') {
+    const message = voucherWindowLockedMessage(error.details)
+    return json({ error: message, code: 'voucher_window_locked', fields: { closesOn: message } }, 409, req)
+  }
   if (msg === 'consent_locked') {
     return json({ error: 'Tej zgody nie można już usunąć ani zmienić: zaakceptowali ją zapisani. Możesz dodać nową.', code: 'consent_locked' }, 409, req)
   }
@@ -45,7 +54,7 @@ function rpcErrorResponse(error, req) {
   if (msg === 'not_published') return json({ error: 'Wydarzenie nie jest opublikowane.', code: 'not_published' }, 409, req)
   if (msg.startsWith('capacity_below_taken:')) {
     return json({
-      error: 'Limit nie może być mniejszy niż liczba zapisanych.', code: 'capacity_below_taken',
+      error: capacityBelowMessage(competition), code: 'capacity_below_taken',
       categoryId: msg.slice('capacity_below_taken:'.length),
     }, 409, req)
   }
@@ -115,6 +124,8 @@ Deno.serve(async (req) => {
     if (section === 'form' && value?.legOrder) ctx.teamCategoryIds = await teamCategoryIds(admin, eventId, staged)
     const checked = validateSection(section, value, ctx)
     if (!checked.ok) return json({ error: 'Popraw zaznaczone pola.', fields: checked.errors }, 422, req)
+    // The gift voucher switch is a money feature: off with them, as every money path answers.
+    if (moneySettingRefused(section, checked.value, moneyLiveFor(req))) return json(PAYMENTS_OFF_REFUSAL, 409, req)
 
     const { data, error } = staged
       ? await admin.rpc('stage_registration_section', {
@@ -125,7 +136,11 @@ Deno.serve(async (req) => {
       })
     if (error) {
       if (error.message === 'forbidden') return json({ error: 'Brak uprawnień.' }, 403, req)
-      const mapped = rpcErrorResponse(error, req)
+      const below = /^capacity_below_taken:([0-9a-f-]{36})$/i.exec(error.message ?? '')
+      const competition = below
+        ? (await admin.from('competitions').select('taken, held').eq('category_id', below[1]).maybeSingle()).data
+        : null
+      const mapped = rpcErrorResponse(error, req, competition)
       if (mapped) return mapped
       throw error
     }

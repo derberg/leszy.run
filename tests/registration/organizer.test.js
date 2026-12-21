@@ -7,7 +7,7 @@ import { AGREEMENT_CHANGES } from '../../supabase/functions/_shared/organizer.js
 const OPERATOR = 'operator@leszy.test' // PIPELINE_ALERT_EMAIL in functions.env
 const ZT = '00000000-0000-4000-8000-0000000000c1' // enabled
 const IK = '00000000-0000-4000-8000-0000000000c2' // disabled
-const VERSION = '2026-11-v7'
+const VERSION = '2026-12-v8'
 
 let stopCapture
 before(async () => {

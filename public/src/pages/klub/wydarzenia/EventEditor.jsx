@@ -252,6 +252,7 @@ function Editor({ eventId, stepParam }) {
     pricingMode: shown.settings.pricingMode,
     hasPricedExtras: (shown.extras ?? []).some((x) => x.price > 0),
     donationsEnabled: !!(event.settings.isCharity && event.settings.donationsEnabled),
+    hasGiftVouchers: event.giftVouchersSold === true,
     hasKidsCompetition: event.competitions.some((c) => c.isKids),
     moneyLive: event.moneyLive !== false,
     state: { checklist: event.checklist, current },
@@ -393,7 +394,7 @@ function Editor({ eventId, stepParam }) {
         formFields={event.settings.formFields ?? null} ageGroups={event.ageGroups ?? []} reckoning={event.settings.ageReckoning ?? 'race_day'}
         charity={event.settings.isCharity === true} />}
       {StepBody && (
-        <StepBody key={`${current}:${generation}`} event={shown} queue={queue} saveState={saveState} readOnly={readOnly || busy} reload={reload}
+        <StepBody key={`${current}:${generation}`} event={shown} liveEvent={event} queue={queue} saveState={saveState} readOnly={readOnly || busy} reload={reload}
           onSaved={onSaved} reportInvalid={reportInvalid} base={base} previewHref={`${base}/podglad`} />
       )}
 

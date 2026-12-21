@@ -3,7 +3,7 @@ import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { getSession } from '../_shared/session.js'
 import { allRows } from '../_shared/registration/allRows.js'
 import {
-  LISTED_ORDER_STATUSES, LISTED_REGISTRATION_STATUSES, shapeMyRegistrations,
+  LISTED_ORDER_STATUSES, LISTED_REGISTRATION_STATUSES, shapeMyRegistrations, shapeMyVouchers,
 } from '../_shared/registration/myRegistrations.js'
 import { changeTargetsByEvent } from '../_shared/registration/selfService.js'
 import { acceptedRefundTotals } from '../_shared/registration/refundedTotals.js'
@@ -32,17 +32,55 @@ const REG_COLUMNS = 'id, event_id, category_id, order_id, status, first_name, la
 //   people: [{ id, firstName, lastName, competition, status, mine,
 //     surcharge: { orderId, toCompetition, grosze, expiresAt } | null,
 //     actions: { change, edit },
-//     transfer: { allowed, until, pending: { transferId, toEmail, createdAt, expiresAt } | null, refundPending } | null }] }] }
+//     transfer: { allowed, until, pending: { transferId, toEmail, createdAt, expiresAt } | null, refundPending } | null }] }],
+//   vouchers: [{ orderId, eventId, slug, eventName, eventDate, competition, code, status, validUntil }] }
 //   (actions: the runner's own „Zmień konkurencję” / „Popraw dane”, selfService.js; my-entry-action
 //   decides. transfer: „Przekaż pakiet”, the same block and rule as my-event-registrations
 //   (transferViews): allowed only on the session's own confirmed adult entry or a team's as captain,
 //   never on an entry it registered for somebody else; null for an event with transfers off.)
 // „Moje zapisy”: every published (or closed) registration event where the session bought an order
-// (pending or paid) or is on a live entry (confirmed or awaiting payment) as the runner, as the
-// person who registered it, or as a child's guardian. The people of the session's own orders are
-// listed too. An entry an organizer transfer moved to someone else is never shown to the old buyer
-// (ruling N-1), the same rule as my-event-registrations' M-4. Upcoming events first, soonest first,
-// then past ones, latest first. 401 without a session.
+// (pending or paid; a gift voucher order is no entry and never counts) or is on a live entry
+// (confirmed or awaiting payment) as the runner, as the person who registered it, or as a child's
+// guardian. The people of the session's own orders are listed too. An entry an organizer transfer
+// moved to someone else is never shown to the old buyer (ruling N-1), the same rule as
+// my-event-registrations' M-4. Upcoming events first, soonest first, then past ones, latest first.
+// `vouchers` („Kupione vouchery”): the gift vouchers the session's paid voucher orders issued
+// (buyer_profile_id, the owner order-status lets see the order page), in any status, shaped by
+// shapeMyVouchers (status „zwrot w toku” while a full refund of it is reserved or pending at dpay);
+// never the occasion, dedication or „Od kogo”. 401 without a session.
+// „Kupione vouchery”: the rows behind the session's paid voucher orders, shaped by shapeMyVouchers.
+async function myVouchers(admin, me, orders) {
+  if (orders.length === 0) return []
+  const orderIds = orders.map((o) => o.id)
+  const vouchers = []
+  const lines = []
+  for (const ids of chunks(orderIds)) {
+    vouchers.push(...await allRows(() => admin.from('vouchers')
+      .select('id, gift_order_id, code, used, valid_until, redeemed_at, expired_at, disabled_at')
+      .in('gift_order_id', ids).order('id')))
+    lines.push(...await allRows(() => admin.from('order_lines').select('id, order_id, amount')
+      .eq('kind', 'voucher').in('order_id', ids).order('id')))
+  }
+  // „zwrócony” once accepted refunds of the voucher line reach its amount (as the order page says).
+  const lineRefunded = new Map()
+  for (const ids of chunks(lines.map((l) => l.id))) {
+    const refunds = await allRows(() => admin.from('refunds').select('id, order_line_id, amount')
+      .in('order_line_id', ids).eq('dpay_status', 'accepted').order('id'))
+    for (const r of refunds) lineRefunded.set(r.order_line_id, (lineRefunded.get(r.order_line_id) ?? 0) + r.amount)
+  }
+  const settings = []
+  for (const ids of chunks([...new Set(orders.map((o) => o.event_id))])) {
+    settings.push(...await allRows(() => admin.from('registration_settings')
+      .select('event_id, slug, name, state, event_date').in('event_id', ids).order('event_id')))
+  }
+  const competitions = []
+  for (const ids of chunks([...new Set(orders.map((o) => o.gift_category_id).filter(Boolean))])) {
+    competitions.push(...await allRows(() => admin.from('competitions')
+      .select('category_id, name').in('category_id', ids).order('category_id')))
+  }
+  return shapeMyVouchers({ userId: me, settings, orders, vouchers, competitions, lines, lineRefunded })
+}
+
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard
@@ -56,9 +94,12 @@ Deno.serve(async (req) => {
 
   try {
     const me = session.userId
-    const orders = await allRows(() => admin.from('orders')
-      .select('id, event_id, buyer_profile_id, status, total, expires_at, paid_at, created_at, kind, surcharge_registration_id, surcharge_to_category_id')
+    // A gift voucher order is no entry: it never lists its event here; a paid one is in `vouchers`.
+    const bought = await allRows(() => admin.from('orders')
+      .select('id, event_id, buyer_profile_id, status, total, expires_at, paid_at, created_at, kind, surcharge_registration_id, surcharge_to_category_id, gift_category_id')
       .eq('buyer_profile_id', me).in('status', LISTED_ORDER_STATUSES).order('id'))
+    const orders = bought.filter((o) => o.kind !== 'voucher')
+    const vouchers = await myVouchers(admin, me, bought.filter((o) => o.kind === 'voucher' && o.status === 'paid'))
 
     const own = await allRows(() => admin.from('registrations').select(REG_COLUMNS)
       .in('status', LISTED_REGISTRATION_STATUSES)
@@ -66,7 +107,7 @@ Deno.serve(async (req) => {
       .order('id'))
     // A competition change's surcharge owns no registration (shapeMyRegistrations shows an open one
     // on its entry): only registration orders hold entries and refunds of their own here.
-    const entryOrders = orders.filter((o) => o.kind !== 'surcharge')
+    const entryOrders = orders.filter((o) => o.kind === 'registration')
     const inOrders = []
     for (const ids of chunks(entryOrders.map((o) => o.id))) {
       inOrders.push(...await allRows(() => admin.from('registrations').select(REG_COLUMNS)
@@ -145,7 +186,7 @@ Deno.serve(async (req) => {
       .map((regs) => transferViews(admin, regs, settings.find((s) => s.event_id === regs[0].event_id), me)))
     for (const map of views) for (const [id, view] of map) transfers.set(id, view)
 
-    return json({ data: shapeMyRegistrations({ userId: me, email: session.email, settings, orders, registrations, competitions, refunded, liveOrderIds, captains, openSurcharges, enabledClubs, agreementClubs, changeTargets, transfers }) }, 200, req)
+    return json({ data: shapeMyRegistrations({ userId: me, email: session.email, settings, orders, registrations, competitions, refunded, liveOrderIds, captains, openSurcharges, enabledClubs, agreementClubs, changeTargets, transfers }), vouchers }, 200, req)
   } catch (err) {
     console.error('my-registrations error:', err?.message, err?.code)
     return json({ error: 'Internal server error' }, 500, req)

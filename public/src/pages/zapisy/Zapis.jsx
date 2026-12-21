@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import useAuth, { clearAuthCache, resolveUser } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
@@ -15,7 +15,7 @@ import {
 import {
   newDraft, addPerson, removePerson, updatePerson, setCardCompetition, setCardOpen, setGuardianConsent, setNotRunning,
   cardVariants, effectivePerson, peopleCount, canAdd, toRequest, claimedEmail, checkDraft, draftReady, groupFailure,
-  cardEmpty, cardName, erroredCards, fixMessage, formStep, stepAfter, LIST_STEP, addableCompetitions,
+  cardEmpty, cardName, erroredCards, fixMessage, formStep, stepAfter, LIST_STEP, addableCompetitions, kodCardOf,
   setCardVoucher, setCardExtra, uncheckedCodes, draftOrdersExtras, draftConsents,
 } from '../../lib/groupDraft.js'
 import { donationsOffered, orderableExtras, pickedExtras } from '../../lib/cartModel.js'
@@ -23,6 +23,9 @@ import { checkVoucherCode } from '../../lib/voucherCheck.js'
 import { discountedPrice, voucherLineLabel } from '@registration/pricing.js'
 import { normalizeCode } from '@registration/vouchers.js'
 import { useLeaveGuard, confirmLeave } from '../../lib/leaveGuard.js'
+import {
+  dropKodFromAddress, forgetKod, kodFromSearch, kodOpensPlace, readStoredKod, readStoredKodCategory, storeKod, storedKodFor,
+} from '../../lib/giftVoucherPage.js'
 import { focusCardError, useStepHistory } from '../../lib/useStepHistory.js'
 import { countPl } from '../../lib/plural.js'
 import { warsawToday } from '@registration/dates.js'
@@ -70,7 +73,7 @@ const ADULT_NOTE = 'Ta osoba dostanie e-mail z prośbą o akceptację regulaminu
  * (groupDraft.js); a page with a second person asks before it is closed. `preview` (organizer
  * „Podgląd jako zawodnik”) renders everything with the submit disabled.
  */
-function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
+function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, voucherCode = null }) {
   // The snapshot read again after the server said it is stale (a sold-out extra, a code priced at
   // another tier; review M-1, M-3). The CDN may answer its copy for up to a minute.
   const [freshRaw, setFreshRaw] = useState(null)
@@ -87,9 +90,12 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
   const choices = useMemo(() => addableCompetitions(model), [model])
 
   const [step, setStep] = useState('form')
-  const [draft, setDraft] = useState(() => newDraft(categoryId))
-  // Which step of the group form is on screen: LIST_STEP or a card's key (see formStep).
-  const [at, setAt] = useState(LIST_STEP)
+  // A gift voucher's `?kod=` link (RA1 keeps it for the tab) types the code into card 1, or, in a kids
+  // competition, into card 2, the child's, with card 1 the guardian („Nie startuję”, newDraft).
+  const [draft, setDraft] = useState(() => newDraft(categoryId, { voucherCode, kids: competition?.isKids === true }))
+  // Which step of the group form is on screen: LIST_STEP or a card's key (see formStep). A kids
+  // voucher link starts on the guardian's own data, then „Dalej · osoba 2” leads to the child.
+  const [at, setAt] = useState(() => (draft.notRunning ? draft.cards[0].key : LIST_STEP))
   const [errors, setErrors] = useState({})
   const [codeError, setCodeError] = useState(null)
   const [message, setMessage] = useState(null)
@@ -175,7 +181,17 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
 
   const today = warsawToday()
   const variants = cardVariants(draft, today)
-  const open = row.state === 'open'
+  // A competition full only because gift vouchers hold its last places is open to the card holding the
+  // voucher link's code (kodCardOf: card 1, or a kids competition's child card) when that code (checked by
+  // check-voucher) is a gift voucher holding its place there, or could not be checked (a 429:
+  // create_order decides): the holder takes their own held place, as create_order counts it. Other
+  // added people never get it (addableCompetitions). A competition its entries fill never opens.
+  const kodCard = kodCardOf(draft)
+  const open = row.state === 'open' || (kodCard.categoryId === categoryId && kodOpensPlace(row, kodCard.voucher))
+  // While that code is being checked, a held-full competition is not called closed yet.
+  const opening = !open && kodCard.categoryId === categoryId && kodCard.voucher.state === 'checking' && kodOpensPlace(row, { state: 'ok', holdsPlace: true })
+  // The competitions a card's select offers: the kod card keeps its own when only its held place opens it.
+  const choicesFor = (c) => (c.key === kodCard.key && open && !choices.some((k) => k.categoryId === c.categoryId) ? [row, ...choices] : choices)
   const paid = raw.pricingMode !== 'free'
   // Through RA4 (and create-order unless a free event's total stays 0), Plan 7.
   // What each card orders, of what the page still offers: RA4 shows it and the request carries it (M-2).
@@ -235,14 +251,15 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
     setVoucherNotes((n) => ({ ...n, [key]: null }))
     const r = await checkVoucherCode({ slug: raw.slug, categoryId: c.categoryId, code })
     if (r.state === 'ok') {
-      setDraft((d) => (same(d) ? setCardVoucher(d, key, { state: 'ok', percent: r.percent, price: r.price }) : d))
+      setDraft((d) => (same(d) ? setCardVoucher(d, key, { state: 'ok', percent: r.percent, price: r.price, holdsPlace: r.holdsPlace }) : d))
       clearErrors(key, ['voucherCode'])
       // The server priced it at another list price (a tier ended since the page loaded).
       if (r.price !== discountedPrice(listPriceOf(c.categoryId), r.percent)) refreshRaw()
       return { ok: true }
     }
     if (r.state === 'unchecked') {
-      setDraft((d) => (same(d) ? setCardVoucher(d, key, { state: 'idle' }) : d))
+      // `unverified`: a held-full competition stays open to card 1 (kodOpensPlace); create_order decides.
+      setDraft((d) => (same(d) ? setCardVoucher(d, key, { state: 'idle', unverified: true }) : d))
       clearErrors(key, ['voucherCode'])
       setVoucherNotes((n) => ({ ...n, [key]: r.note }))
       return { ok: true, unchecked: true }
@@ -251,6 +268,15 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
     setErrors((e) => ({ ...e, [key]: { ...(e[key] ?? {}), voucherCode: r.error } }))
     return { ok: false, error: r.error }
   }
+
+  // The code a `?kod=` link typed in is checked at once, as „Sprawdź” would.
+  const prefilledChecked = useRef(false)
+  useEffect(() => {
+    if (prefilledChecked.current || preview) return
+    prefilledChecked.current = true
+    const first = kodCardOf(draft)
+    if (first.voucher.code.trim() !== '' && first.voucher.state === 'idle') checkVoucher(first.key)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on the draft the form opened with
 
   /** The codes typed on `keys` and not yet accepted, checked now; false (errors shown) when one is refused. */
   async function ensureCodes(keys) {
@@ -319,6 +345,8 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
       clearFavoritesCache()
       clearNotificationsCache()
       forgetPublicRegistrationEvent(raw.slug)
+      // A `?kod=` code is spent once the registration is in.
+      forgetKod(raw.slug)
       // Spec 14.17: the account register-free just opened skips onboarding here, and only here.
       navigate(afterRegistrationPath({ slug: raw.slug, hasUsername: !!user?.username }), { replace: true })
     } catch (err) {
@@ -620,7 +648,7 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
               setDraft((d) => setCardCompetition(d, c.key, to, { priced: listPriceOf(to) > 0 }))
               clearErrors(c.key, ['competition', 'voucherCode', 'extras'])
             }}>
-            {choices.map((k) => <option key={k.categoryId} value={k.categoryId}>{k.name} · {k.priceLabel}</option>)}
+            {choicesFor(c).map((k) => <option key={k.categoryId} value={k.categoryId}>{k.name} · {k.priceLabel}</option>)}
           </select>
           {compError && <p id={`p${n}-competition-error`} className="text-apex-red font-sans text-sm">{compError}</p>}
         </div>
@@ -670,7 +698,7 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo }) {
           ))}
         </div>
       )}
-      {!open && !preview && <p className="text-apex-red text-base">Zapisy na tę konkurencję są zamknięte.</p>}
+      {!open && !opening && !preview && <p className="text-apex-red text-base">Zapisy na tę konkurencję są zamknięte.</p>}
 
       {/* Honeypot, as on the login form: hidden from people, filled by bots. */}
       <div className="absolute -left-[9999px]" aria-hidden="true">
@@ -743,9 +771,21 @@ function Seo({ raw }) {
 
 export default function Zapis() {
   const { slug, categoryId } = useParams()
+  const { search } = useLocation()
+  // A `?kod=` on the form's own address wins (RA1's links carry it only where the tab cannot keep it, or an
+  // old bookmark); without one, the code this tab brought to the event (RA1 keeps it), and only on the
+  // form of the competition it was kept for (storedKodFor: its `k`).
+  const [fromLink] = useState(() => kodFromSearch(search))
+  const [voucherCode] = useState(() => fromLink ?? storedKodFor(slug, categoryId))
+  // A `?kod=` here is kept for the tab like RA1 keeps it, then dropped from the address bar.
+  useEffect(() => {
+    if (!fromLink) return
+    const k = readStoredKod(slug) === fromLink ? readStoredKodCategory(slug) : null
+    if (storeKod(slug, fromLink, k)) dropKodFromAddress()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, for the address the form opened with
   return (
     <RegistrationShell slug={slug}>
-      {(raw) => <><Seo raw={raw} /><ZapisView raw={raw} categoryId={categoryId} backTo={eventPath(raw.slug)} /></>}
+      {(raw) => <><Seo raw={raw} /><ZapisView raw={raw} categoryId={categoryId} backTo={eventPath(raw.slug)} voucherCode={voucherCode} /></>}
     </RegistrationShell>
   )
 }

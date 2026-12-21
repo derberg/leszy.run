@@ -35,7 +35,7 @@ export function clearCachedUser() {
 // Browsers cap the bodies of all in-flight keepalive requests at 64 KB together.
 const KEEPALIVE_MAX_BYTES = 60_000
 
-async function callEdge(name, body, { keepalive = false } = {}) {
+async function callEdge(name, body, { keepalive = false, signal } = {}) {
   const payload = JSON.stringify(body)
   const res = await fetch(`${FUNCTIONS_BASE}/${name}`, {
     method: 'POST',
@@ -44,6 +44,8 @@ async function callEdge(name, body, { keepalive = false } = {}) {
     body: payload,
     // keepalive lets a save started while the page unloads finish.
     keepalive: keepalive && payload.length < KEEPALIVE_MAX_BYTES,
+    // An AbortSignal of a caller that gives up (checkVoucherCode's timeout).
+    ...(signal ? { signal } : {}),
   })
   const data = await res.json()
   if (!res.ok) {
@@ -70,6 +72,9 @@ async function callEdge(name, body, { keepalive = false } = {}) {
     // organizer-entry-action change_competition: the real difference (409 price_changed), and the
     // refund's state when the entry moved but dpay did not take the refund (409, data.moved).
     if (Number.isInteger(data.difference)) err.difference = data.difference
+    // create-voucher-order: the server's voucher validity (409 valid_until_changed) and new total (409 price_changed).
+    if (typeof data.validUntil === 'string') err.validUntil = data.validUntil
+    if (Number.isInteger(data.total)) err.total = data.total
     if (data.data && typeof data.data === 'object') err.data = data.data
     const retryAfter = Number(res.headers.get('retry-after'))
     if (Number.isFinite(retryAfter) && retryAfter > 0) err.retryAfterSec = retryAfter

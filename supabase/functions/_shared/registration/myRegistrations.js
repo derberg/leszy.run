@@ -4,6 +4,7 @@
 import { warsawToday } from './dates.js'
 import { pendingSurcharge } from './entries.js'
 import { selfServiceActions } from './selfService.js'
+import { giftVoucherStatus } from './giftVouchers.js'
 
 /** Entry statuses listed: live ones only. */
 export const LISTED_REGISTRATION_STATUSES = Object.freeze(['confirmed', 'pending_payment'])
@@ -134,4 +135,62 @@ export function shapeMyRegistrations({ userId, email = null, settings, orders, r
   return [...events.values()]
     .filter((ev) => ev.orders.length > 0 || ev.people.length > 0)
     .sort((a, b) => compareEvents(a, b, today))
+}
+
+// The organizer's full refund of the voucher is reserved (reserve_organizer_refund disabled the code)
+// and dpay has not settled it: the code does not work, so the row says „zwrot w toku”, as the order
+// page's refundPending does (orderFlow.js). A refused refund enables it again; an accepted one is „zwrócony”.
+const refundPending = (v, refunded) => v.disabled_at != null && v.redeemed_at == null && v.expired_at == null && !refunded
+
+/**
+ * „Kupione vouchery” (/profil/zapisy): the gift vouchers the session bought. Only a paid voucher order
+ * that issued its voucher is listed, in any status (aktywny, wykorzystany, wygasły, zwrócony, the
+ * order page's word, giftVoucherStatus); an unpaid or expired-unpaid order is left out. A row carries
+ * what the buyer's own order page shows of it, never the occasion, dedication or „Od kogo”.
+ * Active first, then the rest; each by the event's date as compareEvents orders events, then the
+ * latest „ważny do” first.
+ * @param {object} p
+ * @param {string} p.userId the session's profile id (the order's buyer_profile_id, as order-status checks)
+ * @param {object[]} p.settings registration_settings rows: event_id, slug, name, state, event_date
+ * @param {object[]} p.orders orders rows: id, event_id, buyer_profile_id, kind, status, gift_category_id
+ * @param {object[]} p.vouchers vouchers rows: id, gift_order_id, code, used, valid_until, redeemed_at, expired_at, disabled_at
+ * @param {object[]} p.competitions competitions rows: category_id, name
+ * @param {object[]} [p.lines] the orders' voucher order_lines: id, order_id, amount
+ * @param {Map<string, number>} [p.lineRefunded] order line id → grosze dpay paid back (accepted refunds)
+ * @param {Date} [p.now]
+ * @returns {{ orderId: string, eventId: string, slug: string, eventName: string|null, eventDate: string|null,
+ *   competition: string|null, code: string, status: string, validUntil: string }[]}
+ */
+export function shapeMyVouchers({ userId, settings, orders, vouchers, competitions, lines = [], lineRefunded = new Map(), now = new Date() }) {
+  const settingsOf = new Map(settings.filter((s) => s.state !== 'draft').map((s) => [s.event_id, s]))
+  const compName = new Map(competitions.map((c) => [c.category_id, c.name]))
+  const voucherOf = new Map(vouchers.map((v) => [v.gift_order_id, v]))
+  const lineOf = new Map(lines.map((l) => [l.order_id, l]))
+  const out = []
+  for (const o of orders) {
+    if (o.kind !== 'voucher' || o.status !== 'paid' || o.buyer_profile_id !== userId) continue
+    const v = voucherOf.get(o.id)
+    const s = settingsOf.get(o.event_id)
+    if (!v || !s) continue
+    const line = lineOf.get(o.id)
+    const refunded = line != null && line.amount > 0 && (lineRefunded.get(line.id) ?? 0) >= line.amount
+    out.push({
+      orderId: o.id,
+      eventId: o.event_id,
+      slug: s.slug,
+      eventName: s.name ?? null,
+      eventDate: s.event_date ?? null,
+      competition: compName.get(o.gift_category_id) ?? null,
+      code: v.code,
+      status: refundPending(v, refunded) ? 'zwrot w toku' : giftVoucherStatus({
+        used: v.used, redeemedAt: v.redeemed_at, expiredAt: v.expired_at, validUntil: v.valid_until, refunded,
+      }, now),
+      validUntil: v.valid_until,
+    })
+  }
+  const today = warsawToday(now)
+  return out.sort((a, b) => Number(b.status === 'aktywny') - Number(a.status === 'aktywny')
+    || compareEvents(a, b, today)
+    || String(b.validUntil).localeCompare(String(a.validUntil))
+    || a.orderId.localeCompare(b.orderId))
 }

@@ -1,6 +1,7 @@
 // Plan 7, task 6: handing a package to another person. Scenarios V-40…V-46, V-48 and V-49 in
 // docs/registration/scenario-matrix.md; the races are in transfers-concurrency.test.js. A transfer
-// keeps the slot and the money: nothing is claimed, freed or paid (P3-R15, ruling 1, D7-14). The
+// keeps the slot and the money: nothing is claimed, freed or paid (P3-R15, ruling 1); a move into
+// another competition needs a free place there, held places counted (sec M1, replacing D7-14). The
 // voucher stays used, the lines follow, and a captain's team never lets go of its name. LOCAL stack
 // only.
 import { after, afterEach, before, test } from 'node:test'
@@ -186,7 +187,7 @@ test('V-40 a free entry with no order: 0 zł to 0 zł, nothing to move', async (
 
 // ---------------------------------------------------------------- V-41 a full target
 
-test('V-41 into a full competition at the same price: accepted past the limit, later payers meet full', async () => {
+test('V-41 into a full competition at the same price: refused (full), nothing moves; the same competition stays allowed', async () => {
   const event = await paidEvent({
     competitions: [BIEG(), BIEG_5(1)], prices: { 'Bieg 9 km': 6000, 'Bieg 5 km': 6000 },
   })
@@ -197,18 +198,22 @@ test('V-41 into a full competition at the same price: accepted past the limit, l
   await paidEntry(event, { categoryId: c5 })
   assert.deepEqual([await taken(c9), await taken(c5)], [1, 1])
 
+  // Sec M1: a move into another competition needs a free place there (taken + held + 1 <= capacity).
+  refused(await organizerTransfer(event, a.reg.id, ownerId, { categoryId: c5 }), 'full')
   const t = await inviteOk(a.reg.id, a.profileId)
-  ok(await accept(event, t.hash, { categoryId: c5 }))
-  assert.deepEqual([await taken(c9), await taken(c5)], [0, 2], 'taken = capacity + 1, no capacity check (§4.8)')
-
-  const late = await orderGroup(event, [adult(c5, 'self')])
-  assert.match(late.error?.message ?? '', /^full/)
+  refused(await accept(event, t.hash, { categoryId: c5 }), 'full')
+  assert.deepEqual([await taken(c9), await taken(c5)], [1, 1])
+  assert.equal((await reg(a.reg.id)).status, 'confirmed')
+  assert.equal((await one('transfers', { id: t.transferId })).status, 'pending')
+  // Within its own competition a package always changes hands (its place moves with it).
+  ok(await accept(event, t.hash, { categoryId: c9 }))
+  assert.deepEqual([await taken(c9), await taken(c5)], [1, 1])
 
   const paid = ok(await confirm(waiting.orderId, att.txn, waiting.total))
   assert.equal(paid.outcome, 'late_refund')
   assert.equal(paid.refund.reason, 'full')
   assert.equal((await orderOf(waiting.orderId)).status, 'cancelled')
-  assert.equal(await taken(c5), 2)
+  assert.equal(await taken(c5), 1)
 })
 
 // ---------------------------------------------------------------- V-42 same price

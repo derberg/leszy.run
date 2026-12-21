@@ -202,6 +202,14 @@ entrypoint = "./functions/register-free/index.js"
 verify_jwt = false
 entrypoint = "./functions/create-order/index.js"
 
+[functions.create-voucher-order]
+verify_jwt = false
+entrypoint = "./functions/create-voucher-order/index.js"
+
+[functions.update-voucher-gift]
+verify_jwt = false
+entrypoint = "./functions/update-voucher-gift/index.js"
+
 [functions.register-team]
 verify_jwt = false
 entrypoint = "./functions/register-team/index.js"

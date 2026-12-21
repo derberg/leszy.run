@@ -2,7 +2,7 @@
 import { clientIp } from './clientIp.js'
 
 // Bump together with public/src/legal/organizerAgreement.js (public/tests/unit/agreementVersion.test.js checks it).
-export const ORGANIZER_AGREEMENT_VERSION = '2026-11-v7'
+export const ORGANIZER_AGREEMENT_VERSION = '2026-12-v8'
 
 /** The caller's active role in the club ('owner' | 'admin' | 'member'), or null. */
 export async function clubRole(admin, clubId, userId) {
@@ -18,10 +18,16 @@ export async function clubRole(admin, clubId, userId) {
  * are told about, never a re-acceptance (§13 ust. 6, owner decision 2026-11-25).
  */
 export const AGREEMENT_CHANGES = Object.freeze([
-  'Organizator może zmienić konkurencję zgłoszenia, a jeżeli na to pozwala, także sam Uczestnik (§6 ust. 7–9).',
-  'Przy zmianie na tańszą konkurencję różnica wraca automatycznie do płacącego; zgłoszenie nie jest anulowane.',
-  'Przy zmianie na droższą konkurencję Uczestnik dopłaca różnicę online; dopłata należy się Organizatorowi.',
-  'Uczestnik może sam poprawić dane swojego zgłoszenia (bez imienia, nazwiska i adresu e-mail), jeżeli Organizator na to pozwala (§4 ust. 6).',
+  'Organizator może sprzedawać w Serwisie vouchery prezentowe na start w swoim Wydarzeniu jako własną usługę; Usługodawca sprzedaje je i przyjmuje ich cenę w imieniu i na rzecz Organizatora, tak jak opłaty startowe, i wypłaca ją Organizatorowi (§4a, §7 ust. 1).',
+  'Voucher sprzedaje się na płatną konkurencję indywidualną (także dziecięcą), najpóźniej 7 dni przed zamknięciem zapisów, po opłacie startowej z chwili zamówienia; jego ważność (od 7 do 90 dni, nie dłużej niż do zamknięcia zapisów) ustala się przy zamówieniu i później się nie zmienia; voucher jest jednorazowy i może go wykorzystać każdy, kto poda kod i spełnia warunki udziału w konkurencji, a zgłoszenia osoby niepełnoletniej z voucherem dokonuje jej opiekun prawny (§4a ust. 1, 2, 3 i 5).',
+  'Sprzedany voucher zajmuje miejsce w limicie konkurencji do wykorzystania, wygaśnięcia albo pełnego zwrotu ceny; do tego czasu konkurencji nie można ukryć ani zmienić jej ceny, limitu nie można obniżyć poniżej zajętych miejsc, a zapisów nie można zamknąć przed końcem ważności voucherów (§4a ust. 4).',
+  'Niewykorzystany voucher wygasa bez zwrotu ceny; cena pozostaje należna Organizatorowi, a miejsce wraca do limitu (§4a ust. 6).',
+  'Każdy zwrot ceny vouchera, także po jego wykorzystaniu, trafia do osoby, która go kupiła; gdy zwrot anuluje zgłoszenie z voucherem, zawodnik (przy zgłoszeniu osoby niepełnoletniej — jej opiekun prawny) dostaje e-mail o anulowaniu (§4a ust. 7).',
+  'Przy zmianie konkurencji zgłoszenia z voucherem dopłaca się kwotę, o jaką opłata startowa nowej konkurencji przewyższa sumę opłaty startowej konkurencji vouchera i dopłat wpłaconych wcześniej za to zgłoszenie, a niezwróconych; przy zmianie na tańszą różnica nie jest zwracana (§4a ust. 8, §6 ust. 8).',
+  'Przekazanie pakietu do innej konkurencji wymaga wolnego miejsca w tej konkurencji; miejsca zajęte przez opłacone vouchery liczą się jako zajęte (§4 ust. 4).',
+  'Organizator może wysłać kupującemu przypomnienie o voucherze przyciskiem „Wyślij przypomnienie”, najwyżej raz na 24 godziny (§4a ust. 6).',
+  'Powierzenie przetwarzania danych obejmuje także sprzedaż voucherów i przypomnienia o ich ważności oraz dane osób, które kupują vouchery: imię, nazwisko, adres e-mail, wybraną okazję, dedykację i podpis „Od kogo” oraz akceptacje; dedykacja i podpis są usuwane 30 dni po Dniu zawodów, a w zamówieniu, które wygasło bez płatności lub zostało anulowane — 30 dni po wygaśnięciu lub anulowaniu (§10 ust. 2, 6, 7 lit. ha i ust. 14 lit. g).',
+  'Poprawki zgodności z Serwisem: przycisk akceptacji umowy brzmi „Akceptuję umowę”, a opłaty za przekazanie pakietu nie ustala się, bo Serwis jej nie przewiduje (wstęp, §4 ust. 3).',
   'Zmiany umowy są aktualizacjami: nowa wersja obowiązuje od dnia wysłania informacji e-mailem, a kto się z nią nie zgadza, zgłasza to w ciągu 7 dni na lukasz@leszy.run (§13 ust. 6).',
 ])
 

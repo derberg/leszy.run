@@ -1,9 +1,10 @@
 import { useId, useState } from 'react'
-import { dpayFee, formatPln } from '@registration/money.js'
+import { formatPln } from '@registration/money.js'
 import { parsePriceGrosze } from '@registration/sections.js'
 import { callFunction } from '../../../../lib/auth.js'
 import { btnDanger, btnPrimary } from '../../settingsUi.js'
 import EntryDialog, { FieldMessage, dialogInput } from './EntryDialog.jsx'
+import { refundCancelsEntry, refundFeeNote } from '../../../../lib/entriesModel.js'
 
 // „Zwróć wpłatę” (B3): one row per paid order line of the entry, each with its own amount. Every
 // line is one organizer-refund call with a requestKey made when the dialog opened, so a call
@@ -12,12 +13,16 @@ import EntryDialog, { FieldMessage, dialogInput } from './EntryDialog.jsx'
 // row reads „ZWROT NIEPOTWIERDZONY”. Refunding the whole remaining entry amount cancels the entry,
 // for a captain the whole team. The runner always gets the amount typed; dpay's commission on the
 // payment and on each refund call is LESZY.RUN's cost, invoiced to the organizer (agreement §8),
-// so the dialog only shows it, and leaves the invoice unsaid on a charity event.
+// so the dialog only shows it (refundFeeNote: a gift voucher's line goes to its buyer, not the runner),
+// and leaves the invoice unsaid on a charity event.
 
 // A competition change's surcharge is a line of its own order (paid separately), refunded against
 // that payment like any other line.
-const LINE_NAME = { entry: 'Opłata startowa', surcharge: 'Dopłata za zmianę konkurencji', extra: 'Dodatek', donation: 'Darowizna' }
-const ENTRY_MONEY = new Set(['entry', 'surcharge'])
+// A gift voucher's line (on the row of the entry it paid for) goes back to the voucher's buyer.
+const LINE_NAME = {
+  entry: 'Opłata startowa', surcharge: 'Dopłata za zmianę konkurencji', extra: 'Dodatek', donation: 'Darowizna',
+  voucher: 'Voucher prezentowy (zwrot dla kupującego)',
+}
 // dpay's final refusals: the refund row under that key is settled for good, so a retry needs a new
 // key (a replay would answer the same refusal forever). Any other failure keeps the key: the
 // request may have gone through, and the same key replays it.
@@ -35,12 +40,6 @@ function amountOf(text, max) {
   return { grosze }
 }
 
-/** dpay's commission behind a refund: on the entry's payment, and on each line's own refund call. */
-function feeNote(row, parsed, charity) {
-  const refundFee = Object.values(parsed).reduce((n, p) => n + (p.grosze ? dpayFee(p.grosze) : 0), 0)
-  const note = `Prowizja operatora płatności: ${formatPln(dpayFee(row.paidAmount ?? 0))} za wpłatę + ${formatPln(refundFee)} za zwrot. Zawodnik dostaje pełną kwotę zwrotu`
-  return charity ? `${note}.` : `${note}, prowizję doliczamy do faktury LESZY.RUN.`
-}
 
 /**
  * @param {{ row: object, team: object|null, charity?: boolean, onClose: () => void, onDone: (notice: object) => void,
@@ -59,13 +58,9 @@ export default function RefundDialog({ row, team, charity = false, onClose, onDo
   const parsed = Object.fromEntries(lines.map((l) => [l.id, amountOf(amounts[l.id] ?? '', remainingOf(l))]))
   const invalid = Object.values(parsed).some((p) => p.error)
   const total = Object.values(parsed).reduce((n, p) => n + (p.grosze ?? 0), 0)
-  // All of the entry's money back (registrations.refunded >= price: its entry line and any paid
-  // surcharge lines) cancels the entry (finish_organizer_refund), counted on accepted refunds only:
-  // while one is unconfirmed, the last grosz cancels nothing yet.
-  const entryLines = lines.filter((l) => ENTRY_MONEY.has(l.kind))
-  const entryLeft = entryLines.reduce((n, l) => n + remainingOf(l), 0)
-  const entryTyped = entryLines.reduce((n, l) => n + (parsed[l.id].grosze ?? 0), 0)
-  const cancels = !(row.refundUnconfirmed > 0) && entryLeft > 0 && entryTyped > 0 && entryTyped === entryLeft
+  // All of the entry's money back cancels the entry (finish_organizer_refund): the rule lives in
+  // refundCancelsEntry (entriesModel.js), a gift entry's voucher line included.
+  const cancels = refundCancelsEntry(row, Object.fromEntries(lines.map((l) => [l.id, parsed[l.id].grosze ?? 0])))
   const label = `Zwróć ${formatPln(total)}${cancels ? (team ? ` i anuluj drużynę (${team.size} os.)` : ' i anuluj zgłoszenie') : ''}`
 
   async function refund() {
@@ -142,7 +137,7 @@ export default function RefundDialog({ row, team, charity = false, onClose, onDo
         })}
       </ul>
       {total > 0 && (
-        <p className="font-sans text-sm text-apex-muted pt-3" data-testid="refund-fee">{feeNote(row, parsed, charity)}</p>
+        <p className="font-sans text-sm text-apex-muted pt-3" data-testid="refund-fee">{refundFeeNote(row, Object.fromEntries(lines.map((l) => [l.id, parsed[l.id].grosze ?? 0])), charity)}</p>
       )}
     </EntryDialog>
   )

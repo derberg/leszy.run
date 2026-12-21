@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { slugify } from '@registration/slug.js'
 import { validateSection } from '@registration/sections.js'
+import { giftVoucherWarnings } from '@registration/giftVouchers.js'
 import TownSearch from '../../../../components/registration/TownSearch.jsx'
 import EmailInput from '../../../../components/registration/EmailInput.jsx'
 import { findAddressPin } from '../../../../lib/townSearch.js'
@@ -8,7 +9,7 @@ import { uploadDocument, uploadPoster } from '../../../../lib/organizer.js'
 import { resizePoster } from '../../../../lib/resizePoster.js'
 import { publicFileUrl } from '../../../../lib/registrationFiles.js'
 import { btnGhost, errorClass, fieldInput, fieldLabel } from '../../settingsUi.js'
-import { FieldError, InfoTip, MonoHint, sectionErrors } from '../wizardUi.jsx'
+import { FieldError, GiftVoucherNotes, InfoTip, MonoHint, sectionErrors } from '../wizardUi.jsx'
 
 const DraggableMap = lazy(() => import('../../../../components/DraggableMap.jsx'))
 
@@ -108,7 +109,7 @@ function FilePick({ label, accept, onFile, disabled, testId }) {
   )
 }
 
-export default function Podstawy({ event, queue, saveState, readOnly, reload, reportInvalid }) {
+export default function Podstawy({ event, liveEvent, queue, saveState, readOnly, reload, reportInvalid }) {
   const settings = event.settings
   // The club's public contact from its Ustawienia (get-registration-event).
   const club = event.clubContact ?? {}
@@ -120,6 +121,10 @@ export default function Podstawy({ event, queue, saveState, readOnly, reload, re
   const errors = { ...sectionErrors(saveState, 'basics'), ...localErrors }
   const isDraft = settings.state === 'draft'
   const uploads = new Map((event.uploads ?? []).map((u) => [u.id, u]))
+  // Active gift vouchers (owner/admin): a date or close that differs from the live one is warned about.
+  const live = (liveEvent ?? event).settings
+  const giftNotes = (field, edited, was) => (!isDraft && edited !== (was ?? '')
+    ? giftVoucherWarnings([{ field }], event.giftVoucherHolds) : [])
 
   // Input that does not validate yet keeps the organizer on this step (P2-R27).
   useEffect(() => {
@@ -248,7 +253,7 @@ export default function Podstawy({ event, queue, saveState, readOnly, reload, re
 
   return (
     <fieldset disabled={readOnly} className="space-y-8 min-w-0">
-      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] items-end">
+      <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] items-start">
         <div className="col-span-full">
           <label htmlFor="ev-name" className={fieldLabel}>Nazwa</label>
           <input id="ev-name" className={fieldInput} value={form.name} onChange={set('name')} />
@@ -268,6 +273,7 @@ export default function Podstawy({ event, queue, saveState, readOnly, reload, re
           <label htmlFor="ev-date" className={fieldLabel}>Data wydarzenia</label>
           <input id="ev-date" type="date" className={fieldInput} value={form.eventDate} onChange={set('eventDate')} />
           <FieldError message={errors.eventDate} />
+          <GiftVoucherNotes lines={giftNotes('basics.event_date', form.eventDate, live.eventDate)} />
         </div>
         <div>
           <label htmlFor="ev-start" className={fieldLabel}>Start pierwszej konkurencji</label>
@@ -283,6 +289,7 @@ export default function Podstawy({ event, queue, saveState, readOnly, reload, re
           <label htmlFor="ev-closes" className={fieldLabel}>Zapisy online do</label>
           <input id="ev-closes" type="date" className={fieldInput} value={form.closesOn} onChange={set('closesOn')} />
           <FieldError message={errors.closesOn} />
+          <GiftVoucherNotes lines={giftNotes('basics.closes_at', form.closesOn, live.closesOn)} />
         </div>
       </div>
 

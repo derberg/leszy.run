@@ -10,6 +10,8 @@ import { entryMoney, entryStatusKey, pendingSurcharge, unconfirmedRefundGrosze }
 import { entryOwedDetails } from './memberDetails.js'
 import { issueView } from './deliveryIssues.js'
 import { warsawDayStart } from './dates.js'
+import { fitsPlaces, freePlaces } from './capacity.js'
+import { maskGiftCode } from './giftVouchers.js'
 
 const LIVE = new Set(['confirmed', 'pending_payment'])
 const ID_CHUNK = 100
@@ -82,7 +84,9 @@ const groupBy = (items, key) => {
  *   orderId, price      the entry's order and price
  *   lines               [{ id, kind, amount, refunded }]: the order lines of this registration,
  *                       a competition change's surcharge line only once its own order is paid
- *                       (entries.js entryMoney); the refund dialog refunds each against its order
+ *                       (entries.js entryMoney); the refund dialog refunds each against its order.
+ *                       An entry a gift voucher paid for (redeemed) also carries the voucher order's
+ *                       line, { kind: 'voucher', gift: true }: refunded to the voucher's buyer
  *   paidAmount          the total of the lines whose own order is paid
  *   entryRefunded       registrations.refunded: everything given back of the entry and its
  *                       surcharges, a difference refunded outside the system included
@@ -99,7 +103,8 @@ const groupBy = (items, key) => {
  *   refundPending           a refund of the entry waits for dpay (V-87): no transfer is offered
  *   transferTo          the competitions an organizer transfer may move the entry to (same price
  *                       in its frozen tier, visible, individual; a captain's own), [] when none
- *   voucherCode         the code the entry was bought with, null when none
+ *   voucherCode         the code the entry was bought with, null when none; a gift voucher's masked
+ *                       (maskGiftCode, NBK-••••-••RM)
  *   missingFields       what a team member still owes (memberDetails.js: the captain gave only the
  *                       name, birth date, gender and e-mail), [] when nothing; the panel's „brak danych”
  *   extras              every extra line of the entry, paid or not: [{ lineId, extraId, name, variantId,
@@ -117,6 +122,9 @@ const groupBy = (items, key) => {
  * counts are per person (D5-32), with people's places (placesLeft) and teams' (teamPlacesLeft) apart;
  * counts.dpayFee is dpay's commission on the event so far (money.js dpayCommission), grosze;
  * counts.deliveryIssues: the rows with at least one open delivery issue;
+ * counts.giftVoucherIncome: the paid gift vouchers' money not on any row (not redeemed, or redeemed
+ * by no entry still listed), grosze, unconfirmed refunds still in; counts.giftVouchersActive: the
+ * gift vouchers holding a place;
  * counts.offlineTotal / offlineOrders: the orders marked „opłacone poza systemem”, their totals in
  * grosze and their number, never added to the online income;
  * competitions are the visible ones (entryCounts' limit), in the event's order; a team carries
@@ -129,7 +137,7 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     allRows(() => admin.from('registrations').select(regColumns)
       .eq('event_id', eventId).order('created_at').order('id')),
     // In the event's own order (the wizard's), which the panel's chips follow.
-    allRows(() => admin.from('competitions').select('category_id, name, capacity, taken, hidden_at, kind, sort_order')
+    allRows(() => admin.from('competitions').select('category_id, name, capacity, taken, held, hidden_at, kind, sort_order')
       .eq('event_id', eventId).order('sort_order').order('category_id')),
     allRows(() => admin.from('orders').select('id, kind, total, status, expires_at, buyer_name, tier_id, paid_offline_at, offline_note, surcharge_registration_id, surcharge_to_category_id')
       .eq('event_id', eventId).order('id')),
@@ -141,7 +149,7 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     allRows(() => admin.from('participants').select('id, registration_id, bib_number, removed_at, withdrawn_at')
       .eq('event_id', eventId).not('registration_id', 'is', null).order('id')),
     allRows(() => admin.from('event_partners').select('id, name').eq('event_id', eventId).order('id')),
-    allRows(() => admin.from('vouchers').select('id, code').eq('event_id', eventId).order('id')),
+    allRows(() => admin.from('vouchers').select('id, code, gift_order_id, holds_slot, redeemed_at').eq('event_id', eventId).order('id')),
     allRows(() => admin.from('competition_prices').select('category_id, tier_id, amount, competitions!inner(event_id)')
       .eq('competitions.event_id', eventId).order('category_id').order('tier_id')),
     // Only for dpay's commission (counts.dpayFee): every payment dpay took.
@@ -183,7 +191,30 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
   // V-87 (M-1): ⋯ „Przekaż pakiet” is not offered while a refund of the entry waits for dpay.
   const inFlight = await refundsInFlight(admin, regs.filter((r) => r.status === 'confirmed').map((r) => r.id))
   const partnerName = new Map(partnerRows.map((p) => [p.id, p.name]))
-  const voucherCode = new Map(voucherRows.map((v) => [v.id, v.code]))
+  // A gift voucher's code is masked (maskGiftCode): the organizer never gets one in full.
+  const voucherCode = new Map(voucherRows.map((v) => [v.id, v.gift_order_id ? maskGiftCode(v.code) : v.code]))
+  // Gift vouchers (a paid voucher order each): a redeemed one's line is shown on the row of the entry
+  // it paid for (giftLineFor), so the organizer refunds it there, to the buyer; every other paid
+  // voucher's money is counts.giftVoucherIncome.
+  const giftLines = new Map(lineRows.filter((l) => l.kind === 'voucher').map((l) => [l.order_id, l]))
+  const giftVouchers = voucherRows.filter((v) => v.gift_order_id)
+  const giftOf = new Map(giftVouchers.map((v) => [v.id, v]))
+  // The one row per redeemed voucher: its confirmed entry, else (cancelled, moved on) the newest.
+  const giftRowOf = new Map()
+  for (const r of regs) {
+    const v = r.voucher_id ? giftOf.get(r.voucher_id) : null
+    if (!v?.redeemed_at) continue
+    const held = giftRowOf.get(v.id)
+    if (!held || r.status === 'confirmed' || held.status !== 'confirmed') giftRowOf.set(v.id, r)
+  }
+  const giftRowIds = new Set([...giftRowOf.values()].map((r) => r.id))
+  /** The redeemed gift voucher's line for this row, `gift: true`, or null. */
+  const giftLineFor = (r) => {
+    if (!giftRowIds.has(r.id)) return null
+    const v = giftOf.get(r.voucher_id)
+    const l = giftLines.get(v.gift_order_id)
+    return l && orderOf.get(l.order_id)?.status === 'paid' ? l : null
+  }
   const nameOf = new Map(comps.map((c) => [c.category_id, c.name]))
   const orderOf = new Map(orders.map((o) => [o.id, o]))
   const regOf = new Map(regs.map((r) => [r.id, r]))
@@ -222,19 +253,37 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     const listPrice = r.list_price ?? 0
     return individual
       .filter((c) => !c.hidden_at || c.category_id === r.category_id)
+      // A move into another competition needs a free place there (apply_transfer's `full`, sec M1).
+      .filter((c) => c.category_id === r.category_id || fitsPlaces(c, 1))
       .filter((c) => (tier ? priceOf.get(`${c.category_id}:${tier}`) ?? null : 0) === listPrice)
       .map((c) => c.category_id)
   }
 
+  /**
+   * giftVoucherIncome: what paid gift vouchers not shown on any row hold (line amount less its
+   * refunds, an unconfirmed refund still counted, as entryCounts' clubIncome does), grosze.
+   * giftVouchersActive: the gift vouchers that hold a place now.
+   */
+  function giftVoucherCounts() {
+    let income = 0
+    for (const v of giftVouchers) {
+      if (giftRowOf.has(v.id) && giftLineFor(giftRowOf.get(v.id))) continue
+      const l = giftLines.get(v.gift_order_id)
+      if (!l || orderOf.get(l.order_id)?.status !== 'paid') continue
+      income += l.amount - (l.refunded ?? 0) + unconfirmedRefundGrosze({ refunds: refundsOfLine.get(l.id) ?? [] })
+    }
+    return { giftVoucherIncome: income, giftVouchersActive: giftVouchers.filter((v) => v.holds_slot).length }
+  }
+
   const visible = comps.filter((c) => !c.hidden_at)
-  // placesLeft: capacity minus confirmed entries over the visible competitions. Entries
-  // awaiting payment hold no place (P3-R15), so they do not lower it. A team competition's
-  // places are teams (D5-28), so they never join a person's: placesLeft is the individual
+  // placesLeft: capacity minus confirmed entries and the places paid gift vouchers hold, over the
+  // visible competitions. Entries awaiting payment hold no place (P3-R15), so they do not lower
+  // it. A team competition's places are teams (D5-28), so they never join a person's: placesLeft is the individual
   // competitions' (null on an event of team competitions only), teamPlacesLeft the team
   // competitions' (null when there is none).
   const isTeam = (c) => c.kind === 'team'
   const left = (list) => list.filter((c) => !c.hidden_at)
-    .reduce((n, c) => n + Math.max(0, (c.capacity ?? 0) - (c.taken ?? 0)), 0)
+    .reduce((n, c) => n + freePlaces({ capacity: c.capacity ?? 0, taken: c.taken ?? 0, held: c.held }), 0)
   const teamComps = comps.filter(isTeam)
   const placesLeft = teamComps.length && teamComps.length === comps.length ? null : left(comps.filter((c) => !isTeam(c)))
   const teamPlacesLeft = teamComps.length ? left(teamComps) : null
@@ -247,6 +296,7 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     offlineTotal: offline.reduce((n, o) => n + o.total, 0),
     offlineOrders: offline.length,
     deliveryIssues: 0,
+    ...giftVoucherCounts(),
   }
   const registeredBy = await registeredByNames(admin, regs, orderOf, eventId)
   // „Popraw e-mail” stops at 00:00 Warsaw on race day, like every other change of the entry.
@@ -266,6 +316,14 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     if (r.status === 'confirmed' && r.consent_state === 'awaiting') counts.awaitingConsent += 1
     const money = entryMoney(r, { lines: linesOf.get(r.id) ?? [], orderOf })
     const { lines } = money
+    // Gift voucher: the voucher's line (paid by its buyer) is the entry's money too, refunded to the
+    // buyer; it is in paidAmount and refunded like any paid line.
+    const giftLine = giftLineFor(r)
+    if (giftLine) {
+      lines.push({ id: giftLine.id, kind: 'voucher', amount: giftLine.amount, refunded: giftLine.refunded, gift: true })
+      money.paidAmount += giftLine.amount
+      money.refunded += giftLine.refunded
+    }
     // Only refunds of this row's own lines: an order-level automatic refund belongs to no one row.
     const refunds = lines.flatMap((l) => refundsOfLine.get(l.id) ?? [])
     const participant = participantOf.get(r.id) ?? null
@@ -371,7 +429,7 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     partners,
     extras,
     teams,
-    competitions: visible.map((c) => ({ id: c.category_id, name: c.name, capacity: c.capacity, taken: c.taken, kind: c.kind })),
+    competitions: visible.map((c) => ({ id: c.category_id, name: c.name, capacity: c.capacity, taken: c.taken, held: c.held ?? 0, kind: c.kind })),
     event: { name: settings.name, slug: settings.slug ?? null, eventDate: settings.event_date, closesAt: settings.closes_at, state: settings.state },
   }
 }

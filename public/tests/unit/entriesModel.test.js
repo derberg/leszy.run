@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   AWAITING_CONSENT, actionLabel, competitionChips, entryActions, extendChoices, entryCounts, filterEntries, listedTile, noPlacesForAwaiting,
-  extraChips, emailIssueChip, issueLineText, offlineIncomeNote, partnerChips, statusChips, transferPersonFrom, transferRecipients, transferTargets,
+  extraChips, emailIssueChip, issueLineText, offlineIncomeNote, partnerChips, refundCancelsEntry, refundFeeNote, statusChips, transferPersonFrom, transferRecipients, transferTargets,
 } from '../../src/lib/entriesModel.js'
 
 const row = (over = {}) => ({
@@ -91,6 +91,14 @@ describe('entryCounts', () => {
   it('an unconfirmed refund has not left the club', () => {
     const r = row({ statusKey: 'refund_unconfirmed', refunded: 3000, refundUnconfirmed: 1000, lines: [{ id: 'l', kind: 'entry', amount: 6000, refunded: 3000 }] })
     assert.equal(entryCounts([r], COMPETITIONS).clubIncome, 4000)
+  })
+  it('gift vouchers: the money not on any row (counts.giftVoucherIncome) adds in; a redeemed one counts on its row', () => {
+    const redeemed = row({ id: 'g', paidAmount: 10000, lines: [
+      { id: 'e', kind: 'entry', amount: 0, refunded: 0 },
+      { id: 'v', kind: 'voucher', amount: 10000, refunded: 1000, gift: true },
+    ] })
+    assert.equal(entryCounts([redeemed], COMPETITIONS, { giftVoucherIncome: 5000 }).clubIncome, 9000 + 5000)
+    assert.equal(entryCounts([], COMPETITIONS, { giftVoucherIncome: 5000 }).clubIncome, 5000)
   })
   it('an unpaid order brings in nothing', () => {
     assert.equal(entryCounts([row({ status: 'pending_payment', statusKey: 'awaiting', paidAmount: 0 })], COMPETITIONS).clubIncome, 0)
@@ -515,5 +523,65 @@ describe('e-mail delivery issues (spec §4)', () => {
     assert.equal(issueLineText(bounced.deliveryIssues[0]), `${bounced.deliveryIssues[0].label} — popraw adres`)
     assert.equal(issueLineText(blocked.deliveryIssues[0]), blocked.deliveryIssues[0].label)
     assert.equal(issueLineText(issue({ canResend: false, canEdit: false })), issue().label)
+  })
+})
+
+describe('refundCancelsEntry (the dialog „i anuluj zgłoszenie”, as finish_organizer_refund decides)', () => {
+  const plain = { lines: [{ id: 'e', kind: 'entry', amount: 6000, refunded: 0 }, { id: 'x', kind: 'extra', amount: 4500, refunded: 0 }] }
+  const gift = (surchargeRefunded = 0) => ({ lines: [
+    { id: 'e', kind: 'entry', amount: 0, refunded: 0 },
+    { id: 's', kind: 'surcharge', amount: 2000, refunded: surchargeRefunded },
+    { id: 'v', kind: 'voucher', amount: 10000, refunded: 0, gift: true },
+  ] })
+  it('an ordinary entry: the whole entry line cancels, an extra never counts', () => {
+    assert.equal(refundCancelsEntry(plain, { e: 6000 }), true)
+    assert.equal(refundCancelsEntry(plain, { e: 6000, x: 4500 }), true)
+    assert.equal(refundCancelsEntry(plain, { e: 5000 }), false)
+    assert.equal(refundCancelsEntry(plain, { x: 4500 }), false)
+  })
+  it('a gift entry: the voucher line and the paid surcharge both back → cancels', () => {
+    assert.equal(refundCancelsEntry(gift(), { s: 2000, v: 10000 }), true)
+  })
+  it('a gift entry: the surcharge alone → no warning (the voucher money is still the entry\'s)', () => {
+    assert.equal(refundCancelsEntry(gift(), { s: 2000 }), false)
+  })
+  it('a gift entry: the voucher line alone while a paid surcharge remains → no warning', () => {
+    assert.equal(refundCancelsEntry(gift(), { v: 10000 }), false)
+  })
+  it('a gift entry whose surcharge is already back: the voucher line cancels; without a surcharge too', () => {
+    assert.equal(refundCancelsEntry(gift(2000), { v: 10000 }), true)
+    const noSurcharge = { lines: [{ id: 'e', kind: 'entry', amount: 0, refunded: 0 }, { id: 'v', kind: 'voucher', amount: 10000, refunded: 0, gift: true }] }
+    assert.equal(refundCancelsEntry(noSurcharge, { v: 10000 }), true)
+    assert.equal(refundCancelsEntry(noSurcharge, { v: 1000 }), false)
+  })
+  it('an unconfirmed refund cancels nothing yet', () => {
+    assert.equal(refundCancelsEntry({ ...plain, refundUnconfirmed: 1000 }, { e: 6000 }), false)
+  })
+  it('entryLines: the entry\'s money the dialog does not offer (the gift voucher list) still counts', () => {
+    const voucherOnly = (entryLines) => ({ lines: [{ id: 'v', kind: 'voucher', amount: 10000, refunded: 0, gift: true }], entryLines })
+    assert.equal(refundCancelsEntry(voucherOnly([{ id: 'e', kind: 'entry', amount: 0, refunded: 0 }]), { v: 10000 }), true)
+    assert.equal(refundCancelsEntry(voucherOnly([
+      { id: 'e', kind: 'entry', amount: 0, refunded: 0 }, { id: 's', kind: 'surcharge', amount: 2000, refunded: 0 },
+    ]), { v: 10000 }), false)
+    assert.equal(refundCancelsEntry(voucherOnly([{ id: 's', kind: 'surcharge', amount: 2000, refunded: 2000 }]), { v: 10000 }), true)
+  })
+})
+
+describe('refundFeeNote (RefundDialog: who gets the money back)', () => {
+  const lines = [
+    { id: 'e', kind: 'entry', amount: 6000, refunded: 0 },
+    { id: 'v', kind: 'voucher', amount: 10000, refunded: 0, gift: true },
+  ]
+  const row = { paidAmount: 16000, lines }
+  it('an entry line: the runner', () => {
+    assert.equal(refundFeeNote(row, { e: 6000 }, false),
+      'Prowizja operatora płatności: 1,44 zł za wpłatę + 0,54 zł za zwrot. Zawodnik dostaje pełną kwotę zwrotu, prowizję doliczamy do faktury LESZY.RUN.')
+  })
+  it('a gift voucher line only: the voucher\'s buyer; a charity event names no invoice', () => {
+    assert.equal(refundFeeNote(row, { v: 10000 }, true),
+      'Prowizja operatora płatności: 1,44 zł za wpłatę + 0,90 zł za zwrot. Kupujący voucher dostaje pełną kwotę zwrotu.')
+  })
+  it('both: each gets their full amount', () => {
+    assert.match(refundFeeNote(row, { e: 6000, v: 10000 }, false), /Zawodnik i kupujący voucher dostają pełne kwoty zwrotu, prowizję/)
   })
 })

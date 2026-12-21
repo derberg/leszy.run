@@ -41,6 +41,7 @@ import { validatePerson } from '../_shared/registration/person.js'
 import { formatPln } from '../_shared/registration/money.js'
 import { warsawToday } from '../_shared/registration/dates.js'
 import { isUuid } from '../_shared/registration/organizerEvent.js'
+import { fitsPlaces } from '../_shared/registration/capacity.js'
 import { callTransferRpc, GONE, sendAcceptedTransferEmail, TRANSFER_REFUSALS } from '../_shared/registration/transfers.js'
 import { refundsInFlight } from '../_shared/registration/refundInFlight.js'
 import { requiredConsents } from '../_shared/registration/consents.js'
@@ -107,11 +108,12 @@ async function loadInvite(admin, req, token, hash) {
 /**
  * The competitions the package can move to (ruling 2): the target's list price in the old order's
  * frozen tier equals the entry's list price; with no tier the price is 0 zł. A team's package stays
- * in its competition; a team competition never takes a single runner; hidden ones are left out.
+ * in its competition; a team competition never takes a single runner; hidden ones are left out, and so
+ * is another competition with no free place, held places counted (apply_transfer's `full`, sec M1).
  */
 async function samePriceCompetitions(admin, reg) {
   const comps = await rows(admin.from('competitions')
-    .select('category_id, name, start_time, kind, hidden_at, min_age, max_age').eq('event_id', reg.event_id).order('category_id'))
+    .select('category_id, name, start_time, kind, hidden_at, min_age, max_age, capacity, taken, held').eq('event_id', reg.event_id).order('category_id'))
   const order = reg.order_id ? await single(admin.from('orders').select('tier_id').eq('id', reg.order_id).maybeSingle()) : null
   const prices = order?.tier_id
     ? new Map((await rows(admin.from('competition_prices').select('category_id, amount').eq('tier_id', order.tier_id)))
@@ -122,6 +124,7 @@ async function samePriceCompetitions(admin, reg) {
     if (reg.team_id) return c.category_id === reg.category_id
     if (c.kind === 'team') return false
     if (c.category_id !== reg.category_id && c.hidden_at) return false
+    if (c.category_id !== reg.category_id && !fitsPlaces(c, 1)) return false
     return priceOf(c) === reg.list_price
   })
 }

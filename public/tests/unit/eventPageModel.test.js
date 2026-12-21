@@ -85,7 +85,7 @@ describe('eventPageModel (RA1)', () => {
     assert.deepEqual(bieg9, {
       categoryId: 'c1', name: 'Bieg 9 km', kind: 'individual', startLabel: 'start 10:00 · od 16 lat', ageLabel: 'od 16 lat',
       priceLabel: '60 zł', teamLine: null, nextPriceLabel: 'od 16.11: 70 zł', full: false, state: 'open', extras: [],
-      taken: 40, capacity: 80, free: 40, startTime: '10:00', distanceLabel: '9 km', teamSize: null, priceUnit: 'za osobę', group: 'Bieg',
+      taken: 40, held: 0, capacity: 80, free: 40, startTime: '10:00', distanceLabel: '9 km', teamSize: null, priceUnit: 'za osobę', group: 'Bieg',
     })
     assert.equal(kids.startLabel, 'start 11:30 · do 15 lat · dystans wg wieku')
     assert.equal(kids.priceLabel, '20 zł')
@@ -213,6 +213,13 @@ describe('eventPageModel states', () => {
     const m = model(over)
     assert.deepEqual(m.competitions.map((c) => [c.full, c.state]), [[true, 'full'], [false, 'open']])
     assert.equal(m.stats.free, 7)
+  })
+
+  it('GV-K a competition whose last free places are held by gift vouchers is full, and its held places are not free', () => {
+    const over = { ...RA1, competitions: [comp({ categoryId: 'c1', name: 'X', capacity: 3, taken: 2, held: 1 }), comp({ categoryId: 'c2', name: 'Y', capacity: 10, taken: 3, held: 2 })] }
+    const m = model(over)
+    assert.deepEqual(m.competitions.map((c) => [c.full, c.state, c.free]), [[true, 'full', 0], [false, 'open', 5]])
+    assert.equal(m.stats.free, 5)
   })
 
   it('before opening „soon”; on the last day „1 dzień”; after closing „closed” with no countdown', () => {

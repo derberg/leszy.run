@@ -354,3 +354,12 @@ test('Plan 8 the runner self-service switches are diff rows, Tak / Nie', () => {
     [['Nie', 'Tak'], ['Nie', 'Tak']])
   assert.deepEqual(changeDiff({ ...live, settings: s }, { form: { runner_data_edit: true }, payments: { runner_competition_change: true } }), [])
 })
+
+test('GV the gift voucher switch and its validity are two diff rows in words', () => {
+  const s = { ...live.settings, gift_vouchers_enabled: false, gift_voucher_days: 30 }
+  assert.deepEqual(changeDiff({ ...live, settings: s }, { payments: { gift_vouchers_enabled: true, gift_voucher_days: 21 } }), [
+    { field: 'payments.gift_vouchers_enabled', label: 'Vouchery na prezent', before: 'Nie', after: 'Tak' },
+    { field: 'payments.gift_voucher_days', label: 'Ważność vouchera', before: '30 dni', after: '21 dni' },
+  ])
+  assert.deepEqual(changeDiff({ ...live, settings: s }, { payments: { gift_vouchers_enabled: false, gift_voucher_days: 30 } }), [])
+})

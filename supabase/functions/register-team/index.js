@@ -3,12 +3,13 @@ import { guardRequest } from '../_shared/cors.js'
 import { clientIp } from '../_shared/organizer.js'
 import { dpayConfig } from '../_shared/dpay.js'
 import {
-  json, PENDING_ORDER, TEAM_REFUSALS, orderThrottles, prepareRegistration, rpcPeople, teamAttemptRefusal, teamRefusal,
+  json, PENDING_ORDER, TEAM_REFUSALS, orderThrottles, prepareRegistration, rpcPeople, teamAttemptRefusal, teamRefusal, throttled,
 } from '../_shared/registration/registrationRequest.js'
 import {
   ownPendingOrder, sendOrderConfirmation, sendTeamConfirmation, startPaymentAttempt,
 } from '../_shared/registration/orderFlow.js'
 import { issueConsentRequests, issueOrderConsentRequests } from '../_shared/registration/consentRequests.js'
+import { claimWrongCodeSlots, isWrongCodeRefusal } from '../_shared/registration/voucherGuess.js'
 
 // POST { categoryId, teamName, members: [{ person, leg?, guardianConsent? }], membersConsent,
 //        acceptedConsentIds, serviceRegulamin, displayedTotal, code?, website?, voucherCode?, donation? }
@@ -25,6 +26,11 @@ import { issueConsentRequests, issueOrderConsentRequests } from '../_shared/regi
 // dpay refused the transaction: then it stays pending and the 502 names it for the order page. A resubmit
 // while this captain's team waits for payment answers 409 pending_order with its id, also when
 // their own pending team is what holds the name.
+// A team's voucherCode spends the account's own wrong-code cap (voucherGuess.js:
+// voucher-wrong-account:<eventId>:<account>), never check-voucher's anonymous event cap; a gift
+// voucher's code is never capped. The slot is claimed before create_team_registration judges the code
+// and kept only when it refuses it as wrong; past the cap the answer is check-voucher's 429, and a
+// throttle that cannot answer refuses.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard
@@ -65,6 +71,9 @@ Deno.serve(async (req) => {
       console.error('register-team:', err?.message)
     }
 
+    const slots = await claimWrongCodeSlots(admin, settings.event_id, { profileId, email }, [cart.voucherCode])
+    if (!slots.allowed) return throttled(req, slots.retryAfterSec, withCookie)
+
     const { data: created, error } = await admin.rpc('create_team_registration', {
       p_category_id: competition.category_id,
       p_team_name: teamName,
@@ -77,6 +86,7 @@ Deno.serve(async (req) => {
         donation: cart.donation, ...(cart.voucherCode ? { voucherCode: cart.voucherCode } : {}),
       },
     })
+    await slots.settle(error && isWrongCodeRefusal(error.message) ? cart.voucherCode : null)
     if (error) {
       const msg = error.message ?? ''
       if (msg === 'team_name_taken' || /^duplicate:\d+$/.test(msg)) {

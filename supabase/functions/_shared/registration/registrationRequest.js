@@ -26,6 +26,7 @@ import { DPAY_DOWN, PAYMENTS_OFF } from './orderFlow.js'
 import { TEAM_NAME_MESSAGE, normalizeTeamRequest, teamSizeMessage, validateTeam } from './team.js'
 import { DONATION_MESSAGE, EXTRAS_MESSAGE, VOUCHER_CODE_MESSAGE, cartIsEmpty, cartOfRequest, withCart } from './cart.js'
 import { cartAmounts } from './pricing.js'
+import { fitsPlaces } from './capacity.js'
 import { normalizeCode } from './vouchers.js'
 import { moneyLiveFor } from './moneyLive.js'
 import { hasMinor, requiredConsents } from './consents.js'
@@ -240,6 +241,33 @@ export async function personContexts(admin, settings, compRows) {
 }
 
 /**
+ * Who buys, the one gate shared by prepareRegistration and create-voucher-order (the gift voucher):
+ * the buyer's throttles (`throttles(email)`), then a retired address (403 email_retired, `retiredExtra`
+ * added to its body: the buyer's address is answered behind the throttles, as auth-request-code answers
+ * it, Plan 2's W-35), then the session on that address, else the e-mail code (401 code_required without
+ * one; verifyCodeAndOpenSession checks it and logs the buyer in).
+ * → { response } on a refusal, else { profileId, cookie } (cookie null when the session was the buyer's).
+ */
+export async function verifyBuyer(req, admin, { email, code, throttles, retiredExtra = {} }) {
+  for (const t of throttles(email)) {
+    const throttle = await checkAndIncrement(admin, t.key, t.limit, { failOpen: true, windowSeconds: t.windowSeconds })
+    if (!throttle.allowed) return { response: throttled(req, throttle.retryAfterSec) }
+  }
+  if (await isEmailRetired(admin, email)) {
+    return { response: json({ error: RETIRED_EMAIL_MESSAGE, code: 'email_retired', ...retiredExtra }, 403, req) }
+  }
+  const session = await getSession(req, admin)
+  if (session && session.email?.toLowerCase() === email) return { profileId: session.userId, cookie: null }
+  if (!code) return { response: json({ error: 'Wpisz kod wysłany na adres e-mail.', code: 'code_required' }, 401, req) }
+  const verified = await verifyCodeAndOpenSession(admin, { email, code, ip: await clientIp(req) })
+  if (!verified.ok) {
+    const extra = verified.retryAfterSec ? { 'retry-after': String(verified.retryAfterSec) } : {}
+    return { response: json({ error: verified.error, ...(verified.code ? { code: verified.code } : {}) }, verified.status, req, extra) }
+  }
+  return { profileId: verified.profile.id, cookie: verified.cookie }
+}
+
+/**
  * Runs the shared steps. → { response } for an early answer, or
  * { competitions: Map<categoryId, competition>, competition (the first person's), settings,
  *   people: [{ categoryId, role: self|adult|minor, …validatePerson value, voucherCode?, extras? }],
@@ -364,40 +392,14 @@ export async function prepareRegistration(req, admin, body, { pricing, throttles
     return { response: json({ error: REFUSALS.consents_changed[1], code: 'consents_required' }, 400, req) }
   }
 
-  for (const t of throttles(email)) {
-    const throttle = await checkAndIncrement(admin, t.key, t.limit, { failOpen: true, windowSeconds: t.windowSeconds })
-    if (!throttle.allowed) return { response: throttled(req, throttle.retryAfterSec) }
-  }
-
-  // ---- a retired address never registers (spec 13.3). The buyer's own address is answered here,
-  // behind the throttles: it is the address the code goes to, and auth-request-code says the same
-  // about it (Plan 2's W-35). Everybody else's is checked after the session step, below.
+  // ---- the throttles, a retired buyer address, the session or the e-mail code (verifyBuyer). A retired
+  // address never registers (spec 13.3): everybody else's is checked after the session step, below.
   const selfIndex = people.findIndex((p) => p.role === 'self')
-  if (await isEmailRetired(admin, email)) {
-    return {
-      response: json({
-        error: RETIRED_EMAIL_MESSAGE, code: 'email_retired', ...(legacy || selfIndex < 0 ? {} : { index: selfIndex }),
-      }, 403, req),
-    }
-  }
-
-  let profileId
-  let cookie = null
-  const session = await getSession(req, admin)
-  if (session && session.email?.toLowerCase() === email) {
-    profileId = session.userId
-  } else {
-    if (!code) return { response: json({ error: 'Wpisz kod wysłany na adres e-mail.', code: 'code_required' }, 401, req) }
-    const verified = await verifyCodeAndOpenSession(admin, { email, code, ip: await clientIp(req) })
-    if (!verified.ok) {
-      const extra = verified.retryAfterSec ? { 'retry-after': String(verified.retryAfterSec) } : {}
-      return {
-        response: json({ error: verified.error, ...(verified.code ? { code: verified.code } : {}) }, verified.status, req, extra),
-      }
-    }
-    profileId = verified.profile.id
-    cookie = verified.cookie
-  }
+  const who = await verifyBuyer(req, admin, {
+    email, code, throttles, retiredExtra: legacy || selfIndex < 0 ? {} : { index: selfIndex },
+  })
+  if (who.response) return { response: who.response }
+  const { profileId, cookie } = who
   const withCookie = cookie ? { 'Set-Cookie': cookie } : {}
 
   // ---- the buyer's people cap: one slot per person (I-2). Fails open like the throttles above.
@@ -444,16 +446,16 @@ export function rpcPeople(people) {
 
 /**
  * The answer to a `full` for a group whose competition the RPC did not name (add_payment_attempt):
- * the first competition, in category_id order like create_order, where the confirmed entries plus
- * this group's people pass the limit (m-5). `comps` are competitions rows (category_id, name,
- * taken, capacity); `people` carry categoryId. The legacy body keeps Plan 3's answer.
+ * the first competition, in category_id order like create_order, where the confirmed entries, the
+ * places gift vouchers hold and this group's people pass the limit (m-5). `comps` are competitions
+ * rows (category_id, name, taken, held, capacity); `people` carry categoryId. The legacy body keeps Plan 3's answer.
  */
 export function fullRefusal(comps, people, { legacy }) {
   if (legacy) return { error: REFUSALS.full[1], code: 'full' }
   const wanted = new Map()
   for (const p of people) wanted.set(p.categoryId, (wanted.get(p.categoryId) ?? 0) + 1)
   const over = [...comps].sort((a, b) => (a.category_id < b.category_id ? -1 : 1))
-    .find((c) => wanted.has(c.category_id) && c.taken + wanted.get(c.category_id) > c.capacity)
+    .find((c) => wanted.has(c.category_id) && !fitsPlaces(c, wanted.get(c.category_id)))
   if (!over) return { error: 'Brak wolnych miejsc.', code: 'full' }
   return { error: `Brak wolnych miejsc w konkurencji ${over.name}.`, code: 'full', categoryId: over.category_id }
 }

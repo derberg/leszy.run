@@ -53,6 +53,9 @@ export function competitionRow(c) {
     prices: Object.fromEntries(Object.entries(c.prices ?? {}).map(([k, v]) => [k, priceText(v)])),
     hidden: !!c.hiddenAt,
     taken: c.taken ?? 0,
+    // Places paid gift vouchers hold; the limit never goes below taken + held (the wizard's „MIN.”).
+    held: c.held ?? 0,
+    minCapacity: (c.taken ?? 0) + (c.held ?? 0),
     // Locks kind, price and hiding (get-registration-event, owner/admin): confirmed entries or a
     // live unpaid order. Older payloads without it fall back to confirmed entries.
     inUse: c.inUse ?? (c.taken ?? 0) > 0,
@@ -66,7 +69,7 @@ export function newCompetitionRow(over = {}) {
   return {
     key: ++rowSeq, categoryId: null, name: '', kind: 'individual', teamMin: '', teamMax: '', discipline: 'run', distanceLabel: '', startTime: '',
     capacity: '', minAge: '', maxAge: '', isKids: false, timed: true, gpxUploadId: null, price: '', prices: {},
-    hidden: false, taken: 0, inUse: false, saved: null, ...over,
+    hidden: false, taken: 0, held: 0, minCapacity: 0, inUse: false, saved: null, ...over,
   }
 }
 

@@ -6,6 +6,7 @@ export const KINDS = [
   'competition_changed', 'refund', 'auto_refund', 'consent_request', 'transfer_invite',
   'transfer_cancelled', 'transfer_accepted', 'transfer_confirmation', 'transfer_holder',
   'team_swap', 'organizer_message', 'change_notice',
+  'voucher_confirmation', 'voucher_reminder', 'voucher_refunded', 'voucher_entry_cancelled',
 ]
 export const ROLES = ['runner', 'guardian', 'buyer', 'captain', 'holder', 'sender']
 // Kinds the organizer may send again from Zgłoszenia.

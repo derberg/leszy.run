@@ -5,12 +5,13 @@ import { dpayConfig } from '../_shared/dpay.js'
 import { cartMakesMoney } from '../_shared/registration/cart.js'
 import {
   json, NOT_FOUND, ORDER_REFUSALS, PENDING_ORDER, PRICE_CHANGED, cartChangedAmounts, cartRefusal, fullRefusal, groupRefusal, orderThrottles,
-  prepareRegistration, rpcPeople,
+  prepareRegistration, rpcPeople, throttled,
 } from '../_shared/registration/registrationRequest.js'
 import {
   DPAY_DOWN, PAYMENTS_OFF, ownPendingOrder, sendOrderConfirmation, startPaymentAttempt,
 } from '../_shared/registration/orderFlow.js'
 import { issueOrderConsentRequests } from '../_shared/registration/consentRequests.js'
+import { claimWrongCodeSlots, wrongCodeIndex } from '../_shared/registration/voucherGuess.js'
 
 // POST { people: [{ categoryId, person, guardianConsent? }], buyer?, acceptedConsentIds, serviceRegulamin,
 //        displayedTotal, code?, donation? }, or Plan 3's { categoryId, person, … } (a group of one); each
@@ -27,6 +28,11 @@ import { issueOrderConsentRequests } from '../_shared/registration/consentReques
 // order answers 409 pending_order with its id (P3-R8; any person of the group, D4-27). No e-mail goes
 // out before payment: the consent requests to the group's added adults go out on confirmation
 // (settleConfirmOutcome), or here for a 0 zł order, which is confirmed at once.
+// A request carrying codes spends the account's own wrong-code cap (voucherGuess.js:
+// voucher-wrong-account:<eventId>:<account>, 20 an hour), never check-voucher's anonymous event cap:
+// one slot per distinct code that is no gift voucher of the event is claimed before create_order
+// judges them, one is kept when it refuses a counted code as wrong, the rest given back; past the cap
+// the answer is check-voucher's 429, and a throttle that cannot answer refuses. Gift codes are never capped.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard
@@ -69,6 +75,10 @@ Deno.serve(async (req) => {
       console.error('create-order:', err?.message)
     }
 
+    const slots = await claimWrongCodeSlots(admin, settings.event_id, { profileId, email },
+      people.map((p) => p.voucherCode))
+    if (!slots.allowed) return throttled(req, slots.retryAfterSec, withCookie)
+
     const { data: created, error } = await admin.rpc('create_order', {
       p_people: rpcPeople(people),
       p_profile_id: profileId,
@@ -76,6 +86,8 @@ Deno.serve(async (req) => {
       p_displayed_total: displayedTotal,
       p_meta: { consentIds, buyerName, ip, userAgent: req.headers.get('user-agent') || null, donation: cart.donation },
     })
+    const wrongAt = error ? wrongCodeIndex(error.message) : null
+    await slots.settle(wrongAt === null ? null : people[wrongAt]?.voucherCode)
     if (error) {
       const msg = error.message ?? ''
       if (msg === 'not_found') return answer(NOT_FOUND, 404)
@@ -118,7 +130,7 @@ Deno.serve(async (req) => {
     if (attempt.refused === 'dpay_unavailable') return answer({ error: DPAY_DOWN, code: 'dpay_unavailable', orderId }, 502)
     if (attempt.refused === 'full') {
       const { data: comps } = await admin.from('competitions')
-        .select('category_id, name, taken, capacity').in('category_id', [...competitions.keys()])
+        .select('category_id, name, taken, held, capacity').in('category_id', [...competitions.keys()])
       return answer(fullRefusal(comps ?? [], people, { legacy }), 409)
     }
     return answer({ error: ORDER_REFUSALS.closed[1], code: 'closed' }, 409)

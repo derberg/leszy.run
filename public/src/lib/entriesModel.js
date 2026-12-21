@@ -2,6 +2,7 @@
 // of list-event-registrations. Money is integer grosze.
 import { AWAITING_CONSENT, awaitingConsent, filterEntries, hasDeliveryIssue } from '../../../supabase/functions/_shared/registration/entriesFilter.js'
 import { pluralPl } from './plural.js'
+import { dpayFee, formatPln } from '../../../supabase/functions/_shared/registration/money.js'
 
 // The filter is shared with export-event-registrations, so the CSV holds the rows the panel shows.
 export { AWAITING_CONSENT, filterEntries }
@@ -17,9 +18,53 @@ const refundable = (row) => (row.paidAmount > 0 && !row.paidOffline
   ? (row.lines ?? []).reduce((sum, line) => sum + line.amount - line.refunded, 0)
   : 0)
 
+// The entry's own money: its entry line, paid surcharges and, on an entry a gift voucher paid for, the
+// voucher's line (`gift: true`, refunded to the voucher's buyer).
+const ENTRY_MONEY = new Set(['entry', 'surcharge'])
+const isEntryMoney = (line) => ENTRY_MONEY.has(line.kind) || (line.kind === 'voucher' && line.gift === true)
+
+/**
+ * Whether the refund typed in the dialog cancels the entry, as finish_organizer_refund decides: all
+ * of the entry's money back (its entry and surcharge lines, and a gift entry's voucher line too:
+ * registration_gift_line_settled), counted on accepted refunds only, so while one is unconfirmed the
+ * last grosz cancels nothing yet. Extras and donations never count.
+ * @param {{ lines?: { id: string, kind: string, amount: number, refunded: number, gift?: boolean }[],
+ *   refundUnconfirmed?: number }} row
+ * @param {Record<string, number>} typed grosze typed per line id (0 or missing: nothing)
+ */
+export function refundCancelsEntry(row, typed) {
+  if (row.refundUnconfirmed > 0) return false
+  // `entryLines`: the entry's money lines the dialog does not offer (the gift voucher list refunds
+  // the voucher line alone); nothing is typed on them, but what is left of them keeps the entry.
+  const lines = [...(row.lines ?? []), ...(row.entryLines ?? [])].filter(isEntryMoney)
+  const left = lines.reduce((n, l) => n + l.amount - l.refunded, 0)
+  const sum = lines.reduce((n, l) => n + (typed[l.id] ?? 0), 0)
+  return left > 0 && sum > 0 && sum === left
+}
+
+/**
+ * RefundDialog's note: dpay's commission on the payment and on each line's refund call, and who
+ * gets the money back in full: the runner, or for a gift voucher's line the voucher's buyer. The
+ * commission is LESZY.RUN's cost invoiced to the organizer, which a charity event leaves unsaid.
+ * @param {{ paidAmount?: number, lines?: { id: string, kind: string }[] }} row
+ * @param {Record<string, number>} typed grosze typed per line id
+ */
+export function refundFeeNote(row, typed, charity = false) {
+  const chosen = (row.lines ?? []).filter((l) => (typed[l.id] ?? 0) > 0)
+  const refundFee = chosen.reduce((n, l) => n + dpayFee(typed[l.id]), 0)
+  const buyer = chosen.some((l) => l.kind === 'voucher')
+  const runner = chosen.some((l) => l.kind !== 'voucher')
+  const who = buyer && runner ? 'Zawodnik i kupujący voucher dostają pełne kwoty zwrotu'
+    : buyer ? 'Kupujący voucher dostaje pełną kwotę zwrotu' : 'Zawodnik dostaje pełną kwotę zwrotu'
+  const note = `Prowizja operatora płatności: ${formatPln(dpayFee(row.paidAmount ?? 0))} za wpłatę + ${formatPln(refundFee)} za zwrot. ${who}`
+  return charity ? `${note}.` : `${note}, prowizję doliczamy do faktury LESZY.RUN.`
+}
+
 /**
  * @param {object[]} rows every row of the event, unfiltered
  * @param {{ id: string, name: string, kind: string, capacity: number }[]} competitions the visible ones
+ * @param {{ giftVoucherIncome?: number }} [extra] list-event-registrations' counts.giftVoucherIncome:
+ *   paid gift vouchers' money not on any row, added to `clubIncome` (a redeemed one's is on its row)
  * @returns {{ listed: { people: number, teams: number }, capacity: { people: number, teams: number },
  *   awaiting: number, awaitingConsent: number, expired: number, cancelled: number, clubIncome: number,
  *   byStatus: Record<string, number>,
@@ -31,11 +76,11 @@ const refundable = (row) => (row.paidAmount > 0 && !row.paidOffline
  *   dpay's acceptance proves money left. It is online money only: an order paid outside the system
  *   is counts.offlineTotal of list-event-registrations (offlineTile).
  */
-export function entryCounts(rows, competitions) {
+export function entryCounts(rows, competitions, { giftVoucherIncome = 0 } = {}) {
   const byStatus = {}
   const slots = new Map()
   const awaitingIn = new Map()
-  let clubIncome = 0
+  let clubIncome = giftVoucherIncome
   for (const row of rows) {
     byStatus[row.statusKey] = (byStatus[row.statusKey] ?? 0) + 1
     if (row.status === 'confirmed') {

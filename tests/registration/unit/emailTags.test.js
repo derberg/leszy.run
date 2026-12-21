@@ -15,7 +15,7 @@ test('mailTags refuses an unknown kind or role', () => {
   assert.throws(() => mailTags({ kind: 'refund', toRole: 'x', eventId: 'e' }))
 })
 test('vocabularies are exact', () => {
-  assert.equal(KINDS.length, 20)
+  assert.equal(KINDS.length, 24)
   assert.deepEqual(ROLES, ['runner', 'guardian', 'buyer', 'captain', 'holder', 'sender'])
   assert.deepEqual(RESENDABLE_KINDS, ['consent_request', 'order_confirmation', 'free_confirmation', 'payment_reminder', 'surcharge_request', 'refund'])
 })

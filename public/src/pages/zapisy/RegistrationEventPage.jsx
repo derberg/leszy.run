@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import useSeo from '../../hooks/useSeo.js'
 import { eventPageModel, groupCompetitions, startsByTime, statParts, telHref } from '../../lib/eventPageModel.js'
 import { isUnlistedRegistration } from '../../lib/eventListing.js'
 import { linkParts } from '../../lib/linkify.js'
+import { checkVoucherCode, KOD_CHECK_TIMEOUT_MS } from '../../lib/voucherCheck.js'
 import { pluralPl } from '../../lib/plural.js'
+import {
+  dropKodFromAddress, giftSaleFrom, kodCandidate, kodCategoryFromSearch, kodFromSearch, kodLinkTarget, kodPlace, kodStripText, readStoredKod, readStoredKodCategory, sessionStore, storeKod,
+  voucherPageModel, withKodPlace, freeLabel,
+  withKod,
+} from '../../lib/giftVoucherPage.js'
 import { labelCls, linkCls } from '../../components/registration/ui.js'
 import PartnerLogos from '../../components/PartnerLogos.jsx'
 import ClubLogoTile from '../../components/ClubLogoTile.jsx'
@@ -29,6 +35,7 @@ export const eventPath = (slug) => `/events/${slug}`
 export const coursePath = (slug) => `/events/${slug}/trasa`
 export const formPath = (slug, categoryId) => `/events/${slug}/zapis/${categoryId}`
 export const startListPath = (slug) => `/events/${slug}/lista`
+export const voucherPath = (slug) => `/events/${slug}/voucher`
 
 // The same content width as /kalendarz.
 const WRAP = 'max-w-[1200px] mx-auto px-4 sm:px-6'
@@ -140,8 +147,8 @@ function PanelRow({ c, href, opensLabel, single }) {
         <span className="font-mono text-2xl text-apex-text-bright whitespace-nowrap">{c.priceLabel}</span>
       </div>
       <div className="flex justify-between items-center gap-3 mt-1">
-        <span className="font-mono text-[11px] uppercase text-apex-muted whitespace-nowrap" data-testid="competition-free">
-          {c.free != null ? `wolne ${c.free} / ${c.capacity}` : ''}
+        <span className={`font-mono text-[11px] uppercase whitespace-nowrap ${c.kodPlace ? 'text-apex-yellow' : 'text-apex-muted'}`} data-testid="competition-free">
+          {freeLabel(c, { total: true }) ?? ''}
         </span>
         <span className="font-mono text-[11px] uppercase text-apex-muted whitespace-nowrap">{c.priceUnit}</span>
       </div>
@@ -153,7 +160,7 @@ function PanelRow({ c, href, opensLabel, single }) {
       <div className="flex justify-between items-baseline gap-3">
         <strong className="text-base text-apex-text-bright font-bold leading-tight min-w-0">{c.name}</strong>
         <span className="flex items-baseline gap-3 shrink-0">
-          {c.free != null && <span className="font-mono text-[11px] uppercase text-apex-muted whitespace-nowrap" data-testid="competition-free">wolne {c.free}</span>}
+          {freeLabel(c) != null && <span className={`font-mono text-[11px] uppercase whitespace-nowrap ${c.kodPlace ? 'text-apex-yellow' : 'text-apex-muted'}`} data-testid="competition-free">{freeLabel(c)}</span>}
           <span className={`font-mono whitespace-nowrap ${open ? 'text-apex-yellow' : 'text-apex-muted text-xs uppercase'}`}>
             {open ? `${c.priceLabel ?? ''} →` : stateText(c, opensLabel)}
           </span>
@@ -167,6 +174,79 @@ function PanelRow({ c, href, opensLabel, single }) {
   return href
     ? <Link to={href} data-testid="competition" className={`${cls} hover:bg-apex-surface-2 transition-colors`}>{body}</Link>
     : <div data-testid="competition" className={`${cls}${single ? '' : ' opacity-70'}`}>{body}</div>
+}
+
+/** A wrapped present, drawn inline like the heart. */
+function GiftIcon({ size = 18 }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="8" width="18" height="4" />
+      <path d="M12 8v13M19 12v9H5v-9M7.5 8a2.5 2.5 0 1 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 1 1 0 5" />
+    </svg>
+  )
+}
+
+/** „Kup voucher w prezencie” under the sign-up panel, while the sale is open (giftOffer). */
+function GiftVoucherButton({ slug }) {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(voucherPath(slug))} data-testid="gift-voucher-button"
+      className="w-full mt-3 min-h-12 flex items-center justify-center gap-2.5 px-4 border border-apex-border-bright bg-apex-surface text-apex-text-bright font-display font-extrabold text-lg uppercase whitespace-nowrap hover:border-apex-yellow hover:text-apex-yellow transition-colors">
+      <GiftIcon />Kup voucher w prezencie
+    </button>
+  )
+}
+
+/**
+ * The code a gift voucher's `?kod=` link brought to this event (live pages only). The link's code and
+ * its competition (`&k=`, giftVoucherLink) are kept for the tab (sessionStorage), so the form and a
+ * return to RA1 find them after a detour. On RA1 a link with `k` goes straight to that competition's
+ * form when it is open for this code (kodLinkTarget). When `k` is „full” only because gift vouchers
+ * hold its last places, check-voucher is asked about `k` (never the page alone): when the code holds
+ * its place there, or the check cannot run, `place` is `k`, which the page then opens for this code.
+ * Without `k` (a hand-typed `?kod=`) the page shows the code strip, asks nothing and opens nothing.
+ * Once the tab keeps the code, the address bar loses `kod` and `k` (history.replaceState, the other
+ * parameters kept) and no link carries the code: the form reads it from the tab. Only where storage is
+ * off do the address and the links keep it (`carry`), or the form would never get it.
+ * → { kod, carry, place, leaving } (`carry` the code the links must carry, or null; `place` undefined
+ *   while the check runs, then the category id or null; `leaving` while the link's own competition is
+ *   about to open, so the page is not drawn first)
+ */
+function useEventKod(slug, { active, direct, competitions, form }) {
+  const { search } = useLocation()
+  const navigate = useNavigate()
+  // The link's code and k, read once: the address loses them below.
+  const [fromLink] = useState(() => (active ? kodFromSearch(search) : null))
+  const [linkK] = useState(() => (active ? kodCategoryFromSearch(search) : null))
+  const [kod] = useState(() => (active ? fromLink ?? readStoredKod(slug) : null))
+  const [k] = useState(() => (fromLink ? linkK : kod ? readStoredKodCategory(slug) : null))
+  // Kept for the tab (a code read back from the tab is kept by definition).
+  const [kept] = useState(() => (fromLink ? storeKod(slug, fromLink, linkK) : !!kod))
+  const [candidate] = useState(() => (kod ? kodCandidate(competitions, k) : null))
+  const [place, setPlace] = useState(() => (candidate ? undefined : null))
+  useEffect(() => {
+    if (fromLink && kept) dropKodFromAddress()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once per link
+  const carry = kod && !kept ? kod : null
+  useEffect(() => {
+    if (!candidate) return undefined
+    let gone = false
+    // A check that cannot run (429, or no answer within KOD_CHECK_TIMEOUT_MS) leaves the held-full
+    // competition open for the code: create_order decides. The placeholder never stays up for good.
+    kodPlace(candidate, (categoryId) => checkVoucherCode({ slug, categoryId, code: kod }, undefined, { timeoutMs: KOD_CHECK_TIMEOUT_MS }))
+      .then((id) => { if (!gone) setPlace(id) })
+    return () => { gone = true }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, for the code the page opened with
+  const went = useRef(false)
+  useEffect(() => {
+    if (!fromLink || !linkK || place === undefined || went.current) return
+    went.current = true
+    const target = direct ? kodLinkTarget(competitions, linkK, place) : null
+    if (target && form) navigate(withKod(form(target), carry), { replace: true })
+  }, [fromLink, place]) // eslint-disable-line react-hooks/exhaustive-deps -- once per link, after the check
+  const leaving = !!(fromLink && linkK && direct && form && !went.current
+    && (place === undefined ? candidate === linkK : kodLinkTarget(competitions, linkK, place)))
+  return { kod, carry, place, leaving }
 }
 
 function SignUpPanel({ m, form, startList, opensLabel }) {
@@ -236,8 +316,24 @@ function Chip({ children }) {
  * @param {{ raw: object, now?: Date, preview?: boolean, tab?: 'event'|'list', links?: object, children: any }} p
  */
 export function EventFrame({ raw, now, preview = false, tab = 'event', links, children }) {
-  const m = eventPageModel(raw, now ?? new Date())
-  const form = links ? links.form : (id) => formPath(raw.slug, id)
+  const base = eventPageModel(raw, now ?? new Date())
+  const live = !preview && !links
+  const { kod, carry, place, leaving } = useEventKod(raw.slug, {
+    active: live, direct: tab === 'event', competitions: base.competitions, form: (id) => formPath(raw.slug, id),
+  })
+  // A voucher link going to its competition's form: a placeholder, not a flash of the event page.
+  if (leaving) {
+    return (
+      <div className={`${WRAP} pt-[88px] pb-16 flex flex-col gap-4 bg-apex-bg`} aria-busy="true" data-testid="kod-opening-form">
+        <div className="h-12 w-2/3 bg-apex-surface" /><div className="h-28 bg-apex-surface" /><div className="h-16 bg-apex-surface" />
+      </div>
+    )
+  }
+  // The competition whose held place the page's gift code holds (or could not be checked) is open for it.
+  const m = withKodPlace(base, place)
+  // „Zapisz się” carries the voucher's code only where the tab cannot keep it (the form reads the tab's).
+  const form = links ? links.form : (id) => withKod(formPath(raw.slug, id), carry)
+  const gift = live && voucherPageModel(raw, now ?? new Date(), { from: giftSaleFrom(import.meta.env, sessionStore()) }).open
   const startList = links ? (links.startList ?? null) : startListPath(raw.slug)
   const opensLabel = raw.opensAt ? warsawDay.format(new Date(raw.opensAt)) : null
   const charity = !!(m.charityGoal || m.charityUrl || m.charityPercent != null)
@@ -266,7 +362,13 @@ export function EventFrame({ raw, now, preview = false, tab = 'event', links, ch
       <div className={`${WRAP} ${tabs ? 'pt-8' : 'pt-2'} grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px] items-start`}>
         {/* On a phone the panel leads the event tab; on the start list the list comes first. */}
         <aside id="zapisy" className={`scroll-mt-[120px] lg:order-2 lg:sticky ${tabs ? 'lg:top-[128px]' : 'lg:top-[72px]'} ${tab === 'list' ? 'order-2' : ''}`}>
+          {kod && (
+            <p className="mb-3 border-l-[3px] border-apex-yellow bg-apex-surface px-4 py-3 text-base text-apex-text-bright break-words" data-testid="kod-strip">
+              {kodStripText(kod)}
+            </p>
+          )}
           <SignUpPanel m={m} form={form} startList={tab === 'list' ? null : startList} opensLabel={opensLabel} />
+          {gift && <GiftVoucherButton slug={raw.slug} />}
         </aside>
         <div className="lg:order-1 flex flex-col gap-8 min-w-0">{children(m)}</div>
       </div>

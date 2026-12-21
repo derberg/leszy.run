@@ -18,12 +18,14 @@ import { lastCodeFor, messagesTo, startCapture } from './helpers/emailCapture.js
 import { acceptAgreement, callFn, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { dpayReset, payMock, startDpayMock } from './helpers/dpayControl.js'
 import {
-  consentIds, createOrder, db, expireNow, one, orderOf, orderOk, person, registrationsOf, rows, rpc, runnerEmail, setSettings,
+  attemptFor, confirmOk, consentIds, createOrder, db, expireNow, one, orderOf, orderOk, person, registrationsOf, rows, rpc, runnerEmail, setSettings,
 } from './helpers/orders.js'
-import { adult, isDeadlock, orderGroup } from './helpers/groups.js'
+import { adult, isDeadlock, orderGroup, orderGroupOk } from './helpers/groups.js'
 import { makeVoucher, vouchersMade } from './helpers/cart.js'
 import { assertVoucherInvariant } from './helpers/voucherInvariant.js'
 import { dayBefore, enableTransfers } from './helpers/transfers.js'
+import { enableGiftVouchers, paidVoucher } from './helpers/giftVouchers.js'
+import { surchargeOk } from './helpers/competitionChange.js'
 import { warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
 
 const PRICE = 6000
@@ -127,7 +129,7 @@ test('V-30 organizer-vouchers: a member, an outsider, another club\'s admin and 
   for (const [who, session] of [['owner', owner], ['admin', adminS]]) {
     const r = await vouchers(event.eventId, reads, session)
     assert.equal(r.status, 200, `${who}: ${JSON.stringify(r.body)}`)
-    assert.deepEqual(r.body.data, { vouchers: [], partners: [] })
+    assert.deepEqual(r.body.data, { vouchers: [], giftVouchers: [], partners: [] })
   }
   const byAdmin = await vouchers(event.eventId, { action: 'create', percent: 15, maxUses: 1 }, adminS)
   assert.equal(byAdmin.status, 201, JSON.stringify(byAdmin.body))
@@ -489,8 +491,8 @@ test('V-38 a partnered code on a confirmed entry: no runner-facing answer or e-m
     'check-voucher': (await call('check-voucher', { slug, categoryId: c9, code: v.code }, runner)).body,
     'check-voucher (no session)': (await call('check-voucher', { slug, categoryId: c9, code: v.code.toLowerCase() })).body,
   }
-  assert.deepEqual(answers['check-voucher'], { data: { percent: 15, price: DISCOUNTED } })
-  assert.deepEqual(answers['check-voucher (no session)'], { data: { percent: 15, price: DISCOUNTED } })
+  assert.deepEqual(answers['check-voucher'], { data: { percent: 15, price: DISCOUNTED, holdsPlace: false } })
+  assert.deepEqual(answers['check-voucher (no session)'], { data: { percent: 15, price: DISCOUNTED, holdsPlace: false } })
   assert.ok(answers['order-status'].data, JSON.stringify(answers['order-status']))
   assert.ok(Array.isArray(answers['my-event-registrations'].data), JSON.stringify(answers['my-event-registrations']))
   assert.ok(answers['export-my-data'].registrations ?? answers['export-my-data'].data, 'export-my-data answered')
@@ -758,4 +760,177 @@ test('V-36 ruling 11 under the row lock: an edit waiting on a claim sees the use
     () => rpc('update_voucher', { p_voucher_id: limit.id, p_fields: { max_uses: 1 }, p_actor: null }), async () => {})
   assert.equal(b.error?.message, 'below_used', JSON.stringify(b))
   assert.deepEqual([(await one('vouchers', { id: limit.id })).max_uses, (await one('vouchers', { id: limit.id })).used], [2, 2])
+})
+
+// ---------------------------------------------------------------- GV-O (gift voucher, task 10)
+
+/** A paid event selling gift vouchers, one ordinary code and one paid gift voucher → { event, code, gift, line }. */
+/** The organizer's view of a gift code PRE-XXXX-XXXX: the prefix and the last 2 characters. */
+const masked = (code) => `${code.slice(0, 3)}-••••-••${code.slice(-2)}`
+
+async function eventWithGift() {
+  const event = await paidEvent()
+  await enableGiftVouchers(event.eventId)
+  const code = await createVoucher(event.eventId)
+  const { orderId, voucher } = await paidVoucher(event, { email: runnerEmail('gift-buyer') })
+  const [line] = await rows('order_lines', { order_id: orderId })
+  return { event, code, gift: voucher, line, orderId }
+}
+
+test('GV-O1 list: codes are the organizer\'s only; giftVouchers carry the paid voucher, its buyer\'s name, amount and status, refundable; a member 404', async () => {
+  const { event, code, gift, line, orderId } = await eventWithGift()
+  const order = await one('orders', { id: orderId })
+  for (const [who, session] of [['owner', owner], ['admin', adminS]]) {
+    const r = await vouchers(event.eventId, { action: 'list' }, session)
+    assert.equal(r.status, 200, `${who}: ${JSON.stringify(r.body)}`)
+    assert.deepEqual(r.body.data.vouchers.map((v) => v.id), [code.id], `${who}: no gift voucher among the codes`)
+    assert.deepEqual(r.body.data.giftVouchers, [{
+      id: gift.id,
+      code: masked(gift.code),
+      competition: 'Bieg 9 km',
+      buyerName: 'Ola Leśna',
+      paid: PRICE,
+      paidAt: new Date(order.paid_at).toISOString(),
+      validUntil: warsawToday(new Date(Date.parse(gift.valid_until) - 1)),
+      status: 'aktywny',
+      lineId: line.id,
+      refunded: 0,
+      refundable: true,
+      remindable: true,
+      lastReminderAt: null,
+    }], who)
+    // Nothing else of the buyer: no address, no dedication. The full code never (owner decision 2026-12-21).
+    assert.ok(!JSON.stringify(r.body).includes(order.buyer_email), `${who}: the buyer's address`)
+    assert.ok(!JSON.stringify(r.body).includes(gift.code), `${who}: the full gift code`)
+  }
+  const m = await vouchers(event.eventId, { action: 'list' }, member)
+  assert.equal(m.status, 404, JSON.stringify(m.body))
+  assert.equal(m.body.giftVouchers, undefined)
+})
+
+test('GV-O1 refundable: false once the line is refunded in full or a refund is in flight, and on race day', async () => {
+  const { event, gift, line } = await eventWithGift()
+  const giftRow = async () => (await vouchers(event.eventId, { action: 'list' })).body.data.giftVouchers.find((g) => g.id === gift.id)
+  // A refund in flight (dpay has not answered): not offered again.
+  const { error } = await db().from('order_lines').update({ refunded: 1000 }).eq('id', line.id)
+  assert.ifError(error)
+  const attempt = await one('payment_attempts', { order_id: line.order_id })
+  const ins = await db().from('refunds').insert({
+    order_id: line.order_id, payment_attempt_id: attempt.id, order_line_id: line.id, amount: 1000, kind: 'organizer',
+    reason: 'test', message_id: `t${rand()}`, dpay_status: 'pending',
+  }).select('id').single()
+  assert.ifError(ins.error)
+  assert.equal((await giftRow()).refundable, false, 'in flight')
+  await db().from('refunds').update({ dpay_status: 'accepted' }).eq('id', ins.data.id)
+  assert.equal((await giftRow()).refundable, true, 'settled, money left')
+  await db().from('order_lines').update({ refunded: PRICE }).eq('id', line.id)
+  assert.equal((await giftRow()).refundable, false, 'nothing left')
+  await db().from('order_lines').update({ refunded: 1000 }).eq('id', line.id)
+  await setSettings(event.eventId, { event_date: warsawToday() })
+  assert.equal((await giftRow()).refundable, false, 'race day')
+})
+
+test('GV-O2 update, disable and delete of a gift voucher → 409 gift_voucher, the row unchanged', async () => {
+  const { event, gift } = await eventWithGift()
+  const before = await one('vouchers', { id: gift.id })
+  for (const body of [
+    { action: 'update', id: gift.id, percent: 50 },
+    { action: 'update', id: gift.id, note: 'x' },
+    { action: 'disable', id: gift.id },
+    { action: 'delete', id: gift.id },
+  ]) {
+    const r = await vouchers(event.eventId, body)
+    assert.equal(r.status, 409, `${body.action}: ${JSON.stringify(r.body)}`)
+    assert.deepEqual(r.body, { error: 'Voucher prezentowy jest opłacony — nie można go zmienić.', code: 'gift_voucher' })
+  }
+  assert.deepEqual(await one('vouchers', { id: gift.id }), before)
+  for (const name of ['voucher_updated', 'voucher_disabled', 'voucher_deleted']) {
+    assert.deepEqual(await actions(event.eventId, name), [], name)
+  }
+})
+
+test('GV-O3 export: the codes, then the gift vouchers under Kod;Konkurencja;Kupujący;Kwota;Data zakupu;Ważny do;Status', async () => {
+  const { event, code, gift, orderId } = await eventWithGift()
+  const order = await one('orders', { id: orderId })
+  const r = await vouchers(event.eventId, { action: 'export' })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const lines = r.body.data.csv.split('\r\n')
+  assert.equal(lines[0], '\uFEFF"Kod";"Rabat";"Wykorzystano";"Limit";"Ważny do";"Partner";"Notatka"')
+  assert.ok(lines[1].startsWith(`"${code.code}";`))
+  assert.equal(lines[2], '')
+  assert.equal(lines[3], '"Kod";"Konkurencja";"Kupujący";"Kwota";"Data zakupu";"Ważny do";"Status"')
+  const validUntil = warsawToday(new Date(Date.parse(gift.valid_until) - 1))
+  assert.equal(lines[4], `"${masked(gift.code)}";"Bieg 9 km";"Ola Leśna";"60,00";"${warsawToday(new Date(order.paid_at))}";"${validUntil}";"aktywny"`)
+  assert.equal(lines.length, 5)
+  assert.deepEqual((await actions(event.eventId, 'vouchers_exported'))[0].payload, { rows: 1, giftVouchers: 1 })
+})
+
+test('GV-O4 a redeemed voucher carries its confirmed entry\'s money lines as B3 lists them: the entry line, then a paid surcharge', async () => {
+  const event = await createPublishedPaidEvent(owner, {
+    prices: { 'Bieg 9 km': PRICE, 'Bieg 21 km': PRICE + 2000 },
+    competitions: [...BIEG(), { name: 'Bieg 21 km', discipline: 'run', distanceLabel: '21 km', startTime: '09:00', capacity: 200 }],
+  })
+  await enableGiftVouchers(event.eventId)
+  const [c9, c21] = event.categoryIds
+  const { voucher } = await paidVoucher(event, { email: runnerEmail('gift-buyer'), categoryId: c9 })
+  const out = await orderGroupOk(event, [adult(c9, 'self', runnerEmail('gift-runner'), { voucherCode: voucher.code })], { displayed: 0 })
+  const [reg] = await rows('registrations', { order_id: out.orderId })
+  const giftRow = async () => (await vouchers(event.eventId, { action: 'list' })).body.data.giftVouchers.find((g) => g.id === voucher.id)
+  const b3Lines = async () => {
+    const r = await callFn('list-event-registrations', owner, { eventId: event.eventId })
+    return r.body.data.find((x) => x.id === reg.id).lines.filter((l) => l.kind !== 'voucher')
+  }
+
+  let g = await giftRow()
+  assert.equal(g.status, 'wykorzystany')
+  assert.equal(g.entryRefundUnconfirmed, 0)
+  assert.deepEqual(g.entryLines.map((l) => l.kind), ['entry'])
+  assert.deepEqual(g.entryLines, await b3Lines())
+
+  const s = await surchargeOk(reg.id, c21, 2000)
+  const att = await attemptFor(s.orderId, 2000)
+  assert.equal((await confirmOk(s.orderId, att.txn, 2000)).outcome, 'surcharge_moved')
+  g = await giftRow()
+  assert.deepEqual(g.entryLines.map((l) => l.kind), ['entry', 'surcharge'])
+  assert.deepEqual(g.entryLines.find((l) => l.kind === 'surcharge').amount, 2000)
+  assert.deepEqual(g.entryLines, await b3Lines())
+  // An active voucher has none.
+  const { voucher: other } = await paidVoucher(event, { email: runnerEmail('gift-buyer2'), categoryId: c9 })
+  const active = (await vouchers(event.eventId, { action: 'list' })).body.data.giftVouchers.find((x) => x.id === other.id)
+  assert.equal('entryLines' in active, false)
+})
+
+// Dual review of the masking: create/update answering code_taken on a clash let an organizer guess a
+// masked gift code back (NBK-••••-••RM). Every organizer code of the gift shape is refused first.
+const RESERVED = 'Ten format kodu jest zarezerwowany dla voucherów prezentowych. Wybierz inny kod.'
+
+test('GV-O6 create and update with a gift-shaped code → 422 on the code field, nothing written, never code_taken (also when the gift code exists)', async () => {
+  const { event, code, gift } = await eventWithGift()
+  const before = (await rows('vouchers', { event_id: event.eventId })).map((v) => v.id).sort()
+  const stored = await one('vouchers', { id: code.id })
+  // The real gift code (upper and lower case), and a gift-shaped code nobody holds.
+  const fresh = `NBK-${'ABCD'}-${'EF23'}`
+  for (const c of [gift.code, gift.code.toLowerCase(), fresh]) {
+    const created = await vouchers(event.eventId, { action: 'create', code: c, percent: 10, maxUses: 1 })
+    assert.deepEqual([created.status, created.body.code, created.body.fields], [422, 'invalid_voucher', { code: RESERVED }], `create ${c}`)
+    const updated = await vouchers(event.eventId, { action: 'update', id: code.id, code: c })
+    assert.deepEqual([updated.status, updated.body.code, updated.body.fields], [422, 'invalid_voucher', { code: RESERVED }], `update ${c}`)
+  }
+  assert.deepEqual((await rows('vouchers', { event_id: event.eventId })).map((v) => v.id).sort(), before, 'no voucher created')
+  assert.deepEqual(await one('vouchers', { id: code.id }), stored, 'the code unchanged')
+  // Only the setup's own code was created; nothing updated.
+  assert.deepEqual((await actions(event.eventId, 'voucher_created')).map((a) => a.target), [code.id])
+  assert.deepEqual(await actions(event.eventId, 'voucher_updated'), [])
+  // Not the gift shape: still a code of the organizer's (one group of five, or no prefix letters).
+  for (const ok of ['NBK-ABCD-EF234', 'NAK-ABCD-EF23']) await createVoucher(event.eventId, { code: ok })
+})
+
+test('GV-O6 the database refuses a gift-shaped code on an organizer\'s voucher too (vouchers_gift_code_reserved), on insert and on a code change', async () => {
+  const { event, code, gift } = await eventWithGift()
+  const failure = async (p) => { try { await p; return null } catch (e) { return e.message } }
+  assert.equal(await failure(sql()`insert into public.vouchers (event_id, code, percent, max_uses) values (${event.eventId}, ${gift.code}, 10, 1)`), 'gift_code_reserved')
+  assert.equal(await failure(sql()`insert into public.vouchers (event_id, code, percent, max_uses) values (${event.eventId}, 'NBK-ABCD-EF23', 10, 1)`), 'gift_code_reserved')
+  assert.equal(await failure(sql()`update public.vouchers set code = 'NBK-ABCD-EF23' where id = ${code.id}`), 'gift_code_reserved')
+  // An update that keeps the code passes (a code made before the rule stays editable).
+  assert.equal(await failure(sql()`update public.vouchers set note = 'x' where id = ${code.id}`), null)
 })

@@ -57,7 +57,7 @@ function refused(r, code) {
   assert.deepEqual(r.body, { error: COPY[code] ?? r.body.error, code, field: 'voucherCode' })
 }
 
-test('V-67 check-voucher: an accepted code answers only percent and price; each refusal its copy, no use claimed', async () => {
+test('V-67 check-voucher: an accepted code answers only percent, price and holdsPlace; each refusal its copy, no use claimed', async () => {
   const event = await twoEvents()
   const [c9, c1] = event.categoryIds
   const v = await makeVoucher(event.eventId, { percent: 15, max_uses: 2 })
@@ -65,7 +65,7 @@ test('V-67 check-voucher: an accepted code answers only percent and price; each 
   // No session needed; any case and spaces around it.
   const ok = await check({ slug: event.slug, categoryId: c9, code: ` ${v.code.toLowerCase()} ` })
   assert.equal(ok.status, 200, JSON.stringify(ok.body))
-  assert.deepEqual(ok.body, { data: { percent: 15, price: 5100 } })
+  assert.deepEqual(ok.body, { data: { percent: 15, price: 5100, holdsPlace: false } })
   // A check is not a use.
   assert.equal((await one('vouchers', { id: v.id })).used, 0)
 
@@ -113,15 +113,15 @@ test('V-67 check-voucher prices at the current tier (Warsaw day), as create_orde
     { endsOn: null, prices: { [c9]: 7000, [c1]: 1000 } },
   ])
   const v = await makeVoucher(event.eventId, { percent: 15, max_uses: 5 })
-  assert.deepEqual((await check({ slug: event.slug, categoryId: c9, code: v.code })).body, { data: { percent: 15, price: 5100 } })
+  assert.deepEqual((await check({ slug: event.slug, categoryId: c9, code: v.code })).body, { data: { percent: 15, price: 5100, holdsPlace: false } })
   await setTiers(event.eventId, [
     { endsOn: warsawDay(-1), prices: { [c9]: 6000, [c1]: 1000 } },
     { endsOn: null, prices: { [c9]: 7000, [c1]: 1000 } },
   ])
-  assert.deepEqual((await check({ slug: event.slug, categoryId: c9, code: v.code })).body, { data: { percent: 15, price: 5950 } })
+  assert.deepEqual((await check({ slug: event.slug, categoryId: c9, code: v.code })).body, { data: { percent: 15, price: 5950, holdsPlace: false } })
   // 4999 at 15 %: the discount rounds down (749), the price up.
   await setTiers(event.eventId, [{ endsOn: null, prices: { [c9]: 4999, [c1]: 1000 } }])
-  assert.deepEqual((await check({ slug: event.slug, categoryId: c9, code: v.code })).body, { data: { percent: 15, price: 4250 } })
+  assert.deepEqual((await check({ slug: event.slug, categoryId: c9, code: v.code })).body, { data: { percent: 15, price: 4250, holdsPlace: false } })
 })
 
 test('V-68 check-voucher throttles per client IP, one bucket each (C-1): 100 refused codes and 300 checks an hour, CGNAT-sized; an accepted code costs no wrong slot', async () => {
@@ -174,6 +174,6 @@ test('V-68 (I-1) a guesser rotating x-forwarded-for meets the event cap: 50 refu
   assert.equal(locked.status, 429, JSON.stringify(locked.body))
   assert.equal((await check({ slug: event.slug, categoryId: c9, code: v.code })).status, 429)
   // The cap is per event.
-  assert.deepEqual((await check({ slug: other.slug, categoryId: other.categoryIds[0], code: w.code })).body, { data: { percent: 15, price: 5100 } })
+  assert.deepEqual((await check({ slug: other.slug, categoryId: other.categoryIds[0], code: w.code })).body, { data: { percent: 15, price: 5100, holdsPlace: false } })
   assert.equal((await one('vouchers', { id: v.id })).used, 0)
 })

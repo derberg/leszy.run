@@ -45,6 +45,7 @@ const SETTINGS_LABELS = {
   payments: {
     payment_window_hours: 'Czas na opłacenie zgłoszenia', transfer_enabled: 'Przekazanie pakietu',
     transfer_until: 'Przekazanie możliwe do', runner_competition_change: 'Zmiana konkurencji przez zawodnika',
+    gift_vouchers_enabled: 'Vouchery na prezent', gift_voucher_days: 'Ważność vouchera',
   },
 }
 
@@ -54,6 +55,8 @@ const VALUE_WORDS = {
   'payments.payment_window_hours': (v) => WINDOW_WORDS[v] ?? (v == null ? null : `${v} godz.`),
   'payments.transfer_enabled': (v) => (v === true ? 'tak' : 'nie'),
   'payments.runner_competition_change': (v) => (v === false ? 'Nie' : 'Tak'),
+  'payments.gift_vouchers_enabled': (v) => (v ? 'Tak' : 'Nie'),
+  'payments.gift_voucher_days': (v) => `${v} dni`,
   'form.runner_data_edit': (v) => (v === false ? 'Nie' : 'Tak'),
   'basics.listed': (v) => (v === false ? 'Tylko przez link' : 'Publiczne'),
 }
@@ -216,7 +219,7 @@ export function changeDiff(live, pending) {
       if (before !== after) {
         out.push({ field: 'payments.payment_window_hours', label: SETTINGS_LABELS.payments.payment_window_hours, before, after })
       }
-      for (const key of ['transfer_enabled', 'transfer_until', 'runner_competition_change']) {
+      for (const key of ['transfer_enabled', 'transfer_until', 'runner_competition_change', 'gift_vouchers_enabled', 'gift_voucher_days']) {
         if (!(key in value) || same(settings[key] ?? null, value[key])) continue
         const field = `payments.${key}`
         const words = VALUE_WORDS[field] ?? shown
