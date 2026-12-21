@@ -213,6 +213,8 @@ export function assignSeries(prev, next, registry = {}, { reslug = [], merge = [
   for (const [from, to] of rename) {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(to || '')) throw new Error(`--rename: ${to} is not an address (a-z, 0-9, single dashes)`)
     if (from === to) throw new Error(`--rename: ${from} to itself`)
+    // A merge source is already a redirect: rename its target instead.
+    if ([...merge].some(([f]) => f === from)) throw new Error(`--rename: ${from} is merged away; rename its target`)
     renameTo.set(from, to)
     dropped.add(from)
   }
