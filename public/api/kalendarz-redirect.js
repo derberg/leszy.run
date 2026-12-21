@@ -52,7 +52,7 @@ function loadTargets() {
   }
 }
 
-export default function handler(req, res, redirects = null) {
+export default function handler(req, res, redirects = null, shellHtml = null) {
   targets ??= redirects ?? loadTargets()
   const url = new URL(req.url, 'http://localhost')
   const target = targets.get(oldAddress(url.searchParams.get('path')))
@@ -66,7 +66,7 @@ export default function handler(req, res, redirects = null) {
     res.setHeader('Cache-Control', 'public, max-age=3600')
     return res.end()
   }
-  shell ??= readFileSync(SHELL_URL, 'utf8')
+  shell ??= shellHtml ?? readFileSync(SHELL_URL, 'utf8')
   if (listLoaded && !SPA_PATHS.has(oldAddress(url.searchParams.get('path')))) {
     // A miss is an address that is no race page and no old one: rare, and only a path.
     console.log('kalendarz-redirect: no page for', req.url)

@@ -44,7 +44,8 @@ function destinationOf(path) {
 
 test('every SPA route of App.jsx reaches the shell, a made-up address the 404', () => {
   const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8')
-  const top = [...app.matchAll(/<Route path="(\/[^"]*)"/g)].map(m => m[1])
+  // Any <Route …> with a top-level path, whatever its attribute order or quotes.
+  const top = [...app.matchAll(/<Route\b[^>]*?\bpath=\{?["'`](\/[^"'`]*)["'`]/g)].map(m => m[1])
   assert.ok(top.length > 30)
   for (const route of top) {
     // Static pages, or a function of their own; /listy/* are all static files, so an
@@ -67,7 +68,7 @@ test('every SPA route of App.jsx reaches the shell, a made-up address the 404', 
 test('the SPA kalendarz routes are in SPA_PATHS, so they never answer 404', async () => {
   const { SPA_PATHS } = await import('../../api/kalendarz-redirect.js')
   const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8')
-  const literal = [...app.matchAll(/<Route path="(\/kalendarz\/[^":]+)"/g)].map(m => m[1])
+  const literal = [...app.matchAll(/<Route\b[^>]*?\bpath=\{?["'`](\/kalendarz\/[^"'`:]+)["'`]/g)].map(m => m[1])
   assert.ok(literal.length >= 1)
   for (const route of literal) assert.ok(SPA_PATHS.has(route), route)
 })
