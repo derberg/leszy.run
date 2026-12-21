@@ -8,6 +8,7 @@ import { isUuid } from '../_shared/registration/organizerEvent.js'
 import { isValidSlug } from '../_shared/registration/slug.js'
 import { normalizeCode } from '../_shared/registration/vouchers.js'
 import { voucherAnswer, voucherRefusal } from '../_shared/registration/voucherCheck.js'
+import { WRONG_PER_EVENT_HOUR, wrongCodeEventKey } from '../_shared/registration/voucherGuess.js'
 import { CART_REFUSALS, NOT_FOUND, ORDER_REFUSALS, json, throttled } from '../_shared/registration/registrationRequest.js'
 
 // POST { slug, categoryId, code } → 200 { data: { percent, price, holdsPlace } }: the code's percent and
@@ -31,12 +32,12 @@ import { CART_REFUSALS, NOT_FOUND, ORDER_REFUSALS, json, throttled } from '../_s
 // 429 as a wrong code: „Dalej” goes on and create-order, behind the e-mail code, decides
 // (Zapis.jsx, TeamSignup.jsx). Wrong slots are claimed before the check and given back for an
 // accepted code and for an answer that was not a code judged (404, 409, 500), so parallel
-// guesses cannot all pass a cap and a failing server spends nobody's attempts.
+// guesses cannot all pass a cap and a failing server spends nobody's attempts. create-order and
+// register-team spend the same event cap for the codes they judge (voucherGuess.js).
 
 const HOUR = 3600
 const CHECKS_PER_HOUR = 300
 const WRONG_PER_HOUR = 100
-const WRONG_PER_EVENT_HOUR = 50
 
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
@@ -77,7 +78,7 @@ Deno.serve(async (req) => {
     if (sErr) throw sErr
     if (!settings || settings.state !== 'published') return giveBack(json(NOT_FOUND, 404, req))
     if (!(await clubRegistrationEnabled(admin, settings.club_id))) return giveBack(json(NOT_FOUND, 404, req))
-    const eventKey = `voucher-wrong-event:${settings.event_id}`
+    const eventKey = wrongCodeEventKey(settings.event_id)
     const eventWrong = await checkAndIncrement(admin, eventKey, WRONG_PER_EVENT_HOUR, { windowSeconds: HOUR })
     if (!eventWrong.allowed) return giveBack(throttled(req, eventWrong.retryAfterSec))
     claimed.push(eventKey)

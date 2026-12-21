@@ -5,12 +5,13 @@ import { dpayConfig } from '../_shared/dpay.js'
 import { cartMakesMoney } from '../_shared/registration/cart.js'
 import {
   json, NOT_FOUND, ORDER_REFUSALS, PENDING_ORDER, PRICE_CHANGED, cartChangedAmounts, cartRefusal, fullRefusal, groupRefusal, orderThrottles,
-  prepareRegistration, rpcPeople,
+  prepareRegistration, rpcPeople, throttled,
 } from '../_shared/registration/registrationRequest.js'
 import {
   DPAY_DOWN, PAYMENTS_OFF, ownPendingOrder, sendOrderConfirmation, startPaymentAttempt,
 } from '../_shared/registration/orderFlow.js'
 import { issueOrderConsentRequests } from '../_shared/registration/consentRequests.js'
+import { claimWrongCodeSlots, isWrongCodeRefusal, requestCodes } from '../_shared/registration/voucherGuess.js'
 
 // POST { people: [{ categoryId, person, guardianConsent? }], buyer?, acceptedConsentIds, serviceRegulamin,
 //        displayedTotal, code?, donation? }, or Plan 3's { categoryId, person, … } (a group of one); each
@@ -27,6 +28,10 @@ import { issueOrderConsentRequests } from '../_shared/registration/consentReques
 // order answers 409 pending_order with its id (P3-R8; any person of the group, D4-27). No e-mail goes
 // out before payment: the consent requests to the group's added adults go out on confirmation
 // (settleConfirmOutcome), or here for a 0 zł order, which is confirmed at once.
+// A request carrying codes spends check-voucher's event-wide wrong-code cap (voucherGuess.js:
+// voucher-wrong-event:<eventId>, 50 an hour): one slot per distinct code is claimed before
+// create_order judges them, one is kept when it refuses a code, the rest given back; past the cap the
+// answer is check-voucher's 429, and a throttle that cannot answer refuses.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard
@@ -69,6 +74,10 @@ Deno.serve(async (req) => {
       console.error('create-order:', err?.message)
     }
 
+    const codes = requestCodes(people.map((p) => p.voucherCode))
+    const slots = await claimWrongCodeSlots(admin, settings.event_id, codes.length)
+    if (!slots.allowed) return throttled(req, slots.retryAfterSec, withCookie)
+
     const { data: created, error } = await admin.rpc('create_order', {
       p_people: rpcPeople(people),
       p_profile_id: profileId,
@@ -76,6 +85,7 @@ Deno.serve(async (req) => {
       p_displayed_total: displayedTotal,
       p_meta: { consentIds, buyerName, ip, userAgent: req.headers.get('user-agent') || null, donation: cart.donation },
     })
+    await slots.settle(Boolean(error) && isWrongCodeRefusal(error.message))
     if (error) {
       const msg = error.message ?? ''
       if (msg === 'not_found') return answer(NOT_FOUND, 404)
