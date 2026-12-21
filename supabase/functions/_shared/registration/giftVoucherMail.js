@@ -160,7 +160,7 @@ const REFUND_REASONS = {
   closed: 'Płatność dotarła później niż 7 dni przed zamknięciem zapisów, a voucher musi być ważny co najmniej tydzień, więc nie mógł zostać wydany.',
   // An expired order paid late after the organizer moved the close before its gift_valid_until
   // (registration_confirm_voucher, security review L2).
-  close_moved: 'Organizator przesunął zamknięcie zapisów przed datę ważności vouchera, którą zaakceptowałeś, więc voucher nie mógł zostać wydany.',
+  close_moved: 'Organizator przesunął zamknięcie zapisów przed datę ważności vouchera, zaakceptowaną przy zamówieniu, więc voucher nie mógł zostać wydany.',
   unavailable: 'Płatność dotarła, gdy zapisy na tę konkurencję nie były już prowadzone, więc voucher nie mógł zostać wydany.',
   // An expired order paid after the validity it fixed (registration_confirm_voucher).
   gift_expired: 'Płatność dotarła po upływie daty ważności vouchera, więc voucher nie mógł już zostać wydany.',

@@ -88,7 +88,7 @@ test('the refund for a close moved before the accepted validity (close_moved) is
   const moved = giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'close_moved' })
   const late = giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'closed' })
   for (const body of [moved.text, moved.html]) {
-    assert.ok(body.includes('Organizator przesunął zamknięcie zapisów przed datę ważności vouchera, którą zaakceptowałeś, więc voucher nie mógł zostać wydany.'), body)
+    assert.ok(body.includes('Organizator przesunął zamknięcie zapisów przed datę ważności vouchera, zaakceptowaną przy zamówieniu, więc voucher nie mógł zostać wydany.'), body)
     assert.doesNotMatch(body, /7 dni/)
   }
   assert.ok(late.text.includes('Płatność dotarła później niż 7 dni przed zamknięciem zapisów, a voucher musi być ważny co najmniej tydzień, więc nie mógł zostać wydany.'))
