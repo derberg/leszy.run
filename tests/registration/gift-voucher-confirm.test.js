@@ -203,7 +203,12 @@ test('GV-C3 a payment later than 7 days + 5 min before close refunds (closed); a
 test('GV-C3b within the 5-minute grace of the 7-day cut a payment still issues the voucher', async () => {
   const event = await giftEvent()
   const bought = await boughtWithAttempt(event)
-  await setSettings(event.eventId, { closes_at: new Date(Date.now() + 7 * 86400_000 - 4 * 60_000).toISOString() })
+  const close = new Date(Date.now() + 7 * 86400_000 - 4 * 60_000).toISOString()
+  await setSettings(event.eventId, { closes_at: close })
+  // The order's validity as create_order caps it at the close (sec L2: a close earlier than the
+  // validity the buyer accepted refunds, GV-C3d).
+  const { error } = await db().from('orders').update({ gift_valid_until: close }).eq('id', bought.orderId)
+  if (error) throw error
   const out = await confirmOk(bought.orderId, bought.txn, bought.total)
   assert.equal(out.outcome, 'voucher_issued')
   const [v] = await vouchersOf(bought.orderId)
@@ -241,6 +246,32 @@ test('GV-C3c an expired voucher order paid after its own gift_valid_until refund
   assert.match(mail[0].text, /po upływie daty ważności vouchera/)
   assert.equal((await messagesTo(email)).filter((m) => m.subject.startsWith(SUBJECT)).length, 0, 'no voucher mail')
   await dpayReset()
+})
+
+test('GV-C3d an expired voucher order paid late after the close moved before its validity refunds in full (late_refund closed), never a shorter voucher (sec L2)', async () => {
+  const event = await giftEvent()
+  const [categoryId] = event.categoryIds
+  const bought = await boughtWithAttempt(event)
+  await expireNow(bought.orderId)
+  const order = await orderOf(bought.orderId)
+  assert.equal(order.status, 'expired')
+  // The organizer moves the close two days before the validity the buyer accepted (an expired order is
+  // no lock), still more than 7 days ahead, so the sale's own 7-day cut does not apply.
+  const close = new Date(Date.parse(order.gift_valid_until) - 2 * 86400_000)
+  assert.ok(close.getTime() > Date.now() + 8 * 86400_000, `the fixture's validity is far enough ahead: ${order.gift_valid_until}`)
+  await setSettings(event.eventId, { closes_at: close.toISOString() })
+  const held = (await competitionOf(categoryId)).held
+
+  await assertLateRefund(await confirmOk(bought.orderId, bought.txn, bought.total), bought, 'closed', held, categoryId)
+
+  // With the close still after the validity the late payment issues the voucher at the order's date.
+  const ok = await boughtWithAttempt(event)
+  await expireNow(ok.orderId)
+  const okOrder = await orderOf(ok.orderId)
+  await setSettings(event.eventId, { closes_at: new Date(Date.parse(okOrder.gift_valid_until) + 86400_000).toISOString() })
+  assert.equal((await confirmOk(ok.orderId, ok.txn, ok.total)).outcome, 'voucher_issued')
+  const [v] = await vouchersOf(ok.orderId)
+  assert.equal(new Date(v.valid_until).getTime(), new Date(okOrder.gift_valid_until).getTime())
 })
 
 test('GV-C4 a replayed IPN gives already_confirmed and no second voucher; a cancelled order refunds (late_refund cancelled)', async () => {
