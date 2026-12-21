@@ -55,6 +55,8 @@ export default function handler(req, res, redirects = null) {
     res.setHeader('Cache-Control', 'public, max-age=3600')
     return res.end()
   }
+  // A miss is an address that is no race page and no old one: rare, and only a path.
+  console.log('kalendarz-redirect: no redirect for', req.url)
   shell ??= readFileSync(SHELL_URL, 'utf8')
   res.statusCode = 200
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
