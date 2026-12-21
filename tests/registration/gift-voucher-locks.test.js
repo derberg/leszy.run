@@ -141,6 +141,25 @@ test('GV-L1b a voucher with a pending redemption still locks the close; a redeem
   assert.equal(r.status, 200, JSON.stringify(r.body))
 })
 
+test('GV-L1c an unpaid voucher order locks the close at the date its buyer ticked; once it lapses it does not', async () => {
+  const event = await giftEvent()
+  const order = await buyVoucher(event)
+  const ticked = (await one('orders', { id: order.orderId })).gift_valid_until
+  assert.ok(ticked, 'the order stores the date the buyer ticked')
+  assert.ok(new Date(ticked) > new Date(`${isoDay(5)}T23:00:00Z`), ticked)
+  assert.equal((await db().from('vouchers').select('id').eq('gift_order_id', order.orderId)).data.length, 0)
+
+  // No vouchers row yet: only the pending order says how long the voucher will be valid.
+  let r = await closeOn(event, isoDay(5))
+  assert.equal(r.status, 409, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'voucher_window_locked')
+
+  // Lapsed unpaid: nothing holds the close.
+  await expireNow(order.orderId)
+  r = await closeOn(event, isoDay(5))
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+})
+
 test('GV-L2 hiding or repricing a competition with held > 0 is competition_locked / price_locked; a pending voucher order locks it too', async () => {
   const held = await giftEvent()
   await paidVoucher(held)

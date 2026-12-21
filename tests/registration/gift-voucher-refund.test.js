@@ -216,6 +216,28 @@ test('GV-F2 a rejected full refund re-enables the code and keeps the hold', asyn
   assert.equal(check.body.data.percent, 100)
 })
 
+test('GV-F2b a rejected partial refund leaves the code disabled while the reservation of the rest is still pending', async () => {
+  const event = await giftEvent()
+  const g = await paidGift(event)
+  // A partial reservation, then (after dpay's one-at-a-time window) the rest of the line: the code goes out of use.
+  const part = await reserve(g.line.id, 1000)
+  assert.ifError(part.error)
+  const { error } = await db().from('refunds')
+    .update({ created_at: minutesFromNow(-20), requested_at: minutesFromNow(-20) }).eq('id', part.data.refundId)
+  assert.ifError(error)
+  const rest = await reserve(g.line.id, PRICE - 1000)
+  assert.ifError(rest.error)
+  assert.ok((await voucherOf(g.voucher.id)).disabled_at)
+  // dpay refuses the partial one: the rest is still reserved, so the code stays out of use.
+  assert.ifError((await finish(part.data.refundId, 'rejected')).error)
+  assert.ok((await voucherOf(g.voucher.id)).disabled_at, 'still disabled while the rest is reserved')
+  assert.equal((await one('order_lines', { id: g.line.id })).refunded, PRICE - 1000)
+  // dpay refuses the rest too: the code works again and keeps its place.
+  assert.ifError((await finish(rest.data.refundId, 'rejected')).error)
+  const v = await voucherOf(g.voucher.id)
+  assert.deepEqual([v.disabled_at, v.holds_slot], [null, true])
+})
+
 test('GV-F3 a full refund while a redemption order is pending → 409 voucher_in_use; a redemption after a reserved refund → voucher_invalid', async () => {
   const event = await giftEvent()
   const cat = event.categoryIds[0]
