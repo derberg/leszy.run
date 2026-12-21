@@ -7,6 +7,7 @@ import { EDGE_PROXY, localEnv, resetThrottle, sessionFor } from './helpers/stack
 import { lastCodeFor, startCapture } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { adult, orderGroupOk } from './helpers/groups.js'
+import { makeExtra } from './helpers/cart.js'
 import { dpayReset, startDpayMock } from './helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from './helpers/dpayMock.js'
 import { attemptFor, competitionOf, confirmOk, db, one, paidOrderOk, profileFor, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
@@ -461,4 +462,22 @@ test('GV-B8 update-voucher-gift: a 121-character dedication → 422 fields.dedic
   const ok = await callFn('update-voucher-gift', buyer, { orderId, occasion: 'swieta', dedication: 'ż'.repeat(120), from: '' })
   assert.equal(ok.status, 200, JSON.stringify(ok.body))
   assert.deepEqual(await giftOf(orderId), { occasion: 'swieta', dedication: 'ż'.repeat(120), from: null })
+})
+
+test('GV-B12 a redemption awaiting payment: order-status keeps „aktywny” with inUse true, and the edit is refused (409 voucher_used)', async () => {
+  const { event, orderId, voucher, buyer } = await boughtGift('gift-b12', { occasion: 'prezent', dedication: 'Pierwsza' })
+  const before = await callFn('order-status', buyer, { orderId })
+  assert.deepEqual([before.body.data.voucher.status, before.body.data.voucher.inUse], ['aktywny', false])
+
+  const { variants } = await makeExtra(event)
+  const pending = await orderGroupOk(event, [
+    { ...adult(event.categoryIds[0], 'self', runnerEmail('gift-b12-runner'), { voucherCode: voucher.code }), extras: [{ variantId: variants.M.id, qty: 1 }] },
+  ], { displayed: 4500 })
+  assert.equal(pending.status, 'pending')
+
+  const r = await callFn('order-status', buyer, { orderId })
+  assert.deepEqual([r.body.data.voucher.status, r.body.data.voucher.inUse], ['aktywny', true])
+  const edit = await callFn('update-voucher-gift', buyer, { orderId, occasion: 'swieta' })
+  assert.deepEqual([edit.status, edit.body.code], [409, 'voucher_used'])
+  assert.deepEqual(await giftOf(orderId), { occasion: 'prezent', dedication: 'Pierwsza', from: null })
 })

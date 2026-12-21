@@ -181,7 +181,7 @@ export async function ownPendingOrder(admin, eventId, people, profileId) {
  *   order, settings, club, lines: [], surcharge: { registrationId, fromCompetition, toCompetition,
  *   startTime } }, with no consent or transfer block (the entry already went through both).
  * A gift voucher order (orders.kind = 'voucher') owns no entry either: → { kind: 'voucher', order,
- *   settings, club, lines: [], voucher: { id, code, status, validUntil, competition, occasion,
+ *   settings, club, lines: [], voucher: { id, code, status, validUntil, inUse, competition, occasion,
  *   dedication, from } | null }, the voucher null until the payment issued it (and for good when the
  *   payment was refunded instead).
  */
@@ -335,6 +335,9 @@ async function voucherView(admin, order, settings, lineRows) {
         used: v.used, redeemedAt: v.redeemed_at, expiredAt: v.expired_at, validUntil: v.valid_until, refunded,
       }, new Date()),
       validUntil: v.valid_until,
+      // A use taken by an entry still awaiting payment: the voucher is still „aktywny”, but its texts
+      // can no longer change (update_voucher_gift refuses voucher_used).
+      inUse: v.used > 0 && v.redeemed_at == null,
       competition: compRow.data?.name ?? null,
       occasion: order.gift_occasion,
       dedication: order.gift_dedication ?? null,

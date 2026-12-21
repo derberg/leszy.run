@@ -155,8 +155,8 @@ const STATUS_LABELS = { aktywny: 'Aktywny', wykorzystany: 'Wykorzystany', 'wygas
 /**
  * What the order page shows of a paid gift voucher (order-status kind 'voucher'), or null when there
  * is none (not paid yet, or the payment was refunded instead of issuing it). The occasion, dedication
- * and „Od kogo” can be changed only while the voucher is „aktywny” (update-voucher-gift refuses a
- * voucher taken by an entry even then, 409 voucher_used).
+ * and „Od kogo” can be changed only while the voucher is „aktywny” and no entry awaiting payment has
+ * taken its code (`inUse`; update-voucher-gift refuses that, 409 voucher_used).
  * @param {object|null} order order-status's data
  */
 export function giftVoucherViewModel(order) {
@@ -174,7 +174,8 @@ export function giftVoucherViewModel(order) {
     from: v.from ?? null,
     eventName: v.event?.name ?? null,
     eventSlug: v.event?.slug ?? null,
-    editable: v.status === 'aktywny',
+    inUse: v.status === 'aktywny' && v.inUse === true,
+    editable: v.status === 'aktywny' && v.inUse !== true,
   }
 }
 
@@ -182,4 +183,15 @@ export function giftVoucherViewModel(order) {
 export function giftTextBody(orderId, { occasion, dedication, from }) {
   const text = (s) => (typeof s === 'string' && s.trim() !== '' ? s.trim() : null)
   return { orderId, occasion, dedication: text(dedication), from: text(from) }
+}
+
+/**
+ * An ended (expired or cancelled, unpaid) voucher order offers buying a voucher again only while the
+ * event still sells them (the same rule as RA1's „Kup voucher w prezencie”).
+ * @param {object|null} raw /api/event, null while it loads or when it failed
+ * @param {Date} now
+ * @param {{ from?: string, moneyLive?: boolean }} [opts]
+ */
+export function voucherSaleOpen(raw, now, opts = {}) {
+  return raw != null && voucherPageModel(raw, now, opts).open
 }

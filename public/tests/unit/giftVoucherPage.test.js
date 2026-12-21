@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText, kodDirectCategory,
-  kodStorageKey, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody,
+  kodStorageKey, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
 } from '../../src/lib/giftVoucherPage.js'
 import { newDraft } from '../../src/lib/groupDraft.js'
 
@@ -193,8 +193,13 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
     assert.deepEqual(giftVoucherViewModel(order('aktywny')), {
       code: 'NBK-AB2C-D3EF', status: 'aktywny', statusLabel: 'Aktywny', validUntilLabel: '10.02.2027',
       competition: 'Bieg 10 km', occasion: 'urodziny', occasionLabel: 'Urodziny', dedication: 'Sto lat!', from: 'Tata',
-      eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', editable: true,
+      eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', inUse: false, editable: true,
     })
+  })
+
+  it('an active voucher whose code an unpaid entry has taken: still „aktywny”, in use, not editable', () => {
+    const m = giftVoucherViewModel(order('aktywny', { inUse: true }))
+    assert.deepEqual([m.status, m.inUse, m.editable], ['aktywny', true, false])
   })
 
   it('a used, expired or refunded voucher is not editable', () => {
@@ -208,6 +213,15 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
   it('no voucher (not paid yet, or refunded instead of issued) → null', () => {
     assert.equal(giftVoucherViewModel({ kind: 'voucher', status: 'pending', voucher: null }), null)
     assert.equal(giftVoucherViewModel(null), null)
+  })
+
+  it('an ended voucher order offers buying again only while the event sells vouchers', () => {
+    const now = new Date('2027-01-11T22:30:00Z')
+    const opts = { from: '2020-01-01T00:00:00+01:00', moneyLive: true }
+    assert.equal(voucherSaleOpen(RAW, now, opts), true)
+    assert.equal(voucherSaleOpen({ ...RAW, giftVouchers: { enabled: false, days: 30 } }, now, opts), false)
+    assert.equal(voucherSaleOpen(RAW, new Date('2027-03-28T12:00:00Z'), opts), false, 'under 7 days before the close')
+    assert.equal(voucherSaleOpen(null, now, opts), false)
   })
 
   it('the edit body trims and sends null for an empty text', () => {

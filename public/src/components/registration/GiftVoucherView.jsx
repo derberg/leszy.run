@@ -85,6 +85,9 @@ export default function GiftVoucherView({ orderId, order, eventHref, onAgain }) 
         <span className="font-mono font-bold text-[28px] sm:text-4xl leading-tight tracking-wider break-all" data-testid="gv-code">{m.code}</span>
         <span className="text-base font-semibold" data-testid="gv-valid-until">Ważny do {m.validUntilLabel}</span>
       </div>
+      {m.inUse && (
+        <p className="text-base text-apex-text-bright" data-testid="gv-in-use">Kod jest właśnie używany do zapisu.</p>
+      )}
       {m.status === 'aktywny' && (
         <p className="text-base">
           Kod wpisuje się w formularzu zapisu, w polu „Kod rabatowy”. Pokrywa opłatę startową w tej konkurencji. Niewykorzystany wygasa bez zwrotu.
@@ -119,6 +122,43 @@ export default function GiftVoucherView({ orderId, order, eventHref, onAgain }) 
           )}
       {/* Task 14: „Pobierz PDF” (downloadGiftVoucherPdf) goes here. */}
       {eventHref && <Link to={eventHref} className={secondaryBtn} data-testid="order-event-link">Strona zawodów</Link>}
+    </div>
+  )
+}
+
+// An unpaid voucher order that ended: no voucher was issued. A payment that arrived too late is
+// refunded in full (confirm_order's late_refund), and the refund e-mail says the same.
+const ENDED_TEXT = {
+  buyer_cancelled: 'Anulowano zamówienie vouchera na Twoją prośbę. Voucher nie został wystawiony.',
+  full: 'Zanim Twoja wpłata dotarła, zabrakło wolnych miejsc. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+  unavailable: 'Ta konkurencja nie jest już dostępna. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+  closed: 'Wpłata dotarła po zamknięciu sprzedaży voucherów. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+}
+
+/**
+ * An expired or cancelled voucher order. „Kup voucher ponownie” only while the event still sells
+ * vouchers (`buyAgainHref`), else no action.
+ * @param {{ order: object, buyAgainHref: string|null }} props
+ */
+export function GiftVoucherEnded({ order, buyAgainHref }) {
+  const expired = order.status === 'expired'
+  return (
+    <div className="flex flex-col gap-4" data-testid="order-voucher-ended">
+      <PageTop right={order.event?.name} />
+      <div className="border border-apex-border-bright p-[18px] flex flex-col gap-1">
+        <span className={labelCls}>{expired ? 'Brak wpłaty w terminie' : 'Zamówienie anulowane'}</span>
+        <span className="font-display font-extrabold text-[32px] leading-none uppercase text-apex-text-bright">
+          {expired ? 'Zamówienie wygasło' : 'Zamówienie anulowane'}
+        </span>
+      </div>
+      <p className="text-lg">
+        {expired
+          ? 'Nie dostaliśmy wpłaty za voucher w terminie. Voucher nie został wystawiony.'
+          : ENDED_TEXT[order.cancelledReason] ?? 'To zamówienie nie jest już ważne. Voucher nie został wystawiony.'}
+      </p>
+      {buyAgainHref && (
+        <Link to={buyAgainHref} className={`${primaryBtn} flex items-center justify-center`} data-testid="order-voucher-again">Kup voucher ponownie</Link>
+      )}
     </div>
   )
 }

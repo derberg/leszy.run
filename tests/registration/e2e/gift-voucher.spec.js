@@ -222,3 +222,82 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await expect(page.getByTestId('kod-strip')).toContainText(code)
   })
 })
+
+// Task 12 fix round: the order page of a voucher whose code an unpaid entry has taken, and of an
+// unpaid voucher order that ended.
+test.describe('GV-P4 the voucher order page: code in use, ended orders', () => {
+  /** A voucher order bought through create-voucher-order by a fresh account → { orderId, session, email }. */
+  async function voucherOrder(event, tag) {
+    const email = buyerEmail(tag)
+    const session = await sessionFor(email)
+    const body = {
+      slug: event.slug, categoryId: event.categoryIds[0], occasion: 'prezent',
+      buyer: { firstName: 'Ola', lastName: 'Leśna', email }, serviceRegulamin: true, forfeit: true,
+      displayedTotal: 9900, shownValidUntil: 'x',
+    }
+    // The server names its own date first (409 valid_until_changed), as the page does after a stale tick.
+    const first = await callFn('create-voucher-order', session, body)
+    expect(first.body.code).toBe('valid_until_changed')
+    const r = await callFn('create-voucher-order', session, { ...body, shownValidUntil: first.body.validUntil })
+    expect(r.status).toBe(201)
+    return { orderId: r.body.data.orderId, session, email }
+  }
+  async function pageAs(browser, session) {
+    const context = await browser.newContext()
+    await context.addCookies([{ name: 'leszy_session', value: session.token, domain: 'localhost', path: '/', httpOnly: true, secure: false, sameSite: 'Lax' }])
+    return { context, page: await context.newPage() }
+  }
+
+  test('a code taken by an entry awaiting payment: „Kod jest właśnie używany do zapisu.” and no edit control', async ({ browser }) => {
+    const event = await giftEvent()
+    const { orderId, session } = await voucherOrder(event, 'inuse')
+    const { data: att } = await admin().from('payment_attempts').select('dpay_transaction_id').eq('order_id', orderId)
+    await payMock(att[0].dpay_transaction_id, 'paid')
+    await expect.poll(async () => {
+      const { data } = await admin().from('vouchers').select('id').eq('gift_order_id', orderId)
+      return data?.length ?? 0
+    }, { timeout: 15_000 }).toBe(1)
+
+    const { context, page } = await pageAs(browser, session)
+    await page.goto(`/zamowienie/${orderId}`)
+    await expect(page.getByTestId('gv-edit')).toBeVisible()
+    // What create_order's redemption does while that entry waits for payment (gift-voucher-redeem GV-R2).
+    const { error } = await admin().from('vouchers').update({ used: 1 }).eq('gift_order_id', orderId)
+    if (error) throw error
+    await page.reload()
+    await expect(page.getByTestId('gv-status')).toHaveText(/Aktywny/i)
+    await expect(page.getByTestId('gv-in-use')).toHaveText('Kod jest właśnie używany do zapisu.')
+    await expect(page.getByTestId('gv-edit')).toHaveCount(0)
+    await context.close()
+  })
+
+  test('an expired voucher order on an event still selling: „Kup voucher ponownie” → the purchase page, no „Zapisz się ponownie”', async ({ browser }) => {
+    const event = await giftEvent()
+    const { orderId, session } = await voucherOrder(event, 'expired')
+    const { error } = await admin().from('orders').update({ status: 'expired' }).eq('id', orderId)
+    if (error) throw error
+    const { context, page } = await pageAs(browser, session)
+    await page.goto(`/zamowienie/${orderId}`)
+    await expect(page.getByTestId('order-voucher-ended')).toContainText('Zamówienie wygasło')
+    await expect(page.getByTestId('order-again')).toHaveCount(0)
+    await expect(page.getByTestId('order-voucher-again')).toHaveAttribute('href', `/events/${event.slug}/voucher`)
+    await page.getByTestId('order-voucher-again').click()
+    await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/voucher$`))
+    await context.close()
+  })
+
+  test('a cancelled voucher order on an event no longer selling vouchers: no action at all', async ({ browser }) => {
+    const event = await giftEvent()
+    const { orderId, session } = await voucherOrder(event, 'cancelled')
+    const cancelled = await callFn('cancel-my-order', session, { orderId })
+    expect(cancelled.status).toBe(200)
+    const { error } = await admin().from('registration_settings').update({ gift_vouchers_enabled: false }).eq('event_id', event.eventId)
+    if (error) throw error
+    const { context, page } = await pageAs(browser, session)
+    await page.goto(`/zamowienie/${orderId}`)
+    await expect(page.getByTestId('order-voucher-ended')).toContainText('Anulowano zamówienie vouchera na Twoją prośbę.')
+    await expect(page.getByTestId('order-voucher-ended').locator('a')).toHaveCount(0)
+    await expect(page.getByTestId('order-again')).toHaveCount(0)
+    await context.close()
+  })
+})
