@@ -1,0 +1,40 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { oldAddress, redirectMap } from '../../api/kalendarz-redirect.js'
+
+test('an old address is found with or without a trailing slash or index.html', () => {
+  assert.equal(oldAddress('bieg-2026-11-11'), '/kalendarz/bieg-2026-11-11')
+  assert.equal(oldAddress('bieg-2026-11-11/'), '/kalendarz/bieg-2026-11-11')
+  assert.equal(oldAddress('bieg-2026-11-11/index.html'), '/kalendarz/bieg-2026-11-11')
+  assert.equal(oldAddress('bieg/2026-11-11'), '/kalendarz/bieg/2026-11-11')
+  const map = redirectMap([{ source: '/kalendarz/a', destination: '/kalendarz/b', statusCode: 308 }])
+  assert.equal(map.get(oldAddress('a/')), '/kalendarz/b')
+  assert.equal(map.get(oldAddress('c')), undefined)
+})
+
+test('vercel.json sends /kalendarz/* with no file to the redirect function before the SPA catch-all', () => {
+  const v = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'))
+  const i = v.rewrites.findIndex(r => r.destination.startsWith('/api/kalendarz-redirect'))
+  const spa = v.rewrites.findIndex(r => r.destination === '/index.html')
+  assert.ok(i >= 0 && i < spa)
+  assert.match(v.functions['api/kalendarz-redirect.js'].includeFiles, /generated\/kalendarz-redirects\.json/)
+  assert.equal(v.bulkRedirectsPath, undefined)
+})
+
+test('the function answers 308 with the query kept, else the shell', async () => {
+  const { default: handler } = await import('../../api/kalendarz-redirect.js')
+  const run = (url) => {
+    const res = { headers: {}, setHeader(k, v) { this.headers[k] = v }, end(body) { this.body = body } }
+    handler({ url }, res, redirectMap([{ source: '/kalendarz/stary', destination: '/kalendarz/nowy', statusCode: 308 }]))
+    return res
+  }
+  const hit = run('/api/kalendarz-redirect?path=stary%2Findex.html&utm_source=fb')
+  assert.equal(hit.statusCode, 308)
+  assert.equal(hit.headers.Location, '/kalendarz/nowy?utm_source=fb')
+  // The shell is the built dist/index.html, which a test run without a build lacks.
+  if (!existsSync(new URL('../../dist/index.html', import.meta.url))) return
+  const miss = run('/api/kalendarz-redirect?path=nie-ma')
+  assert.equal(miss.statusCode, 200)
+  assert.equal(miss.headers['Content-Type'], 'text/html; charset=utf-8')
+})

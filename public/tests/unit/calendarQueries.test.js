@@ -133,3 +133,9 @@ test('nearby races leave out the races of the page own series', () => {
   ]
   assert.deepEqual(nearbyEvents(events, event, '2027-01-01').map(e => e.id), ['d'])
 })
+
+test('loadKalendarzPage takes an old address from the 308 that fetch followed', async () => {
+  const page = pageOf([{ id: 'r', name: 'Bieg', date: '2026-11-11' }])
+  const fetchImpl = async () => ({ ok: true, redirected: true, url: 'https://www.leszy.run/kalendarz/bieg', text: async () => embed(page) })
+  assert.deepEqual(await loadKalendarzPage('bieg-2026-11-11', fetchImpl), { redirect: '/kalendarz/bieg' })
+})
