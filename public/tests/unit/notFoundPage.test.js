@@ -25,13 +25,14 @@ test('sendNotFound answers 404 with X-Robots-Tag', () => {
 })
 
 // Vercel's rewrite source → RegExp, for the forms vercel.json uses: literal paths, a
-// leading (a|b|…) group, :name and :path*.
+// leading (a|b|…) group, :name and :path*. Strict like Vercel (path-to-regexp, strict):
+// `:path*` is zero or more whole segments and never takes a trailing slash, so an address
+// ending in `/` needs its own rule.
 function sourceRegExp(source) {
   const re = source
-    .replace(/:path\*/g, '\u0000')
+    .replace(/\/:path\*/g, '\u0000')
     .replace(/:[a-z]+/g, '[^/]+')
-    .replace(/\/\u0000/g, '(?:/[^]*?)?')
-    .replace(/\u0000/g, '[^]*?')
+    .replace(/\u0000/g, '(?:/[^/]+(?:/[^/]+)*)?')
   return new RegExp(`^${re}$`)
 }
 
@@ -59,5 +60,14 @@ test('every SPA route of App.jsx reaches the shell, a made-up address the 404', 
   for (const path of ['/zz-nope', '/zapisy/zz', '/listy/zz-nope', '/loginx', '/regulamin/zz'])
     assert.equal(destinationOf(path), '/api/not-found', path)
   assert.match(destinationOf('/kalendarz/zz-nope'), /^\/api\/kalendarz-redirect/)
+  assert.match(destinationOf('/kalendarz/zz-nope/'), /^\/api\/kalendarz-redirect/)
   assert.match(vercel.functions['api/not-found.js'].includeFiles, /dist\/index\.html/)
+})
+
+test('the SPA kalendarz routes are in SPA_PATHS, so they never answer 404', async () => {
+  const { SPA_PATHS } = await import('../../api/kalendarz-redirect.js')
+  const app = readFileSync(new URL('../../src/App.jsx', import.meta.url), 'utf8')
+  const literal = [...app.matchAll(/<Route path="(\/kalendarz\/[^":]+)"/g)].map(m => m[1])
+  assert.ok(literal.length >= 1)
+  for (const route of literal) assert.ok(SPA_PATHS.has(route), route)
 })
