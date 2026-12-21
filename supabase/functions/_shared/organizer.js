@@ -26,6 +26,7 @@ export const AGREEMENT_CHANGES = Object.freeze([
   'Przekazanie pakietu do innej konkurencji wymaga wolnego miejsca w tej konkurencji; miejsca zajęte przez opłacone vouchery liczą się jako zajęte (§4 ust. 4).',
   'Organizator może wysłać kupującemu przypomnienie o voucherze przyciskiem „Wyślij przypomnienie”, najwyżej raz na 24 godziny (§4a ust. 6).',
   'Powierzenie przetwarzania danych obejmuje także sprzedaż voucherów i przypomnienia o ich ważności oraz dane osób, które kupują vouchery: imię, nazwisko, adres e-mail, wybraną okazję, dedykację i podpis „Od kogo” oraz akceptacje; dedykacja i podpis są usuwane 30 dni po Dniu zawodów, a w zamówieniu, które wygasło bez płatności lub zostało anulowane — 30 dni po wygaśnięciu lub anulowaniu (§10 ust. 2, 6, 7 lit. ha i ust. 14 lit. g).',
+  'Poprawki zgodności z Serwisem: przycisk akceptacji umowy brzmi „Akceptuję umowę”, a opłaty za przekazanie pakietu nie ustala się, bo Serwis jej nie przewiduje (wstęp, §4 ust. 3).',
   'Zmiany umowy są aktualizacjami: nowa wersja obowiązuje od dnia wysłania informacji e-mailem, a kto się z nią nie zgadza, zgłasza to w ciągu 7 dni na lukasz@leszy.run (§13 ust. 6).',
 ])
 

@@ -241,16 +241,6 @@ export async function personContexts(admin, settings, compRows) {
 }
 
 /**
- * Runs the shared steps. → { response } for an early answer, or
- * { competitions: Map<categoryId, competition>, competition (the first person's), settings,
- *   people: [{ categoryId, role: self|adult|minor, …validatePerson value, voucherCode?, extras? }],
- *   buyer, buyerName, consentIds, email (the buyer's address), profileId, withCookie, legacy, teamName,
- *   cart (cartOfRequest: the donation, and the team's voucherCode) }.
- * `pricing(settings, cart, { moneyLive })` returns a refusal code (a key of `refusals`) for an event this path does
- * not serve, or null.
- * `throttles(email)` lists the counters to claim: [{ key, limit, windowSeconds }].
- */
-/**
  * Who buys, the one gate shared by prepareRegistration and create-voucher-order (the gift voucher):
  * the buyer's throttles (`throttles(email)`), then a retired address (403 email_retired, `retiredExtra`
  * added to its body: the buyer's address is answered behind the throttles, as auth-request-code answers
@@ -277,6 +267,16 @@ export async function verifyBuyer(req, admin, { email, code, throttles, retiredE
   return { profileId: verified.profile.id, cookie: verified.cookie }
 }
 
+/**
+ * Runs the shared steps. → { response } for an early answer, or
+ * { competitions: Map<categoryId, competition>, competition (the first person's), settings,
+ *   people: [{ categoryId, role: self|adult|minor, …validatePerson value, voucherCode?, extras? }],
+ *   buyer, buyerName, consentIds, email (the buyer's address), profileId, withCookie, legacy, teamName,
+ *   cart (cartOfRequest: the donation, and the team's voucherCode) }.
+ * `pricing(settings, cart, { moneyLive })` returns a refusal code (a key of `refusals`) for an event this path does
+ * not serve, or null.
+ * `throttles(email)` lists the counters to claim: [{ key, limit, windowSeconds }].
+ */
 export async function prepareRegistration(req, admin, body, { pricing, throttles, refusals = REFUSALS, team = false }) {
   const { acceptedConsentIds, serviceRegulamin, code } = body ?? {}
   const legacy = !team && !Array.isArray(body?.people) // Plan 2's `{ categoryId, person }`

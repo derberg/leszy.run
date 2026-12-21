@@ -188,7 +188,9 @@ export function GiftVoucherEnded({ order, buyAgainHref }) {
       </div>
       <p className="text-lg">
         {expired
-          ? 'Nie dostaliśmy wpłaty za voucher w terminie. Voucher nie został wystawiony.'
+          ? (order.lateRefund === true
+              ? 'Wpłata za voucher dotarła, gdy nie mógł już zostać wystawiony. Zwracamy całą wpłatę; powód podaliśmy w e-mailu o zwrocie.'
+              : 'Nie dostaliśmy wpłaty za voucher w terminie. Voucher nie został wystawiony.')
           : ENDED_TEXT[order.cancelledReason] ?? 'To zamówienie nie jest już ważne. Voucher nie został wystawiony.'}
       </p>
       {buyAgainHref && (
