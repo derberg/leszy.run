@@ -67,6 +67,8 @@ const GIFTS = [
 test('validateGift and create_voucher_order agree on invalid_gift', async () => {
   const event = await createPublishedPaidEvent(owner, { prices: { 'Bieg 9 km': 9900 } })
   await sql()`update public.registration_settings set gift_vouchers_enabled = true where event_id = ${event.eventId}`
+  const [rs] = await sql()`select closes_at, gift_voucher_days from public.registration_settings where event_id = ${event.eventId}`
+  const shown = giftValidUntil({ paidAt: new Date(), days: rs.gift_voucher_days, closesAt: new Date(rs.closes_at) }).toISOString()
   for (const gift of GIFTS) {
     const js = validateGift(gift)
     // A buyer of its own each time: two pending voucher orders per buyer and event is the cap.
@@ -76,7 +78,7 @@ test('validateGift and create_voucher_order agree on invalid_gift', async () => 
       p_gift: gift,
       p_meta: {
         buyerName: 'Ola Leśna', ip: '10.0.0.1', userAgent: 'parity', serviceRegulaminVersion: 'test',
-        forfeitVersion: GIFT_FORFEIT_VERSION, shownValidUntil: new Date().toISOString(),
+        forfeitVersion: GIFT_FORFEIT_VERSION, shownValidUntil: shown,
         giftFrom: '2020-01-01T00:00:00+01:00',
       },
     })

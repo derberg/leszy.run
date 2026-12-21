@@ -8,12 +8,14 @@ import { lastCodeFor, startCapture } from './helpers/emailCapture.js'
 import { acceptAgreement, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { dpayReset, startDpayMock } from './helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from './helpers/dpayMock.js'
-import { competitionOf, db, one, paidOrderOk, rows, runnerEmail, setSettings } from './helpers/orders.js'
+import { attemptFor, competitionOf, confirmOk, db, one, paidOrderOk, rows, runnerEmail, setSettings } from './helpers/orders.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import {
   GIFT_FROM_PAST, assertHeldInvariant, buyVoucher, createVoucherOrder, enableGiftVouchers, paidVoucher,
 } from './helpers/giftVouchers.js'
-import { GIFT_FORFEIT_VERSION, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS } from '../../supabase/functions/_shared/registration/giftVouchers.js'
+import {
+  GIFT_FORFEIT_VERSION, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, giftValidUntil, giftValidUntilLabel,
+} from '../../supabase/functions/_shared/registration/giftVouchers.js'
 import { GIFT_FROM_TEST_HEADER } from '../../supabase/functions/_shared/registration/moneyLive.js'
 
 let owner, stopCapture, stopMock
@@ -42,8 +44,13 @@ const PRICE = 6000
 async function giftEvent(opts = {}) {
   const event = await createPublishedPaidEvent(owner, { prices: { 'Bieg 9 km': PRICE }, ...opts })
   event.categoryIds.forEach((c) => touched.add(c))
+  event.closesAt = (await one('registration_settings', { event_id: event.eventId })).closes_at
   return event
 }
+
+/** The date the page shows by the forfeit tick now (30 days, the default). */
+const shownFor = (event, days = 30) => giftValidUntil({ paidAt: new Date(), days, closesAt: new Date(event.closesAt) }).toISOString()
+const DAY = 86400_000
 
 async function ordersOfEvent(eventId) {
   const { data, error } = await db().from('orders').select('id').eq('event_id', eventId)
@@ -104,7 +111,9 @@ test('GV-B1 a signed-in buyer gets a pending voucher order with one voucher line
   const acceptances = (await acceptancesOf([out.orderId])).sort((a, b) => a.kind.localeCompare(b.kind))
   assert.deepEqual(acceptances.map((a) => [a.kind, a.text_version]),
     [['gift_voucher_forfeit', GIFT_FORFEIT_VERSION], ['service_regulamin', SERVICE_REGULAMIN_VERSION]])
-  assert.ok(acceptances[0].detail?.validUntil, 'the forfeit tick keeps the date the buyer saw')
+  // The forfeit tick keeps the server's date, which is the day the buyer saw; the order fixes it.
+  assert.equal(new Date(acceptances[0].detail.validUntil).toISOString(), new Date(out.validUntil).toISOString())
+  assert.equal(new Date(order.gift_valid_until).toISOString(), new Date(out.validUntil).toISOString())
   for (const a of acceptances) assert.deepEqual([a.ip, a.user_agent], ['203.0.113.9', 'test'])
 
   const after_ = await competitionOf(categoryId)
@@ -168,6 +177,43 @@ test('GV-B2 refusals: off, kids, team, free event, 6 days 23 h before close, ful
   await refused('not_yet', { meta: { giftFrom: new Date(Date.now() + 86400_000).toISOString() } })
 })
 
+test('GV-B9 the ticked date must be the server\'s: another Warsaw day (later, earlier, missing) → valid_until_changed, nothing written', async () => {
+  const event = await giftEvent()
+  await enableGiftVouchers(event.eventId)
+  const server = shownFor(event)
+  for (const shown of [new Date(Date.parse(server) + DAY).toISOString(), new Date(Date.parse(server) - DAY).toISOString(), '', 'nonsense']) {
+    const before = await writes(event.eventId)
+    const r = await createVoucherOrder(event, { meta: { shownValidUntil: shown } })
+    assert.match(r.error?.message ?? '', /^valid_until_changed:/, shown)
+    assert.equal(new Date(r.error.message.slice('valid_until_changed:'.length)).toISOString(), server, shown)
+    assert.deepEqual(await writes(event.eventId), before, `${shown} wrote nothing`)
+  }
+  // Another instant of the same Warsaw day is the same date.
+  const sameDay = new Date(Date.parse(server) - 3600_000).toISOString()
+  const ok = await createVoucherOrder(event, { meta: { shownValidUntil: sameDay } })
+  assert.equal(ok.error, null)
+  const [acc] = (await acceptancesOf([ok.data.orderId])).filter((a) => a.kind === 'gift_voucher_forfeit')
+  assert.equal(new Date(acc.detail.validUntil).toISOString(), server, 'the server\'s date is stored, never the client\'s')
+})
+
+test('GV-B10 the voucher gets the order\'s date: confirm copies gift_valid_until, and a payment a day later keeps the ticked date', async () => {
+  const event = await giftEvent()
+  await enableGiftVouchers(event.eventId)
+  const { orderId, voucher } = await paidVoucher(event)
+  const order = await one('orders', { id: orderId })
+  assert.equal(new Date(voucher.valid_until).toISOString(), new Date(order.gift_valid_until).toISOString())
+
+  // An order made „yesterday” (its fixed date a day earlier) and paid now: the voucher keeps that date.
+  const later = await buyVoucher(event)
+  const ticked = new Date(Date.parse(later.validUntil) - DAY).toISOString()
+  const { error } = await db().from('orders').update({ gift_valid_until: ticked }).eq('id', later.orderId)
+  if (error) throw error
+  const att = await attemptFor(later.orderId, later.total)
+  assert.equal((await confirmOk(later.orderId, att.txn, later.total)).outcome, 'voucher_issued')
+  const v = await one('vouchers', { gift_order_id: later.orderId })
+  assert.equal(new Date(v.valid_until).toISOString(), ticked)
+})
+
 // ---------------------------------------------------------------- create-voucher-order
 
 const randomIp = () => `198.51.100.${crypto.randomInt(1, 255)}`
@@ -189,7 +235,7 @@ async function call(body, { session = null, ip = randomIp(), headers = {} } = {}
 const voucherBody = (event, email, over = {}) => ({
   slug: event.slug, categoryId: event.categoryIds[0], occasion: 'prezent',
   buyer: { firstName: 'Ola', lastName: 'Leśna', email },
-  serviceRegulamin: true, forfeit: true, displayedTotal: PRICE, ...over,
+  serviceRegulamin: true, forfeit: true, displayedTotal: PRICE, shownValidUntil: shownFor(event), ...over,
 })
 
 test('GV-B3 create-voucher-order: kill switch off → 409 payments; before GIFT_VOUCHERS_FROM → 409 not_yet', async () => {
@@ -281,4 +327,19 @@ test('GV-B5 create-voucher-order: e-mail code flow opens a session and returns a
   const { data: keys, error } = await db().from('otp_throttle').select('key').in('key', [`order:${email}`, `order-ip:${ip}`])
   if (error) throw error
   assert.deepEqual(keys.map((k) => k.key).sort(), [`order-ip:${ip}`, `order:${email}`])
+})
+
+test('GV-B11 create-voucher-order: a tampered later date → 409 valid_until_changed with the server\'s date, no order', async () => {
+  const event = await giftEvent()
+  await enableGiftVouchers(event.eventId)
+  const email = runnerEmail('gift-b11')
+  const session = await sessionFor(email)
+  const server = shownFor(event)
+  const before = await writes(event.eventId)
+  const r = await call(voucherBody(event, email, { shownValidUntil: new Date(Date.parse(server) + DAY).toISOString() }), { session })
+  assert.equal(r.status, 409)
+  assert.equal(r.body.code, 'valid_until_changed')
+  assert.equal(r.body.validUntil, server)
+  assert.equal(r.body.error, `Data ważności vouchera zmieniła się na ${giftValidUntilLabel(server)}. Zaznacz ją ponownie.`)
+  assert.deepEqual(await writes(event.eventId), before)
 })

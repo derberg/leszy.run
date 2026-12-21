@@ -8,6 +8,7 @@ import {
   GIFT_MIN_DAYS_LEFT, GIFT_OCCASION_LABELS, GIFT_OCCASIONS, GIFT_VOUCHERS_FROM,
   forfeitSentence, giftEligible, giftOffer, giftValidUntil, giftValidUntilLabel, validateGift,
   GIFT_BUYER_NAME_MAX, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, validateVoucherBuyer, voucherSaleGate,
+  validUntilChangedMessage,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { ORDER_REFUSALS, PRICE_CHANGED } from '../../../supabase/functions/_shared/registration/registrationRequest.js'
 import { POLICY_VERSION } from '../../../public/src/lib/policyVersion.js'
@@ -213,4 +214,8 @@ test('voucherWindowLockedMessage names the last valid day', async () => {
   const { voucherWindowLockedMessage } = await import('../../../supabase/functions/_shared/registration/giftVouchers.js')
   assert.equal(voucherWindowLockedMessage('2027-02-10T23:00:00+00:00'),
     'Nie można skrócić zapisów: niewykorzystane vouchery prezentowe są ważne do 10.02.2027.')
+})
+
+test('validUntilChangedMessage words the 409 with the last valid Warsaw day', () => {
+  assert.equal(validUntilChangedMessage('2027-02-10T23:00:00.000Z'), 'Data ważności vouchera zmieniła się na 10.02.2027. Zaznacz ją ponownie.')
 })

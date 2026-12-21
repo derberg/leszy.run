@@ -6,7 +6,7 @@ import { clearNotificationsCache } from '../../hooks/useNotifications.js'
 import useSeo from '../../hooks/useSeo.js'
 import { callFunction, requestCode } from '../../lib/auth.js'
 import { isUnlistedRegistration } from '../../lib/eventListing.js'
-import { giftSaleFrom, voucherFailure, voucherOrderBody, voucherPageModel } from '../../lib/giftVoucherPage.js'
+import { giftSaleFrom, sessionStore, voucherFailure, voucherOrderBody, voucherPageModel } from '../../lib/giftVoucherPage.js'
 import {
   GIFT_DEDICATION_MAX, GIFT_FROM_MAX, GIFT_OCCASIONS, GIFT_OCCASION_LABELS, VOUCHER_ORDER_REFUSALS, validateGift,
   validateVoucherBuyer,
@@ -34,10 +34,6 @@ const OCCASION_ACCENT = {
   swieta: 'border-apex-red text-apex-red-text',
   urodziny: 'border-apex-cyan text-apex-cyan-text',
   walentynki: 'border-apex-rose text-apex-rose',
-}
-
-function sessionStore() {
-  try { return window.sessionStorage } catch { return undefined }
 }
 
 function Counter({ id, n, max }) {
@@ -77,7 +73,9 @@ function VoucherForm({ raw }) {
   const from = useMemo(() => giftSaleFrom(import.meta.env, sessionStore()), [])
   const [categoryId, setCategoryId] = useState(null)
   const [priceOverride, setPriceOverride] = useState({})
-  const m = voucherPageModel(raw, new Date(), { categoryId, from })
+  // The server's validity after a 409 valid_until_changed (the page's day differed: midnight, a clock off).
+  const [serverUntil, setServerUntil] = useState(null)
+  const m = voucherPageModel(raw, new Date(), { categoryId, from, validUntil: serverUntil })
   const price = priceOverride[m.categoryId] ?? m.price
 
   const [occasion, setOccasion] = useState('prezent')
@@ -98,6 +96,9 @@ function VoucherForm({ raw }) {
   const [resent, setResent] = useState(false)
   // The address a code already verified here: the session it opened may not be in the auth cache yet.
   const [verifiedEmail, setVerifiedEmail] = useState(null)
+
+  // The forfeit tick is for one date: a new date (midnight passed, the server's answer) needs a new tick.
+  useEffect(() => { setForfeitAccepted(false) }, [m.validUntilLabel])
 
   // The session's address fills the e-mail until the person types their own.
   useEffect(() => {
@@ -159,6 +160,7 @@ function VoucherForm({ raw }) {
       }
       const f = voucherFailure(err, { onCode: step === 'code' })
       if (f.price != null) setPriceOverride((p) => ({ ...p, [m.categoryId]: f.price }))
+      if (f.validUntil) setServerUntil(f.validUntil)
       if (f.step === 'code') {
         if (step !== 'code') await startCode()
         setCodeError(f.message)

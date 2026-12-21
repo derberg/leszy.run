@@ -13,7 +13,7 @@ import { NOT_FOUND, json, orderThrottles, throttled } from '../_shared/registrat
 import { DPAY_DOWN, PAYMENTS_OFF, startPaymentAttempt } from '../_shared/registration/orderFlow.js'
 import { PAYMENTS_OFF_REFUSAL, giftVouchersFromFor, moneyLiveFor } from '../_shared/registration/moneyLive.js'
 import {
-  GIFT_FORFEIT_VERSION, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, giftValidUntil, validateGift,
+  GIFT_FORFEIT_VERSION, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, validUntilChangedMessage, validateGift,
   validateVoucherBuyer, voucherSaleGate,
 } from '../_shared/registration/giftVouchers.js'
 
@@ -23,6 +23,8 @@ const ACCEPTANCES = 'Zaznacz wymagane zgody.'
 // POST { slug, categoryId, occasion, dedication?, from?, buyer: { firstName, lastName, email }, code?,
 //        serviceRegulamin: true, forfeit: true, displayedTotal, shownValidUntil? }
 //   → 201 { data: { orderId, redirectUrl } }
+//   shownValidUntil: the date by the forfeit tick; another Warsaw day than the server's → 409
+//   valid_until_changed { error, validUntil } (the page shows the new date for a new tick).
 // „Kup voucher w prezencie”: a pending voucher order (create_voucher_order) and its dpay transaction, as
 // create-order does for an entry. In this order: the kill switch (409 payments), the sale start
 // GIFT_VOUCHERS_FROM (409 not_yet), the total (400 invalid_total), the event (404 for a bad slug, an
@@ -56,7 +58,7 @@ Deno.serve(async (req) => {
     // ---- the event and the competition
     if (!isValidSlug(slug) || !isUuid(categoryId)) return json(NOT_FOUND, 404, req)
     const { data: settings, error: rsErr } = await admin.from('registration_settings')
-      .select('event_id, club_id, state, closes_at, gift_voucher_days').eq('slug', slug).maybeSingle()
+      .select('event_id, club_id, state').eq('slug', slug).maybeSingle()
     if (rsErr) throw rsErr
     if (!settings || settings.state === 'draft') return json(NOT_FOUND, 404, req)
     if (!(await clubRegistrationEnabled(admin, settings.club_id))) return json(NOT_FOUND, 404, req)
@@ -109,16 +111,9 @@ Deno.serve(async (req) => {
       console.error('create-voucher-order:', err?.message)
     }
 
-    // The forfeit tick's date as the page showed it (body.shownValidUntil), stored as the evidence of
-    // the tick. Only a date within two days of today's computation is taken (a page left open over
-    // midnight); anything else is replaced by the date computed now (the RPC returns the same, from SQL).
-    const computedValidUntil = giftValidUntil({
-      paidAt: new Date(), days: settings.gift_voucher_days, closesAt: new Date(settings.closes_at),
-    })
-    const shownMs = typeof body.shownValidUntil === 'string' ? Date.parse(body.shownValidUntil) : NaN
-    const shownValidUntil = Number.isFinite(shownMs) && Math.abs(shownMs - computedValidUntil.getTime()) <= 2 * 24 * 3600 * 1000
-      ? new Date(shownMs).toISOString()
-      : computedValidUntil.toISOString()
+    // The forfeit tick's date as the page showed it. create_voucher_order fixes the validity itself and
+    // refuses a different Warsaw day (valid_until_changed): the client's date is compared, never stored.
+    const shownValidUntil = typeof body.shownValidUntil === 'string' ? body.shownValidUntil : null
     const { data: created, error } = await admin.rpc('create_voucher_order', {
       p_profile_id: profileId,
       p_buyer_email: email,
@@ -139,6 +134,11 @@ Deno.serve(async (req) => {
         return answer({ error: FIELDS, code: 'fields', fields: { email: VOUCHER_ORDER_REFUSALS.invalid_buyer_email[1] } }, 422)
       }
       if (msg === 'invalid_gift') return answer({ error: FIELDS, code: 'fields', fields: {} }, 422)
+      const moved = /^valid_until_changed:(.+)$/.exec(msg)
+      if (moved) {
+        const validUntil = new Date(moved[1]).toISOString()
+        return answer({ error: validUntilChangedMessage(validUntil), code: 'valid_until_changed', validUntil }, 409)
+      }
       const changed = /^price_changed:(\d+)$/.exec(msg)
       if (changed) return answer({ error: VOUCHER_ORDER_REFUSALS.price_changed[1], code: 'price_changed', total: Number(changed[1]) }, 409)
       if (VOUCHER_ORDER_REFUSALS[msg]) {

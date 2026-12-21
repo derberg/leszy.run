@@ -46,9 +46,12 @@ const REASON_TEXT = {
  * buyer ticks; or why the sale is shut (`message`, Polish).
  * @param {object} raw /api/event
  * @param {Date} now
- * @param {{ categoryId?: string|null, from?: string, moneyLive?: boolean }} [opts]
+ * `validUntil`: the server's date after a 409 valid_until_changed, which replaces the page's own.
+ * @param {{ categoryId?: string|null, from?: string, moneyLive?: boolean, validUntil?: string|null }} [opts]
  */
-export function voucherPageModel(raw, now, { categoryId = null, from = GIFT_VOUCHERS_FROM, moneyLive = MONEY_FEATURES_FLAG } = {}) {
+export function voucherPageModel(raw, now, {
+  categoryId = null, from = GIFT_VOUCHERS_FROM, moneyLive = MONEY_FEATURES_FLAG, validUntil: serverUntil = null,
+} = {}) {
   const offer = moneyLive ? giftOffer(raw, now, from) : { open: false, competitions: [], reason: 'payments' }
   if (!offer.open) {
     return {
@@ -60,7 +63,9 @@ export function voucherPageModel(raw, now, { categoryId = null, from = GIFT_VOUC
     categoryId: c.categoryId, name: c.name, priceGrosze: c.priceGrosze, priceLabel: formatPln(c.priceGrosze),
   }))
   const chosen = competitions.find((c) => c.categoryId === categoryId) ?? competitions[0]
-  const validUntil = giftValidUntil({ paidAt: now, days: raw.giftVouchers.days, closesAt: new Date(raw.closesAt) })
+  const validUntil = serverUntil
+    ? new Date(serverUntil)
+    : giftValidUntil({ paidAt: now, days: raw.giftVouchers.days, closesAt: new Date(raw.closesAt) })
   return {
     open: true, reason: null, message: null, competitions,
     categoryId: chosen.categoryId, price: chosen.priceGrosze, priceLabel: chosen.priceLabel,
@@ -101,6 +106,7 @@ export function voucherFailure(err, { onCode = false } = {}) {
   if (err.code === 'email_retired') return out('form', err.message, { email: err.message })
   if (err.status === 404) return out('form', NOT_FOUND_TEXT)
   if (onCode && !err.code) return out('code', err.message)
+  if (err.code === 'valid_until_changed') return { ...out('form', err.message), validUntil: err.validUntil ?? null }
   if (err.code === 'price_changed') return { ...out('form', err.message), ...(Number.isInteger(err.total) ? { price: err.total } : {}) }
   return out('form', err.message, err.fields ?? {})
 }
@@ -127,6 +133,11 @@ export const kodStripText = (kod) => `Masz kod: ${kod} — wybierz konkurencję 
 export function kodDirectCategory(competitions) {
   const open = (competitions ?? []).filter((c) => c.kind === 'individual' && c.state === 'open')
   return open.length === 1 ? open[0].categoryId : null
+}
+
+/** The tab's sessionStorage, or undefined where storage is off. */
+export function sessionStore() {
+  try { return window.sessionStorage } catch { return undefined }
 }
 
 /** sessionStorage, read and written without throwing (private mode, storage off). */

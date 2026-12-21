@@ -6,7 +6,8 @@ import { isUnlistedRegistration } from '../../lib/eventListing.js'
 import { linkParts } from '../../lib/linkify.js'
 import { pluralPl } from '../../lib/plural.js'
 import {
-  giftSaleFrom, kodDirectCategory, kodFromSearch, kodStripText, readStoredKod, storeKod, voucherPageModel, withKod,
+  giftSaleFrom, kodDirectCategory, kodFromSearch, kodStripText, readStoredKod, sessionStore, storeKod, voucherPageModel,
+  withKod,
 } from '../../lib/giftVoucherPage.js'
 import { labelCls, linkCls } from '../../components/registration/ui.js'
 import PartnerLogos from '../../components/PartnerLogos.jsx'
@@ -33,11 +34,6 @@ export const coursePath = (slug) => `/events/${slug}/trasa`
 export const formPath = (slug, categoryId) => `/events/${slug}/zapis/${categoryId}`
 export const startListPath = (slug) => `/events/${slug}/lista`
 export const voucherPath = (slug) => `/events/${slug}/voucher`
-
-// The tab's sessionStorage, or nothing where storage is off.
-function sessionStore() {
-  try { return window.sessionStorage } catch { return undefined }
-}
 
 // The same content width as /kalendarz.
 const WRAP = 'max-w-[1200px] mx-auto px-4 sm:px-6'

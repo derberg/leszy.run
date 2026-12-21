@@ -78,6 +78,13 @@ describe('voucherPageModel', () => {
     assert.equal(m.message, 'Płatności online będą dostępne wkrótce.')
   })
 
+  it('the server\'s date (after valid_until_changed) replaces the page\'s own', () => {
+    const m = model(RAW, NOW, { validUntil: '2027-02-11T23:00:00.000Z' })
+    assert.equal(m.validUntil, '2027-02-11T23:00:00.000Z')
+    assert.equal(m.validUntilLabel, '11.02.2027')
+    assert.equal(m.forfeit, 'Voucher ważny do 11.02.2027. Niewykorzystany wygasa bez zwrotu.')
+  })
+
   it('an unparsable start date fails closed', () => {
     assert.equal(model(RAW, NOW, { from: 'nonsense' }).reason, 'not_yet')
   })
@@ -158,6 +165,11 @@ describe('the order request and its refusals', () => {
     assert.equal(voucherFailure(err({ status: 404, message: 'Not found' })).message, 'Nie znaleźliśmy tej konkurencji. Odśwież stronę.')
     assert.equal(voucherFailure(err({ status: undefined, message: 'Failed to fetch' })).message, 'Nie udało się połączyć. Spróbuj ponownie.')
   })
+  it('valid_until_changed carries the server\'s date for a new tick', () => {
+    const f = voucherFailure(err({ status: 409, code: 'valid_until_changed', message: 'Data ważności vouchera zmieniła się na 11.02.2027. Zaznacz ją ponownie.', validUntil: '2027-02-11T23:00:00.000Z' }))
+    assert.deepEqual(f, { step: 'form', message: 'Data ważności vouchera zmieniła się na 11.02.2027. Zaznacz ją ponownie.', fields: {}, validUntil: '2027-02-11T23:00:00.000Z' })
+  })
+
   it('a wrong code stays on the code step', () => {
     assert.deepEqual(voucherFailure(err({ status: 401, message: 'Nieprawidłowy kod.' }), { onCode: true }),
       { step: 'code', message: 'Nieprawidłowy kod.', fields: {} })

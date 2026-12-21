@@ -40,6 +40,7 @@ async function voucherOrder(event, over = {}) {
     entry_total: 9900, extras_total: 0, donation: 0, total: 9900,
     expires_at: new Date(Date.now() + 86_400_000).toISOString(),
     gift_category_id: event.categoryIds[0], gift_days: 30, gift_occasion: 'prezent',
+    gift_valid_until: new Date(Date.now() + 30 * 86_400_000).toISOString(),
     ...over,
   }
   const [o] = await sql()`insert into public.orders ${sql()(row)} returning *`
@@ -102,7 +103,10 @@ test('GV-S3 a voucher order without gift columns, or a registration order with t
     event_id: event.eventId, buyer_email: 'k@test.local', entry_total: 9900, extras_total: 0, donation: 0, total: 9900,
     expires_at: new Date(Date.now() + 86_400_000).toISOString(),
   }
-  const gift = { gift_category_id: event.categoryIds[0], gift_days: 30, gift_occasion: 'prezent' }
+  const gift = {
+    gift_category_id: event.categoryIds[0], gift_days: 30, gift_occasion: 'prezent',
+    gift_valid_until: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+  }
   const refused = async (row, what) => {
     const f = await failure(orderInsert(row))
     assert.equal(f?.code, '23514', what)
@@ -111,6 +115,12 @@ test('GV-S3 a voucher order without gift columns, or a registration order with t
   await refused({ ...base, kind: 'voucher', ...gift, gift_category_id: null }, 'no competition')
   await refused({ ...base, kind: 'voucher', ...gift, gift_occasion: null }, 'no occasion')
   await refused({ ...base, kind: 'registration', gift_occasion: 'prezent' }, 'registration with an occasion')
+  // Task 11 fix: a voucher order carries its fixed validity, and no other order does.
+  for (const [row, what] of [[{ ...base, kind: 'voucher', ...gift, gift_valid_until: null }, 'voucher without a validity'],
+    [{ ...base, kind: 'registration', gift_valid_until: gift.gift_valid_until }, 'registration with a validity']]) {
+    const f = await failure(orderInsert(row))
+    assert.equal(f?.constraint, 'orders_gift_valid_until_check', what)
+  }
   await refused({ ...base, kind: 'registration', gift_dedication: 'Dla Ani' }, 'registration with a dedication')
   await refused({ ...base, kind: 'voucher', ...gift, extras_total: 100, total: 10000 }, 'extras on a voucher')
   await refused({ ...base, kind: 'voucher', ...gift, donation: 100, total: 10000 }, 'donation on a voucher')

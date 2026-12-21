@@ -105,6 +105,14 @@ export function giftValidUntilLabel(validUntil) {
   return `${d}.${m}.${y}`
 }
 
+/**
+ * create-voucher-order's 409 valid_until_changed: the date the page showed by the forfeit tick is not
+ * the server's (another Warsaw day). The page shows the server's date and asks for the tick again.
+ */
+export function validUntilChangedMessage(validUntil) {
+  return `Data ważności vouchera zmieniła się na ${giftValidUntilLabel(validUntil)}. Zaznacz ją ponownie.`
+}
+
 /** The forfeit sentence the buyer ticks before paying. */
 export function forfeitSentence(validUntil) {
   return `Voucher ważny do ${giftValidUntilLabel(validUntil)}. Niewykorzystany wygasa bez zwrotu.`
