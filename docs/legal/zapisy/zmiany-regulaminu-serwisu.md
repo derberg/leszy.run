@@ -119,3 +119,34 @@ Obecne ust. 1–5 **zastąpić** ust. 1–9:
 2. **Przekazanie pakietu „dla każdego, kto ma link”.** Czy zapis §5c ust. 3 przenoszący ryzyko na przekazującego jest skuteczny wobec konsumenta (art. 385¹ KC)?
 3. **Zapis 16–17-latków.** §3 ust. 3 pozwala założyć konto od 16 lat, a zapis osoby niepełnoletniej zawsze robi opiekun. Czy to spójne i czy 16–17-latek z kontem może sam zapisać się na zawody bezpłatne?
 4. **Ceny rosnące w czasie.** Czy pokazanie „od 16.11: 70 zł” przy obecnej cenie 60 zł nie jest ogłoszeniem obniżki ceny w rozumieniu art. 4 ust. 2 ustawy o informowaniu o cenach towarów i usług (obowiązek podania najniższej ceny z 30 dni)? Obowiązek ciąży na Organizatorze, ale prezentację robi Serwis.
+
+---
+
+## Zmiana 2026-12-21: voucher prezentowy (§2, §5 ust. 6–12)
+
+**Status:** projekt do weryfikacji prawnej (`dual-review` i przegląd prawników przed scaleniem).
+**Dotyczy:** `public/src/pages/Regulamin.jsx`, `POLICY_VERSION` 2026-12-20 → 2026-12-21 (`public/src/lib/policyVersion.js`).
+**Wejście w życie:** ust. 6–12 §5 — 4 stycznia 2027 r., 14 dni po powiadomieniu Użytkowników (§10 Regulaminu). Przed tym dniem Serwis nie sprzedaje voucherów: stała `GIFT_VOUCHERS_FROM` (`supabase/functions/_shared/registration/giftVouchers.js`) = `2027-01-04T00:00:00+01:00`, sprawdzana w `create-voucher-order` i na stronie zawodów; `tests/registration/unit/giftVouchers.test.js` pilnuje, by była równa `POLICY_VERSION` + 14 dni i dacie w §5.
+**Umowa organizatora:** wersja 2026-12-v8, §4a (`docs/legal/zapisy/umowa-organizatora.md`).
+
+Obecny tekst §5 to ust. 1–5 opublikowanej wersji; poniższe pozycje są nowe (obecnie: brak).
+
+| Miejsce | Obecnie | Proponowane |
+|---|---|---|
+| §2, lista usług (nowa pozycja po „przyjmowanie zapisów na zawody oraz opłat startowych…”) | — | sprzedaż voucherów prezentowych na start w zawodach w imieniu i na rzecz Organizatora (§5 ust. 6–12), |
+| §5 ust. 6 (nowy) | — | Jeżeli Organizator na to pozwala, w Serwisie można kupić voucher prezentowy na start w zawodach („voucher”). Voucher uprawnia do jednego zapisu jednej osoby na jedną, wskazaną przy zakupie konkurencję jednych zawodów, bez opłaty startowej. Voucher sprzedaje Usługodawca w imieniu i na rzecz Organizatora; osoba, która go kupuje („Kupujący”), zawiera umowę z Organizatorem, a zapłata na rzecz Usługodawcy jest zapłatą na rzecz Organizatora. Cena vouchera jest równa opłacie startowej w tej konkurencji w chwili zamówienia; późniejsza zmiana opłaty startowej nie wymaga dopłaty. Produkty dodatkowe i darowiznę wybrane przy zapisie z voucherem opłaca się osobno. |
+| §5 ust. 7 (nowy) | — | Voucher jest ważny do końca dnia (czasu polskiego), w którym upływa liczba dni ustalona przez Organizatora (od 7 do 90), licząc od złożenia zamówienia, nie dłużej jednak niż do zamknięcia zapisów na zawody. Datę ważności Serwis pokazuje przed zapłatą, a Kupujący ją potwierdza, zaznaczając oświadczenie „Voucher ważny do [data]. Niewykorzystany wygasa bez zwrotu.”; po zakupie data się nie zmienia. Voucher można kupić najpóźniej 7 dni przed zamknięciem zapisów, a zamówienie trzeba opłacić w ciągu 24 godzin od jego złożenia, nie później jednak niż 7 dni przed zamknięciem zapisów. |
+| §5 ust. 8 (nowy) | — | Voucher jest jednorazowy. Może go wykorzystać każda osoba, która poda jego kod przy zapisie na wskazaną konkurencję i spełnia warunki udziału w niej, także sam Kupujący; Kupujący decyduje, komu przekaże kod. Voucher jest wykorzystany z chwilą potwierdzenia zapisu, w którym go użyto, i nie odżywa, jeżeli ten zapis zostanie później anulowany. Dopóki zapis z kodem czeka na płatność (np. za produkty dodatkowe), voucher nie wygasa i nie można zwrócić jego ceny; jeżeli zapis wygaśnie bez płatności, kodu można użyć ponownie w terminie ważności vouchera. |
+| §5 ust. 9 (nowy) | — | Sprzedany voucher rezerwuje jedno miejsce w limicie wskazanej konkurencji do chwili jego wykorzystania albo wygaśnięcia. Voucher niewykorzystany w terminie ważności wygasa, a jego cena nie podlega zwrotowi. Serwis przypomina Kupującemu e-mailem o upływie ważności 7 dni i 2 dni przed nim; przypomnienie, którego termin przypadałby przed zakupem vouchera, nie jest wysyłane. |
+| §5 ust. 10 (nowy) | — | Kupującemu nie przysługuje ustawowe prawo odstąpienia od umowy zakupu vouchera, ponieważ dotyczy ona usługi związanej z zawodami sportowymi w oznaczonym dniu (art. 38 ust. 1 pkt 12 ustawy o prawach konsumenta). |
+| §5 ust. 11 (nowy) | — | Jeżeli w chwili wpływu płatności nie można wydać vouchera (w konkurencji nie ma wolnego miejsca, konkurencja jest niedostępna, sprzedaż się zakończyła albo zamówienie zostało anulowane), Usługodawca zwraca Kupującemu całą zapłaconą kwotę. O innych zwrotach ceny vouchera decyduje Organizator, do końca dnia poprzedzającego dzień zawodów. Każdy zwrot ceny vouchera, także po jego wykorzystaniu, otrzymuje Kupujący, na rachunek lub instrument, z którego zapłacił, a nie osoba, która z vouchera skorzystała. Pełny zwrot ceny niewykorzystanego vouchera unieważnia go. Zapis dokonany z voucherem zostaje anulowany, gdy Organizator zwróci w całości cenę vouchera i dopłaty do tego zapisu; Uczestnik otrzymuje wtedy e-mail o anulowaniu zapisu. Uczestnik, który zapisał się z voucherem, nie otrzymuje zwrotu ceny vouchera, także gdy zrezygnuje ze startu. |
+| §5 ust. 12 (nowy) | — | Konkurencję zapisu dokonanego z voucherem można zmienić na zasadach obowiązujących na zawodach. Przy zmianie na konkurencję droższą dopłaca się różnicę opłat startowych obu konkurencji, a przy zmianie na konkurencję tańszą lub bezpłatną różnica nie jest zwracana. |
+| §5, akapit pod listą (nowy) | — | Ust. 6–12 obowiązują od 4 stycznia 2027 r.; przed tym dniem Serwis nie sprzedaje voucherów. |
+| Nagłówek i §10 („Wersja”, „Regulamin wchodzi w życie z dniem …”) | 2026-12-20 | 2026-12-21 (`POLICY_VERSION`); nowe ust. 6–12 §5 obowiązują od 4 stycznia 2027 r. (14 dni po powiadomieniu, §10) |
+
+Do weryfikacji:
+
+1. **Prawo odstąpienia (§5 ust. 10).** Czy voucher na start w zawodach w oznaczonym dniu mieści się w art. 38 ust. 1 pkt 12 UPK, skoro Kupujący nie wybiera daty, a voucher może wygasnąć przed zawodami.
+2. **Wygaśnięcie bez zwrotu (§5 ust. 9).** Czy przepadek ceny niewykorzystanego vouchera, potwierdzony zaznaczeniem oświadczenia przed zapłatą, nie jest klauzulą niedozwoloną (art. 385¹ KC). Łagodzenia: kod może wykorzystać każdy, także Kupujący; przypomnienia 7 i 2 dni wcześniej; ważność co najmniej 7 dni.
+3. **Zwrot do Kupującego (§5 ust. 11).** Czy zwrot ceny vouchera wykorzystanego w zapisie Kupującemu, a nie Uczestnikowi, jest właściwy także przy odwołaniu zawodów.
+4. **Polityka prywatności i informacja o danych zawodnika.** Czy zakup vouchera (dane Kupującego, dedykacja, „Od kogo”) trzeba dopisać jako cel przetwarzania (ROPA pkt 14 już go opisuje).

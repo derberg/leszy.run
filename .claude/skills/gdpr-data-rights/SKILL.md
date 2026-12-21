@@ -33,6 +33,8 @@ Entries the person made for other adults are those adults' data and stay out. Th
 
 Orders: `orders` (by `buyer_profile_id` or `buyer_email`) come with every amount and `paid_offline` (marked „opłacone poza systemem”; the club's `offline_note` is never exported), their `order_lines`, `payment_attempts` (ids, dpay transaction ids, statuses), `refunds` and the `operator_alerts` raised about them. `payment_events` is left out: it holds the same ids and amounts, and the payer only as a SHA-256.
 
+Gift vouchers: every exported order carries `voucher` (null unless `kind = 'voucher'`): `{ competition, code, valid_until, status, occasion, dedication, from }` (code, validity and status null before payment; status by `giftVoucherStatus`, „zwrócony” once accepted refunds reach the voucher line) and `acceptances`, its `order_acceptances` rows `{ kind, text_version, detail, accepted_at, ip, user_agent }` (the buyer's own ip/ua, ids stripped; empty for other orders). Voucher orders never appear in `my-registrations`. An entry the person registered with somebody else's gift code is theirs as any entry; the voucher's buyer is never named in it.
+
 Transfers (Plan 7): `sent` lists every transfer of an entry the person held and every invite they sent (kind, status, dates, event). It has `to_email` only for an invite they typed, never an organizer transfer's recipient (ruling N-1). `received` lists every invite to their address and every package they took, with `from_name` (the sender's first name, or the club for an organizer transfer) as the source of their address. It has `to_email` only when that is their own address, because a forwarded link's invited address is somebody else's. The token hash, a partner and a voucher are never exported.
 
 Payouts: a club owner's `organizer.event_payout_changes` lists the `event_payout_history` rows they wrote. The current `event_payout_details` row is the club's, not the person's, so it is not exported. A natural-person recipient without an account is answered by hand.
@@ -73,7 +75,7 @@ Package transfers (`forget_transfer_parties`, Plan 7):
 - As sender: the open invites of every entry it anonymises, and the open invites they sent, are cancelled, so the link dies. Each invited address gets „Zaproszenie cofnięte” once (claimed on `cancel_emailed_at`), naming nobody, and a failed send never stops the deletion.
 - As recipient: the open invites to their address are cancelled, then `transfers.to_email` is nulled on every row addressed to them. The rows stay.
 
-Orders: a pending order is cancelled first (`cancel_order`, reason `account_deleted`), so a checkout tab still open cannot confirm an anonymised entry. Orders keep amounts, statuses, transaction ids, attempts and refunds (accounting, Art. 17(3)(b)). They lose `buyer_email`, `buyer_name` and the club's `offline_note`, which may name them. The `operator_alerts` about those orders go through `redactDpay`, which drops e-mail keys and masks any address in their text.
+Orders: a pending order is cancelled first (`cancel_order`, reason `account_deleted`), so a checkout tab still open cannot confirm an anonymised entry. Orders keep amounts, statuses, transaction ids, attempts and refunds (accounting, Art. 17(3)(b)). They lose `buyer_email`, `buyer_name` and the club's `offline_note`, which may name them, and a voucher order also loses `gift_dedication` and `gift_from` (`gift_occasion` stays); its `order_acceptances` rows stay with `ip` and `user_agent` nulled. An unused gift voucher stays valid (the code is a bearer right; its row and held place are untouched), but no confirmation or reminder reaches the erased address (the claims skip a null `buyer_email`). The `operator_alerts` about those orders go through `redactDpay`, which drops e-mail keys and masks any address in their text.
 
 Other rows:
 
@@ -108,7 +110,8 @@ Registration contact data: the job `purge-registration-contact` runs `purge_regi
 - nulls the registration phone and ICE (emergency contact) data and `guardian_name` / `guardian_email` (keeping `guardian_profile_id` and `guardian_removed_at`), and `participants.phone` for registration participants;
 - replaces each `teams.name` with a neutral name;
 - marks open package transfer invites expired and nulls `transfers.to_email` on every transfer of the event (Plan 7);
-- deletes the event's `email_delivery_events` rows (what SendGrid reported about its mail).
+- deletes the event's `email_delivery_events` rows (what SendGrid reported about its mail);
+- nulls `gift_dedication` and `gift_from` on the event's voucher orders (`gift_occasion`, the buyer fields, the acceptances and the voucher stay with the payment record).
 
 After the night's run Supabase holds no such phone. A timing host's copy can outlive it:
 
@@ -122,7 +125,7 @@ Host team names: the job `purge-host-team-names` (01:40 UTC, `purge_host_team_na
 
 Gate crossings: the job `purge-gate-crossings` (01:50 UTC, `purge_gate_crossings()`) deletes the Supabase copy of `gate_crossings` with the same rule as the local script: race runs finished or cancelled with `finished_at` more than 90 days ago. `results` stays. Hosts never push a purged row again, because `gate_crossings` has no `synced_at` reset trigger. The Pi hosts keep their local copy until someone runs `purge-rfid-logs.js` there by hand.
 
-Expired and cancelled orders: the job `registration-purge-expired` (01:45 UTC, `purge_expired_registrations()`, D3-8 / P3-R12) handles orders that expired unpaid or were cancelled more than 30 days ago. It anonymises their registrations: personal fields, `profile_id` and guardian, and their acceptances lose `ip`/`user_agent`. It gives a captain's team a neutral name. When no money ever moved, it also nulls `buyer_email` and `buyer_name` on the order.
+Expired and cancelled orders: the job `registration-purge-expired` (01:45 UTC, `purge_expired_registrations()`, D3-8 / P3-R12) handles orders that expired unpaid or were cancelled more than 30 days ago. It anonymises their registrations: personal fields, `profile_id` and guardian, and their acceptances lose `ip`/`user_agent`. It gives a captain's team a neutral name. When no money ever moved, it also nulls `buyer_email` and `buyer_name` on the order. The `order_acceptances` of those orders (voucher orders included) lose `ip` and `user_agent`; the rows stay. A paid order's acceptances keep them with the order (evidence of the gift voucher's no-refund term) until `delete-my-account`.
 
 Payment records (`orders` with money moved, `payment_attempts`, `payment_events`, `refunds`) are kept 5 years from the end of the calendar year of the payment (tax law), also after the buyer deletes their account. Nothing purges them yet, and that purge must be built before the first records reach that age.
 

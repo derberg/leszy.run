@@ -3,6 +3,7 @@
 // parity test runs both).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   GIFT_DAYS_DEFAULT, GIFT_DAYS_MAX, GIFT_DAYS_MIN, GIFT_DEDICATION_MAX, GIFT_FORFEIT_VERSION, GIFT_FROM_MAX,
   GIFT_MIN_DAYS_LEFT, GIFT_OCCASION_LABELS, GIFT_OCCASIONS, GIFT_VOUCHERS_FROM,
@@ -12,6 +13,7 @@ import {
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { ORDER_REFUSALS, PRICE_CHANGED } from '../../../supabase/functions/_shared/registration/registrationRequest.js'
 import { POLICY_VERSION } from '../../../public/src/lib/policyVersion.js'
+import { warsawDayStart } from '../../../supabase/functions/_shared/registration/dates.js'
 
 test('the constants are the spec\'s values', () => {
   assert.deepEqual(GIFT_OCCASIONS, ['prezent', 'swieta', 'urodziny', 'walentynki'])
@@ -156,6 +158,20 @@ test('the voucher order refusals: the brief\'s words, no_price and price_changed
 
 test('SERVICE_REGULAMIN_VERSION is the regulamin\'s version: POLICY_VERSION', () => {
   assert.equal(SERVICE_REGULAMIN_VERSION, POLICY_VERSION)
+})
+
+// The regulamin's 14-day notice (§10): sales start at Warsaw midnight 14 days after the POLICY_VERSION
+// bump that announced the gift voucher terms, the date §5 states.
+test('GIFT_VOUCHERS_FROM is Warsaw midnight of POLICY_VERSION + 14 days', () => {
+  const [y, m, d] = POLICY_VERSION.split('-').map(Number)
+  const effective = new Date(Date.UTC(y, m - 1, d + 14)).toISOString().slice(0, 10)
+  assert.ok(Number.isFinite(Date.parse(GIFT_VOUCHERS_FROM)), 'parses')
+  assert.equal(new Date(GIFT_VOUCHERS_FROM).getTime(), warsawDayStart(effective).getTime())
+  // The regulamin §5 states the same day.
+  const months = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia']
+  const [ey, em, ed] = effective.split('-').map(Number)
+  const regulamin = readFileSync(new URL('../../../public/src/pages/Regulamin.jsx', import.meta.url), 'utf8')
+  assert.ok(regulamin.includes(`Ust. 6–12 obowiązują od ${ed} ${months[em - 1]} ${ey} r.`), 'Regulamin §5 names the effective day')
 })
 
 // Task 7: the organizer's warning while gift vouchers hold places.

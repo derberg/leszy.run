@@ -21,6 +21,7 @@ const RUNNER_FACING = [
   'public/src/lib/groupDraft.js',
   'public/src/legal/runnerDataInfo.js',
   'public/src/legal/organizerAgreement.js',
+  'public/src/pages/Regulamin.jsx',
   'supabase/functions/_shared/registration/emails.js',
   'supabase/functions/create-order/index.js',
   'supabase/functions/create-voucher-order/index.js',
