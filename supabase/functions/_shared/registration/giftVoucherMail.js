@@ -98,17 +98,26 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
 }
 
 /**
- * The reminder 7 or 2 days before an unused voucher expires. event { name }, voucher { code,
- * competition, validUntil }, daysLeft 7 | 2 (which reminder), voucherUrl (giftVoucherLink), eventUrl (the event
- * page without the code). It names the last valid day, never „za N dni”: after a jobs outage the 7-day
- * reminder can go out with fewer days left.
+ * The reminder 7 or 2 days before an unused voucher expires (registration-jobs), or the organizer's own
+ * reminder („Wyślij przypomnienie” in „Sprzedane vouchery”, organizer-vouchers `remind_gift`).
+ * event { name }, voucher { code, competition, validUntil }, daysLeft 7 | 2 (which automatic reminder)
+ * or null (the organizer's, neutral wording, sent from the club and signed with organizer.name, which
+ * it then requires), voucherUrl (giftVoucherLink), eventUrl (the event page without the code). It names
+ * the last valid day, never „za N dni”: after a jobs outage the 7-day reminder can go out with fewer
+ * days left.
  */
-export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl, eventUrl }) {
-  if (daysLeft !== 7 && daysLeft !== 2) throw new Error(`giftVoucherReminderEmail: daysLeft ${daysLeft}`)
+export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl, eventUrl, organizer = null }) {
+  const manual = daysLeft === null
+  if (!manual && daysLeft !== 7 && daysLeft !== 2) throw new Error(`giftVoucherReminderEmail: daysLeft ${daysLeft}`)
+  if (manual && !organizer?.name) throw new Error('giftVoucherReminderEmail: the organizer\'s reminder needs organizer.name')
   const until = giftValidUntilLabel(voucher.validUntil)
-  const lead = `Twój voucher na zawody ${event.name} jest ważny do ${until} i nie został jeszcze wykorzystany.`
+  const lead = manual
+    ? `Przypominamy: Twój voucher na zawody ${event.name} czeka na wykorzystanie. Jest ważny do ${until}.`
+    : `Twój voucher na zawody ${event.name} jest ważny do ${until} i nie został jeszcze wykorzystany.`
   const after = 'Niewykorzystany voucher wygasa bez zwrotu. Aby z niego skorzystać, wystarczy otworzyć ten link albo kod QR '
     + `z PDF-u i zapisać się bez opłaty. ${GIFT_CODE_TYPED}`
+  const contact = manual ? 'Pytania kieruj do organizatora: wystarczy odpowiedzieć na tę wiadomość.' : null
+  const signature = manual ? organizer.name : 'LESZY.RUN'
   const text = [
     'Cześć,',
     '',
@@ -121,7 +130,8 @@ export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl,
     `${GIFT_LINK_LABEL}: ${voucherUrl}`,
     `Strona zawodów: ${eventUrl}`,
     '',
-    'LESZY.RUN',
+    ...(contact ? [contact, ''] : []),
+    signature,
   ].join('\n')
   const html = [
     '<p>Cześć,</p>',
@@ -129,9 +139,13 @@ export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl,
     htmlBlock(voucherFacts(voucher)).replace(/<\/p>$/, `<br>${escapeHtml(validLine(voucher))}</p>`),
     `<p>${escapeHtml(after)}</p>`,
     voucherLinks(voucherUrl, eventUrl),
-    '<p>LESZY.RUN</p>',
+    contact ? `<p>${escapeHtml(contact)}</p>` : '',
+    `<p>${escapeHtml(signature)}</p>`,
   ].join('')
-  return { subject: `Twój voucher na ${event.name} jest ważny do ${until}`, text, html }
+  const subject = manual
+    ? `Przypomnienie: voucher na ${event.name} czeka na wykorzystanie`
+    : `Twój voucher na ${event.name} jest ważny do ${until}`
+  return { subject, text, html }
 }
 
 // Why the payment comes back: confirm_order's late refund reasons, its double payment, and an

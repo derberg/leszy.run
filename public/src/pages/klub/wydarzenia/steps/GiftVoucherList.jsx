@@ -3,22 +3,26 @@ import { giftRefundRow, giftVoucherView } from '../../../../lib/vouchersModel.js
 import ActionMenu from '../../../../components/ActionMenu.jsx'
 import { monoLabel, tdClass, thClass } from '../wizardUi.jsx'
 import RefundDialog from '../entries/RefundDialog.jsx'
+import RemindGiftDialog from './RemindGiftDialog.jsx'
 
 // „Sprzedane vouchery”, inside Płatności' „Vouchery na prezent” card, under the switch: the paid gift
 // vouchers (giftVouchers of organizer-vouchers' `list`, loaded once by useOrganizerVouchers in
 // Vouchers.jsx and shared with „Kody rabatowe”), read-only: paid goods, never edited, disabled or
-// deleted here. Its one action, behind ⋯, is „Zwróć wpłatę”: the entries panel's RefundDialog on the
-// voucher's order line (organizer-refund), the money back to the buyer. One card per voucher under
+// deleted here. Its actions, behind ⋯: „Zwróć wpłatę”, the entries panel's RefundDialog on the
+// voucher's order line (organizer-refund), the money back to the buyer; „Wyślij przypomnienie” (an
+// active voucher only, `remindable`), RemindGiftDialog's confirm, then organizer-vouchers `remind_gift`
+// e-mails the buyer (one per voucher per 24 h, the server's 429 read in the dialog). One card per voucher under
 // 640 px, a table above. Płatności renders it only while at least one voucher was sold, the switch on
 // or off.
 
 /**
- * @param {{ gifts: object[], charity?: boolean, reload: () => Promise<void>, divided?: boolean }} props
+ * @param {{ eventId: string, gifts: object[], charity?: boolean, reload: () => Promise<void>, divided?: boolean }} props
  *   `charity`: the refund dialog's fee note names no invoice; `reload`: the shared list's reload;
  *   `divided`: a rule above it, under the switch (off when the card holds the list only).
  */
-export default function GiftVoucherList({ gifts, charity = false, reload, divided = true }) {
+export default function GiftVoucherList({ eventId, gifts, charity = false, reload, divided = true }) {
   const [refund, setRefund] = useState(null) // { gift, trigger }
+  const [remind, setRemind] = useState(null) // { view, trigger }
   const [notice, setNotice] = useState(null) // { text, error }
   const rows = gifts.map((g) => ({ raw: g, ...giftVoucherView(g) }))
 
@@ -29,16 +33,32 @@ export default function GiftVoucherList({ gifts, charity = false, reload, divide
     requestAnimationFrame(() => { if (back?.isConnected) back.focus() })
   }
 
+  function closeRemind() {
+    const back = remind?.trigger
+    setRemind(null)
+    requestAnimationFrame(() => { if (back?.isConnected) back.focus() })
+  }
+
+  async function reminded(result) {
+    closeRemind()
+    setNotice({ text: result.text })
+    await reload()
+  }
+
   async function refunded(result) {
     closeRefund()
     setNotice({ text: result.text, error: result.error })
     await reload()
   }
 
-  const menu = (v) => (v.refundable ? (
-    <ActionMenu label={`Akcje — ${v.code}`} testId="gift-voucher-menu"
-      items={[{ key: 'refund', label: 'Zwróć wpłatę', onSelect: (trigger) => { setNotice(null); setRefund({ gift: v.raw, trigger }) } }]} />
-  ) : null)
+  const menu = (v) => {
+    const items = [
+      ...(v.remindable ? [{ key: 'remind', label: 'Wyślij przypomnienie', testId: 'gift-remind',
+        onSelect: (trigger) => { setNotice(null); setRemind({ view: v, trigger }) } }] : []),
+      ...(v.refundable ? [{ key: 'refund', label: 'Zwróć wpłatę', onSelect: (trigger) => { setNotice(null); setRefund({ gift: v.raw, trigger }) } }] : []),
+    ]
+    return items.length ? <ActionMenu label={`Akcje — ${v.code}`} testId="gift-voucher-menu" items={items} /> : null
+  }
   const statusClass = (v) => `font-mono text-[11px] whitespace-nowrap ${v.active ? 'text-apex-yellow' : 'text-apex-muted'}`
 
   return (
@@ -93,6 +113,9 @@ export default function GiftVoucherList({ gifts, charity = false, reload, divide
           </tbody>
         </table>
       </div>
+      {remind && (
+        <RemindGiftDialog eventId={eventId} voucher={remind.view} onClose={closeRemind} onDone={reminded} onFailed={reload} />
+      )}
       {refund && (
         <RefundDialog row={giftRefundRow(refund.gift)} team={null} charity={charity}
           onClose={closeRefund} onDone={refunded} onFailed={reload} />

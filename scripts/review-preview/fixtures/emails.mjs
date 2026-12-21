@@ -358,6 +358,20 @@ export default [
     }],
   },
   {
+    id: 'giftVoucherReminderEmail/organizer',
+    title: 'Gift voucher — the organizer\'s reminder („Wyślij przypomnienie”), from the club',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftVoucherReminderEmail',
+    args: [{
+      event: EVENT,
+      voucher: { code: 'BGT-7Q4M-X2PA', competition: 'Bieg na 10 km', validUntil: '2027-05-02T22:00:00Z' },
+      daysLeft: null,
+      organizer: ORGANIZER,
+      voucherUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie?kod=BGT-7Q4M-X2PA&k=0d6f1c3e-7a2b-4c1d-9e8f-123456789abc',
+      eventUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie',
+    }],
+  },
+  {
     id: 'giftVoucherRefundedEmail/full',
     title: 'Gift voucher — late payment refunded, the competition was full',
     module: 'registration/giftVoucherMail.js',

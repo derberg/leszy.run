@@ -793,6 +793,8 @@ test('GV-O1 list: codes are the organizer\'s only; giftVouchers carry the paid v
       lineId: line.id,
       refunded: 0,
       refundable: true,
+      remindable: true,
+      lastReminderAt: null,
     }], who)
     // Nothing else of the buyer: no address, no dedication.
     assert.ok(!JSON.stringify(r.body).includes(order.buyer_email), `${who}: the buyer's address`)

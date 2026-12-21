@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
 import { admin, sessionFor } from '../helpers/stack.js'
-import { lastCodeFor } from '../helpers/emailCapture.js'
+import { lastCodeFor, messagesTo } from '../helpers/emailCapture.js'
 import { callFn, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
 import { dpayRefunds, dpayReset, payMock } from '../helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from '../helpers/dpayMock.js'
@@ -597,6 +597,38 @@ test.describe('GV-O1p Płatności: the sold vouchers inside „Vouchery na preze
     await expect(row).toContainText(/zwrócony/i)
     await expect(row.getByTestId('gift-voucher-menu')).toHaveCount(0)
     expect((await dpayRefunds()).map((r) => r.grosze)).toEqual([9900])
+  })
+
+  test('GV-O1m ⋯ „Wyślij przypomnienie” at 390 px: confirm, notice, the last reminder in the next confirm, 429 within 24 h', async ({ actors }) => {
+    const event = await giftEvent()
+    const buyer = buyerEmail('remind')
+    const voucher = paidVoucherInNode(event, { categoryId: event.categoryIds[0], email: buyer, displayedTotal: 9900 })
+    const page = await actors.owner.newPage()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/klub/zatyrani-test/wydarzenia/${event.eventId}/platnosci`)
+    const list = page.getByTestId('gift-voucher-settings').getByTestId('gift-vouchers')
+    const card = list.getByTestId('gift-voucher-card').filter({ hasText: voucher.code })
+    await card.getByTestId('gift-voucher-menu').click()
+    await expect(page.getByRole('menuitem')).toHaveText(['Wyślij przypomnienie', 'Zwróć wpłatę'])
+    await page.getByRole('menuitem', { name: 'Wyślij przypomnienie' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Wyślij przypomnienie' })
+    await expect(dialog).toContainText('Wyślij przypomnienie do kupującego?')
+    await expect(dialog.getByTestId('remind-gift-last')).toHaveCount(0)
+    const send = dialog.getByRole('button', { name: 'Wyślij', exact: true })
+    const box = await send.boundingBox()
+    expect(box.height).toBeLessThan(60) // one line
+    await send.click()
+    await expect(dialog).toHaveCount(0)
+    await expect(list.getByTestId('gifts-notice')).toHaveText(`Wysłano przypomnienie — Voucher ${voucher.code}.`)
+    await expect.poll(async () => (await messagesTo(buyer)).filter((m) => m.subject.startsWith('Przypomnienie: voucher')).length,
+      { timeout: 15_000 }).toBe(1)
+
+    // The next confirm names the day of the last one; the server refuses a second within 24 h.
+    await card.getByTestId('gift-voucher-menu').click()
+    await page.getByRole('menuitem', { name: 'Wyślij przypomnienie' }).click()
+    await expect(dialog.getByTestId('remind-gift-last')).toHaveText(/^OSTATNIE PRZYPOMNIENIE: \d{2}\.\d{2}\.\d{4}$/)
+    await dialog.getByRole('button', { name: 'Wyślij', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toContainText('wysłano w ciągu ostatnich 24 godzin')
   })
 
   test('GV-O1f an event on free pricing since (every voucher expired): the card keeps the sold list and its ⋯, without the switch', async ({ actors }) => {

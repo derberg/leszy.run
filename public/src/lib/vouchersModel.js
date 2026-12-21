@@ -79,6 +79,8 @@ export function giftVoucherView(g) {
     status: g.status.toLocaleUpperCase('pl-PL'),
     active: g.status === 'aktywny',
     refundable: g.refundable === true && Boolean(g.lineId),
+    remindable: g.remindable === true,
+    lastReminder: g.lastReminderAt ? fullDay(warsawToday(new Date(g.lastReminderAt))) : null,
   }
 }
 

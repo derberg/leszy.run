@@ -349,7 +349,7 @@ export default function Platnosci({ event, queue, saveState, readOnly, reload })
             </>
           )}
           {soldGifts.length > 0 && (
-            <GiftVoucherList gifts={soldGifts} charity={s.isCharity === true} reload={vouchers.reload} divided={giftShown} />
+            <GiftVoucherList eventId={s.eventId} gifts={soldGifts} charity={s.isCharity === true} reload={vouchers.reload} divided={giftShown} />
           )}
         </section>
       )}

@@ -152,3 +152,27 @@ test('the HTML link of the voucher escapes the & of its query (a valid href)', (
   const m = issued()
   assert.ok(m.html.includes(`href="${VOUCHER_URL.replaceAll('&', '&amp;')}"`))
 })
+
+test('the organizer\'s reminder (daysLeft null): neutral wording, the code, validity, both links, the club as the sender', () => {
+  const m = giftVoucherReminderEmail({
+    event: EVENT, voucher: VOUCHER, daysLeft: null, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL, organizer: { name: 'Klub Łosia' },
+  })
+  assert.equal(m.subject, 'Przypomnienie: voucher na Bieg Łosia czeka na wykorzystanie')
+  for (const body of [m.text, m.html]) {
+    assert.ok(body.includes('Przypominamy: Twój voucher na zawody Bieg Łosia czeka na wykorzystanie. Jest ważny do 10.02.2027.'), body)
+    assert.ok(body.includes('BLS-7Q4M-X2PA'))
+    assert.ok(body.includes('Bieg 9 km'))
+    assert.ok(body.includes('Ważny do 10.02.2027'))
+    assert.ok(inBody(body, VOUCHER_URL), 'the voucher link with &k=')
+    assert.ok(body.includes(GIFT_LINK_LABEL))
+    assert.ok(body.includes(EVENT_URL + (body === m.html ? '"' : '\n')), 'the plain event page')
+    assert.ok(body.includes('Pytania kieruj do organizatora: wystarczy odpowiedzieć na tę wiadomość.'))
+    assert.doesNotMatch(body, /za \d+ dni/)
+    assert.doesNotMatch(body, FORBIDDEN)
+    assert.doesNotMatch(body, /nie został jeszcze wykorzystany/, 'not the automatic wording')
+  }
+  assert.ok(m.text.trimEnd().endsWith('Klub Łosia'), 'signed by the organizer')
+  assert.ok(m.html.endsWith('<p>Klub Łosia</p>'))
+  assert.throws(() => giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: null, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL }),
+    /organizer/, 'the organizer\'s reminder names its sender')
+})

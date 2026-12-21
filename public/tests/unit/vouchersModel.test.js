@@ -61,7 +61,13 @@ describe('giftVoucherView', () => {
     assert.deepEqual(giftVoucherView(gift()), {
       id: 'g', code: 'ABCD2345', competition: 'Bieg 9 km', buyer: 'Ola Leśna', paid: '99,00 zł',
       paidAt: '12.01.2027', validUntil: '10.02.2027', status: 'AKTYWNY', active: true, refundable: true,
+      remindable: false, lastReminder: null,
     })
+  })
+  it('„Wyślij przypomnienie”: only when the server says remindable; the last reminder on its Warsaw day', () => {
+    const v = giftVoucherView(gift({ remindable: true, lastReminderAt: '2027-01-20T23:30:00.000Z' }))
+    assert.deepEqual([v.remindable, v.lastReminder], [true, '21.01.2027'])
+    assert.equal(giftVoucherView(gift({ remindable: 'yes' })).remindable, false)
   })
   it('maps every status word', () => {
     const words = ['aktywny', 'wykorzystany', 'wygasły', 'zwrócony'].map((status) => giftVoucherView(gift({ status })))
