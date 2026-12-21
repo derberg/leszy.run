@@ -16,7 +16,7 @@ import { adult, orderGroupOk } from './helpers/groups.js'
 import { makeExtra } from './helpers/cart.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import { assertVoucherInvariant } from './helpers/voucherInvariant.js'
-import { assertHeldInvariant, enableGiftVouchers, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
+import { assertHeldInvariant, enableGiftVouchers, lockProbe, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
 import { giftValidUntilLabel } from '../../supabase/functions/_shared/registration/giftVouchers.js'
 
 const OWNER = 'owner@zatyrani-test.local'
@@ -264,4 +264,35 @@ test('GV-E4 a failed reminder send raises email_failed and is not resent', async
   assert.equal(second.giftVoucherReminders, 0)
   assert.equal((await voucherOf(voucher.id)).reminder_2_sent_at, v.reminder_2_sent_at)
   assert.equal((await alerts()).length, 1, 'never resent, so never alerted again')
+})
+
+test('GV-E5 the expiry locks every due competition before any voucher: waiting for a competition it holds no voucher', async () => {
+  const event = await createPublishedPaidEvent(owner, {
+    competitions: [run('Bieg 9 km', 10), run('Bieg 5 km', 10)], prices: { 'Bieg 9 km': 6000, 'Bieg 5 km': 6000 },
+  })
+  event.categoryIds.forEach((c) => touched.add(c))
+  await enableGiftVouchers(event.eventId)
+  const [low, high] = [...event.categoryIds].sort()
+  const { voucher: first } = await paidVoucher(event, { categoryId: low })
+  const { voucher: second } = await paidVoucher(event, { categoryId: high })
+  gifts.add(first.id)
+  gifts.add(second.id)
+  await expire()
+  await setValidUntil(first.id, Date.now() - 1_000)
+  await setValidUntil(second.id, Date.now() - 1_000)
+
+  const { free, result } = await lockProbe({
+    hold: (tx) => tx`SELECT 1 FROM public.competitions WHERE category_id = ${high} FOR UPDATE`,
+    call: () => rpc('expire_gift_vouchers', {}),
+    probe: (tx) => tx`SELECT 1 FROM public.vouchers WHERE id = ${first.id} FOR UPDATE NOWAIT`,
+  })
+  assert.equal(free, true, 'no voucher is locked while a due competition is still awaited')
+  assert.ifError(result.error)
+  assert.ok(result.data >= 2, JSON.stringify(result.data))
+  for (const v of [first, second]) {
+    const after = await voucherOf(v.id)
+    assert.equal(after.holds_slot, false)
+    assert.ok(after.expired_at)
+  }
+  assert.deepEqual([await counts(low), await counts(high)], [{ taken: 0, held: 0 }, { taken: 0, held: 0 }])
 })

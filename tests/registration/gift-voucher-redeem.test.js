@@ -10,13 +10,13 @@ import { EDGE_PROXY, localEnv, resetThrottle, sessionFor } from './helpers/stack
 import { acceptAgreement, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { startDpayMock } from './helpers/dpayControl.js'
 import {
-  attemptFor, competitionOf, confirmOk, consentIds, expireNow, one, orderOf, profileFor, rows, rpc, runnerEmail,
+  attemptFor, competitionOf, confirm, confirmOk, consentIds, expireNow, one, orderOf, profileFor, rows, rpc, runnerEmail,
 } from './helpers/orders.js'
 import { adult, orderGroup, orderGroupOk } from './helpers/groups.js'
 import { makeExtra, makeVoucher, vouchersMade } from './helpers/cart.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import { assertVoucherInvariant } from './helpers/voucherInvariant.js'
-import { assertHeldInvariant, enableGiftVouchers, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
+import { assertHeldInvariant, enableGiftVouchers, lockProbe, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
 import { changeOk } from './helpers/competitionChange.js'
 import { organizerTransfer } from './helpers/transfers.js'
 
@@ -103,6 +103,15 @@ async function pendingRedemption(event, categoryId, code, variant) {
   assert.equal(out.status, 'pending')
   return out
 }
+
+/** An ordinary code (vouchersMade) whose id sorts before `than`: the lock order under test needs it first. */
+async function ordinaryBefore(eventId, than, over) {
+  const v = await makeVoucher(eventId, { id: `00000000-0000-4000-8000-${crypto.randomBytes(6).toString('hex')}`, ...over })
+  assert.ok(v.id < than, `ordinary ${v.id} sorts before gift ${than}`)
+  return v
+}
+const holdVoucher = (id) => (tx) => tx`SELECT 1 FROM public.vouchers WHERE id = ${id} FOR UPDATE`
+const voucherFree = (id) => (tx) => tx`SELECT 1 FROM public.vouchers WHERE id = ${id} FOR UPDATE NOWAIT`
 
 function assertSpent(v) {
   assert.equal(v.used, 1)
@@ -303,6 +312,64 @@ test('GV-R8 a full competition: a gift redemption still succeeds from its own ho
 
   const reg = await redeemed(event, cat, voucher.code)
   assert.equal(reg.voucher_id, voucher.id)
+  assertSpent(await voucherOf(voucher.id))
+  assert.deepEqual(await counts(cat), { taken: 2, held: 0 })
+})
+
+test('GV-R9 one 0 zł order with an ordinary 100% code and a gift code: the vouchers are locked in id order, both entries confirmed', async () => {
+  const event = await giftEvent([run('Bieg 9 km', '10:00', 10)], { 'Bieg 9 km': 6000 })
+  const cat = event.categoryIds[0]
+  const voucher = await gift(event, cat)
+  const plain = await ordinaryBefore(event.eventId, voucher.id, { percent: 100 })
+  const people = [
+    adult(cat, 'self', runnerEmail('mixed'), { voucherCode: voucher.code }),
+    adult(cat, 'adult', runnerEmail('mixed2'), { voucherCode: plain.code }),
+  ]
+  // While create_order waits for the ordinary code (the lower id), it must not hold the gift voucher yet.
+  const { free, result } = await lockProbe({
+    hold: holdVoucher(plain.id),
+    call: () => orderGroup(event, people, { displayed: 0 }),
+    probe: voucherFree(voucher.id),
+  })
+  assert.equal(free, true, 'the gift voucher (higher id) is not locked before the ordinary code')
+  assert.ifError(result.error)
+  assert.equal(result.data.status, 'paid')
+  const regs = await rows('registrations', { order_id: result.data.orderId })
+  assert.deepEqual(regs.map((r) => r.status), ['confirmed', 'confirmed'])
+  assert.deepEqual(regs.map((r) => r.voucher_id).sort(), [plain.id, voucher.id].sort())
+  assert.equal((await voucherOf(plain.id)).used, 1)
+  assertSpent(await voucherOf(voucher.id))
+  assert.deepEqual(await counts(cat), { taken: 2, held: 0 })
+})
+
+test('GV-R10 late payment of an expired order with an ordinary code and a gift code: the vouchers are locked in id order, confirmed', async () => {
+  const event = await giftEvent([run('Bieg 9 km', '10:00', 10)], { 'Bieg 9 km': 6000 })
+  const cat = event.categoryIds[0]
+  const voucher = await gift(event, cat)
+  const plain = await ordinaryBefore(event.eventId, voucher.id, { percent: 15 })
+  const out = await orderGroupOk(event, [
+    adult(cat, 'self', runnerEmail('mixed'), { voucherCode: voucher.code }),
+    adult(cat, 'adult', runnerEmail('mixed2'), { voucherCode: plain.code }),
+  ], { displayed: 5100 })
+  assert.equal(out.status, 'pending')
+  const att = await attemptFor(out.orderId, 5100)
+  await expireNow(out.orderId)
+  assert.equal((await voucherOf(plain.id)).used, 0)
+  assert.deepEqual(await counts(cat), { taken: 0, held: 1 })
+
+  // registration_claim_order re-claims the ordinary code (registration_reclaim_cart) and redeems the gift
+  // one: while it waits for the ordinary code (the lower id), it must not hold the gift voucher yet.
+  const { free, result } = await lockProbe({
+    hold: holdVoucher(plain.id),
+    call: () => confirm(out.orderId, att.txn, 5100),
+    probe: voucherFree(voucher.id),
+  })
+  assert.equal(free, true, 'the gift voucher (higher id) is not locked before the ordinary code')
+  assert.ifError(result.error)
+  assert.equal(result.data.outcome, 'late_confirmed', JSON.stringify(result.data))
+  const regs = await rows('registrations', { order_id: out.orderId })
+  assert.deepEqual(regs.map((r) => r.status), ['confirmed', 'confirmed'])
+  assert.equal((await voucherOf(plain.id)).used, 1)
   assertSpent(await voucherOf(voucher.id))
   assert.deepEqual(await counts(cat), { taken: 2, held: 0 })
 })

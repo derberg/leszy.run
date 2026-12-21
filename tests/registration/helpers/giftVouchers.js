@@ -102,3 +102,47 @@ export async function setValidUntil(voucherId, validUntil) {
     await sql.end()
   }
 }
+
+/**
+ * Lock-order probe (LOCAL stack only). A second session takes `hold(tx)` (a FOR UPDATE on one row) and
+ * keeps it; `call()` starts the RPC under test, which must then wait on that row. While it waits,
+ * `probe(tx)` (a FOR UPDATE NOWAIT on a row the RPC needs after the held one in the global lock order)
+ * runs in a third session: `free` is true when that row is not locked yet. Then the hold is released
+ * and the RPC finishes → { free, result }.
+ */
+export async function lockProbe({ hold, call, probe }) {
+  const sql = postgres(localEnv().dbUrl, { max: 2, onnotice: () => {} })
+  const holder = await sql.reserve()
+  const prober = await sql.reserve()
+  let pending
+  try {
+    await holder`BEGIN`
+    await hold(holder)
+    const [{ pid }] = await holder`SELECT pg_backend_pid() AS pid`
+    let settled
+    pending = call().then((r) => { settled = r; return r })
+    let blocked = false
+    for (let i = 0; i < 400 && !blocked; i++) {
+      const [{ n }] = await prober`SELECT count(*)::int AS n FROM pg_stat_activity WHERE ${pid}::int = ANY (pg_blocking_pids(pid))`
+      blocked = n > 0
+      if (!blocked) await new Promise((r) => setTimeout(r, 25))
+    }
+    if (!blocked) throw new Error(`lockProbe: the call never waited on the held row (${settled ? JSON.stringify(settled) : 'still running'})`)
+    let free = true
+    await prober`BEGIN`
+    try {
+      await probe(prober)
+    } catch (e) {
+      if (e.code !== '55P03') throw e
+      free = false
+    }
+    await prober`ROLLBACK`
+    await holder`ROLLBACK`
+    return { free, result: await pending }
+  } finally {
+    holder.release()
+    prober.release()
+    await sql.end()
+    await pending
+  }
+}
