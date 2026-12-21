@@ -359,7 +359,7 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
   it('the how-to names the voucher link when there is one, and the code still typed by hand', () => {
     const K = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
     assert.equal(giftVoucherViewModel(order('aktywny', { categoryId: K })).howTo,
-      'Osoba, której podarujesz voucher, otwiera link poniżej albo kod QR z PDF-u i zapisuje się bez opłaty. '
+      'Osoba, której podarujesz voucher, otwiera link poniżej albo kod QR z PDF-u i zapisuje się bez opłaty startowej. '
       + 'Kod można też wpisać w formularzu zapisu, w polu „Kod rabatowy”. Niewykorzystany wygasa bez zwrotu.')
     assert.equal(GIFT_LINK_LABEL, 'Link do zapisu z voucherem (kod wpisany)')
   })
@@ -449,5 +449,16 @@ describe('a voucher link with its competition (?kod=…&k=<categoryId>)', () => 
     assert.equal(kodCandidate([held('a'), c(K)], K), null)
     // A k the page does not list asks about nothing: RA1 with the strip, no check of other competitions.
     assert.equal(kodCandidate([held('a'), held('b')], K), null)
+  })
+})
+
+describe('GiftVoucherEnded', () => {
+  it('GV-P4 has its own text for every reason an unpaid voucher order is dropped (no generic fallback)', async () => {
+    const { readFile } = await import('node:fs/promises')
+    const src = await readFile(new URL('../../src/components/registration/GiftVoucherView.jsx', import.meta.url), 'utf8')
+    const block = src.slice(src.indexOf('const ENDED_TEXT = {'), src.indexOf('}', src.indexOf('const ENDED_TEXT = {')))
+    for (const reason of ['buyer_cancelled', 'full', 'unavailable', 'closed', 'close_moved', 'gift_expired']) {
+      assert.match(block, new RegExp(`\\n  ${reason}: '`), reason)
+    }
   })
 })

@@ -40,7 +40,7 @@ test('the issued voucher e-mail: subject, code, validity, forfeit sentence, the 
     assert.ok(inBody(body, VOUCHER_URL), 'the voucher link: its competition\'s form with the code')
     assert.ok(body.includes(GIFT_LINK_LABEL))
     assert.equal(GIFT_LINK_LABEL, 'Link do zapisu z voucherem (kod wpisany)')
-    assert.ok(body.includes('Osoba, której podarujesz voucher, otwiera ten link albo kod QR z PDF-u i zapisuje się bez opłaty.'))
+    assert.ok(body.includes('Osoba, której podarujesz voucher, otwiera ten link albo kod QR z PDF-u i zapisuje się bez opłaty startowej.'))
     assert.ok(body.includes('Kod można też wpisać w formularzu zapisu'), 'typing the code still works')
     assert.doesNotMatch(body, /wpisuje kod/)
     assert.ok(body.includes(`Strona zawodów: ${body === m.html ? `<a href="${EVENT_URL}">` : ''}${EVENT_URL}`), 'the plain event page too')

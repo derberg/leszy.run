@@ -35,7 +35,7 @@ export const GIFT_LINK_COMPETITION = 'k'
 export const GIFT_LINK_LABEL = 'Link do zapisu z voucherem (kod wpisany)'
 /** How the recipient uses the voucher (issued e-mail, order page); `link` names the voucher link where it stands. */
 export const giftLinkHowTo = (link = 'ten link') =>
-  `Osoba, której podarujesz voucher, otwiera ${link} albo kod QR z PDF-u i zapisuje się bez opłaty.`
+  `Osoba, której podarujesz voucher, otwiera ${link} albo kod QR z PDF-u i zapisuje się bez opłaty startowej.`
 // The code still works typed by hand (a code read out or copied).
 export const GIFT_CODE_TYPED = 'Kod można też wpisać w formularzu zapisu, w polu „Kod rabatowy”.'
 const LINK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

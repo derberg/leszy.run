@@ -256,7 +256,7 @@ test('MV-1 shapeMyVouchers: paid voucher orders only, with the status word, acti
 
 // Final review Minor 3: a full refund of the voucher reserved (code disabled) or waiting for dpay is
 // not „aktywny”: the buyer would forward a code check-voucher refuses. The order page's refundPending.
-test('MV-2 shapeMyVouchers: a voucher whose full refund is reserved or pending reads „zwrot w toku”, not „aktywny”', () => {
+test('MV-3 shapeMyVouchers: a voucher whose full refund is reserved or pending reads „zwrot w toku”, not „aktywny”', () => {
   const vo = (over) => ({ buyer_profile_id: ME, kind: 'voucher', status: 'paid', event_id: 'e-future', gift_category_id: 'c1', ...over })
   const v = (over) => ({ used: 0, redeemed_at: null, expired_at: null, disabled_at: null, valid_until: '2026-11-20T23:00:00Z', ...over })
   const data = shapeMyVouchers({

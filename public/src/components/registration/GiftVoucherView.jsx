@@ -166,6 +166,8 @@ const ENDED_TEXT = {
   full: 'Zanim Twoja wpłata dotarła, zabrakło wolnych miejsc. Voucher nie został wystawiony, zwracamy całą wpłatę.',
   unavailable: 'Ta konkurencja nie jest już dostępna. Voucher nie został wystawiony, zwracamy całą wpłatę.',
   closed: 'Wpłata dotarła po zamknięciu sprzedaży voucherów. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+  close_moved: 'Organizator przesunął zamknięcie zapisów przed datę ważności vouchera, zaakceptowaną przy zamówieniu. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+  gift_expired: 'Wpłata dotarła po upływie daty ważności vouchera. Voucher nie został wystawiony, zwracamy całą wpłatę.',
 }
 
 /**
