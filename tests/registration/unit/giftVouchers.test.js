@@ -165,18 +165,13 @@ test('SERVICE_REGULAMIN_VERSION is the regulamin\'s version: POLICY_VERSION', ()
   assert.equal(SERVICE_REGULAMIN_VERSION, POLICY_VERSION)
 })
 
-// The regulamin's 14-day notice (§10): sales start at Warsaw midnight 14 days after the POLICY_VERSION
-// bump that announced the gift voucher terms, the date §5 states.
-test('GIFT_VOUCHERS_FROM is Warsaw midnight of POLICY_VERSION + 14 days', () => {
-  const [y, m, d] = POLICY_VERSION.split('-').map(Number)
-  const effective = new Date(Date.UTC(y, m - 1, d + 14)).toISOString().slice(0, 10)
+// §5 ust. 6–12 bind only a voucher buyer, accepted at purchase (owner decision 2026-12-21): sales start at
+// Warsaw midnight of the POLICY_VERSION that carries them, and §5 says who they bind instead of a date.
+test('GIFT_VOUCHERS_FROM is Warsaw midnight of POLICY_VERSION', () => {
   assert.ok(Number.isFinite(Date.parse(GIFT_VOUCHERS_FROM)), 'parses')
-  assert.equal(new Date(GIFT_VOUCHERS_FROM).getTime(), warsawDayStart(effective).getTime())
-  // The regulamin §5 states the same day.
-  const months = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia']
-  const [ey, em, ed] = effective.split('-').map(Number)
+  assert.equal(new Date(GIFT_VOUCHERS_FROM).getTime(), warsawDayStart(POLICY_VERSION).getTime())
   const regulamin = readFileSync(new URL('../../../public/src/pages/Regulamin.jsx', import.meta.url), 'utf8')
-  assert.ok(regulamin.includes(`Ust. 6–12 obowiązują od ${ed} ${months[em - 1]} ${ey} r.`), 'Regulamin §5 names the effective day')
+  assert.ok(regulamin.includes('Ust. 6–12 dotyczą wyłącznie zakupu i wykorzystania voucherów'), 'Regulamin §5 says whom ust. 6–12 bind')
 })
 
 // Task 7: the organizer's warning while gift vouchers hold places.

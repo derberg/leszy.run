@@ -22,9 +22,10 @@ export const GIFT_DAYS_DEFAULT = 30
 export const GIFT_MIN_DAYS_LEFT = 7
 // order_acceptances.text_version of the forfeit tick („Niewykorzystany wygasa bez zwrotu”).
 export const GIFT_FORFEIT_VERSION = 'gift-voucher-forfeit-2026-12'
-// The service regulamin's effective date (Warsaw midnight): no voucher is sold before it (owner ruling).
-// POLICY_VERSION (the regulamin bump announcing §5 ust. 6–12) + 14 days' notice (§10); the unit test checks it.
-export const GIFT_VOUCHERS_FROM = '2027-01-04T00:00:00+01:00'
+// The service regulamin's effective date (Warsaw midnight of POLICY_VERSION): no voucher is sold before it.
+// §5 ust. 6–12 bind only a voucher buyer, who accepts them at purchase, and change nothing for other users,
+// so sales start with the version, not after §10's 14-day notice (owner decision 2026-12-21); the unit test checks it.
+export const GIFT_VOUCHERS_FROM = '2026-12-22T00:00:00+01:00'
 
 // The voucher link (the PDF's QR, the e-mails, the order page): the event page with the code and,
 // in GIFT_LINK_COMPETITION, the voucher's competition (orders.gift_category_id), so RA1 opens that
@@ -73,7 +74,7 @@ export function giftLinkCategory(search) {
 // order_acceptances.text_version of the service regulamin tick on a voucher order. The regulamin is
 // versioned with the privacy policy: equal to POLICY_VERSION (public/src/lib/policyVersion.js), which
 // tests/registration/unit/giftVouchers.test.js checks.
-export const SERVICE_REGULAMIN_VERSION = '2026-12-21'
+export const SERVICE_REGULAMIN_VERSION = '2026-12-22'
 // The buyer's first and last name on a voucher order.
 export const GIFT_BUYER_NAME_MAX = 80
 
