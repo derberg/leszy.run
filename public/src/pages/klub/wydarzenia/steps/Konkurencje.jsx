@@ -341,7 +341,7 @@ export default function Konkurencje({ event, queue, saveState, readOnly, onSaved
                     <input aria-label={`Limit ${n}`} inputMode="numeric" className={`${cellInput} w-[76px]`} value={r.capacity} onChange={setRow(r.key, 'capacity')} />
                     {r.kind === 'team' && <span className="font-mono text-[11px] text-apex-muted whitespace-nowrap" data-testid="capacity-unit">{capacityUnit(r.capacity)}</span>}
                   </div>
-                  {published && r.taken > 0 && <span className="block mt-1 font-mono text-[11px] text-apex-muted whitespace-nowrap" data-testid="capacity-min">MIN. {r.taken}</span>}
+                  {published && r.minCapacity > 0 && <span className="block mt-1 font-mono text-[11px] text-apex-muted whitespace-nowrap" data-testid="capacity-min">MIN. {r.minCapacity}</span>}
                 </Field>
                 <Field label="Wiek">
                   <div className="flex items-center gap-1">

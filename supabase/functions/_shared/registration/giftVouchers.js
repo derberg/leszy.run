@@ -5,6 +5,7 @@
 //   giftValidUntil ↔ registration_gift_valid_until, validateGift ↔ create_voucher_order's invalid_gift,
 //   GIFT_VOUCHERS_FROM ↔ p_meta.giftFrom (SQL holds no copy of the date: create-voucher-order passes it).
 import { warsawDayAfter, warsawToday } from './dates.js'
+import { freePlaces } from './capacity.js'
 import { EMAIL_INVALID_MESSAGE, isValidEmail } from './emailAddress.js'
 
 export const GIFT_OCCASIONS = ['prezent', 'swieta', 'urodziny', 'walentynki']
@@ -128,8 +129,7 @@ export function giftVoucherStatus(v, now) {
  * @param {{ kind: string, isKids: boolean, priceGrosze: number|null, capacity: number, taken: number, held?: number }} c
  */
 export function giftEligible(c) {
-  const free = c.capacity - c.taken - (c.held ?? 0)
-  return c.kind === 'individual' && !c.isKids && Number(c.priceGrosze) > 0 && free > 0
+  return c.kind === 'individual' && !c.isKids && Number(c.priceGrosze) > 0 && freePlaces(c) > 0
 }
 
 /**

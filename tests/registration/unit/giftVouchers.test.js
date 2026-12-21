@@ -83,6 +83,7 @@ test('giftEligible: an individual adult paid competition with a free place', () 
     assert.equal(giftEligible(c), false, JSON.stringify(c))
   }
   assert.equal(giftEligible({ ...COMP, held: undefined, taken: 9 }), true, 'a raw without held counts none')
+  assert.equal(giftEligible({ ...COMP, capacity: 3, taken: 2, held: 1 }), false, 'GV-K the last free place is held')
 })
 
 test('giftOffer needs the start date, enabled, an open window, 7 days left and an eligible competition', () => {

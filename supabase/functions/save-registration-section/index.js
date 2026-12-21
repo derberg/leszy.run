@@ -4,6 +4,7 @@ import { getSession } from '../_shared/session.js'
 import { logOrganizerAction } from '../_shared/organizer.js'
 import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { validateSection } from '../_shared/registration/sections.js'
+import { capacityBelowMessage } from '../_shared/registration/capacity.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -14,8 +15,9 @@ function json(body, status, req) {
 
 const INVALID = 'Nieprawidłowe dane.'
 
-// RPC errors the organizer can act on; anything else is a 500.
-function rpcErrorResponse(error, req) {
+// RPC errors the organizer can act on; anything else is a 500. `competition` is the row a
+// capacity_below_taken names (its taken and held), read by the caller.
+function rpcErrorResponse(error, req, competition = null) {
   const msg = error?.message ?? ''
   if (msg === 'not_draft') return json({ error: 'Wydarzenie jest już opublikowane.', code: 'not_draft' }, 409, req)
   if (msg === 'slug_taken') {
@@ -45,7 +47,7 @@ function rpcErrorResponse(error, req) {
   if (msg === 'not_published') return json({ error: 'Wydarzenie nie jest opublikowane.', code: 'not_published' }, 409, req)
   if (msg.startsWith('capacity_below_taken:')) {
     return json({
-      error: 'Limit nie może być mniejszy niż liczba zapisanych.', code: 'capacity_below_taken',
+      error: capacityBelowMessage(competition), code: 'capacity_below_taken',
       categoryId: msg.slice('capacity_below_taken:'.length),
     }, 409, req)
   }
@@ -125,7 +127,11 @@ Deno.serve(async (req) => {
       })
     if (error) {
       if (error.message === 'forbidden') return json({ error: 'Brak uprawnień.' }, 403, req)
-      const mapped = rpcErrorResponse(error, req)
+      const below = /^capacity_below_taken:([0-9a-f-]{36})$/i.exec(error.message ?? '')
+      const competition = below
+        ? (await admin.from('competitions').select('taken, held').eq('category_id', below[1]).maybeSingle()).data
+        : null
+      const mapped = rpcErrorResponse(error, req, competition)
       if (mapped) return mapped
       throw error
     }

@@ -26,6 +26,7 @@ import { DPAY_DOWN, PAYMENTS_OFF } from './orderFlow.js'
 import { TEAM_NAME_MESSAGE, normalizeTeamRequest, teamSizeMessage, validateTeam } from './team.js'
 import { DONATION_MESSAGE, EXTRAS_MESSAGE, VOUCHER_CODE_MESSAGE, cartIsEmpty, cartOfRequest, withCart } from './cart.js'
 import { cartAmounts } from './pricing.js'
+import { fitsPlaces } from './capacity.js'
 import { normalizeCode } from './vouchers.js'
 import { moneyLiveFor } from './moneyLive.js'
 import { hasMinor, requiredConsents } from './consents.js'
@@ -444,16 +445,16 @@ export function rpcPeople(people) {
 
 /**
  * The answer to a `full` for a group whose competition the RPC did not name (add_payment_attempt):
- * the first competition, in category_id order like create_order, where the confirmed entries plus
- * this group's people pass the limit (m-5). `comps` are competitions rows (category_id, name,
- * taken, capacity); `people` carry categoryId. The legacy body keeps Plan 3's answer.
+ * the first competition, in category_id order like create_order, where the confirmed entries, the
+ * places gift vouchers hold and this group's people pass the limit (m-5). `comps` are competitions
+ * rows (category_id, name, taken, held, capacity); `people` carry categoryId. The legacy body keeps Plan 3's answer.
  */
 export function fullRefusal(comps, people, { legacy }) {
   if (legacy) return { error: REFUSALS.full[1], code: 'full' }
   const wanted = new Map()
   for (const p of people) wanted.set(p.categoryId, (wanted.get(p.categoryId) ?? 0) + 1)
   const over = [...comps].sort((a, b) => (a.category_id < b.category_id ? -1 : 1))
-    .find((c) => wanted.has(c.category_id) && c.taken + wanted.get(c.category_id) > c.capacity)
+    .find((c) => wanted.has(c.category_id) && !fitsPlaces(c, wanted.get(c.category_id)))
   if (!over) return { error: 'Brak wolnych miejsc.', code: 'full' }
   return { error: `Brak wolnych miejsc w konkurencji ${over.name}.`, code: 'full', categoryId: over.category_id }
 }

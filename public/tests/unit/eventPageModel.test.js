@@ -215,6 +215,13 @@ describe('eventPageModel states', () => {
     assert.equal(m.stats.free, 7)
   })
 
+  it('GV-K a competition whose last free places are held by gift vouchers is full, and its held places are not free', () => {
+    const over = { ...RA1, competitions: [comp({ categoryId: 'c1', name: 'X', capacity: 3, taken: 2, held: 1 }), comp({ categoryId: 'c2', name: 'Y', capacity: 10, taken: 3, held: 2 })] }
+    const m = model(over)
+    assert.deepEqual(m.competitions.map((c) => [c.full, c.state, c.free]), [[true, 'full', 0], [false, 'open', 5]])
+    assert.equal(m.stats.free, 5)
+  })
+
   it('before opening „soon”; on the last day „1 dzień”; after closing „closed” with no countdown', () => {
     assert.equal(model(RA1, new Date('2026-09-30T21:59:00Z')).competitions[0].state, 'soon')
     const lastDay = model(RA1, new Date('2026-12-02T22:30:00Z'))

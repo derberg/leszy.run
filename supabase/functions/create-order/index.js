@@ -118,7 +118,7 @@ Deno.serve(async (req) => {
     if (attempt.refused === 'dpay_unavailable') return answer({ error: DPAY_DOWN, code: 'dpay_unavailable', orderId }, 502)
     if (attempt.refused === 'full') {
       const { data: comps } = await admin.from('competitions')
-        .select('category_id, name, taken, capacity').in('category_id', [...competitions.keys()])
+        .select('category_id, name, taken, held, capacity').in('category_id', [...competitions.keys()])
       return answer(fullRefusal(comps ?? [], people, { legacy }), 409)
     }
     return answer({ error: ORDER_REFUSALS.closed[1], code: 'closed' }, 409)

@@ -10,6 +10,7 @@ import { entryMoney, entryStatusKey, pendingSurcharge, unconfirmedRefundGrosze }
 import { entryOwedDetails } from './memberDetails.js'
 import { issueView } from './deliveryIssues.js'
 import { warsawDayStart } from './dates.js'
+import { freePlaces } from './capacity.js'
 
 const LIVE = new Set(['confirmed', 'pending_payment'])
 const ID_CHUNK = 100
@@ -129,7 +130,7 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     allRows(() => admin.from('registrations').select(regColumns)
       .eq('event_id', eventId).order('created_at').order('id')),
     // In the event's own order (the wizard's), which the panel's chips follow.
-    allRows(() => admin.from('competitions').select('category_id, name, capacity, taken, hidden_at, kind, sort_order')
+    allRows(() => admin.from('competitions').select('category_id, name, capacity, taken, held, hidden_at, kind, sort_order')
       .eq('event_id', eventId).order('sort_order').order('category_id')),
     allRows(() => admin.from('orders').select('id, kind, total, status, expires_at, buyer_name, tier_id, paid_offline_at, offline_note, surcharge_registration_id, surcharge_to_category_id')
       .eq('event_id', eventId).order('id')),
@@ -227,14 +228,14 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
   }
 
   const visible = comps.filter((c) => !c.hidden_at)
-  // placesLeft: capacity minus confirmed entries over the visible competitions. Entries
-  // awaiting payment hold no place (P3-R15), so they do not lower it. A team competition's
-  // places are teams (D5-28), so they never join a person's: placesLeft is the individual
+  // placesLeft: capacity minus confirmed entries and the places paid gift vouchers hold, over the
+  // visible competitions. Entries awaiting payment hold no place (P3-R15), so they do not lower
+  // it. A team competition's places are teams (D5-28), so they never join a person's: placesLeft is the individual
   // competitions' (null on an event of team competitions only), teamPlacesLeft the team
   // competitions' (null when there is none).
   const isTeam = (c) => c.kind === 'team'
   const left = (list) => list.filter((c) => !c.hidden_at)
-    .reduce((n, c) => n + Math.max(0, (c.capacity ?? 0) - (c.taken ?? 0)), 0)
+    .reduce((n, c) => n + freePlaces({ capacity: c.capacity ?? 0, taken: c.taken ?? 0, held: c.held }), 0)
   const teamComps = comps.filter(isTeam)
   const placesLeft = teamComps.length && teamComps.length === comps.length ? null : left(comps.filter((c) => !isTeam(c)))
   const teamPlacesLeft = teamComps.length ? left(teamComps) : null
@@ -371,7 +372,7 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     partners,
     extras,
     teams,
-    competitions: visible.map((c) => ({ id: c.category_id, name: c.name, capacity: c.capacity, taken: c.taken, kind: c.kind })),
+    competitions: visible.map((c) => ({ id: c.category_id, name: c.name, capacity: c.capacity, taken: c.taken, held: c.held ?? 0, kind: c.kind })),
     event: { name: settings.name, slug: settings.slug ?? null, eventDate: settings.event_date, closesAt: settings.closes_at, state: settings.state },
   }
 }

@@ -67,3 +67,13 @@ test('the runner reads the club\'s refusal and its own copy for an offline-paid 
 test('unknown refusal throws', () => {
   assert.throws(() => changeRefusal('nope'))
 })
+
+test('GV-K5 a gift-redeemed entry: the difference is the list prices\' difference, never a refund', () => {
+  const dearer = changeQuote({ held: 0, listPriceTarget: 15000, giftSourceListPrice: 10000 })
+  assert.deepEqual(dearer, { listPrice: 15000, price: 15000, difference: 5000, voucherKept: false })
+  assert.equal(changeKind(dearer.difference), 'surcharge')
+  assert.equal(changeQuote({ held: 0, listPriceTarget: 8000, giftSourceListPrice: 10000 }).difference, 0)
+  assert.equal(changeQuote({ held: 0, listPriceTarget: 10000, giftSourceListPrice: 10000 }).difference, 0)
+  // A surcharge already paid on the entry does not change the rule: list prices only.
+  assert.equal(changeQuote({ held: 2000, listPriceTarget: 15000, voucherPercent: 100, voucherCoversTarget: true, giftSourceListPrice: 10000 }).difference, 5000)
+})

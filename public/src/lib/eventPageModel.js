@@ -11,6 +11,8 @@
 // no imports from there.
 import { pluralPl } from './plural.js'
 import { withFileUrls } from './eventFiles.js'
+// Relative, not @registration: node --test loads this module too.
+import { freePlaces } from '../../../supabase/functions/_shared/registration/capacity.js'
 
 const warsawDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit' })
 const warsawToday = (d) => warsawDate.format(d)
@@ -96,7 +98,8 @@ function extrasFor(extras, categoryId) {
 function competitionRow(c, win, extras) {
   const age = ageLabel(c.minAge, c.maxAge)
   const byAge = c.isKids && c.kidsGroups?.some((g) => g.distanceLabel) ? 'dystans wg wieku' : null
-  const full = c.taken >= c.capacity
+  // Places paid gift vouchers hold are not free (capacity − taken − held).
+  const full = freePlaces(c) === 0
   return {
     categoryId: c.categoryId,
     name: c.name,
@@ -112,7 +115,7 @@ function competitionRow(c, win, extras) {
     // The sign-up panel and „Dzień zawodów” (RA1 two-column layout).
     taken: c.taken ?? 0,
     capacity: Number.isInteger(c.capacity) ? c.capacity : null,
-    free: Number.isInteger(c.capacity) ? Math.max(0, c.capacity - (c.taken ?? 0)) : null,
+    free: Number.isInteger(c.capacity) ? freePlaces({ capacity: c.capacity, taken: c.taken ?? 0, held: c.held }) : null,
     startTime: hm(c.startTime),
     distanceLabel: c.distanceLabel || null,
     teamSize: teamSize(c),
@@ -237,7 +240,7 @@ function stats(competitions, daysLeft) {
   const sum = (rows, f) => rows.reduce((n, c) => n + f(c), 0)
   const people = competitions.filter((c) => c.kind !== 'team')
   const teams = competitions.filter((c) => c.kind === 'team')
-  const free = (c) => Math.max(0, c.capacity - c.taken)
+  const free = (c) => freePlaces(c)
   return {
     registered: sum(people, (c) => c.taken),
     confirmed: sum(people, (c) => c.confirmed),

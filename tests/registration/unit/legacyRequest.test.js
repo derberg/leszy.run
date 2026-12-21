@@ -97,4 +97,8 @@ test('G-35 fullRefusal names the competition a group no longer fits, or none whe
     { error: 'Brak wolnych miejsc w konkurencji Bieg dzieci.', code: 'full', categoryId: B })
   assert.deepEqual(fullRefusal(comps, [{ categoryId: A }], { legacy: false }), { error: 'Brak wolnych miejsc.', code: 'full' })
   assert.deepEqual(fullRefusal(comps, people, { legacy: true }), { error: 'Brak wolnych miejsc w tej konkurencji.', code: 'full' })
+  // Gift voucher (task 4): the places a paid gift voucher holds are not free.
+  const held = [{ category_id: A, name: 'Bieg 9 km', taken: 1, held: 1, capacity: 2 }]
+  assert.deepEqual(fullRefusal(held, [{ categoryId: A }], { legacy: false }),
+    { error: 'Brak wolnych miejsc w konkurencji Bieg 9 km.', code: 'full', categoryId: A })
 })

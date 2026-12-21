@@ -13,6 +13,7 @@ import { sendBulkEmail } from '../_shared/email.js'
 import { mailTags } from '../_shared/emailTags.js'
 import { clubSender } from '../_shared/registration/organizerSender.js'
 import { allRows } from '../_shared/registration/allRows.js'
+import { capacityBelowMessage } from '../_shared/registration/capacity.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -240,9 +241,9 @@ async function publishChanges(admin, req, session, settings, notifyInput, expect
     const msg = error.message ?? ''
     if (msg.startsWith('capacity_below_taken:')) {
       const categoryId = msg.slice('capacity_below_taken:'.length)
-      const { data: c } = await admin.from('competitions').select('name, taken').eq('category_id', categoryId).maybeSingle()
+      const { data: c } = await admin.from('competitions').select('name, taken, held').eq('category_id', categoryId).maybeSingle()
       return json({
-        error: `Nie można opublikować: limit „${c?.name ?? ''}” jest mniejszy niż liczba zapisanych (${c?.taken ?? '?'}).`,
+        error: capacityBelowMessage(c, { publish: true }),
         code: 'capacity_below_taken', categoryId,
       }, 409, req)
     }

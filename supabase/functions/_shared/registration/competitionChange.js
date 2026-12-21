@@ -7,9 +7,15 @@ import { discountedPrice } from './pricing.js'
  * What the entry costs in the target competition and how it differs from what the holder paid.
  * A voucher is kept only when it is offered in the target (voucherCoversTarget); a free target
  * (list 0) is 0 whatever the voucher.
+ * An entry redeemed with a gift voucher (giftSourceListPrice: the source competition's list price in
+ * the order's tier) pays only the list prices' difference, never gets money back (owner ruling
+ * 2026-12-20): the voucher paid for the source entry, as change_competition prices it.
  * @returns {{ listPrice: number, price: number, difference: number, voucherKept: boolean }}
  */
-export function changeQuote({ held, listPriceTarget, voucherPercent = null, voucherCoversTarget = false }) {
+export function changeQuote({ held, listPriceTarget, voucherPercent = null, voucherCoversTarget = false, giftSourceListPrice = null }) {
+  if (giftSourceListPrice != null) {
+    return { listPrice: listPriceTarget, price: listPriceTarget, difference: Math.max(0, listPriceTarget - giftSourceListPrice), voucherKept: false }
+  }
   const keep = Boolean(voucherCoversTarget) && voucherPercent != null && listPriceTarget > 0
   const price = keep ? discountedPrice(listPriceTarget, voucherPercent) : listPriceTarget
   return { listPrice: listPriceTarget, price, difference: price - held, voucherKept: keep }
