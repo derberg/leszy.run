@@ -53,7 +53,7 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
   const text = [
     'Cześć,',
     '',
-    `płatność za voucher na zawody ${event.name}${whenOf(event)} została przyjęta. Voucher sprzedaje Organizator: ${seller}.`,
+    `płatność za voucher na zawody ${event.name}${whenOf(event)} została przyjęta.`,
     '',
     ...textBlock(voucherFacts(voucher)),
     validLine(voucher),
@@ -76,8 +76,7 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
 
   const html = [
     '<p>Cześć,</p>',
-    `<p>płatność za voucher na zawody <strong>${escapeHtml(event.name)}</strong>${escapeHtml(whenOf(event))} została przyjęta. `
-      + `Voucher sprzedaje Organizator: ${escapeHtml(seller)}.</p>`,
+    `<p>płatność za voucher na zawody <strong>${escapeHtml(event.name)}</strong>${escapeHtml(whenOf(event))} została przyjęta.</p>`,
     htmlBlock(voucherFacts(voucher)).replace(/<\/p>$/, `<br>${escapeHtml(validLine(voucher))}</p>`),
     personal.length ? htmlBlock(personal) : '',
     `<p><strong>${escapeHtml(forfeit)}</strong></p>`,
