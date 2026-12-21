@@ -285,6 +285,7 @@ async function remindGift(admin, req, settings, voucherId, log) {
         voucher: { code: v.code, competition: comp.name, validUntil: v.valid_until },
         daysLeft: null,
         organizer: { name: club },
+        replyTo: sender.replyTo ?? null,
         voucherUrl: giftVoucherLink(site, rs.slug, v.code, link.category_id),
         eventUrl: giftVoucherLink(site, rs.slug, null),
       }),

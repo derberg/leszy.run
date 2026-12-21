@@ -74,21 +74,31 @@ test('the reminder names the last valid day, never a count of days (a late send 
 
 test('the refund e-mail has a sentence for every late refund reason and for the organizer', () => {
   const seen = new Set()
-  for (const reason of ['full', 'closed', 'unavailable', 'cancelled', 'double_payment', 'organizer', 'late', 'gift_expired']) {
+  for (const reason of ['full', 'closed', 'close_moved', 'unavailable', 'cancelled', 'double_payment', 'organizer', 'late', 'gift_expired']) {
     const m = giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason })
     assert.ok(m.subject.includes('Bieg Łosia'), reason)
     assert.ok(m.text.includes('60,00 zł'), reason)
     seen.add(m.text)
   }
-  assert.equal(seen.size, 8, 'each reason its own wording')
+  assert.equal(seen.size, 9, 'each reason its own wording')
   assert.throws(() => giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'nope' }))
+})
+
+test('the refund for a close moved before the accepted validity (close_moved) is not worded as the 7-day cut (closed)', () => {
+  const moved = giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'close_moved' })
+  const late = giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'closed' })
+  for (const body of [moved.text, moved.html]) {
+    assert.ok(body.includes('Organizator przesunął zamknięcie zapisów przed datę ważności vouchera, którą zaakceptowałeś, więc voucher nie mógł zostać wydany.'), body)
+    assert.doesNotMatch(body, /7 dni/)
+  }
+  assert.ok(late.text.includes('Płatność dotarła później niż 7 dni przed zamknięciem zapisów, a voucher musi być ważny co najmniej tydzień, więc nie mógł zostać wydany.'))
 })
 
 test('no gift voucher e-mail words a charge payable to LESZY.RUN', () => {
   const all = [
     issued(),
     giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, voucherUrl: VOUCHER_URL }),
-    ...['full', 'closed', 'unavailable', 'cancelled', 'double_payment', 'organizer', 'gift_expired'].map((reason) =>
+    ...['full', 'closed', 'close_moved', 'unavailable', 'cancelled', 'double_payment', 'organizer', 'gift_expired'].map((reason) =>
       giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason })),
   ]
   for (const m of all) for (const s of [m.subject, m.text, m.html]) assert.doesNotMatch(s, FORBIDDEN)
@@ -156,6 +166,7 @@ test('the HTML link of the voucher escapes the & of its query (a valid href)', (
 test('the organizer\'s reminder (daysLeft null): neutral wording, the code, validity, both links, the club as the sender', () => {
   const m = giftVoucherReminderEmail({
     event: EVENT, voucher: VOUCHER, daysLeft: null, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL, organizer: { name: 'Klub Łosia' },
+    replyTo: 'zapisy@klub.example',
   })
   assert.equal(m.subject, 'Przypomnienie: voucher na Bieg Łosia czeka na wykorzystanie')
   for (const body of [m.text, m.html]) {
@@ -175,4 +186,26 @@ test('the organizer\'s reminder (daysLeft null): neutral wording, the code, vali
   assert.ok(m.html.endsWith('<p>Klub Łosia</p>'))
   assert.throws(() => giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: null, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL }),
     /organizer/, 'the organizer\'s reminder names its sender')
+})
+
+test('the organizer\'s reminder with no reply-to (no contact_email) points to the event page, never „odpowiedzieć”', () => {
+  const m = giftVoucherReminderEmail({
+    event: EVENT, voucher: VOUCHER, daysLeft: null, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL, organizer: { name: 'Klub Łosia' },
+  })
+  for (const body of [m.text, m.html]) {
+    assert.doesNotMatch(body, /odpowiedzieć/)
+    assert.ok(body.includes('Pytania kieruj do organizatora: jego dane kontaktowe są na stronie zawodów.'), body)
+  }
+})
+
+test('every reminder says the entry is free of the start fee („bez opłaty startowej”), not free of any charge', () => {
+  for (const daysLeft of [7, 2, null]) {
+    const m = giftVoucherReminderEmail({
+      event: EVENT, voucher: VOUCHER, daysLeft, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL, organizer: { name: 'Klub Łosia' },
+    })
+    for (const body of [m.text, m.html]) {
+      assert.ok(body.includes('zapisać się bez opłaty startowej.'), body)
+      assert.doesNotMatch(body, /bez opłaty\./)
+    }
+  }
 })

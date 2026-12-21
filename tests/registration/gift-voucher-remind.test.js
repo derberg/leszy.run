@@ -90,6 +90,9 @@ test('the owner reminds the buyer of an active voucher: the e-mail from the club
   assert.ok(mail.text.includes(`Strona zawodów: `))
   assert.equal(mail.replyTo, rs.contact_email, 'reply-to the event\'s contact address')
   assert.match(mail.fromName, / przez LESZY\.RUN$/)
+  // With a reply-to the mail invites a reply (item 9 of the final fix round); „bez opłaty startowej”.
+  assert.ok(mail.text.includes('wystarczy odpowiedzieć na tę wiadomość'))
+  assert.ok(mail.text.includes('zapisać się bez opłaty startowej.'))
 
   const stamped = await one('vouchers', { id: voucher.id })
   assert.ok(stamped.manual_reminder_sent_at)

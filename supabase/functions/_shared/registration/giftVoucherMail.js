@@ -102,11 +102,13 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
  * reminder („Wyślij przypomnienie” in „Sprzedane vouchery”, organizer-vouchers `remind_gift`).
  * event { name }, voucher { code, competition, validUntil }, daysLeft 7 | 2 (which automatic reminder)
  * or null (the organizer's, neutral wording, sent from the club and signed with organizer.name, which
- * it then requires), voucherUrl (giftVoucherLink), eventUrl (the event page without the code). It names
+ * it then requires), voucherUrl (giftVoucherLink), eventUrl (the event page without the code), replyTo
+ * (the organizer's reminder only: the event's contact address the mail replies to; without one the
+ * reply would reach LESZY.RUN, so the mail points to the event page's contact instead). It names
  * the last valid day, never „za N dni”: after a jobs outage the 7-day reminder can go out with fewer
  * days left.
  */
-export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl, eventUrl, organizer = null }) {
+export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl, eventUrl, organizer = null, replyTo = null }) {
   const manual = daysLeft === null
   if (!manual && daysLeft !== 7 && daysLeft !== 2) throw new Error(`giftVoucherReminderEmail: daysLeft ${daysLeft}`)
   if (manual && !organizer?.name) throw new Error('giftVoucherReminderEmail: the organizer\'s reminder needs organizer.name')
@@ -115,8 +117,10 @@ export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl,
     ? `Przypominamy: Twój voucher na zawody ${event.name} czeka na wykorzystanie. Jest ważny do ${until}.`
     : `Twój voucher na zawody ${event.name} jest ważny do ${until} i nie został jeszcze wykorzystany.`
   const after = 'Niewykorzystany voucher wygasa bez zwrotu. Aby z niego skorzystać, wystarczy otworzyć ten link albo kod QR '
-    + `z PDF-u i zapisać się bez opłaty. ${GIFT_CODE_TYPED}`
-  const contact = manual ? 'Pytania kieruj do organizatora: wystarczy odpowiedzieć na tę wiadomość.' : null
+    + `z PDF-u i zapisać się bez opłaty startowej. ${GIFT_CODE_TYPED}`
+  const contact = !manual ? null
+    : replyTo ? 'Pytania kieruj do organizatora: wystarczy odpowiedzieć na tę wiadomość.'
+      : 'Pytania kieruj do organizatora: jego dane kontaktowe są na stronie zawodów.'
   const signature = manual ? organizer.name : 'LESZY.RUN'
   const text = [
     'Cześć,',
@@ -154,6 +158,9 @@ const REFUND_REASONS = {
   late: 'Płatność dotarła, gdy voucher nie mógł już zostać wydany.',
   full: 'Zanim płatność dotarła, inne osoby zajęły ostatnie wolne miejsca w tej konkurencji, więc voucher nie mógł zostać wydany.',
   closed: 'Płatność dotarła później niż 7 dni przed zamknięciem zapisów, a voucher musi być ważny co najmniej tydzień, więc nie mógł zostać wydany.',
+  // An expired order paid late after the organizer moved the close before its gift_valid_until
+  // (registration_confirm_voucher, security review L2).
+  close_moved: 'Organizator przesunął zamknięcie zapisów przed datę ważności vouchera, którą zaakceptowałeś, więc voucher nie mógł zostać wydany.',
   unavailable: 'Płatność dotarła, gdy zapisy na tę konkurencję nie były już prowadzone, więc voucher nie mógł zostać wydany.',
   // An expired order paid after the validity it fixed (registration_confirm_voucher).
   gift_expired: 'Płatność dotarła po upływie daty ważności vouchera, więc voucher nie mógł już zostać wydany.',

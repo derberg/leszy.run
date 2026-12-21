@@ -248,10 +248,18 @@ test('GV-C3c an expired voucher order paid after its own gift_valid_until refund
   await dpayReset()
 })
 
-test('GV-C3d an expired voucher order paid late after the close moved before its validity refunds in full (late_refund closed), never a shorter voucher (sec L2)', async () => {
+test('GV-C3d an expired voucher order paid late after the close moved before its validity refunds in full (late_refund close_moved, its own e-mail sentence), never a shorter voucher (sec L2)', async () => {
   const event = await giftEvent()
   const [categoryId] = event.categoryIds
-  const bought = await boughtWithAttempt(event)
+  // A real mock transaction, paid with its IPN dropped, so dpay accepts the refund below.
+  await dpayReset()
+  const email = runnerEmail('gift-close-moved')
+  const { orderId, total } = await buyVoucher(event, { email })
+  const reg = await registerTransaction(nodeCfg(), { orderId, grosze: total })
+  await dpayMode({ dropIpn: true })
+  const { txn } = await attemptFor(orderId, total, reg.transactionId)
+  await payMock(reg.transactionId, 'paid')
+  const bought = { orderId, total, txn, email }
   await expireNow(bought.orderId)
   const order = await orderOf(bought.orderId)
   assert.equal(order.status, 'expired')
@@ -262,7 +270,17 @@ test('GV-C3d an expired voucher order paid late after the close moved before its
   await setSettings(event.eventId, { closes_at: close.toISOString() })
   const held = (await competitionOf(categoryId)).held
 
-  await assertLateRefund(await confirmOk(bought.orderId, bought.txn, bought.total), bought, 'closed', held, categoryId)
+  const out = await confirmOk(bought.orderId, bought.txn, bought.total)
+  await assertLateRefund(out, bought, 'close_moved', held, categoryId)
+
+  // The refund e-mail names the moved close, never the 7-day cut.
+  const settled = await settleConfirmOutcome(db(), nodeCfg(), { ...out, orderId, txn })
+  assert.equal(settled.refund, 'accepted')
+  const mail = (await mailTo(email)).filter((m) => m.subject.startsWith('Zwrot płatności za voucher'))
+  assert.equal(mail.length, 1)
+  assert.match(mail[0].text, /Organizator przesunął zamknięcie zapisów przed datę ważności vouchera/)
+  assert.doesNotMatch(mail[0].text, /7 dni/)
+  await dpayReset()
 
   // With the close still after the validity the late payment issues the voucher at the order's date.
   const ok = await boughtWithAttempt(event)
