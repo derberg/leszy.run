@@ -227,7 +227,7 @@ function VoucherForm({ raw }) {
           <span className="font-mono text-2xl text-apex-text-bright whitespace-nowrap" data-testid="gv-price">{formatPln(price)}</span>
         </div>
         <span className="font-mono text-sm uppercase text-apex-text whitespace-nowrap" data-testid="gv-valid-until">Ważny do {m.validUntilLabel}</span>
-        <span className="text-sm text-apex-muted">Płacisz organizatorowi cenę zapisu. Obdarowany zapisuje się sam, wpisując kod z vouchera.</span>
+        <span className="text-sm text-apex-muted" data-testid="gv-recipient-note">{m.recipientNote}</span>
       </div>
 
       <fieldset className="flex flex-col gap-3" data-testid="gv-acceptances">

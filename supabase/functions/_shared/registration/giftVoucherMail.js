@@ -4,7 +4,7 @@
 // on the organizer's behalf, as an entry fee is, and nothing is payable to LESZY.RUN.
 import { formatPln } from './money.js'
 import { escapeHtml, htmlBlock, isoDay, textBlock } from './emails.js'
-import { GIFT_CODE_TYPED, GIFT_LINK_LABEL, forfeitSentence, giftLinkHowTo, giftValidUntilLabel } from './giftVouchers.js'
+import { GIFT_CODE_TYPED, GIFT_LINK_LABEL, forfeitSentence, giftLinkHowTo, giftSignUp, giftValidUntilLabel } from './giftVouchers.js'
 
 const dateTimeFmt = new Intl.DateTimeFormat('pl-PL', {
   timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -34,7 +34,8 @@ const validLine = (voucher) => `Ważny do ${giftValidUntilLabel(voucher.validUnt
 
 /**
  * „Twój voucher na <wydarzenie>”, after payment. event { name, eventDate?, place? }, order { total,
- * paidTransactionId?, paidAt? }, voucher { code, competition, validUntil, dedication?, from? },
+ * paidTransactionId?, paidAt? }, voucher { code, competition, validUntil, dedication?, from?, isKids? (a kids
+ * competition: the how-to also fits a guardian signing up a child) },
  * organizer { name } (the seller), orderUrl (the order page, where „Pobierz PDF” is), voucherUrl (the
  * voucher link, giftVoucherLink: its competition's form with the code filled in), eventUrl (the event
  * page without the code).
@@ -51,7 +52,7 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
     ...(paidAtLabel(order.paidAt) ? [['Data płatności', paidAtLabel(order.paidAt)]] : []),
   ]
   const forfeit = forfeitSentence(voucher.validUntil)
-  const how = `${giftLinkHowTo()} ${GIFT_CODE_TYPED}`
+  const how = `${giftLinkHowTo('ten link', { kids: voucher.isKids === true })} ${GIFT_CODE_TYPED}`
   const note = 'To potwierdzenie płatności, nie jest paragonem ani fakturą.'
 
   const text = [
@@ -100,7 +101,7 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
 /**
  * The reminder 7 or 2 days before an unused voucher expires (registration-jobs), or the organizer's own
  * reminder („Wyślij przypomnienie” in „Sprzedane vouchery”, organizer-vouchers `remind_gift`).
- * event { name }, voucher { code, competition, validUntil }, daysLeft 7 | 2 (which automatic reminder)
+ * event { name }, voucher { code, competition, validUntil, isKids? }, daysLeft 7 | 2 (which automatic reminder)
  * or null (the organizer's, neutral wording, sent from the club and signed with organizer.name, which
  * it then requires), voucherUrl (giftVoucherLink), eventUrl (the event page without the code), replyTo
  * (the organizer's reminder only: the event's contact address the mail replies to; without one the
@@ -117,7 +118,7 @@ export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl,
     ? `Przypominamy: Twój voucher na zawody ${event.name} czeka na wykorzystanie. Jest ważny do ${until}.`
     : `Twój voucher na zawody ${event.name} jest ważny do ${until} i nie został jeszcze wykorzystany.`
   const after = 'Niewykorzystany voucher wygasa bez zwrotu. Aby z niego skorzystać, wystarczy otworzyć ten link albo kod QR '
-    + `z PDF-u i zapisać się bez opłaty startowej. ${GIFT_CODE_TYPED}`
+    + `z PDF-u i ${giftSignUp(voucher.isKids === true)}. ${GIFT_CODE_TYPED}`
   const contact = !manual ? null
     : replyTo ? 'Pytania kieruj do organizatora: wystarczy odpowiedzieć na tę wiadomość.'
       : 'Pytania kieruj do organizatora: jego dane kontaktowe są na stronie zawodów.'

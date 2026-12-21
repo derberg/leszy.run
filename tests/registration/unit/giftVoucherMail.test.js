@@ -209,3 +209,21 @@ test('every reminder says the entry is free of the start fee („bez opłaty sta
     }
   }
 })
+
+test('GV-KID1 a kids competition\'s voucher: the issued and reminder e-mails also fit a guardian signing up a child', () => {
+  const kids = { ...VOUCHER, competition: 'Bieg dzieci 400 m', isKids: true }
+  const m = giftVoucherIssuedEmail({
+    event: EVENT, order: ORDER, voucher: kids, organizer: { name: 'Klub Łosia' }, orderUrl: ORDER_URL, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL,
+  })
+  for (const body of [m.text, m.html]) {
+    assert.ok(body.includes('otwiera ten link albo kod QR z PDF-u i zapisuje się albo zapisuje dziecko bez opłaty startowej.'), body)
+  }
+  for (const daysLeft of [7, 2, null]) {
+    const r = giftVoucherReminderEmail({
+      event: EVENT, voucher: kids, daysLeft, voucherUrl: VOUCHER_URL, eventUrl: EVENT_URL, organizer: { name: 'Klub Łosia' },
+    })
+    for (const body of [r.text, r.html]) assert.ok(body.includes('zapisać się albo zapisać dziecko bez opłaty startowej.'), body)
+  }
+  // An adult competition keeps its wording.
+  assert.ok(issued().text.includes('i zapisuje się bez opłaty startowej.'))
+})

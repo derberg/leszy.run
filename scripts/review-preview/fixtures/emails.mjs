@@ -345,6 +345,24 @@ export default [
     }],
   },
   {
+    id: 'giftVoucherIssuedEmail/kids',
+    title: 'Gift voucher — issued for a kids competition (the how-to also fits a guardian signing up a child)',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftVoucherIssuedEmail',
+    args: [{
+      event: EVENT,
+      order: PAID_ORDER,
+      voucher: {
+        code: 'BGT-3KDZ-H7RW', competition: 'Bieg dzieci 1 km', isKids: true, validUntil: '2027-05-02T22:00:00Z',
+        occasion: 'urodziny', dedication: 'Sto lat! Biegnij jak wiatr.', from: 'Babcia i dziadek',
+      },
+      organizer: ORGANIZER,
+      orderUrl: ORDER_URL,
+      voucherUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie?kod=BGT-3KDZ-H7RW&k=5a1b2c3d-4e5f-4a6b-8c7d-0123456789ab',
+      eventUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie',
+    }],
+  },
+  {
     id: 'giftVoucherReminderEmail',
     title: 'Gift voucher — reminder 2 days before it expires',
     module: 'registration/giftVoucherMail.js',
@@ -354,6 +372,19 @@ export default [
       voucher: { code: 'BGT-7Q4M-X2PA', competition: 'Bieg na 10 km', validUntil: '2027-05-02T22:00:00Z' },
       daysLeft: 2,
       voucherUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie?kod=BGT-7Q4M-X2PA&k=0d6f1c3e-7a2b-4c1d-9e8f-123456789abc',
+      eventUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie',
+    }],
+  },
+  {
+    id: 'giftVoucherReminderEmail/kids',
+    title: 'Gift voucher — reminder 7 days before it expires, kids competition',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftVoucherReminderEmail',
+    args: [{
+      event: EVENT,
+      voucher: { code: 'BGT-3KDZ-H7RW', competition: 'Bieg dzieci 1 km', isKids: true, validUntil: '2027-05-02T22:00:00Z' },
+      daysLeft: 7,
+      voucherUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie?kod=BGT-3KDZ-H7RW&k=5a1b2c3d-4e5f-4a6b-8c7d-0123456789ab',
       eventUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie',
     }],
   },
@@ -430,6 +461,13 @@ export default [
     module: 'registration/giftVoucherMail.js',
     export: 'giftEntryCancelledEmail',
     args: [{ event: EVENT, person: { firstName: 'Ola', lastName: 'Przykładowa' }, organizer: ORGANIZER, contactEmail: 'zapisy@klub.example' }],
+  },
+  {
+    id: 'giftEntryCancelledEmail/guardian',
+    title: 'Gift voucher — a child\'s entry cancelled by a voucher refund, to the guardian (the child has no address)',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftEntryCancelledEmail',
+    args: [{ event: EVENT, person: { firstName: 'Zosia', lastName: 'Przykładowa' }, organizer: ORGANIZER, contactEmail: 'zapisy@klub.example' }],
   },
 
   // ---- registration/agreementNotices.js

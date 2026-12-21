@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { callFunction } from '../../lib/auth.js'
-import { GIFT_LINK_LABEL, giftTextBody, giftVoucherViewModel } from '../../lib/giftVoucherPage.js'
+import { GIFT_LINK_LABEL, giftTextBody, giftVoucherEndedText, giftVoucherViewModel } from '../../lib/giftVoucherPage.js'
 import { validateGift } from '@registration/giftVouchers.js'
 import { formatPln } from '@registration/money.js'
 import GiftTextFields from './GiftTextFields.jsx'
@@ -159,17 +159,6 @@ export default function GiftVoucherView({ orderId, order, eventHref, onAgain }) 
   )
 }
 
-// An unpaid voucher order that ended: no voucher was issued. A payment that arrived too late is
-// refunded in full (confirm_order's late_refund), and the refund e-mail says the same.
-const ENDED_TEXT = {
-  buyer_cancelled: 'Anulowano zamówienie vouchera na Twoją prośbę. Voucher nie został wystawiony.',
-  full: 'Zanim Twoja wpłata dotarła, zabrakło wolnych miejsc. Voucher nie został wystawiony, zwracamy całą wpłatę.',
-  unavailable: 'Ta konkurencja nie jest już dostępna. Voucher nie został wystawiony, zwracamy całą wpłatę.',
-  closed: 'Wpłata dotarła po zamknięciu sprzedaży voucherów. Voucher nie został wystawiony, zwracamy całą wpłatę.',
-  close_moved: 'Organizator przesunął zamknięcie zapisów przed datę ważności vouchera, zaakceptowaną przy zamówieniu. Voucher nie został wystawiony, zwracamy całą wpłatę.',
-  gift_expired: 'Wpłata dotarła po upływie daty ważności vouchera. Voucher nie został wystawiony, zwracamy całą wpłatę.',
-}
-
 /**
  * An expired or cancelled voucher order. „Kup voucher ponownie” only while the event still sells
  * vouchers (`buyAgainHref`), else no action.
@@ -186,13 +175,7 @@ export function GiftVoucherEnded({ order, buyAgainHref }) {
           {expired ? 'Zamówienie wygasło' : 'Zamówienie anulowane'}
         </span>
       </div>
-      <p className="text-lg">
-        {expired
-          ? (order.lateRefund === true
-              ? 'Wpłata za voucher dotarła, gdy nie mógł już zostać wystawiony. Zwracamy całą wpłatę; powód podaliśmy w e-mailu o zwrocie.'
-              : 'Nie dostaliśmy wpłaty za voucher w terminie. Voucher nie został wystawiony.')
-          : ENDED_TEXT[order.cancelledReason] ?? 'To zamówienie nie jest już ważne. Voucher nie został wystawiony.'}
-      </p>
+      <p className="text-lg">{giftVoucherEndedText(order)}</p>
       {buyAgainHref && (
         <Link to={buyAgainHref} className={`${primaryBtn} flex items-center justify-center`} data-testid="order-voucher-again">Kup voucher ponownie</Link>
       )}

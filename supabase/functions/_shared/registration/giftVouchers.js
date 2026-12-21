@@ -33,9 +33,21 @@ export const GIFT_VOUCHERS_FROM = '2027-01-04T00:00:00+01:00'
 export const GIFT_LINK_COMPETITION = 'k'
 // The voucher link's label: the e-mails' line and the order page's button.
 export const GIFT_LINK_LABEL = 'Link do zapisu z voucherem (kod wpisany)'
-/** How the recipient uses the voucher (issued e-mail, order page); `link` names the voucher link where it stands. */
-export const giftLinkHowTo = (link = 'ten link') =>
-  `Osoba, której podarujesz voucher, otwiera ${link} albo kod QR z PDF-u i zapisuje się bez opłaty startowej.`
+/**
+ * How the voucher is used, „zapisać się …” (the reminders). A kids competition's voucher (owner
+ * 2026-12-21) is mostly used by a guardian who signs a child up, so its wording says both.
+ * @param {boolean} kids the voucher's competition is a kids one (competitions.is_kids)
+ */
+export const giftSignUp = (kids) => `zapisać się${kids ? ' albo zapisać dziecko' : ''} bez opłaty startowej`
+/**
+ * How the recipient uses the voucher (issued e-mail, order page); `link` names the voucher link where
+ * it stands; `kids`: the voucher's competition is a kids one (giftSignUp).
+ */
+export const giftLinkHowTo = (link = 'ten link', { kids = false } = {}) =>
+  `Osoba, której podarujesz voucher, otwiera ${link} albo kod QR z PDF-u i zapisuje się${kids ? ' albo zapisuje dziecko' : ''} bez opłaty startowej.`
+/** The buy form's note under the price, for the chosen competition (gender-neutral). */
+export const giftRecipientNote = (kids) =>
+  `Płacisz organizatorowi cenę zapisu. Osoba, której podarujesz voucher, ${kids ? 'zapisuje się albo zapisuje dziecko' : 'zapisuje się sama'}, wpisując kod z vouchera.`
 // The code still works typed by hand (a code read out or copied).
 export const GIFT_CODE_TYPED = 'Kod można też wpisać w formularzu zapisu, w polu „Kod rabatowy”.'
 const LINK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -221,11 +233,13 @@ export function maskGiftCode(code) {
 }
 
 /**
- * Can a voucher be bought for this registration_raw competition? Individual, adult, paid, with a free place.
- * @param {{ kind: string, isKids: boolean, priceGrosze: number|null, capacity: number, taken: number, held?: number }} c
+ * Can a voucher be bought for this registration_raw competition? Individual (a kids one too: owner
+ * 2026-12-21; a child's entry from it is made by the guardian on the usual rules), paid, with a free
+ * place. A team competition never.
+ * @param {{ kind: string, priceGrosze: number|null, capacity: number, taken: number, held?: number }} c
  */
 export function giftEligible(c) {
-  return c.kind === 'individual' && !c.isKids && Number(c.priceGrosze) > 0 && freePlaces(c) > 0
+  return c.kind === 'individual' && Number(c.priceGrosze) > 0 && freePlaces(c) > 0
 }
 
 /**

@@ -574,6 +574,73 @@ test.describe('GV-P5 a competition full of held places', () => {
   })
 })
 
+// GV-KID2 (owner decision 2026-12-21): a voucher for a kids competition. Its link opens the kids form on
+// „Nie startuję” (the guardian is the buyer and registers nobody of their own) with the code on the
+// child's card, person 2; the guardian fills both and the child is registered at 0 zł into the held place.
+test.describe('GV-KID2 the voucher link of a kids competition', () => {
+  for (const width of [390, 1440]) {
+    test(`${width} px: the form opens on the guardian with „Nie startuję”, the code on the child's card; the child is registered at 0 zł`, async ({ actors }) => {
+      const event = await giftEvent({
+        competitions: [BIEG, { name: 'Bieg dzieci 1 km', discipline: 'run', distanceLabel: '1 km', startTime: '09:00', capacity: 1, maxAge: 15, isKids: true }],
+        prices: { 'Bieg 10 km': 9900, 'Bieg dzieci 1 km': 2500 },
+      })
+      const kids = event.categoryIds[1]
+      const voucher = paidVoucherInNode(event, { categoryId: kids, email: buyerEmail('kids'), displayedTotal: 2500 })
+      const counts = async () => (await admin().from('competitions').select('taken, held').eq('category_id', kids).single()).data
+      expect(await counts()).toEqual({ taken: 0, held: 1 })
+
+      const page = await actors.viewer.newPage()
+      await page.setViewportSize({ width, height: 900 })
+      await page.route(/tile\.openstreetmap\.org|unpkg\.com/, (route) => route.fulfill({ status: 204, body: '' }))
+      await page.goto(`/events/${event.slug}?kod=${voucher.code}&k=${kids}`)
+      await expect(page).toHaveURL(new RegExp(`/events/${event.slug}/zapis/${kids}$`))
+      // Card 1 is the guardian, not a runner: no birth date, „Dalej · osoba 2”.
+      await expect(page.getByTestId('not-running')).toBeChecked()
+      await expect(page.locator('#p-birth')).toHaveCount(0)
+      await expect(page.getByTestId('voucher-ok')).toHaveCount(0)
+      await expect(page.getByTestId('person-done')).toHaveText('Dalej · osoba 2')
+      const guardian = buyerEmail('guardian')
+      await page.locator('#p-first').fill('Ola')
+      await page.locator('#p-last').fill('Leśna')
+      await page.locator('#p-email').fill(guardian)
+      await page.locator('#p-phone').fill('600100200')
+      await page.getByTestId('person-done').click()
+
+      // Person 2 is the child, in the kids competition, the code applied to the held place.
+      await expect(page.locator('#p2-first')).toBeFocused()
+      await expect(page.locator('#p2-competition')).toHaveValue(kids)
+      await expect(page.locator('#p2-voucher')).toHaveValue(voucher.code)
+      await expect(page.getByTestId('voucher-ok')).toHaveText(`25,00 zł − 100% (${voucher.code}) = 0,00 zł`)
+      await page.locator('#p2-first').fill('Zosia')
+      await page.locator('#p2-last').fill('Leśna')
+      await page.locator('#p2-birth').fill('2016-05-05')
+      await expect(page.getByTestId('person-card')).toHaveAttribute('data-variant', 'minor')
+      await page.locator('[aria-labelledby="p2-gender-label"]').getByRole('button', { name: 'Dziewczynka', exact: true }).click()
+      await page.locator('#p2-phone').fill('600100200')
+      await page.getByTestId('guardian-consent').check()
+      await page.getByTestId('person-done').click()
+      const boxes = page.getByTestId('consents').getByRole('checkbox')
+      for (let i = 0; i < await boxes.count(); i++) await boxes.nth(i).check()
+      if (width === 390) {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      }
+      await page.getByTestId('registration-submit').click()
+      await expect(page.getByTestId('code-step')).toBeVisible()
+      await page.getByLabel('Kod (6 cyfr)').fill(await codeFor(guardian))
+      await page.getByRole('button', { name: 'Dalej' }).click()
+      await expect(page.getByTestId('checkout')).toBeVisible()
+      await expect(page.getByTestId('checkout-total')).toHaveText(/Razem\s*0,00 zł/)
+      await page.getByTestId('pay').click()
+      await expect(page).toHaveURL(/\/zamowienie\//)
+
+      await expect.poll(counts, { timeout: 15_000 }).toEqual({ taken: 1, held: 0 })
+      const { data: regs } = await admin().from('registrations')
+        .select('status, voucher_id, email, guardian_email, first_name, price').eq('event_id', event.eventId)
+      expect(regs).toEqual([{ status: 'confirmed', voucher_id: voucher.id, email: null, guardian_email: guardian, first_name: 'Zosia', price: 0 }])
+    })
+  }
+})
+
 /** The organizer's view of a gift code PRE-XXXX-XXXX (maskGiftCode, server-side): NBK-••••-••RM. */
 const masked = (code) => `${code.slice(0, 3)}-••••-••${code.slice(-2)}`
 

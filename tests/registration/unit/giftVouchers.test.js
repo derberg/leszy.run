@@ -10,7 +10,7 @@ import {
   forfeitSentence, giftEligible, giftOffer, giftValidUntil, giftValidUntilLabel, validateGift,
   GIFT_BUYER_NAME_MAX, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, validateVoucherBuyer, voucherSaleGate,
   validUntilChangedMessage, GIFT_LINK_COMPETITION, giftVoucherLink, giftLinkCategory, maskGiftCode,
-  isGiftCodeShape, GIFT_CODE_ALPHABET, GIFT_CODE_PREFIX_LETTERS,
+  isGiftCodeShape, GIFT_CODE_ALPHABET, GIFT_CODE_PREFIX_LETTERS, giftLinkHowTo, giftSignUp, giftRecipientNote,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { ORDER_REFUSALS, PRICE_CHANGED } from '../../../supabase/functions/_shared/registration/registrationRequest.js'
 import { POLICY_VERSION } from '../../../public/src/lib/policyVersion.js'
@@ -81,9 +81,13 @@ const RAW = {
 const FROM = '2026-12-01T00:00:00+01:00'
 const DAY = 86_400_000
 
-test('giftEligible: an individual adult paid competition with a free place', () => {
+test('giftEligible: an individual paid competition with a free place, a kids one too (owner 2026-12-21), never a team', () => {
   assert.equal(giftEligible(COMP), true)
-  for (const c of [KIDS, TEAM, FREE, { ...COMP, priceGrosze: null }, { ...COMP, taken: 9, held: 1 }, { ...COMP, taken: 11, held: 0 }]) {
+  assert.equal(giftEligible(KIDS), true, 'GV-KID1 a kids competition sells a voucher')
+  assert.equal(giftEligible({ ...KIDS, taken: 9, held: 1 }), false, 'a full kids competition does not')
+  assert.equal(giftEligible({ ...KIDS, priceGrosze: 0 }), false, 'nor a free one')
+  assert.equal(giftEligible({ ...TEAM, isKids: true }), false, 'a team never, kids or not')
+  for (const c of [TEAM, FREE, { ...COMP, priceGrosze: null }, { ...COMP, taken: 9, held: 1 }, { ...COMP, taken: 11, held: 0 }]) {
     assert.equal(giftEligible(c), false, JSON.stringify(c))
   }
   assert.equal(giftEligible({ ...COMP, held: undefined, taken: 9 }), true, 'a raw without held counts none')
@@ -108,11 +112,11 @@ test('giftOffer needs the start date, enabled, an open window, 7 days left and a
   assert.equal(tooLate.open, false)
   // exactly seven days left is still open
   assert.equal(giftOffer(RAW, new Date(closes - 7 * DAY), FROM).open, true)
-  const full = giftOffer({ ...RAW, competitions: [{ ...COMP, taken: 9, held: 1 }, KIDS, TEAM, FREE] }, at('2027-02-01T10:00:00Z'), FROM)
+  const full = giftOffer({ ...RAW, competitions: [{ ...COMP, taken: 9, held: 1 }, { ...KIDS, taken: 10, held: 0 }, TEAM, FREE] }, at('2027-02-01T10:00:00Z'), FROM)
   assert.equal(full.reason, 'full')
   assert.equal(full.open, false)
   const open = giftOffer(RAW, at('2027-02-01T10:00:00Z'), FROM)
-  assert.deepEqual(open, { open: true, reason: null, competitions: [COMP] })
+  assert.deepEqual(open, { open: true, reason: null, competitions: [COMP, KIDS] })
   // The default start date is GIFT_VOUCHERS_FROM.
   assert.equal(giftOffer(RAW, new Date(Date.parse(GIFT_VOUCHERS_FROM) - 1)).reason, 'not_yet')
 })
@@ -304,4 +308,18 @@ test('create-voucher-order verifies the buyer through the shared verifyBuyer, ne
   }
   const shared = readFileSync(new URL('../../../supabase/functions/_shared/registration/registrationRequest.js', import.meta.url), 'utf8')
   assert.equal(shared.match(/verifyCodeAndOpenSession\(admin/g)?.length, 1, 'one call, in verifyBuyer')
+})
+
+test('GV-KID1 the recipient wording: a kids competition\'s voucher also fits a guardian signing up a child, gender-neutral', () => {
+  assert.equal(giftLinkHowTo(),
+    'Osoba, której podarujesz voucher, otwiera ten link albo kod QR z PDF-u i zapisuje się bez opłaty startowej.')
+  assert.equal(giftLinkHowTo('link poniżej', { kids: true }),
+    'Osoba, której podarujesz voucher, otwiera link poniżej albo kod QR z PDF-u i zapisuje się albo zapisuje dziecko bez opłaty startowej.')
+  assert.equal(giftSignUp(false), 'zapisać się bez opłaty startowej')
+  assert.equal(giftSignUp(true), 'zapisać się albo zapisać dziecko bez opłaty startowej')
+  assert.equal(giftRecipientNote(false),
+    'Płacisz organizatorowi cenę zapisu. Osoba, której podarujesz voucher, zapisuje się sama, wpisując kod z vouchera.')
+  assert.equal(giftRecipientNote(true),
+    'Płacisz organizatorowi cenę zapisu. Osoba, której podarujesz voucher, zapisuje się albo zapisuje dziecko, wpisując kod z vouchera.')
+  for (const t of [giftRecipientNote(false), giftRecipientNote(true)]) assert.doesNotMatch(t, /Obdarowany|sam,/)
 })

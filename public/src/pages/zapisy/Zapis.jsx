@@ -15,7 +15,7 @@ import {
 import {
   newDraft, addPerson, removePerson, updatePerson, setCardCompetition, setCardOpen, setGuardianConsent, setNotRunning,
   cardVariants, effectivePerson, peopleCount, canAdd, toRequest, claimedEmail, checkDraft, draftReady, groupFailure,
-  cardEmpty, cardName, erroredCards, fixMessage, formStep, stepAfter, LIST_STEP, addableCompetitions,
+  cardEmpty, cardName, erroredCards, fixMessage, formStep, stepAfter, LIST_STEP, addableCompetitions, kodCardOf,
   setCardVoucher, setCardExtra, uncheckedCodes, draftOrdersExtras, draftConsents,
 } from '../../lib/groupDraft.js'
 import { donationsOffered, orderableExtras, pickedExtras } from '../../lib/cartModel.js'
@@ -90,10 +90,12 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
   const choices = useMemo(() => addableCompetitions(model), [model])
 
   const [step, setStep] = useState('form')
-  // A gift voucher's `?kod=` link (RA1 keeps it for the tab) types the code into card 1.
-  const [draft, setDraft] = useState(() => newDraft(categoryId, { voucherCode }))
-  // Which step of the group form is on screen: LIST_STEP or a card's key (see formStep).
-  const [at, setAt] = useState(LIST_STEP)
+  // A gift voucher's `?kod=` link (RA1 keeps it for the tab) types the code into card 1, or, in a kids
+  // competition, into card 2, the child's, with card 1 the guardian („Nie startuję”, newDraft).
+  const [draft, setDraft] = useState(() => newDraft(categoryId, { voucherCode, kids: competition?.isKids === true }))
+  // Which step of the group form is on screen: LIST_STEP or a card's key (see formStep). A kids
+  // voucher link starts on the guardian's own data, then „Dalej · osoba 2” leads to the child.
+  const [at, setAt] = useState(() => (draft.notRunning ? draft.cards[0].key : LIST_STEP))
   const [errors, setErrors] = useState({})
   const [codeError, setCodeError] = useState(null)
   const [message, setMessage] = useState(null)
@@ -179,14 +181,17 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
 
   const today = warsawToday()
   const variants = cardVariants(draft, today)
-  // A competition full only because gift vouchers hold its last places is open to card 1 when its
-  // code (checked by check-voucher) is a gift voucher holding its place there, or could not be checked
-  // (a 429: create_order decides): the holder takes their own held place, as create_order counts it.
-  // Added people never get it (addableCompetitions). A competition its entries fill never opens.
-  const card1 = draft.cards[0]
-  const open = row.state === 'open' || (card1.categoryId === categoryId && kodOpensPlace(row, card1.voucher))
-  // While card 1's code is being checked, a held-full competition is not called closed yet.
-  const opening = !open && card1.categoryId === categoryId && card1.voucher.state === 'checking' && kodOpensPlace(row, { state: 'ok', holdsPlace: true })
+  // A competition full only because gift vouchers hold its last places is open to the card holding the
+  // voucher link's code (kodCardOf: card 1, or a kids competition's child card) when that code (checked by
+  // check-voucher) is a gift voucher holding its place there, or could not be checked (a 429:
+  // create_order decides): the holder takes their own held place, as create_order counts it. Other
+  // added people never get it (addableCompetitions). A competition its entries fill never opens.
+  const kodCard = kodCardOf(draft)
+  const open = row.state === 'open' || (kodCard.categoryId === categoryId && kodOpensPlace(row, kodCard.voucher))
+  // While that code is being checked, a held-full competition is not called closed yet.
+  const opening = !open && kodCard.categoryId === categoryId && kodCard.voucher.state === 'checking' && kodOpensPlace(row, { state: 'ok', holdsPlace: true })
+  // The competitions a card's select offers: the kod card keeps its own when only its held place opens it.
+  const choicesFor = (c) => (c.key === kodCard.key && open && !choices.some((k) => k.categoryId === c.categoryId) ? [row, ...choices] : choices)
   const paid = raw.pricingMode !== 'free'
   // Through RA4 (and create-order unless a free event's total stays 0), Plan 7.
   // What each card orders, of what the page still offers: RA4 shows it and the request carries it (M-2).
@@ -269,7 +274,7 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
   useEffect(() => {
     if (prefilledChecked.current || preview) return
     prefilledChecked.current = true
-    const first = draft.cards[0]
+    const first = kodCardOf(draft)
     if (first.voucher.code.trim() !== '' && first.voucher.state === 'idle') checkVoucher(first.key)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on the draft the form opened with
 
@@ -643,7 +648,7 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
               setDraft((d) => setCardCompetition(d, c.key, to, { priced: listPriceOf(to) > 0 }))
               clearErrors(c.key, ['competition', 'voucherCode', 'extras'])
             }}>
-            {choices.map((k) => <option key={k.categoryId} value={k.categoryId}>{k.name} · {k.priceLabel}</option>)}
+            {choicesFor(c).map((k) => <option key={k.categoryId} value={k.categoryId}>{k.name} · {k.priceLabel}</option>)}
           </select>
           {compError && <p id={`p${n}-competition-error`} className="text-apex-red font-sans text-sm">{compError}</p>}
         </div>

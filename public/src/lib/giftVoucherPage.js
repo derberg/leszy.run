@@ -4,7 +4,7 @@
 // the server about a code. Imports by relative path so node --test loads it.
 import {
   GIFT_OCCASION_LABELS, GIFT_VOUCHERS_FROM, VOUCHER_ORDER_REFUSALS, forfeitSentence, giftOffer, giftValidUntil, giftValidUntilLabel,
-  GIFT_LINK_COMPETITION, giftLinkCategory, giftVoucherLink, GIFT_CODE_TYPED, GIFT_LINK_LABEL, giftLinkHowTo,
+  GIFT_LINK_COMPETITION, giftLinkCategory, giftVoucherLink, GIFT_CODE_TYPED, GIFT_LINK_LABEL, giftLinkHowTo, giftRecipientNote,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 
 export { GIFT_LINK_LABEL }
@@ -59,11 +59,12 @@ export function voucherPageModel(raw, now, {
   if (!offer.open) {
     return {
       open: false, reason: offer.reason, message: REASON_TEXT[offer.reason] ?? REASON_TEXT.closed, competitions: [],
-      categoryId: null, price: null, priceLabel: null, validUntil: null, validUntilLabel: null, forfeit: null,
+      categoryId: null, price: null, priceLabel: null, validUntil: null, validUntilLabel: null, forfeit: null, recipientNote: null,
     }
   }
   const competitions = offer.competitions.map((c) => ({
     categoryId: c.categoryId, name: c.name, priceGrosze: c.priceGrosze, priceLabel: formatPln(c.priceGrosze),
+    isKids: c.isKids === true,
   }))
   const chosen = competitions.find((c) => c.categoryId === categoryId) ?? competitions[0]
   const validUntil = serverUntil
@@ -73,6 +74,8 @@ export function voucherPageModel(raw, now, {
     open: true, reason: null, message: null, competitions,
     categoryId: chosen.categoryId, price: chosen.priceGrosze, priceLabel: chosen.priceLabel,
     validUntil: validUntil.toISOString(), validUntilLabel: giftValidUntilLabel(validUntil), forfeit: forfeitSentence(validUntil),
+    // A kids competition's voucher is used by a guardian signing up a child too (owner 2026-12-21).
+    recipientNote: giftRecipientNote(chosen.isKids),
   }
 }
 
@@ -338,7 +341,7 @@ export function giftVoucherViewModel(order) {
     // How to use it, only for a code free to use (not in use, no refund reserved): the link below
     // (giftLinkHowTo, as in the e-mail) when there is one, else the code typed in the form.
     howTo: free
-      ? `${signUpHref ? `${giftLinkHowTo('link poniżej')} ${GIFT_CODE_TYPED}` : 'Kod wpisuje się w formularzu zapisu, w polu „Kod rabatowy”.'} Niewykorzystany wygasa bez zwrotu.`
+      ? `${signUpHref ? `${giftLinkHowTo('link poniżej', { kids: v.isKids === true })} ${GIFT_CODE_TYPED}` : 'Kod wpisuje się w formularzu zapisu, w polu „Kod rabatowy”.'} Niewykorzystany wygasa bez zwrotu.`
       : null,
     signUpHref,
   }
@@ -359,4 +362,33 @@ export function giftTextBody(orderId, { occasion, dedication, from }) {
  */
 export function voucherSaleOpen(raw, now, opts = {}) {
   return raw != null && voucherPageModel(raw, now, opts).open
+}
+
+// An unpaid voucher order that ended: no voucher was issued. A payment that arrived too late is
+// refunded in full (confirm_order's late_refund), and the refund e-mail says the same.
+const ENDED_TEXT = {
+  buyer_cancelled: 'Anulowano zamówienie vouchera na Twoją prośbę. Voucher nie został wystawiony.',
+  full: 'Zanim Twoja wpłata dotarła, zabrakło wolnych miejsc. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+  unavailable: 'Ta konkurencja nie jest już dostępna. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+  closed: 'Wpłata dotarła po zamknięciu sprzedaży voucherów. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+  close_moved: 'Organizator przesunął zamknięcie zapisów przed datę ważności vouchera, zaakceptowaną przy zamówieniu. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+  gift_expired: 'Wpłata dotarła po upływie daty ważności vouchera. Voucher nie został wystawiony, zwracamy całą wpłatę.',
+}
+
+/**
+ * What the order page says about an expired or cancelled voucher order (GiftVoucherEnded). A
+ * buyer-cancelled order paid after the cancel (lateRefund: confirm_order refunded it, reason
+ * 'cancelled') adds that the payment comes back in full; every other reason's sentence says so already.
+ * @param {{ status: string, cancelledReason?: string|null, lateRefund?: boolean }} order order-status's data
+ */
+export function giftVoucherEndedText(order) {
+  if (order.status === 'expired') {
+    return order.lateRefund === true
+      ? 'Wpłata za voucher dotarła, gdy nie mógł już zostać wystawiony. Zwracamy całą wpłatę; powód podaliśmy w e-mailu o zwrocie.'
+      : 'Nie dostaliśmy wpłaty za voucher w terminie. Voucher nie został wystawiony.'
+  }
+  const text = ENDED_TEXT[order.cancelledReason] ?? 'To zamówienie nie jest już ważne. Voucher nie został wystawiony.'
+  return order.cancelledReason === 'buyer_cancelled' && order.lateRefund === true
+    ? `${text} Wpłata dotarła po anulowaniu; zwracamy ją w całości.`
+    : text
 }

@@ -109,6 +109,7 @@ function voucherBlock(view) {
     inUse: v.inUse,
     refundPending: v.refundPending,
     competition: v.competition,
+    isKids: v.isKids === true,
     categoryId: v.categoryId,
     occasion: v.occasion,
     dedication: v.dedication,
@@ -128,7 +129,7 @@ function voucherBlock(view) {
 // total and lateRefund (a late payment refunded in full; no person's name), and has lines: [].
 // A gift voucher order (kind 'voucher') adds total, lateRefund and voucher: { code, status, validUntil,
 // inUse (an entry awaiting payment has taken the code), refundPending (the organizer's refund of it
-// is reserved, not settled: the code is out of use), competition, categoryId (the voucher's competition, for its link), occasion, dedication, from,
+// is reserved, not settled: the code is out of use), competition, isKids (a kids competition), categoryId (the voucher's competition, for its link), occasion, dedication, from,
 // event: { name, slug, eventDate, place } } | null, lines: [].
 // The order page's state, for the buyer only (401 without a session, 404 otherwise). While the
 // order is pending and dpay may have taken the money without an IPN reaching us, it asks dpay

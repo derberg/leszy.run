@@ -313,7 +313,7 @@ async function voucherView(admin, order, settings, lineRows) {
   const [voucherRow, compRow, clubRow] = await Promise.all([
     admin.from('vouchers').select('id, code, used, valid_until, redeemed_at, expired_at, disabled_at')
       .eq('gift_order_id', order.id).maybeSingle(),
-    admin.from('competitions').select('name').eq('category_id', order.gift_category_id).maybeSingle(),
+    admin.from('competitions').select('name, is_kids').eq('category_id', order.gift_category_id).maybeSingle(),
     settings?.club_id
       ? admin.from('clubs').select('name').eq('id', settings.club_id).maybeSingle()
       : { data: null },
@@ -343,6 +343,8 @@ async function voucherView(admin, order, settings, lineRows) {
       // A refused refund enables it again; an accepted one makes it „zwrócony”.
       refundPending: v.disabled_at != null && v.redeemed_at == null && v.expired_at == null && !refunded,
       competition: compRow.data?.name ?? null,
+      // A kids competition: the how-to (e-mail, order page) also fits a guardian signing up a child.
+      isKids: compRow.data?.is_kids === true,
       // The voucher's competition: its link (giftVoucherLink) opens that competition's form.
       categoryId: order.gift_category_id ?? null,
       occasion: order.gift_occasion,

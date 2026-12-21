@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText,
   kodStorageKey, storeKod, readStoredKod, readStoredKodCategory, storedKodFor, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, kodPlace, freeLabel, KOD_PLACE_LABEL, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
-  kodCategoryFromSearch, kodCandidate, kodLinkTarget, GIFT_LINK_LABEL, searchWithoutKod, dropKodFromAddress,
+  kodCategoryFromSearch, kodCandidate, kodLinkTarget, GIFT_LINK_LABEL, searchWithoutKod, dropKodFromAddress, giftVoucherEndedText,
 } from '../../src/lib/giftVoucherPage.js'
-import { newDraft, setCardVoucher } from '../../src/lib/groupDraft.js'
+import { newDraft, setCardVoucher, kodCardOf, setNotRunning, toRequest } from '../../src/lib/groupDraft.js'
 import { eventPageModel } from '../../src/lib/eventPageModel.js'
 
 // A paid event selling gift vouchers (30 days): registration open 1.01–31.03.2027, two adult
-// individual competitions, a kids' one and a team one (neither of those two can be a gift).
+// individual competitions, a kids' one (a gift too, owner 2026-12-21) and a team one (never a gift).
 const comp = (over) => ({
   categoryId: over.categoryId, name: over.name, kind: 'individual', isKids: false, priceGrosze: 9900,
   capacity: 50, taken: 0, held: 0, ...over,
@@ -34,7 +34,7 @@ describe('voucherPageModel', () => {
     const m = model()
     assert.equal(m.open, true)
     assert.equal(m.message, null)
-    assert.deepEqual(m.competitions.map((c) => c.categoryId), ['c1', 'c2'])
+    assert.deepEqual(m.competitions.map((c) => c.categoryId), ['c1', 'c2', 'c3'])
     assert.equal(m.categoryId, 'c1')
     assert.equal(m.price, 9900)
     assert.equal(m.priceLabel, '99,00 zł')
@@ -49,8 +49,17 @@ describe('voucherPageModel', () => {
     assert.equal(m.priceLabel, '60,00 zł')
   })
 
-  it('a competition that cannot be a gift falls back to the first eligible one', () => {
-    assert.equal(model(RAW, NOW, { categoryId: 'c3' }).categoryId, 'c1')
+  it('a competition that cannot be a gift (a team) falls back to the first eligible one', () => {
+    assert.equal(model(RAW, NOW, { categoryId: 'c4' }).categoryId, 'c1')
+  })
+
+  it('GV-KID1 a kids competition is on the list, with the note that also fits a guardian signing up a child', () => {
+    assert.deepEqual(model().competitions.map((c) => c.categoryId), ['c1', 'c2', 'c3'])
+    const kids = model(RAW, NOW, { categoryId: 'c3' })
+    assert.equal(kids.categoryId, 'c3')
+    assert.equal(kids.price, 2000)
+    assert.equal(kids.recipientNote, 'Płacisz organizatorowi cenę zapisu. Osoba, której podarujesz voucher, zapisuje się albo zapisuje dziecko, wpisując kod z vouchera.')
+    assert.equal(model().recipientNote, 'Płacisz organizatorowi cenę zapisu. Osoba, której podarujesz voucher, zapisuje się sama, wpisując kod z vouchera.')
   })
 
   it('validity never runs past the registration close', () => {
@@ -356,6 +365,13 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
     })
   })
 
+  it('GV-KID1 a kids competition\'s voucher: the how-to also fits a guardian signing up a child', () => {
+    const K = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+    assert.equal(giftVoucherViewModel(order('aktywny', { categoryId: K, isKids: true, competition: 'Bieg dzieci' })).howTo,
+      'Osoba, której podarujesz voucher, otwiera link poniżej albo kod QR z PDF-u i zapisuje się albo zapisuje dziecko bez opłaty startowej. '
+      + 'Kod można też wpisać w formularzu zapisu, w polu „Kod rabatowy”. Niewykorzystany wygasa bez zwrotu.')
+  })
+
   it('the how-to names the voucher link when there is one, and the code still typed by hand', () => {
     const K = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
     assert.equal(giftVoucherViewModel(order('aktywny', { categoryId: K })).howTo,
@@ -455,10 +471,65 @@ describe('a voucher link with its competition (?kod=…&k=<categoryId>)', () => 
 describe('GiftVoucherEnded', () => {
   it('GV-P4b has its own text for every reason an unpaid voucher order is dropped (no generic fallback)', async () => {
     const { readFile } = await import('node:fs/promises')
-    const src = await readFile(new URL('../../src/components/registration/GiftVoucherView.jsx', import.meta.url), 'utf8')
+    const src = await readFile(new URL('../../src/lib/giftVoucherPage.js', import.meta.url), 'utf8')
     const block = src.slice(src.indexOf('const ENDED_TEXT = {'), src.indexOf('}', src.indexOf('const ENDED_TEXT = {')))
     for (const reason of ['buyer_cancelled', 'full', 'unavailable', 'closed', 'close_moved', 'gift_expired']) {
       assert.match(block, new RegExp(`\\n  ${reason}: '`), reason)
     }
+  })
+})
+
+describe('giftVoucherEndedText (an ended voucher order)', () => {
+  it('a buyer-cancelled order whose payment came late says the payment comes back in full', () => {
+    assert.equal(giftVoucherEndedText({ status: 'cancelled', cancelledReason: 'buyer_cancelled', lateRefund: true }),
+      'Anulowano zamówienie vouchera na Twoją prośbę. Voucher nie został wystawiony. Wpłata dotarła po anulowaniu; zwracamy ją w całości.')
+    assert.equal(giftVoucherEndedText({ status: 'cancelled', cancelledReason: 'buyer_cancelled', lateRefund: false }),
+      'Anulowano zamówienie vouchera na Twoją prośbę. Voucher nie został wystawiony.')
+    assert.equal(giftVoucherEndedText({ status: 'cancelled', cancelledReason: 'full', lateRefund: true }),
+      'Zanim Twoja wpłata dotarła, zabrakło wolnych miejsc. Voucher nie został wystawiony, zwracamy całą wpłatę.')
+    assert.equal(giftVoucherEndedText({ status: 'expired', lateRefund: false }), 'Nie dostaliśmy wpłaty za voucher w terminie. Voucher nie został wystawiony.')
+  })
+})
+
+describe('the voucher link into a kids competition (GV-KID2)', () => {
+  const K = 'kids-cat'
+  it('opens with the guardian as card 1 („Nie startuję”) and the code on the child card, the first person registered', () => {
+    const d = newDraft(K, { voucherCode: 'NBK-AB2C-D3EF', kids: true })
+    assert.equal(d.notRunning, true)
+    assert.equal(d.cards.length, 2)
+    assert.equal(d.cards[0].voucher.code, '')
+    assert.equal(d.cards[1].categoryId, K)
+    assert.equal(d.cards[1].voucher.code, 'NBK-AB2C-D3EF')
+    assert.equal(kodCardOf(d).key, d.cards[1].key)
+  })
+  it('an adult competition keeps the code on card 1', () => {
+    const d = newDraft('c1', { voucherCode: 'NBK-AB2C-D3EF' })
+    assert.equal(d.notRunning, false)
+    assert.equal(kodCardOf(d).key, d.cards[0].key)
+    const plain = newDraft('c1')
+    assert.equal(kodCardOf(plain).key, plain.cards[0].key)
+  })
+  it('the code follows „Nie startuję”: to the child card when ticked, back to card 1 when unticked with that card still empty', () => {
+    const adult = newDraft('c1', { voucherCode: 'NBK-AB2C-D3EF' })
+    const on = setNotRunning(adult, true)
+    assert.equal(on.cards[0].voucher.code, '')
+    assert.equal(on.cards[1].voucher.code, 'NBK-AB2C-D3EF')
+    assert.equal(kodCardOf(on).key, on.cards[1].key)
+    const kids = newDraft(K, { voucherCode: 'NBK-AB2C-D3EF', kids: true })
+    const off = setNotRunning(kids, false)
+    assert.equal(off.cards.length, 1)
+    assert.equal(off.cards[0].voucher.code, 'NBK-AB2C-D3EF')
+    assert.equal(kodCardOf(off).key, off.cards[0].key)
+  })
+  it('the request carries the code on the child\'s person (the guardian is the buyer)', () => {
+    let d = newDraft(K, { voucherCode: 'NBK-AB2C-D3EF', kids: true })
+    d = { ...d, cards: d.cards.map((c, i) => ({ ...c, person: i === 0
+      ? { ...c.person, firstName: 'Ola', lastName: 'Leśna', email: 'ola@example.com' }
+      : { ...c.person, firstName: 'Zosia', lastName: 'Leśna', birthDate: '2018-05-05', gender: 'K' }, guardianConsent: i === 1 })) }
+    const body = toRequest(d, { consents: [], today: '2027-01-12' })
+    assert.equal(body.people.length, 1)
+    assert.equal(body.people[0].voucherCode, 'NBK-AB2C-D3EF')
+    assert.equal(body.people[0].guardianConsent, true)
+    assert.equal(body.buyer.email, 'ola@example.com')
   })
 })

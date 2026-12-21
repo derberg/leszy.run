@@ -122,7 +122,7 @@ test('GV-B1 a signed-in buyer gets a pending voucher order with one voucher line
   assert.deepEqual([after_.taken, after_.held], [before.taken, before.held], 'a pending voucher order holds no place')
 })
 
-test('GV-B2 refusals: off, kids, team, free event, 6 days 23 h before close, full (taken + held), stale price, third pending order, before the start date', async () => {
+test('GV-B2 refusals: off, team (a kids competition sells, GV-KID-B1), free event, 6 days 23 h before close, full (taken + held), stale price, third pending order, before the start date', async () => {
   const event = await giftEvent({
     competitions: [
       { name: 'Bieg 9 km', discipline: 'run', distanceLabel: '9 km', startTime: '10:00', capacity: 50 },
@@ -147,7 +147,9 @@ test('GV-B2 refusals: off, kids, team, free event, 6 days 23 h before close, ful
 
   await refused('gift_vouchers_off', {})
   await enableGiftVouchers(event.eventId)
-  await refused('not_eligible', { categoryId: kids })
+  // A kids competition sells one since 2026-12-21 (GV-KID-B1); a team competition never.
+  const kidsOrder = await createVoucherOrder(event, { categoryId: kids })
+  assert.ifError(kidsOrder.error)
   await refused('not_eligible', { categoryId: team })
   const free = await createPublishedFreeEvent(owner)
   free.categoryIds.forEach((c) => touched.add(c))

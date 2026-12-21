@@ -274,7 +274,7 @@ async function remindGift(admin, req, settings, voucherId, log) {
     ])
     // Retired between the check and the claim: nothing is sent (the claim stays, nothing failed).
     if (order.buyer_email == null || await isEmailRetired(admin, order.buyer_email)) return refuse(req, 'buyer_erased')
-    const comp = await single(admin.from('competitions').select('name').eq('category_id', link.category_id).single())
+    const comp = await single(admin.from('competitions').select('name, is_kids').eq('category_id', link.category_id).single())
     const { name: club, sender } = await clubSenderWithName(admin, settings)
     const site = (Deno.env.get('PUBLIC_SITE_URL')?.trim() || 'https://www.leszy.run').replace(/\/+$/, '')
     const res = await sendEmail({
@@ -282,7 +282,7 @@ async function remindGift(admin, req, settings, voucherId, log) {
       ...sender,
       ...giftVoucherReminderEmail({
         event: { name: rs.name },
-        voucher: { code: v.code, competition: comp.name, validUntil: v.valid_until },
+        voucher: { code: v.code, competition: comp.name, validUntil: v.valid_until, isKids: comp.is_kids === true },
         daysLeft: null,
         organizer: { name: club },
         replyTo: sender.replyTo ?? null,

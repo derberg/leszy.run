@@ -236,7 +236,7 @@ async function mailGiftReminder(admin, voucherId, daysLeft, site) {
     for (const r of [order, settings, link]) if (r.error) throw r.error
     const to = order.data.buyer_email
     if (to == null || await isEmailRetired(admin, to)) return false
-    const { data: comp, error: cErr } = await admin.from('competitions').select('name')
+    const { data: comp, error: cErr } = await admin.from('competitions').select('name, is_kids')
       .eq('category_id', link.data.category_id).single()
     if (cErr) throw cErr
     const slug = settings.data.slug
@@ -244,7 +244,7 @@ async function mailGiftReminder(admin, voucherId, daysLeft, site) {
       to,
       ...giftVoucherReminderEmail({
         event: { name: settings.data.name },
-        voucher: { code: v.code, competition: comp.name, validUntil: v.valid_until },
+        voucher: { code: v.code, competition: comp.name, validUntil: v.valid_until, isKids: comp.is_kids === true },
         daysLeft,
         voucherUrl: giftVoucherLink(site, slug, v.code, link.data.category_id),
         eventUrl: giftVoucherLink(site, slug, null),
