@@ -31,8 +31,18 @@ export function oldAddress(path) {
   return `/kalendarz/${p}`
 }
 
-export default function handler(req, res) {
-  targets ??= redirectMap(JSON.parse(readFileSync(REDIRECTS_URL, 'utf8')))
+function loadTargets() {
+  try {
+    return redirectMap(JSON.parse(readFileSync(REDIRECTS_URL, 'utf8')))
+  } catch (err) {
+    // No list: every address gets the shell, as before this function existed.
+    console.error('kalendarz-redirect: no redirect list', err.message)
+    return new Map()
+  }
+}
+
+export default function handler(req, res, redirects = null) {
+  targets ??= redirects ?? loadTargets()
   const url = new URL(req.url, 'http://localhost')
   const target = targets.get(oldAddress(url.searchParams.get('path')))
   // The CDN keeps either answer until the next deployment, which purges it.
