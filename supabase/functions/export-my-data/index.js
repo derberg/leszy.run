@@ -4,6 +4,7 @@ import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { getSession } from '../_shared/session.js'
 import { registeredByNames } from '../_shared/registration/registeredBy.js'
 import { addressSha256 } from '../_shared/sendgridEvents.js'
+import { giftVoucherStatus } from '../_shared/registration/giftVouchers.js'
 
 const POLICY_VERSION = '2026-06-04'
 
@@ -58,7 +59,8 @@ const GUARDIAN_COLUMNS = 'id, event_id, status, first_name, last_name, guardian_
 // included too: they are about this person's payment, even if they are an internal note.
 // payment_events (the raw dpay log) is not: it holds the same transaction ids and amounts, and
 // the payer address only as a SHA-256.
-const ORDER_COLUMNS = 'id, kind, surcharge_registration_id, surcharge_from_category_id, surcharge_to_category_id, status, buyer_email, buyer_name, entry_total, extras_total, donation, '
+const ORDER_COLUMNS = 'id, kind, surcharge_registration_id, surcharge_from_category_id, surcharge_to_category_id, '
+  + 'gift_category_id, gift_occasion, gift_dedication, gift_from, status, buyer_email, buyer_name, entry_total, extras_total, donation, '
   + 'total, created_at, expires_at, paid_at, paid_transaction_id, paid_offline_at, cancelled_at, cancelled_reason, '
   + 'registration_settings(name, event_date), '
   + 'order_lines(kind, registration_id, qty, amount, refunded, tier_label, tier_ends_on), '
@@ -66,9 +68,32 @@ const ORDER_COLUMNS = 'id, kind, surcharge_registration_id, surcharge_from_categ
   + 'refunds(id, payment_attempt_id, amount, kind, reason, dpay_status, created_at), '
   + 'operator_alerts(kind, payload, created_at)'
 
+// A gift voucher order (kind 'voucher') is the buyer's: the voucher its payment issued (code,
+// validity, status word), the occasion, dedication and „Od kogo” they typed, and the two order
+// acceptances they gave (the service regulamin and the forfeit sentence), with their own ip and
+// user agent. Before payment there is no voucher row: code, valid_until and status are null.
+function giftVoucherView(o, competitionName, voucherOf) {
+  const v = voucherOf.get(o.id) ?? null
+  // A voucher order has one line, the voucher: refunded in full once accepted refunds reach it.
+  const line = (o.order_lines ?? []).find((l) => l.kind === 'voucher')
+  const back = (o.refunds ?? []).filter((r) => r.dpay_status === 'accepted').reduce((n, r) => n + r.amount, 0)
+  const refunded = line != null && line.amount > 0 && back >= line.amount
+  return {
+    competition: competitionName.get(o.gift_category_id) ?? null,
+    code: v?.code ?? null,
+    valid_until: v?.valid_until ?? null,
+    status: v
+      ? giftVoucherStatus({ used: v.used, redeemedAt: v.redeemed_at, expiredAt: v.expired_at, validUntil: v.valid_until, refunded }, new Date())
+      : null,
+    occasion: o.gift_occasion,
+    dedication: o.gift_dedication ?? null,
+    from: o.gift_from ?? null,
+  }
+}
+
 // A competition change paid online is an order of its own (kind 'surcharge'): exported with the
 // person's other orders, naming the entry it moved and the competitions from and to.
-function orderView(o, competitionName = new Map()) {
+function orderView(o, competitionName = new Map(), voucherOf = new Map(), acceptancesOf = new Map()) {
   return {
     id: o.id,
     kind: o.kind ?? 'registration',
@@ -79,6 +104,9 @@ function orderView(o, competitionName = new Map()) {
         to_competition: competitionName.get(o.surcharge_to_category_id) ?? null,
       }
       : null,
+    voucher: o.kind === 'voucher' ? giftVoucherView(o, competitionName, voucherOf) : null,
+    // The order-level ticks (order_acceptances; today only a gift voucher order has them).
+    acceptances: acceptancesOf.get(o.id) ?? [],
     event_name: o.registration_settings?.name ?? null,
     event_date: o.registration_settings?.event_date ?? null,
     status: o.status,
@@ -237,14 +265,36 @@ Deno.serve(async (req) => {
 
   const orderRows = [...new Map([...ordersByProfile, ...ordersByEmail].map((o) => [o.id, o])).values()]
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
-  const surchargeCategories = [...new Set(orderRows.filter((o) => o.kind === 'surcharge')
-    .flatMap((o) => [o.surcharge_from_category_id, o.surcharge_to_category_id]))]
-  const competitionName = new Map(surchargeCategories.length > 0
+  const orderCategories = [...new Set([
+    ...orderRows.filter((o) => o.kind === 'surcharge').flatMap((o) => [o.surcharge_from_category_id, o.surcharge_to_category_id]),
+    ...orderRows.filter((o) => o.kind === 'voucher').map((o) => o.gift_category_id),
+  ].filter(Boolean))]
+  const competitionName = new Map(orderCategories.length > 0
     ? (await fetchAll(() => supabaseAdmin.from('competitions').select('category_id, name')
-      .in('category_id', surchargeCategories).order('category_id'), 'surcharge competitions'))
+      .in('category_id', orderCategories).order('category_id'), 'surcharge and voucher competitions'))
       .map((c) => [c.category_id, c.name])
     : [])
-  const orders = orderRows.map((o) => orderView(o, competitionName))
+  // The gift voucher each voucher order issued, and the order-level acceptances the buyer gave.
+  const voucherOrderIds = orderRows.filter((o) => o.kind === 'voucher').map((o) => o.id)
+  const [giftVouchers, orderAcceptances] = await Promise.all([
+    voucherOrderIds.length > 0
+      ? fetchAll(() => supabaseAdmin.from('vouchers').select('id, gift_order_id, code, used, valid_until, redeemed_at, expired_at')
+        .in('gift_order_id', voucherOrderIds).order('id'), 'gift vouchers')
+      : Promise.resolve([]),
+    // By 100 order ids at a time: a long .in() list would not fit in the request URL.
+    Promise.all(Array.from({ length: Math.ceil(orderRows.length / 100) }, (_, i) => orderRows.slice(i * 100, i * 100 + 100))
+      .map((part) => fetchAll(() => supabaseAdmin.from('order_acceptances')
+        .select('id, order_id, kind, text_version, detail, accepted_at, ip, user_agent')
+        .in('order_id', part.map((o) => o.id)).order('accepted_at').order('id'), 'order_acceptances')))
+      .then((parts) => parts.flat()),
+  ])
+  const voucherOf = new Map(giftVouchers.map((v) => [v.gift_order_id, v]))
+  const acceptancesOf = new Map()
+  for (const { id: _id, order_id: orderId, ...a } of orderAcceptances) {
+    if (!acceptancesOf.has(orderId)) acceptancesOf.set(orderId, [])
+    acceptancesOf.get(orderId).push(a)
+  }
+  const orders = orderRows.map((o) => orderView(o, competitionName, voucherOf, acceptancesOf))
 
   const registrationsAsGuardian = [...new Map([...guardianByProfile, ...guardianByEmail].map((r) => [r.id, r])).values()]
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))

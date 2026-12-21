@@ -38,11 +38,12 @@ const REG_COLUMNS = 'id, event_id, category_id, order_id, status, first_name, la
 //   (transferViews): allowed only on the session's own confirmed adult entry or a team's as captain,
 //   never on an entry it registered for somebody else; null for an event with transfers off.)
 // „Moje zapisy”: every published (or closed) registration event where the session bought an order
-// (pending or paid) or is on a live entry (confirmed or awaiting payment) as the runner, as the
-// person who registered it, or as a child's guardian. The people of the session's own orders are
-// listed too. An entry an organizer transfer moved to someone else is never shown to the old buyer
-// (ruling N-1), the same rule as my-event-registrations' M-4. Upcoming events first, soonest first,
-// then past ones, latest first. 401 without a session.
+// (pending or paid; a gift voucher order is no entry and never counts) or is on a live entry
+// (confirmed or awaiting payment) as the runner, as the person who registered it, or as a child's
+// guardian. The people of the session's own orders are listed too. An entry an organizer transfer
+// moved to someone else is never shown to the old buyer (ruling N-1), the same rule as
+// my-event-registrations' M-4. Upcoming events first, soonest first, then past ones, latest first.
+// 401 without a session.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard
@@ -56,9 +57,11 @@ Deno.serve(async (req) => {
 
   try {
     const me = session.userId
-    const orders = await allRows(() => admin.from('orders')
+    // A gift voucher order is no entry: it never lists its event here (the voucher is on its order page).
+    const orders = (await allRows(() => admin.from('orders')
       .select('id, event_id, buyer_profile_id, status, total, expires_at, paid_at, created_at, kind, surcharge_registration_id, surcharge_to_category_id')
-      .eq('buyer_profile_id', me).in('status', LISTED_ORDER_STATUSES).order('id'))
+      .eq('buyer_profile_id', me).in('status', LISTED_ORDER_STATUSES).order('id')))
+      .filter((o) => o.kind !== 'voucher')
 
     const own = await allRows(() => admin.from('registrations').select(REG_COLUMNS)
       .in('status', LISTED_REGISTRATION_STATUSES)
@@ -66,7 +69,7 @@ Deno.serve(async (req) => {
       .order('id'))
     // A competition change's surcharge owns no registration (shapeMyRegistrations shows an open one
     // on its entry): only registration orders hold entries and refunds of their own here.
-    const entryOrders = orders.filter((o) => o.kind !== 'surcharge')
+    const entryOrders = orders.filter((o) => o.kind === 'registration')
     const inOrders = []
     for (const ids of chunks(entryOrders.map((o) => o.id))) {
       inOrders.push(...await allRows(() => admin.from('registrations').select(REG_COLUMNS)
