@@ -88,6 +88,9 @@ const REFUSALS = {
   // extend / remind_payment on a competition change's surcharge order: it has its own reminder and
   // a window the change set (final review).
   surcharge_order: [409, 'To jest dopłata za zmianę konkurencji — użyj „Przypomnij o dopłacie”.'],
+  // extend / remind_payment / mark_paid_offline on a gift voucher order (extend_order_window and
+  // organizer_mark_paid_offline raise it too): the buyer pays it online, which issues the voucher.
+  voucher_order: [409, 'To jest zamówienie vouchera w prezencie: opłaca je tylko kupujący, online.'],
   // organizer_mark_paid_offline on a competition change's surcharge order (task 4), cancel_surcharge
   // on another order: the change's own copy.
   ...Object.fromEntries(['surcharge', 'not_surcharge'].map((c) => {
@@ -326,7 +329,8 @@ const EDITED_ROLE = { email: 'runner', guardian_email: 'guardian' }
 //   extend          { orderId | registrationId, until }  → 200 { data: { expiresAt } }
 //                   „Przedłuż termin wpłaty”: up to 14 days and never past closes_at (ruling 2). It
 //                   reserves no place (D6-13). 409 expired, 422 invalid_until, 409 surcharge_order
-//                   for a competition change's surcharge (extend and remind_payment alike).
+//                   for a competition change's surcharge (extend and remind_payment alike). 409
+//                   voucher_order for a gift voucher order (extend, remind_payment, mark_paid_offline).
 //   remind_payment  { orderId | registrationId }          → 200 { data: { sent: true } }
 //                   409 paid / cancelled / expired, 409 paying_closed (from an hour before
 //                   closes_at), 409 full (D6-27), 409 no_address, 429 a second within 24 h,
@@ -435,6 +439,9 @@ Deno.serve(async (req) => {
 
     if ((action === 'extend' || action === 'remind_payment') && target.orderKind === 'surcharge') {
       return refuse(req, 'surcharge_order')
+    }
+    if ((action === 'extend' || action === 'remind_payment' || action === 'mark_paid_offline') && target.orderKind === 'voucher') {
+      return refuse(req, 'voucher_order')
     }
 
     if (action === 'extend') {

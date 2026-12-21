@@ -134,6 +134,8 @@ const REFUND_REASONS = {
   full: 'Zanim płatność dotarła, inne osoby zajęły ostatnie wolne miejsca w tej konkurencji, więc voucher nie mógł zostać wydany.',
   closed: 'Płatność dotarła później niż 7 dni przed zamknięciem zapisów, a voucher musi być ważny co najmniej tydzień, więc nie mógł zostać wydany.',
   unavailable: 'Płatność dotarła, gdy zapisy na tę konkurencję nie były już prowadzone, więc voucher nie mógł zostać wydany.',
+  // An expired order paid after the validity it fixed (registration_confirm_voucher).
+  gift_expired: 'Płatność dotarła po upływie daty ważności vouchera, więc voucher nie mógł już zostać wydany.',
   cancelled: 'Płatność dotarła po anulowaniu zamówienia vouchera.',
   double_payment: 'Voucher był już opłacony, a ta płatność była kolejną. Twój voucher pozostaje ważny.',
   organizer: 'Organizator zwrócił płatność za voucher.',

@@ -60,13 +60,13 @@ test('the reminder names the last valid day, never a count of days (a late send 
 
 test('the refund e-mail has a sentence for every late refund reason and for the organizer', () => {
   const seen = new Set()
-  for (const reason of ['full', 'closed', 'unavailable', 'cancelled', 'double_payment', 'organizer', 'late']) {
+  for (const reason of ['full', 'closed', 'unavailable', 'cancelled', 'double_payment', 'organizer', 'late', 'gift_expired']) {
     const m = giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason })
     assert.ok(m.subject.includes('Bieg Łosia'), reason)
     assert.ok(m.text.includes('60,00 zł'), reason)
     seen.add(m.text)
   }
-  assert.equal(seen.size, 7, 'each reason its own wording')
+  assert.equal(seen.size, 8, 'each reason its own wording')
   assert.throws(() => giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'nope' }))
 })
 
@@ -74,7 +74,7 @@ test('no gift voucher e-mail words a charge payable to LESZY.RUN', () => {
   const all = [
     issued(),
     giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, eventUrl: EVENT_URL }),
-    ...['full', 'closed', 'unavailable', 'cancelled', 'double_payment', 'organizer'].map((reason) =>
+    ...['full', 'closed', 'unavailable', 'cancelled', 'double_payment', 'organizer', 'gift_expired'].map((reason) =>
       giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason })),
   ]
   for (const m of all) for (const s of [m.subject, m.text, m.html]) assert.doesNotMatch(s, FORBIDDEN)

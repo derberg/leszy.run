@@ -11,7 +11,7 @@ import { acceptAgreement, createPublishedPaidEvent } from './helpers/registratio
 import { dpayMode, dpayReset, payMock, startDpayMock } from './helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from './helpers/dpayMock.js'
 import {
-  attemptFor, competitionOf, confirmOk, db, one, orderOf, paidOrderOk, rows, rpc, runnerEmail, setSettings,
+  attemptFor, competitionOf, confirmOk, db, expireNow, one, orderOf, paidOrderOk, rows, rpc, runnerEmail, setSettings,
 } from './helpers/orders.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import { assertHeldInvariant, buyVoucher, enableGiftVouchers, paidVoucher } from './helpers/giftVouchers.js'
@@ -208,6 +208,38 @@ test('GV-C3b within the 5-minute grace of the 7-day cut a payment still issues t
   const [v] = await vouchersOf(bought.orderId)
   const rs = await one('registration_settings', { event_id: event.eventId })
   assert.equal(new Date(v.valid_until).getTime(), new Date(rs.closes_at).getTime(), 'capped at the close')
+})
+
+test('GV-C3c an expired voucher order paid after its own gift_valid_until refunds in full (late_refund gift_expired): no voucher, held unchanged, the refund e-mail says why', async () => {
+  const event = await giftEvent()
+  const [categoryId] = event.categoryIds
+  // A real mock transaction, paid with its IPN dropped, so dpay accepts the refund below.
+  await dpayReset()
+  const email = runnerEmail('gift-late')
+  const { orderId, total } = await buyVoucher(event, { email })
+  const reg = await registerTransaction(nodeCfg(), { orderId, grosze: total })
+  await dpayMode({ dropIpn: true })
+  const { txn } = await attemptFor(orderId, total, reg.transactionId)
+  await payMock(reg.transactionId, 'paid')
+  const bought = { orderId, total, txn, email }
+  await expireNow(orderId)
+  assert.equal((await orderOf(orderId)).status, 'expired')
+  // The validity the order fixed has passed by the time the payment lands (the sale itself is still open).
+  const { error } = await db().from('orders').update({ gift_valid_until: new Date(Date.now() - 60_000).toISOString() }).eq('id', orderId)
+  if (error) throw error
+  const held = (await competitionOf(categoryId)).held
+
+  const out = await confirmOk(orderId, txn, total)
+  await assertLateRefund(out, bought, 'gift_expired', held, categoryId)
+  assert.equal((await orderOf(orderId)).status, 'expired')
+
+  const settled = await settleConfirmOutcome(db(), nodeCfg(), { ...out, orderId, txn })
+  assert.equal(settled.refund, 'accepted')
+  const mail = (await mailTo(email)).filter((m) => m.subject.startsWith('Zwrot płatności za voucher'))
+  assert.equal(mail.length, 1)
+  assert.match(mail[0].text, /po upływie daty ważności vouchera/)
+  assert.equal((await messagesTo(email)).filter((m) => m.subject.startsWith(SUBJECT)).length, 0, 'no voucher mail')
+  await dpayReset()
 })
 
 test('GV-C4 a replayed IPN gives already_confirmed and no second voucher; a cancelled order refunds (late_refund cancelled)', async () => {
