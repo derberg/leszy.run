@@ -151,7 +151,9 @@ export default function GiftVoucherView({ orderId, order, eventHref, onAgain }) 
           </div>
           )}
       {m.status === 'aktywny' && <PdfButton voucher={saved ? { ...order.voucher, ...saved } : order.voucher} />}
-      {eventHref && <Link to={eventHref} className={secondaryBtn} data-testid="order-event-link">Strona zawodów</Link>}
+      {m.signUpHref
+        ? <Link to={m.signUpHref} className={secondaryBtn} data-testid="gv-sign-up">Zapisz się z voucherem</Link>
+        : eventHref && <Link to={eventHref} className={secondaryBtn} data-testid="order-event-link">Strona zawodów</Link>}
     </div>
   )
 }

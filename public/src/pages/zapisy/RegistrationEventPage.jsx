@@ -7,7 +7,7 @@ import { linkParts } from '../../lib/linkify.js'
 import { checkVoucherCode } from '../../lib/voucherCheck.js'
 import { pluralPl } from '../../lib/plural.js'
 import {
-  giftSaleFrom, kodDirectCategory, kodFromSearch, kodHeldCandidates, kodPlaces, kodStripText, readStoredKod, sessionStore, storeKod,
+  giftSaleFrom, kodCandidates, kodCategoryFromSearch, kodFromSearch, kodLinkTarget, kodPlaces, kodStripText, readStoredKod, sessionStore, storeKod,
   voucherPageModel, withKodPlace, freeLabel,
   withKod,
 } from '../../lib/giftVoucherPage.js'
@@ -199,18 +199,22 @@ function GiftVoucherButton({ slug }) {
 
 /**
  * The code a gift voucher's `?kod=` link brought to this event (live pages only). The link's code is
- * kept for the tab (sessionStorage), so the form finds it after a detour; on RA1 a link with exactly
- * one open individual competition goes straight to its form. A competition „full” only because
+ * kept for the tab (sessionStorage), so the form finds it after a detour. On RA1 a link naming the
+ * voucher's competition (`&k=`, giftVoucherLink) goes straight to that competition's form when it is
+ * open for this code; an old link without `k` does so only with exactly one open individual
+ * competition (kodLinkTarget). A competition „full” only because
  * gift vouchers hold its last places is asked about (check-voucher, never the page alone): when the
  * code holds its place there, `place` is that competition, which the page then opens for this code.
- * → { kod, place } (`place` undefined while the check runs, then a category id or null)
+ * → { kod, place, leaving } (`place` undefined while the check runs, then category ids or null;
+ *   `leaving` while the link's own competition is about to open, so the page is not drawn first)
  */
 function useEventKod(slug, { active, direct, competitions, form }) {
   const { search } = useLocation()
   const navigate = useNavigate()
   const fromLink = active ? kodFromSearch(search) : null
   const [kod] = useState(() => (active ? fromLink ?? readStoredKod(slug) : null))
-  const [candidates] = useState(() => (kod ? kodHeldCandidates(competitions).map((c) => c.categoryId) : []))
+  const k = active ? kodCategoryFromSearch(search) : null
+  const [candidates] = useState(() => (kod ? kodCandidates(competitions, k).map((c) => c.categoryId) : []))
   const [place, setPlace] = useState(() => (candidates.length ? undefined : null))
   useEffect(() => {
     if (fromLink) storeKod(slug, fromLink)
@@ -227,10 +231,12 @@ function useEventKod(slug, { active, direct, competitions, form }) {
   useEffect(() => {
     if (!fromLink || place === undefined || went.current) return
     went.current = true
-    const target = direct ? kodDirectCategory(withKodPlace({ competitions }, place).competitions) : null
+    const target = direct ? kodLinkTarget(competitions, k, place) : null
     if (target && form) navigate(withKod(form(target), fromLink), { replace: true })
   }, [fromLink, place]) // eslint-disable-line react-hooks/exhaustive-deps -- once per link, after the check
-  return { kod, place }
+  const leaving = !!(fromLink && k && direct && form && !went.current
+    && (place === undefined ? candidates.includes(k) : kodLinkTarget(competitions, k, place)))
+  return { kod, place, leaving }
 }
 
 function SignUpPanel({ m, form, startList, opensLabel }) {
@@ -302,9 +308,17 @@ function Chip({ children }) {
 export function EventFrame({ raw, now, preview = false, tab = 'event', links, children }) {
   const base = eventPageModel(raw, now ?? new Date())
   const live = !preview && !links
-  const { kod, place } = useEventKod(raw.slug, {
+  const { kod, place, leaving } = useEventKod(raw.slug, {
     active: live, direct: tab === 'event', competitions: base.competitions, form: (id) => formPath(raw.slug, id),
   })
+  // A voucher link going to its competition's form: a placeholder, not a flash of the event page.
+  if (leaving) {
+    return (
+      <div className={`${WRAP} pt-[88px] pb-16 flex flex-col gap-4 bg-apex-bg`} aria-busy="true" data-testid="kod-opening-form">
+        <div className="h-12 w-2/3 bg-apex-surface" /><div className="h-28 bg-apex-surface" /><div className="h-16 bg-apex-surface" />
+      </div>
+    )
+  }
   // The competition whose held place the page's gift code holds (or, the check throttled, each
   // held-full one) is open for it.
   const m = withKodPlace(base, place)

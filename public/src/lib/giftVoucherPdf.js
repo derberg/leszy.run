@@ -2,16 +2,15 @@
 // pdf-lib from the order page's voucher (order-status kind 'voucher'). The look is the owner-approved
 // 800×566 px mockup (2026-12-20), scaled by K: the occasion's background PNG (gradient, Leszy
 // watermark, stub panel; scripts/render-voucher-art.js), the texts on the left, and on the stub the
-// logo, a QR of the `?kod=` link, the code, „Ważny do” and the event's address.
+// logo, a QR of the voucher link (`?kod=…&k=…`), the code, „Ważny do” and the event's address.
 // pdf-lib, fontkit, the fonts and the PNGs are loaded on demand (downloadGiftVoucherPdf), as
 // resultsPdf.js does, so the order page carries none of them until somebody downloads.
 // The dedication and „Od kogo” are the buyer's text: drawn as plain text only, and a character the
 // font has no glyph for (an emoji) is dropped, never drawn as a box or allowed to fail the build.
 import { encode } from 'uqr'
-import { giftValidUntilLabel } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
+import { giftValidUntilLabel, giftVoucherLink } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { OCCASION_STYLES } from './giftVoucherArt.js'
 import { SITE } from './eventShareMeta.js'
-import { withKod } from './giftVoucherPage.js'
 
 const PAGE_W = 595.28
 const PAGE_H = 419.53
@@ -35,8 +34,12 @@ const normal = (font, size) => (METRICS[font][0] + METRICS[font][1]) * size
 const baselineOf = (font, size, top, lineHeight) =>
   top + (lineHeight - normal(font, size)) / 2 + METRICS[font][0] * size
 
-/** The link the QR carries: the event page with the code, which the form then fills in. */
-export const giftVoucherUrl = (slug, code) => withKod(`${SITE}/events/${slug}`, code)
+/**
+ * The link the QR carries: the event page with the code and the voucher's competition, which RA1
+ * opens straight on that competition's form with the code filled in (giftVoucherLink). The printed
+ * address under it stays the short event address: the code is printed on its own.
+ */
+export const giftVoucherUrl = (slug, code, categoryId) => giftVoucherLink(SITE, slug, code, categoryId)
 
 /** The downloaded file's name. */
 export const giftVoucherFileName = (view) => `voucher-${view.event?.slug ?? 'leszy-run'}-${view.code}.pdf`
@@ -345,7 +348,7 @@ const FONT_FILES = {
 
 /**
  * Builds the voucher's PDF and saves it. `view` is order-status's `voucher` (with any texts just
- * saved): { code, competition, validUntil, occasion, dedication, from, event: { name, slug, eventDate, place } }.
+ * saved): { code, categoryId, competition, validUntil, occasion, dedication, from, event: { name, slug, eventDate, place } }.
  */
 export async function downloadGiftVoucherPdf(view) {
   const load = async (url) => {
@@ -362,7 +365,7 @@ export async function downloadGiftVoucherPdf(view) {
   const fonts = Object.fromEntries(keys.map((k, i) => [k, fontBytes[i]]))
   const { event, ...voucher } = view
   const bytes = await buildGiftVoucherPdf({
-    voucher, event, url: giftVoucherUrl(event.slug, view.code), fonts, art: { bg, stubLogo },
+    voucher, event, url: giftVoucherUrl(event.slug, view.code, view.categoryId), fonts, art: { bg, stubLogo },
   })
   const href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
   const link = document.createElement('a')

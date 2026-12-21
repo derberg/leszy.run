@@ -15,6 +15,7 @@ import { sendAgreementNotices } from './agreementNotices.js'
 import { isEmailRetired } from '../deletedEmails.js'
 import { mailTags } from '../emailTags.js'
 import { giftVoucherReminderEmail } from './giftVoucherMail.js'
+import { giftVoucherLink } from './giftVouchers.js'
 
 // The payment window jobs (plan 3, task 7). pg_cron POSTs here every 15 minutes through pg_net
 // (job `registration-jobs`) with the header x-jobs-secret = REGISTRATION_JOBS_SECRET; anything
@@ -245,7 +246,7 @@ async function mailGiftReminder(admin, voucherId, daysLeft, site) {
         event: { name: settings.data.name },
         voucher: { code: v.code, competition: comp.name, validUntil: v.valid_until },
         daysLeft,
-        eventUrl: slug ? `${site}/events/${encodeURIComponent(slug)}` : site,
+        voucherUrl: giftVoucherLink(site, slug, v.code, link.data.category_id),
       }),
       noTracking: true,
       tags: mailTags({ kind: 'voucher_reminder', toRole: 'buyer', eventId: v.event_id, orderId: v.gift_order_id }),

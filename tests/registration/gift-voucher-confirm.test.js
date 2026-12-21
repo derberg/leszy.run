@@ -142,6 +142,7 @@ test('GV-C1 paying a voucher order issues a 100% single-use code linked to the c
   assert.ok(mail[0].text.includes(v.code), 'the code')
   assert.ok(mail[0].text.includes(forfeitSentence(v.valid_until)), 'the forfeit sentence')
   assert.ok(mail[0].text.includes(`/zamowienie/${orderId}`), 'the order page')
+  assert.ok(mail[0].text.includes(`/events/${rs.slug}?kod=${v.code}&k=${categoryId}`), 'the voucher link opens its competition\'s form')
   assert.deepEqual(
     [tagsFor(mail[0], email).kind, tagsFor(mail[0], email).to_role, tagsFor(mail[0], email).order_id],
     ['voucher_confirmation', 'buyer', orderId])

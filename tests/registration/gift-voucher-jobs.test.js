@@ -160,6 +160,7 @@ test('GV-E2 reminders: 7 days and 2 days before, once each; a 7-day voucher boug
   assert.equal(sevenMail.length, 1)
   assert.equal(sevenMail[0].subject, `Twój voucher na ${name} jest ważny do ${giftValidUntilLabel(s.valid_until)}`)
   assert.ok(sevenMail[0].text.includes(seven.voucher.code))
+  assert.match(sevenMail[0].text, new RegExp(`/events/[a-z0-9-]+\\?kod=${seven.voucher.code}&k=[0-9a-f-]{36}`), 'the voucher link with its competition')
 
   const t = await voucherOf(two.voucher.id)
   assert.equal(t.reminder_7_sent_at, null, 'its 7-day moment precedes the purchase')

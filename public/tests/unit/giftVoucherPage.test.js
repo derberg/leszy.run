@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText, kodDirectCategory,
   kodStorageKey, storeKod, readStoredKod, forgetKod, kodHeldCandidates, withKodPlace, kodOpensPlace, kodPlaces, freeLabel, KOD_PLACE_LABEL, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody, voucherSaleOpen,
+  kodCategoryFromSearch, kodCandidates, kodLinkTarget,
 } from '../../src/lib/giftVoucherPage.js'
 import { newDraft, setCardVoucher } from '../../src/lib/groupDraft.js'
 import { eventPageModel } from '../../src/lib/eventPageModel.js'
@@ -295,7 +296,17 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
       code: 'NBK-AB2C-D3EF', status: 'aktywny', statusLabel: 'Aktywny', validUntilLabel: '10.02.2027',
       competition: 'Bieg 10 km', occasion: 'urodziny', occasionLabel: 'Urodziny', dedication: 'Sto lat!', from: 'Tata',
       eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', inUse: false, refundPending: false, editable: true, howTo: true,
+      signUpHref: null,
     })
+  })
+
+  it('a code free to use links to its competition\'s form with the code (the voucher link, same-site path)', () => {
+    const K = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+    assert.equal(giftVoucherViewModel(order('aktywny', { categoryId: K })).signUpHref, `/events/niebokros-2027?kod=NBK-AB2C-D3EF&k=${K}`)
+    for (const over of [{ inUse: true }, { refundPending: true }]) {
+      assert.equal(giftVoucherViewModel(order('aktywny', { categoryId: K, ...over })).signUpHref, null)
+    }
+    assert.equal(giftVoucherViewModel(order('wykorzystany', { categoryId: K })).signUpHref, null)
   })
 
   it('an active voucher whose code an unpaid entry has taken: still „aktywny”, in use, not editable', () => {
@@ -335,5 +346,44 @@ describe('giftVoucherViewModel (the order page, Task 12)', () => {
   it('the edit body trims and sends null for an empty text', () => {
     assert.deepEqual(giftTextBody('o1', { occasion: 'swieta', dedication: '  Wesołych ', from: '' }),
       { orderId: 'o1', occasion: 'swieta', dedication: 'Wesołych', from: null })
+  })
+})
+
+describe('a voucher link with its competition (?kod=…&k=<categoryId>)', () => {
+  const K = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+  const c = (categoryId, over = {}) => ({ categoryId, kind: 'individual', state: 'open', capacity: 10, taken: 0, held: 0, ...over })
+  it('reads k only next to a code', () => {
+    assert.equal(kodCategoryFromSearch(`?kod=NBK-7Q4M-X2&k=${K}`), K)
+    assert.equal(kodCategoryFromSearch(`?k=${K}`), null)
+    assert.equal(kodCategoryFromSearch('?kod=NBK-7Q4M-X2&k=nope'), null)
+  })
+  it('goes to k\'s form when it is open, even with several open competitions', () => {
+    assert.equal(kodLinkTarget([c('a'), c(K)], K, null), K)
+  })
+  it('stays on RA1 when k is unknown (hidden), closed, full or a team: never guesses another competition', () => {
+    assert.equal(kodLinkTarget([c('a')], K, null), null)
+    assert.equal(kodLinkTarget([c('a'), c(K, { state: 'closed' })], K, null), null)
+    assert.equal(kodLinkTarget([c('a'), c(K, { state: 'full', capacity: 1, taken: 1 })], K, null), null)
+    assert.equal(kodLinkTarget([c(K, { kind: 'team' })], K, null), null)
+  })
+  it('a held-full k opens once check-voucher said the code holds it (or could not answer)', () => {
+    const held = c(K, { state: 'full', capacity: 1, taken: 0, held: 1 })
+    assert.equal(kodLinkTarget([c('a'), held], K, null), null)
+    assert.equal(kodLinkTarget([c('a'), held], K, [K]), K)
+    // Full by confirmed entries: never opened, whatever the check said.
+    assert.equal(kodLinkTarget([c(K, { state: 'full', capacity: 1, taken: 1, held: 0 })], K, [K]), null)
+  })
+  it('without k the old rule: the one open individual competition', () => {
+    assert.equal(kodLinkTarget([c('a'), c('t', { kind: 'team' })], null, null), 'a')
+    assert.equal(kodLinkTarget([c('a'), c('b')], null, null), null)
+    assert.equal(kodLinkTarget([c('a', { state: 'full', capacity: 1, held: 1 })], null, ['a']), 'a')
+  })
+  it('kodCandidates: with a known k only k is asked about; otherwise every held-full one, as before', () => {
+    const held = (id) => c(id, { state: 'full', capacity: 1, taken: 0, held: 1 })
+    const ids = (list) => list.map((x) => x.categoryId)
+    assert.deepEqual(ids(kodCandidates([held('a'), held(K)], K)), [K])
+    assert.deepEqual(ids(kodCandidates([held('a'), c(K)], K)), [])
+    assert.deepEqual(ids(kodCandidates([held('a'), held('b')], K)), ['a', 'b'])
+    assert.deepEqual(ids(kodCandidates([held('a'), held('b')], null)), ['a', 'b'])
   })
 })

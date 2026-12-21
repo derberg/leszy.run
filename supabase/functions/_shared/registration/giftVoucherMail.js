@@ -31,10 +31,10 @@ const validLine = (voucher) => `Ważny do ${giftValidUntilLabel(voucher.validUnt
 /**
  * „Twój voucher na <wydarzenie>”, after payment. event { name, eventDate?, place? }, order { total,
  * paidTransactionId?, paidAt? }, voucher { code, competition, validUntil, dedication?, from? },
- * organizer { name } (the seller), orderUrl (the order page, where „Pobierz PDF” is), eventUrl (where
- * the code is used).
+ * organizer { name } (the seller), orderUrl (the order page, where „Pobierz PDF” is), voucherUrl (the
+ * voucher link, giftVoucherLink: its competition's form with the code filled in).
  */
-export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { name: 'Organizator' }, orderUrl, eventUrl }) {
+export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { name: 'Organizator' }, orderUrl, voucherUrl }) {
   const seller = organizer?.name ?? 'Organizator'
   const personal = [
     ...(voucher.dedication ? [['Dedykacja', voucher.dedication]] : []),
@@ -62,7 +62,7 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
     forfeit,
     '',
     how,
-    `Strona zawodów: ${eventUrl}`,
+    `Zapisz się z voucherem: ${voucherUrl}`,
     '',
     `Pobierz PDF (voucher do wydruku lub wysłania): ${orderUrl}`,
     '',
@@ -81,7 +81,7 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
     personal.length ? htmlBlock(personal) : '',
     `<p><strong>${escapeHtml(forfeit)}</strong></p>`,
     `<p>${escapeHtml(how)}</p>`,
-    link(eventUrl, `Strona zawodów: ${eventUrl}`),
+    link(voucherUrl, `Zapisz się z voucherem: ${voucherUrl}`),
     `<p><a href="${escapeHtml(orderUrl)}">Pobierz PDF</a> (voucher do wydruku lub wysłania): ${escapeHtml(orderUrl)}</p>`,
     htmlBlock(money),
     payment.length ? htmlBlock(payment) : '',
@@ -94,10 +94,10 @@ export function giftVoucherIssuedEmail({ event, order, voucher, organizer = { na
 
 /**
  * The reminder 7 or 2 days before an unused voucher expires. event { name }, voucher { code,
- * competition, validUntil }, daysLeft 7 | 2 (which reminder), eventUrl. It names the last valid day,
+ * competition, validUntil }, daysLeft 7 | 2 (which reminder), voucherUrl (giftVoucherLink). It names the last valid day,
  * never „za N dni”: after a jobs outage the 7-day reminder can go out with fewer days left.
  */
-export function giftVoucherReminderEmail({ event, voucher, daysLeft, eventUrl }) {
+export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl }) {
   if (daysLeft !== 7 && daysLeft !== 2) throw new Error(`giftVoucherReminderEmail: daysLeft ${daysLeft}`)
   const until = giftValidUntilLabel(voucher.validUntil)
   const lead = `Twój voucher na zawody ${event.name} jest ważny do ${until} i nie został jeszcze wykorzystany.`
@@ -111,7 +111,7 @@ export function giftVoucherReminderEmail({ event, voucher, daysLeft, eventUrl })
     validLine(voucher),
     '',
     after,
-    `Strona zawodów: ${eventUrl}`,
+    `Zapisz się z voucherem: ${voucherUrl}`,
     '',
     'LESZY.RUN',
   ].join('\n')
@@ -120,7 +120,7 @@ export function giftVoucherReminderEmail({ event, voucher, daysLeft, eventUrl })
     `<p>${escapeHtml(lead)}</p>`,
     htmlBlock(voucherFacts(voucher)).replace(/<\/p>$/, `<br>${escapeHtml(validLine(voucher))}</p>`),
     `<p>${escapeHtml(after)}</p>`,
-    link(eventUrl, `Strona zawodów: ${eventUrl}`),
+    link(voucherUrl, `Zapisz się z voucherem: ${voucherUrl}`),
     '<p>LESZY.RUN</p>',
   ].join('')
   return { subject: `Twój voucher na ${event.name} jest ważny do ${until}`, text, html }

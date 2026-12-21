@@ -377,6 +377,8 @@ test('GV-B6 order-status for a voucher order: the buyer sees the code and status
   assert.equal(d.voucher.status, 'aktywny')
   assert.equal(new Date(d.voucher.validUntil).toISOString(), new Date(voucher.valid_until).toISOString())
   assert.equal(d.voucher.competition, 'Bieg 9 km')
+  // The PDF's QR and the order page's link carry it (giftVoucherLink's `k`).
+  assert.equal(d.voucher.categoryId, event.categoryIds[0])
   assert.deepEqual([d.voucher.occasion, d.voucher.dedication, d.voucher.from], ['urodziny', 'Sto lat', 'Tata'])
   assert.deepEqual(d.voucher.event, { name: rs.name, slug: rs.slug, eventDate: rs.event_date, place: rs.town_label ?? null })
 

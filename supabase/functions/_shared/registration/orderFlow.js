@@ -19,7 +19,7 @@ import { registrationRole } from './group.js'
 import { kidsGroupLabels } from './kidsGroupLabels.js'
 import { deliverSurchargeChange, sendSurchargeRefunded } from './competitionChangeMail.js'
 import { giftVoucherIssuedEmail, giftVoucherRefundedEmail } from './giftVoucherMail.js'
-import { giftVoucherStatus } from './giftVouchers.js'
+import { giftVoucherLink, giftVoucherStatus } from './giftVouchers.js'
 
 /**
  * Inserts an operator_alerts row → true when it is stored (or already was, by its key).
@@ -181,7 +181,7 @@ export async function ownPendingOrder(admin, eventId, people, profileId) {
  *   order, settings, club, lines: [], surcharge: { registrationId, fromCompetition, toCompetition,
  *   startTime } }, with no consent or transfer block (the entry already went through both).
  * A gift voucher order (orders.kind = 'voucher') owns no entry either: → { kind: 'voucher', order,
- *   settings, club, lines: [], voucher: { id, code, status, validUntil, inUse, refundPending, competition, occasion,
+ *   settings, club, lines: [], voucher: { id, code, status, validUntil, inUse, refundPending, competition, categoryId, occasion,
  *   dedication, from } | null }, the voucher null until the payment issued it (and for good when the
  *   payment was refunded instead).
  */
@@ -343,6 +343,8 @@ async function voucherView(admin, order, settings, lineRows) {
       // A refused refund enables it again; an accepted one makes it „zwrócony”.
       refundPending: v.disabled_at != null && v.redeemed_at == null && v.expired_at == null && !refunded,
       competition: compRow.data?.name ?? null,
+      // The voucher's competition: its link (giftVoucherLink) opens that competition's form.
+      categoryId: order.gift_category_id ?? null,
       occasion: order.gift_occasion,
       dedication: order.gift_dedication ?? null,
       from: order.gift_from ?? null,
@@ -362,7 +364,7 @@ function voucherIssuedMail(view) {
       voucher: view.voucher,
       organizer: args.organizer,
       orderUrl: args.orderUrl,
-      eventUrl: slug ? `${publicSite()}/events/${encodeURIComponent(slug)}` : publicSite(),
+      voucherUrl: giftVoucherLink(publicSite(), slug, view.voucher.code, view.voucher.categoryId),
     }),
     tags: mailTags({ kind: 'voucher_confirmation', toRole: 'buyer', eventId: view.order.event_id, orderId: view.order.id }),
   }

@@ -17,10 +17,12 @@ const VOUCHER = {
   occasion: 'urodziny', dedication: 'Sto lat, <Aniu>!', from: 'Tata',
 }
 const ORDER_URL = 'https://www.leszy.run/zamowienie/00000000-0000-4000-8000-0000000000aa'
-const EVENT_URL = 'https://www.leszy.run/events/bieg-losia'
+// giftVoucherLink: the event page with the code and the voucher's competition.
+const VOUCHER_URL = 'https://www.leszy.run/events/bieg-losia?kod=BLS-7Q4M-X2PA&k=0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+const inBody = (body, url) => body.includes(url) || body.includes(url.replaceAll('&', '&amp;'))
 
 const issued = () => giftVoucherIssuedEmail({
-  event: EVENT, order: ORDER, voucher: VOUCHER, organizer: { name: 'Klub Łosia' }, orderUrl: ORDER_URL, eventUrl: EVENT_URL,
+  event: EVENT, order: ORDER, voucher: VOUCHER, organizer: { name: 'Klub Łosia' }, orderUrl: ORDER_URL, voucherUrl: VOUCHER_URL,
 })
 
 test('the issued voucher e-mail: subject, code, validity, forfeit sentence, the PDF link and the seller', () => {
@@ -34,7 +36,8 @@ test('the issued voucher e-mail: subject, code, validity, forfeit sentence, the 
     assert.ok(body.includes(ORDER_URL), 'the order page')
     assert.ok(body.includes('Pobierz PDF'))
     assert.ok(body.includes('Klub Łosia'), 'the organizer sells it')
-    assert.ok(body.includes(EVENT_URL), 'where the code is used')
+    assert.ok(inBody(body, VOUCHER_URL), 'the voucher link: its competition\'s form with the code')
+    assert.ok(body.includes('Zapisz się z voucherem'))
   }
   assert.ok(m.text.includes('60,00 zł'))
   assert.ok(m.html.includes('Sto lat, &lt;Aniu&gt;!'), 'the dedication is escaped')
@@ -42,9 +45,9 @@ test('the issued voucher e-mail: subject, code, validity, forfeit sentence, the 
 })
 
 test('the reminder names the last valid day, never a count of days (a late send stays true)', () => {
-  const two = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 2, eventUrl: EVENT_URL })
+  const two = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 2, voucherUrl: VOUCHER_URL })
   assert.equal(two.subject, 'Twój voucher na Bieg Łosia jest ważny do 10.02.2027')
-  const seven = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, eventUrl: EVENT_URL })
+  const seven = giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, voucherUrl: VOUCHER_URL })
   assert.equal(seven.subject, 'Twój voucher na Bieg Łosia jest ważny do 10.02.2027')
   for (const m of [two, seven]) {
     assert.ok(m.text.includes('Twój voucher na zawody Bieg Łosia jest ważny do 10.02.2027 i nie został jeszcze wykorzystany.'))
@@ -53,9 +56,10 @@ test('the reminder names the last valid day, never a count of days (a late send 
   for (const body of [two.text, two.html]) {
     assert.ok(body.includes('BLS-7Q4M-X2PA'))
     assert.ok(body.includes('Ważny do 10.02.2027'))
-    assert.ok(body.includes(EVENT_URL))
+    assert.ok(inBody(body, VOUCHER_URL))
+    assert.ok(body.includes('Zapisz się z voucherem'))
   }
-  assert.throws(() => giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 3, eventUrl: EVENT_URL }))
+  assert.throws(() => giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 3, voucherUrl: VOUCHER_URL }))
 })
 
 test('the refund e-mail has a sentence for every late refund reason and for the organizer', () => {
@@ -73,7 +77,7 @@ test('the refund e-mail has a sentence for every late refund reason and for the 
 test('no gift voucher e-mail words a charge payable to LESZY.RUN', () => {
   const all = [
     issued(),
-    giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, eventUrl: EVENT_URL }),
+    giftVoucherReminderEmail({ event: EVENT, voucher: VOUCHER, daysLeft: 7, voucherUrl: VOUCHER_URL }),
     ...['full', 'closed', 'unavailable', 'cancelled', 'double_payment', 'organizer', 'gift_expired'].map((reason) =>
       giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason })),
   ]
@@ -132,4 +136,9 @@ test('the organizer\'s voucher refund that cancelled the buyer\'s own entry says
   const plain = giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'organizer' })
   assert.equal(plain.subject, 'Zwrot płatności za voucher — Bieg Łosia')
   assert.ok(!/anulowan/.test(plain.text))
+})
+
+test('the HTML link of the voucher escapes the & of its query (a valid href)', () => {
+  const m = issued()
+  assert.ok(m.html.includes(`href="${VOUCHER_URL.replaceAll('&', '&amp;')}"`))
 })

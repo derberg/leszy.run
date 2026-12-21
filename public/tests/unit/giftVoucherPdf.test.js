@@ -26,7 +26,8 @@ const V = {
   occasion: 'prezent', dedication: 'Dla Ani — żeby w nowym sezonie biegła po swoje!', from: 'Łukasz',
 }
 const E = { name: 'Niebokros 2027', slug: 'niebokros-2027', eventDate: '2027-03-14', place: 'Puszcza Zielonka' }
-const U = 'https://www.leszy.run/events/niebokros-2027?kod=NBK-7Q4M-X2Z9'
+const CAT = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+const U = `https://www.leszy.run/events/niebokros-2027?kod=NBK-7Q4M-X2Z9&k=${CAT}`
 
 // Measures with the same fonts the PDF embeds.
 async function measurer() {
@@ -88,8 +89,10 @@ test('missing dedication and from leave no gap', async () => {
   assert.equal(none.lines.filter(l => l.role === 'dedication' || l.role === 'from').length, 0)
 })
 
-test('the QR encodes the ?kod= link', async () => {
-  assert.equal(giftVoucherUrl('niebokros-2027', 'NBK-7Q4M-X2Z9'), U)
+test('the QR encodes the voucher link: the code and its competition (?kod=…&k=…)', async () => {
+  assert.equal(giftVoucherUrl('niebokros-2027', 'NBK-7Q4M-X2Z9', CAT), U)
+  // A voucher view without its competition (an older answer) still gets the plain ?kod= link.
+  assert.equal(giftVoucherUrl('niebokros-2027', 'NBK-7Q4M-X2Z9', null), 'https://www.leszy.run/events/niebokros-2027?kod=NBK-7Q4M-X2Z9')
   const m = qrMatrix(U)
   assert.ok(m.size >= 25)
   assert.equal(m.size, m.data.length)

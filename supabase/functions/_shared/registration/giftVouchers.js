@@ -26,6 +26,27 @@ export const GIFT_FORFEIT_VERSION = 'gift-voucher-forfeit-2026-12'
 // POLICY_VERSION (the regulamin bump announcing §5 ust. 6–12) + 14 days' notice (§10); the unit test checks it.
 export const GIFT_VOUCHERS_FROM = '2027-01-04T00:00:00+01:00'
 
+// The voucher link (the PDF's QR, the e-mails, the order page): the event page with the code and,
+// in GIFT_LINK_COMPETITION, the voucher's competition (orders.gift_category_id), so RA1 opens that
+// competition's form with the code filled in. A link with only `?kod=` (printed before) still works.
+export const GIFT_LINK_COMPETITION = 'k'
+const LINK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** `${site}/events/<slug>?kod=<code>&k=<categoryId>`; no category → `?kod=` only; no code → the event page; no slug → `site`. */
+export function giftVoucherLink(site, slug, code, categoryId) {
+  if (!slug) return site
+  const page = `${site}/events/${encodeURIComponent(slug)}`
+  if (!code) return page
+  const k = categoryId ? `&${GIFT_LINK_COMPETITION}=${encodeURIComponent(categoryId)}` : ''
+  return `${page}?kod=${encodeURIComponent(code)}${k}`
+}
+
+/** The competition id a voucher link's `k` names (a UUID, lower-cased), or null. */
+export function giftLinkCategory(search) {
+  const k = new URLSearchParams(search ?? '').get(GIFT_LINK_COMPETITION)
+  return k && LINK_UUID_RE.test(k) ? k.toLowerCase() : null
+}
+
 // order_acceptances.text_version of the service regulamin tick on a voucher order. The regulamin is
 // versioned with the privacy policy: equal to POLICY_VERSION (public/src/lib/policyVersion.js), which
 // tests/registration/unit/giftVouchers.test.js checks.

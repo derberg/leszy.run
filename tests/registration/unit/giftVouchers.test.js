@@ -9,7 +9,7 @@ import {
   GIFT_MIN_DAYS_LEFT, GIFT_OCCASION_LABELS, GIFT_OCCASIONS, GIFT_VOUCHERS_FROM,
   forfeitSentence, giftEligible, giftOffer, giftValidUntil, giftValidUntilLabel, validateGift,
   GIFT_BUYER_NAME_MAX, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, validateVoucherBuyer, voucherSaleGate,
-  validUntilChangedMessage,
+  validUntilChangedMessage, GIFT_LINK_COMPETITION, giftVoucherLink, giftLinkCategory,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { ORDER_REFUSALS, PRICE_CHANGED } from '../../../supabase/functions/_shared/registration/registrationRequest.js'
 import { POLICY_VERSION } from '../../../public/src/lib/policyVersion.js'
@@ -234,4 +234,28 @@ test('voucherWindowLockedMessage names the last valid day', async () => {
 
 test('validUntilChangedMessage words the 409 with the last valid Warsaw day', () => {
   assert.equal(validUntilChangedMessage('2027-02-10T23:00:00.000Z'), 'Data ważności vouchera zmieniła się na 10.02.2027. Zaznacz ją ponownie.')
+})
+
+test('giftVoucherLink: the event page with the code and the voucher\'s competition (one format for e-mail, PDF, order page)', () => {
+  const cat = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+  assert.equal(GIFT_LINK_COMPETITION, 'k')
+  assert.equal(giftVoucherLink('https://www.leszy.run', 'bieg-losia', 'BLS-7Q4M-X2PA', cat),
+    `https://www.leszy.run/events/bieg-losia?kod=BLS-7Q4M-X2PA&k=${cat}`)
+  assert.equal(giftVoucherLink('', 'bieg-losia', 'BLS-7Q4M-X2PA', cat), `/events/bieg-losia?kod=BLS-7Q4M-X2PA&k=${cat}`)
+  // No competition known: the old `?kod=` link (RA1 still guesses the one open competition).
+  assert.equal(giftVoucherLink('https://www.leszy.run', 'bieg-losia', 'BLS-7Q4M-X2PA', null),
+    'https://www.leszy.run/events/bieg-losia?kod=BLS-7Q4M-X2PA')
+  // No slug: the site; no code: the event page.
+  assert.equal(giftVoucherLink('https://www.leszy.run', null, 'BLS-7Q4M-X2PA', cat), 'https://www.leszy.run')
+  assert.equal(giftVoucherLink('https://www.leszy.run', 'bieg-losia', null, cat), 'https://www.leszy.run/events/bieg-losia')
+})
+
+test('giftLinkCategory reads `k` only as a competition id (a UUID), lower-cased', () => {
+  const cat = '0d6f1c3e-7a2b-4c1d-9e8f-123456789abc'
+  assert.equal(giftLinkCategory(`?kod=BLS-7Q4M-X2PA&k=${cat}`), cat)
+  assert.equal(giftLinkCategory(`?kod=BLS-7Q4M-X2PA&k=${cat.toUpperCase()}`), cat)
+  assert.equal(giftLinkCategory('?kod=BLS-7Q4M-X2PA'), null)
+  assert.equal(giftLinkCategory('?kod=BLS-7Q4M-X2PA&k=c1'), null)
+  assert.equal(giftLinkCategory('?k=<script>'), null)
+  assert.equal(giftLinkCategory(undefined), null)
 })

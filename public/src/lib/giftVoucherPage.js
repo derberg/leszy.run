@@ -4,6 +4,7 @@
 // the server about a code. Imports by relative path so node --test loads it.
 import {
   GIFT_OCCASION_LABELS, GIFT_VOUCHERS_FROM, VOUCHER_ORDER_REFUSALS, forfeitSentence, giftOffer, giftValidUntil, giftValidUntilLabel,
+  giftLinkCategory, giftVoucherLink,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { PAYMENTS_OFF_REFUSAL } from '../../../supabase/functions/_shared/registration/moneyLive.js'
 import { normalizeCode } from '../../../supabase/functions/_shared/registration/vouchers.js'
@@ -135,6 +136,30 @@ export function kodDirectCategory(competitions) {
   return open.length === 1 ? open[0].categoryId : null
 }
 
+/** The voucher's competition a link carries next to its code (`?kod=…&k=<categoryId>`), or null. */
+export function kodCategoryFromSearch(search) {
+  return kodFromSearch(search) ? giftLinkCategory(search) : null
+}
+
+/**
+ * Where a voucher link lands on RA1, given check-voucher's `place` (withKodPlace). With `k` (the
+ * voucher's competition): that competition's form when it is open for this code, else null (RA1 with
+ * the code strip; never a guess at another competition). Without `k` (an old `?kod=` link, already
+ * printed): the one open individual competition, as before (kodDirectCategory).
+ */
+export function kodLinkTarget(competitions, k, place) {
+  const rows = withKodPlace({ competitions: competitions ?? [] }, place).competitions
+  if (!k) return kodDirectCategory(rows)
+  const c = rows.find((x) => x.categoryId === k)
+  return c && c.kind === 'individual' && c.state === 'open' ? k : null
+}
+
+/** The held-full competitions to ask check-voucher about: only `k` when the page lists it, else every one (kodHeldCandidates). */
+export function kodCandidates(competitions, k) {
+  const held = kodHeldCandidates(competitions)
+  return k && (competitions ?? []).some((c) => c.categoryId === k) ? held.filter((c) => c.categoryId === k) : held
+}
+
 /**
  * The competitions a gift code may still open: individual ones that are „full” only because paid
  * gift vouchers hold their last free places (taken < capacity, held > 0). Only these are asked
@@ -257,6 +282,11 @@ export function giftVoucherViewModel(order) {
     editable: v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true,
     // „Kod wpisuje się w formularzu zapisu…”: only for a code free to use (not in use, no refund reserved).
     howTo: v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true,
+    // „Zapisz się z voucherem”: the voucher link (its competition's form, code filled in), only for
+    // a code free to use whose competition order-status named.
+    signUpHref: v.status === 'aktywny' && v.inUse !== true && v.refundPending !== true && v.categoryId && v.event?.slug
+      ? giftVoucherLink('', v.event.slug, v.code, v.categoryId)
+      : null,
   }
 }
 
