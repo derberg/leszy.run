@@ -142,9 +142,11 @@ const REFUND_REASONS = {
 /**
  * A refund of a voucher payment. event { name }, order { id? }, amount (grosze, this refund), reason
  * (a key of REFUND_REASONS; any other throws). An automatic refund is the whole payment; the
- * organizer's may be part of it.
+ * organizer's may be part of it. cancelledEntry { competition, person { firstName, lastName } | null }:
+ * the organizer's refund cancelled the entry the voucher paid for and that entry's address is the
+ * buyer's own, so this one e-mail also tells them the entry was cancelled (no separate notice).
  */
-export function giftVoucherRefundedEmail({ event, order, amount, reason }) {
+export function giftVoucherRefundedEmail({ event, order, amount, reason, cancelledEntry = null }) {
   const why = REFUND_REASONS[reason]
   if (!why) throw new Error(`unknown refund reason: ${reason}`)
   const facts = [['Kwota zwrotu', formatPln(amount)], ...(order?.id ? [['Zamówienie', order.id]] : [])]
@@ -155,9 +157,21 @@ export function giftVoucherRefundedEmail({ event, order, amount, reason }) {
         html: `zwracamy w całości Twoją płatność za voucher na zawody <strong>${escapeHtml(event.name)}</strong>. ${escapeHtml(why)}`,
       }
   const back = 'Pieniądze wrócą tą samą drogą, którą zostały wysłane, zwykle w ciągu kilku dni roboczych.'
-  const text = ['Cześć,', '', lead.text, '', ...textBlock(facts), '', back, '', 'LESZY.RUN'].join('\n')
-  const html = ['<p>Cześć,</p>', `<p>${lead.html}</p>`, htmlBlock(facts), `<p>${escapeHtml(back)}</p>`, '<p>LESZY.RUN</p>'].join('')
-  return { subject: `Zwrot płatności za voucher — ${event.name}`, text, html }
+  const who = [cancelledEntry?.person?.firstName, cancelledEntry?.person?.lastName].filter(Boolean).join(' ')
+  const cancelled = cancelledEntry
+    ? {
+        text: `Zapis na ${cancelledEntry.competition}, ${event.name}${who ? ` (${who})` : ''}, opłacony tym voucherem, został anulowany.`,
+        html: `Zapis na ${escapeHtml(cancelledEntry.competition)}, <strong>${escapeHtml(event.name)}</strong>`
+          + `${who ? ` (${escapeHtml(who)})` : ''}, opłacony tym voucherem, został anulowany.`,
+      }
+    : null
+  const text = ['Cześć,', '', lead.text, ...(cancelled ? ['', cancelled.text] : []), '', ...textBlock(facts), '', back, '', 'LESZY.RUN'].join('\n')
+  const html = ['<p>Cześć,</p>', `<p>${lead.html}</p>`, cancelled ? `<p>${cancelled.html}</p>` : '', htmlBlock(facts),
+    `<p>${escapeHtml(back)}</p>`, '<p>LESZY.RUN</p>'].join('')
+  const subject = cancelled
+    ? `Zwrot płatności za voucher i anulowanie zapisu — ${event.name}`
+    : `Zwrot płatności za voucher — ${event.name}`
+  return { subject, text, html }
 }
 
 /**

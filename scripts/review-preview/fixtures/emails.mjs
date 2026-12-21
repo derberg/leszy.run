@@ -370,6 +370,16 @@ export default [
     args: [{ event: EVENT, order: { id: PAID_ORDER.id }, amount: 12000, reason: 'organizer' }],
   },
   {
+    id: 'giftVoucherRefundedEmail/organizer-own-entry',
+    title: 'Gift voucher — refunded by the organizer, the buyer\'s own entry cancelled (one e-mail)',
+    module: 'registration/giftVoucherMail.js',
+    export: 'giftVoucherRefundedEmail',
+    args: [{
+      event: EVENT, order: { id: PAID_ORDER.id }, amount: 12000, reason: 'organizer',
+      cancelledEntry: { competition: 'Bieg 9 km', person: { firstName: 'Ola', lastName: 'Przykładowa' } },
+    }],
+  },
+  {
     id: 'giftEntryCancelledEmail',
     title: 'Gift voucher — the runner told a voucher refund cancelled their entry',
     module: 'registration/giftVoucherMail.js',

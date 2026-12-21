@@ -390,9 +390,10 @@ test('GV-F4b a gift entry ends only when the voucher (to the buyer) and its surc
   assert.deepEqual(await counts(c9), { taken: 0, held: 0 })
 })
 
-test('GV-F4c a voucher refund that cancels the buyer\'s own redeemed entry sends one e-mail, the refund', async () => {
+test('GV-F4c a voucher refund that cancels the buyer\'s own redeemed entry sends one e-mail, the refund naming the cancelled entry', async () => {
   const event = await giftEvent()
   const name = (await one('registration_settings', { event_id: event.eventId })).name
+  const competition = (await one('competitions', { category_id: event.categoryIds[0] })).name
   const g = await paidGift(event)
   const reg = await redeemed(event, g.voucher.code, event.categoryIds[0], g.buyer)
   const res = await refund(g.line.id, PRICE, reg.id)
@@ -400,7 +401,16 @@ test('GV-F4c a voucher refund that cancels the buyer\'s own redeemed entry sends
   assert.deepEqual(res.body.data.cancelled, [reg.id])
   await sleep(1000)
   const mails = await messagesTo(g.buyer)
-  assert.deepEqual(mails.map((m) => m.subject), [`Zwrot płatności za voucher — ${name}`])
+  assert.deepEqual(mails.map((m) => m.subject), [`Zwrot płatności za voucher i anulowanie zapisu — ${name}`])
+  // The promised cancellation notice (regulamin §5 ust. 11) is in the refund itself.
+  const [mail] = mails
+  assert.ok(mail.text.includes(`Zapis na ${competition}, ${name} (${reg.first_name} ${reg.last_name}), opłacony tym voucherem, został anulowany.`), mail.text)
+  assert.ok(mail.text.includes('Organizator zwrócił płatność za voucher.'))
+  assert.match(mail.fromName, / przez LESZY\.RUN$/)
+  assert.deepEqual(tagsFor(mail, g.buyer), {
+    app: 'leszyrun', kind: 'voucher_refunded', to_role: 'buyer', event_id: event.eventId,
+    order_id: g.orderId, ref_id: res.body.data.refundId,
+  })
 })
 
 test('GV-F5 a partial refund of the voucher line leaves the code valid and the hold in place', async () => {

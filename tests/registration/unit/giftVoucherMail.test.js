@@ -110,3 +110,26 @@ test('the runner\'s notice that a voucher refund cancelled the entry: no amount,
   assert.match(anon.text, /anulował Twoje zgłoszenie\./)
   assert.match(anon.text, /Pytania kieruj do organizatora: wystarczy odpowiedzieć/)
 })
+
+test('the organizer\'s voucher refund that cancelled the buyer\'s own entry says so in the one refund e-mail', () => {
+  const m = giftVoucherRefundedEmail({
+    event: EVENT, order: ORDER, amount: 6000, reason: 'organizer',
+    cancelledEntry: { competition: 'Bieg 9 km', person: { firstName: 'Ola', lastName: 'Leśna' } },
+  })
+  assert.equal(m.subject, 'Zwrot płatności za voucher i anulowanie zapisu — Bieg Łosia')
+  for (const body of [m.text, m.html]) {
+    assert.ok(body.includes('Organizator zwrócił płatność za voucher.'))
+    assert.ok(body.includes('60,00 zł'))
+  }
+  assert.ok(m.text.includes('Zapis na Bieg 9 km, Bieg Łosia (Ola Leśna), opłacony tym voucherem, został anulowany.'), m.text)
+  assert.ok(m.html.includes('Zapis na Bieg 9 km, <strong>Bieg Łosia</strong> (Ola Leśna), opłacony tym voucherem, został anulowany.'), m.html)
+  assert.doesNotMatch(m.text, FORBIDDEN)
+  const anon = giftVoucherRefundedEmail({
+    event: EVENT, order: ORDER, amount: 6000, reason: 'organizer', cancelledEntry: { competition: 'Bieg 9 km', person: null },
+  })
+  assert.ok(anon.text.includes('Zapis na Bieg 9 km, Bieg Łosia, opłacony tym voucherem, został anulowany.'), anon.text)
+  // Without a cancelled entry the organizer's refund reads as before.
+  const plain = giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'organizer' })
+  assert.equal(plain.subject, 'Zwrot płatności za voucher — Bieg Łosia')
+  assert.ok(!/anulowan/.test(plain.text))
+})
