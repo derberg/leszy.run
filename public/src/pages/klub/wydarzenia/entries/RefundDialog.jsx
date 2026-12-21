@@ -1,10 +1,10 @@
 import { useId, useState } from 'react'
-import { dpayFee, formatPln } from '@registration/money.js'
+import { formatPln } from '@registration/money.js'
 import { parsePriceGrosze } from '@registration/sections.js'
 import { callFunction } from '../../../../lib/auth.js'
 import { btnDanger, btnPrimary } from '../../settingsUi.js'
 import EntryDialog, { FieldMessage, dialogInput } from './EntryDialog.jsx'
-import { refundCancelsEntry } from '../../../../lib/entriesModel.js'
+import { refundCancelsEntry, refundFeeNote } from '../../../../lib/entriesModel.js'
 
 // „Zwróć wpłatę” (B3): one row per paid order line of the entry, each with its own amount. Every
 // line is one organizer-refund call with a requestKey made when the dialog opened, so a call
@@ -13,7 +13,8 @@ import { refundCancelsEntry } from '../../../../lib/entriesModel.js'
 // row reads „ZWROT NIEPOTWIERDZONY”. Refunding the whole remaining entry amount cancels the entry,
 // for a captain the whole team. The runner always gets the amount typed; dpay's commission on the
 // payment and on each refund call is LESZY.RUN's cost, invoiced to the organizer (agreement §8),
-// so the dialog only shows it, and leaves the invoice unsaid on a charity event.
+// so the dialog only shows it (refundFeeNote: a gift voucher's line goes to its buyer, not the runner),
+// and leaves the invoice unsaid on a charity event.
 
 // A competition change's surcharge is a line of its own order (paid separately), refunded against
 // that payment like any other line.
@@ -39,12 +40,6 @@ function amountOf(text, max) {
   return { grosze }
 }
 
-/** dpay's commission behind a refund: on the entry's payment, and on each line's own refund call. */
-function feeNote(row, parsed, charity) {
-  const refundFee = Object.values(parsed).reduce((n, p) => n + (p.grosze ? dpayFee(p.grosze) : 0), 0)
-  const note = `Prowizja operatora płatności: ${formatPln(dpayFee(row.paidAmount ?? 0))} za wpłatę + ${formatPln(refundFee)} za zwrot. Zawodnik dostaje pełną kwotę zwrotu`
-  return charity ? `${note}.` : `${note}, prowizję doliczamy do faktury LESZY.RUN.`
-}
 
 /**
  * @param {{ row: object, team: object|null, charity?: boolean, onClose: () => void, onDone: (notice: object) => void,
@@ -142,7 +137,7 @@ export default function RefundDialog({ row, team, charity = false, onClose, onDo
         })}
       </ul>
       {total > 0 && (
-        <p className="font-sans text-sm text-apex-muted pt-3" data-testid="refund-fee">{feeNote(row, parsed, charity)}</p>
+        <p className="font-sans text-sm text-apex-muted pt-3" data-testid="refund-fee">{refundFeeNote(row, Object.fromEntries(lines.map((l) => [l.id, parsed[l.id].grosze ?? 0])), charity)}</p>
       )}
     </EntryDialog>
   )

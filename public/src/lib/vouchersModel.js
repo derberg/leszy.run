@@ -84,16 +84,20 @@ export function giftVoucherView(g) {
 
 /**
  * The row RefundDialog takes for a gift voucher: its one voucher line, refunded to the buyer. No
- * entry is named (registrationId null). A redeemed voucher's line is the entry's money (`gift`), so
- * the dialog says when a full refund cancels that entry.
+ * entry is named (registrationId null). A redeemed voucher whose entry is confirmed carries that
+ * entry's own money lines (`entryLines`, not offered here), so refundCancelsEntry says
+ * „i anuluj zgłoszenie” exactly when finish_organizer_refund will cancel it: the voucher line and
+ * every paid surcharge back.
  */
 export function giftRefundRow(g) {
+  const entry = Array.isArray(g.entryLines)
   return {
     id: null,
     name: `Voucher ${g.code}`,
     competition: g.competition,
     paidAmount: g.paid,
-    refundUnconfirmed: 0,
-    lines: [{ id: g.lineId, kind: 'voucher', amount: g.paid, refunded: g.refunded ?? 0, gift: g.status === 'wykorzystany' }],
+    refundUnconfirmed: entry ? (g.entryRefundUnconfirmed ?? 0) : 0,
+    lines: [{ id: g.lineId, kind: 'voucher', amount: g.paid, refunded: g.refunded ?? 0, gift: entry }],
+    ...(entry ? { entryLines: g.entryLines } : {}),
   }
 }

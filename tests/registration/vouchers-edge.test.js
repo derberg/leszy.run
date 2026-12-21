@@ -18,13 +18,14 @@ import { lastCodeFor, messagesTo, startCapture } from './helpers/emailCapture.js
 import { acceptAgreement, callFn, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { dpayReset, payMock, startDpayMock } from './helpers/dpayControl.js'
 import {
-  consentIds, createOrder, db, expireNow, one, orderOf, orderOk, person, registrationsOf, rows, rpc, runnerEmail, setSettings,
+  attemptFor, confirmOk, consentIds, createOrder, db, expireNow, one, orderOf, orderOk, person, registrationsOf, rows, rpc, runnerEmail, setSettings,
 } from './helpers/orders.js'
-import { adult, isDeadlock, orderGroup } from './helpers/groups.js'
+import { adult, isDeadlock, orderGroup, orderGroupOk } from './helpers/groups.js'
 import { makeVoucher, vouchersMade } from './helpers/cart.js'
 import { assertVoucherInvariant } from './helpers/voucherInvariant.js'
 import { dayBefore, enableTransfers } from './helpers/transfers.js'
 import { enableGiftVouchers, paidVoucher } from './helpers/giftVouchers.js'
+import { surchargeOk } from './helpers/competitionChange.js'
 import { warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
 
 const PRICE = 6000
@@ -856,4 +857,39 @@ test('GV-O3 export: the codes, then the gift vouchers under Kod;Konkurencja;Kupu
   assert.equal(lines[4], `"${gift.code}";"Bieg 9 km";"Ola Leśna";"60,00";"${warsawToday(new Date(order.paid_at))}";"${validUntil}";"aktywny"`)
   assert.equal(lines.length, 5)
   assert.deepEqual((await actions(event.eventId, 'vouchers_exported'))[0].payload, { rows: 1, giftVouchers: 1 })
+})
+
+test('GV-O4 a redeemed voucher carries its confirmed entry\'s money lines as B3 lists them: the entry line, then a paid surcharge', async () => {
+  const event = await createPublishedPaidEvent(owner, {
+    prices: { 'Bieg 9 km': PRICE, 'Bieg 21 km': PRICE + 2000 },
+    competitions: [...BIEG(), { name: 'Bieg 21 km', discipline: 'run', distanceLabel: '21 km', startTime: '09:00', capacity: 200 }],
+  })
+  await enableGiftVouchers(event.eventId)
+  const [c9, c21] = event.categoryIds
+  const { voucher } = await paidVoucher(event, { email: runnerEmail('gift-buyer'), categoryId: c9 })
+  const out = await orderGroupOk(event, [adult(c9, 'self', runnerEmail('gift-runner'), { voucherCode: voucher.code })], { displayed: 0 })
+  const [reg] = await rows('registrations', { order_id: out.orderId })
+  const giftRow = async () => (await vouchers(event.eventId, { action: 'list' })).body.data.giftVouchers.find((g) => g.id === voucher.id)
+  const b3Lines = async () => {
+    const r = await callFn('list-event-registrations', owner, { eventId: event.eventId })
+    return r.body.data.find((x) => x.id === reg.id).lines.filter((l) => l.kind !== 'voucher')
+  }
+
+  let g = await giftRow()
+  assert.equal(g.status, 'wykorzystany')
+  assert.equal(g.entryRefundUnconfirmed, 0)
+  assert.deepEqual(g.entryLines.map((l) => l.kind), ['entry'])
+  assert.deepEqual(g.entryLines, await b3Lines())
+
+  const s = await surchargeOk(reg.id, c21, 2000)
+  const att = await attemptFor(s.orderId, 2000)
+  assert.equal((await confirmOk(s.orderId, att.txn, 2000)).outcome, 'surcharge_moved')
+  g = await giftRow()
+  assert.deepEqual(g.entryLines.map((l) => l.kind), ['entry', 'surcharge'])
+  assert.deepEqual(g.entryLines.find((l) => l.kind === 'surcharge').amount, 2000)
+  assert.deepEqual(g.entryLines, await b3Lines())
+  // An active voucher has none.
+  const { voucher: other } = await paidVoucher(event, { email: runnerEmail('gift-buyer2'), categoryId: c9 })
+  const active = (await vouchers(event.eventId, { action: 'list' })).body.data.giftVouchers.find((x) => x.id === other.id)
+  assert.equal('entryLines' in active, false)
 })

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   AWAITING_CONSENT, actionLabel, competitionChips, entryActions, extendChoices, entryCounts, filterEntries, listedTile, noPlacesForAwaiting,
-  extraChips, emailIssueChip, issueLineText, offlineIncomeNote, partnerChips, refundCancelsEntry, statusChips, transferPersonFrom, transferRecipients, transferTargets,
+  extraChips, emailIssueChip, issueLineText, offlineIncomeNote, partnerChips, refundCancelsEntry, refundFeeNote, statusChips, transferPersonFrom, transferRecipients, transferTargets,
 } from '../../src/lib/entriesModel.js'
 
 const row = (over = {}) => ({
@@ -556,5 +556,32 @@ describe('refundCancelsEntry (the dialog „i anuluj zgłoszenie”, as finish_o
   })
   it('an unconfirmed refund cancels nothing yet', () => {
     assert.equal(refundCancelsEntry({ ...plain, refundUnconfirmed: 1000 }, { e: 6000 }), false)
+  })
+  it('entryLines: the entry\'s money the dialog does not offer (the gift voucher list) still counts', () => {
+    const voucherOnly = (entryLines) => ({ lines: [{ id: 'v', kind: 'voucher', amount: 10000, refunded: 0, gift: true }], entryLines })
+    assert.equal(refundCancelsEntry(voucherOnly([{ id: 'e', kind: 'entry', amount: 0, refunded: 0 }]), { v: 10000 }), true)
+    assert.equal(refundCancelsEntry(voucherOnly([
+      { id: 'e', kind: 'entry', amount: 0, refunded: 0 }, { id: 's', kind: 'surcharge', amount: 2000, refunded: 0 },
+    ]), { v: 10000 }), false)
+    assert.equal(refundCancelsEntry(voucherOnly([{ id: 's', kind: 'surcharge', amount: 2000, refunded: 2000 }]), { v: 10000 }), true)
+  })
+})
+
+describe('refundFeeNote (RefundDialog: who gets the money back)', () => {
+  const lines = [
+    { id: 'e', kind: 'entry', amount: 6000, refunded: 0 },
+    { id: 'v', kind: 'voucher', amount: 10000, refunded: 0, gift: true },
+  ]
+  const row = { paidAmount: 16000, lines }
+  it('an entry line: the runner', () => {
+    assert.equal(refundFeeNote(row, { e: 6000 }, false),
+      'Prowizja operatora płatności: 1,44 zł za wpłatę + 0,54 zł za zwrot. Zawodnik dostaje pełną kwotę zwrotu, prowizję doliczamy do faktury LESZY.RUN.')
+  })
+  it('a gift voucher line only: the voucher\'s buyer; a charity event names no invoice', () => {
+    assert.equal(refundFeeNote(row, { v: 10000 }, true),
+      'Prowizja operatora płatności: 1,44 zł za wpłatę + 0,90 zł za zwrot. Kupujący voucher dostaje pełną kwotę zwrotu.')
+  })
+  it('both: each gets their full amount', () => {
+    assert.match(refundFeeNote(row, { e: 6000, v: 10000 }, false), /Zawodnik i kupujący voucher dostają pełne kwoty zwrotu, prowizję/)
   })
 })

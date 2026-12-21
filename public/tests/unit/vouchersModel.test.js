@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { refundCancelsEntry } from '../../src/lib/entriesModel.js'
 import { giftRefundRow, giftVoucherView, voucherRequest, voucherView } from '../../src/lib/vouchersModel.js'
 
 // Płatności „Kody rabatowe” (A6, Plan 7 task 9b): one row of organizer-vouchers' list as the table
@@ -76,6 +77,16 @@ describe('giftVoucherView', () => {
       id: null, name: 'Voucher ABCD2345', competition: 'Bieg 9 km', paidAmount: 9900, refundUnconfirmed: 0,
       lines: [{ id: 'l', kind: 'voucher', amount: 9900, refunded: 1000, gift: false }],
     })
-    assert.equal(giftRefundRow(gift({ status: 'wykorzystany', refunded: 0 })).lines[0].gift, true)
+    assert.equal(giftRefundRow(gift({ status: 'wykorzystany', refunded: 0 })).lines[0].gift, false, 'no entry known: no cancel')
+  })
+  it('a redeemed voucher: „i anuluj zgłoszenie” only when the entry\'s paid surcharge is back too', () => {
+    const redeemed = (entryLines) => gift({ status: 'wykorzystany', entryLines, entryRefundUnconfirmed: 0 })
+    const full = { l: 9900 } // the whole voucher line
+    const withSurcharge = giftRefundRow(redeemed([
+      { id: 'e', kind: 'entry', amount: 0, refunded: 0 }, { id: 's', kind: 'surcharge', amount: 2000, refunded: 0 },
+    ]))
+    assert.equal(refundCancelsEntry(withSurcharge, full), false)
+    const plain = giftRefundRow(redeemed([{ id: 'e', kind: 'entry', amount: 0, refunded: 0 }]))
+    assert.equal(refundCancelsEntry(plain, full), true)
   })
 })

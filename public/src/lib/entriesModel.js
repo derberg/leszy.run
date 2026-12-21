@@ -2,6 +2,7 @@
 // of list-event-registrations. Money is integer grosze.
 import { AWAITING_CONSENT, awaitingConsent, filterEntries, hasDeliveryIssue } from '../../../supabase/functions/_shared/registration/entriesFilter.js'
 import { pluralPl } from './plural.js'
+import { dpayFee, formatPln } from '../../../supabase/functions/_shared/registration/money.js'
 
 // The filter is shared with export-event-registrations, so the CSV holds the rows the panel shows.
 export { AWAITING_CONSENT, filterEntries }
@@ -33,10 +34,30 @@ const isEntryMoney = (line) => ENTRY_MONEY.has(line.kind) || (line.kind === 'vou
  */
 export function refundCancelsEntry(row, typed) {
   if (row.refundUnconfirmed > 0) return false
-  const lines = (row.lines ?? []).filter(isEntryMoney)
+  // `entryLines`: the entry's money lines the dialog does not offer (the gift voucher list refunds
+  // the voucher line alone); nothing is typed on them, but what is left of them keeps the entry.
+  const lines = [...(row.lines ?? []), ...(row.entryLines ?? [])].filter(isEntryMoney)
   const left = lines.reduce((n, l) => n + l.amount - l.refunded, 0)
   const sum = lines.reduce((n, l) => n + (typed[l.id] ?? 0), 0)
   return left > 0 && sum > 0 && sum === left
+}
+
+/**
+ * RefundDialog's note: dpay's commission on the payment and on each line's refund call, and who
+ * gets the money back in full: the runner, or for a gift voucher's line the voucher's buyer. The
+ * commission is LESZY.RUN's cost invoiced to the organizer, which a charity event leaves unsaid.
+ * @param {{ paidAmount?: number, lines?: { id: string, kind: string }[] }} row
+ * @param {Record<string, number>} typed grosze typed per line id
+ */
+export function refundFeeNote(row, typed, charity = false) {
+  const chosen = (row.lines ?? []).filter((l) => (typed[l.id] ?? 0) > 0)
+  const refundFee = chosen.reduce((n, l) => n + dpayFee(typed[l.id]), 0)
+  const buyer = chosen.some((l) => l.kind === 'voucher')
+  const runner = chosen.some((l) => l.kind !== 'voucher')
+  const who = buyer && runner ? 'Zawodnik i kupujący voucher dostają pełne kwoty zwrotu'
+    : buyer ? 'Kupujący voucher dostaje pełną kwotę zwrotu' : 'Zawodnik dostaje pełną kwotę zwrotu'
+  const note = `Prowizja operatora płatności: ${formatPln(dpayFee(row.paidAmount ?? 0))} za wpłatę + ${formatPln(refundFee)} za zwrot. ${who}`
+  return charity ? `${note}.` : `${note}, prowizję doliczamy do faktury LESZY.RUN.`
 }
 
 /**

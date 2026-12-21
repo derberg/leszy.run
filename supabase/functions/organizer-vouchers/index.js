@@ -133,6 +133,7 @@ async function loadGiftVouchers(admin, settings, now = new Date()) {
       .eq('orders.event_id', eventId).eq('orders.kind', 'voucher').order('id')),
     allRows(() => admin.from('competitions').select('category_id, name').eq('event_id', eventId).order('category_id')),
   ])
+  const entryOf = await redeemedEntries(admin, eventId, gifts)
   const orderOf = new Map(orders.map((o) => [o.id, o]))
   const lineOf = new Map(lines.map((l) => [l.order_id, l]))
   const nameOf = new Map(competitions.map((c) => [c.category_id, c.name]))
@@ -159,8 +160,49 @@ async function loadGiftVouchers(admin, settings, now = new Date()) {
       // The line's refunded grosze, reservations included: the refund dialog's „Maks.” is paid − refunded.
       refunded: line?.refunded ?? 0,
       refundable: line != null && line.amount - line.refunded > 0 && !inFlight && !raceDay,
+      // A redeemed voucher whose entry is confirmed: that entry's own money (its entry line and paid
+      // surcharges) and its unconfirmed refunds, so the dialog says „i anuluj zgłoszenie” only when
+      // finish_organizer_refund will cancel it. Ids, kinds and amounts only.
+      ...(entryOf.has(g.id) ? entryOf.get(g.id) : {}),
     }
   })
+}
+
+/**
+ * The confirmed entry each redeemed gift voucher paid for (the one finish_organizer_refund cancels:
+ * the newest confirmed registration holding it) → Map voucher id → { entryLines, entryRefundUnconfirmed }.
+ * entryLines are the entry and paid surcharge lines, as entryMoney (B3) lists them.
+ */
+async function redeemedEntries(admin, eventId, gifts) {
+  const redeemed = gifts.filter((g) => g.redeemed_at)
+  if (redeemed.length === 0) return new Map()
+  const regs = await allRows(() => admin.from('registrations').select('id, voucher_id, created_at')
+    .eq('event_id', eventId).eq('status', 'confirmed').in('voucher_id', redeemed.map((g) => g.id))
+    .order('created_at', { ascending: false }).order('id'))
+  const regOf = new Map()
+  for (const r of regs) if (!regOf.has(r.voucher_id)) regOf.set(r.voucher_id, r.id)
+  const regIds = [...regOf.values()]
+  if (regIds.length === 0) return new Map()
+  const lines = await allRows(() => admin.from('order_lines')
+    .select('id, kind, registration_id, amount, refunded, orders!inner(status)')
+    .in('registration_id', regIds).in('kind', ['entry', 'surcharge']).order('id'))
+  // entryMoney's order: the entry line, then the paid surcharges.
+  const own = [...lines.filter((l) => l.kind === 'entry'), ...lines.filter((l) => l.kind === 'surcharge' && l.orders?.status === 'paid')]
+  const refunds = own.length
+    ? await allRows(() => admin.from('refunds').select('id, order_line_id, amount, kind, dpay_status')
+      .in('order_line_id', own.map((l) => l.id)).order('id'))
+    : []
+  const out = new Map()
+  for (const [voucherId, regId] of regOf) {
+    const entryLines = own.filter((l) => l.registration_id === regId)
+      .map((l) => ({ id: l.id, kind: l.kind, amount: l.amount, refunded: l.refunded }))
+    const ids = new Set(entryLines.map((l) => l.id))
+    const entryRefundUnconfirmed = refunds
+      .filter((f) => ids.has(f.order_line_id) && f.kind === 'organizer' && IN_FLIGHT.includes(f.dpay_status))
+      .reduce((n, f) => n + f.amount, 0)
+    out.set(voucherId, { entryLines, entryRefundUnconfirmed })
+  }
+  return out
 }
 
 /** The voucher, when it belongs to the event (else null: a 404, never another event's code). */
@@ -174,7 +216,8 @@ async function voucherOf(admin, eventId, id) {
 //   list            → 200 { data: { vouchers: [{ id, code, percent, used, maxUses, validUntil,
 //                     partner: { id, name } | null, categoryIds, note, disabled }],
 //                     giftVouchers: [{ id, code, competition, buyerName, paid, paidAt, validUntil, status, lineId,
-//                     refunded, refundable }], partners: [{ id, name, isPublic }] } }
+//                     refunded, refundable, entryLines?, entryRefundUnconfirmed? }] (the last two only
+//                     for a redeemed voucher with a confirmed entry: redeemedEntries), partners: [{ id, name, isPublic }] } }
 //                   vouchers are the organizer's codes only (gift_order_id IS NULL); giftVouchers are the
 //                   paid gift vouchers, read-only (loadGiftVouchers), refunded through organizer-refund on lineId
 //                   partners are every event_partners row of the event (hidden ones too), by name, for
