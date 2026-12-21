@@ -25,6 +25,7 @@ export const AGREEMENT_CHANGES = Object.freeze([
   'Przy zmianie konkurencji zgłoszenia z voucherem dopłaca się kwotę, o jaką opłata startowa nowej konkurencji przewyższa sumę opłaty startowej konkurencji vouchera i dopłat wpłaconych wcześniej za to zgłoszenie, a niezwróconych; przy zmianie na tańszą różnica nie jest zwracana (§4a ust. 8, §6 ust. 8).',
   'Przekazanie pakietu do innej konkurencji wymaga wolnego miejsca w tej konkurencji; miejsca zajęte przez opłacone vouchery liczą się jako zajęte (§4 ust. 4).',
   'Organizator może wysłać kupującemu przypomnienie o voucherze przyciskiem „Wyślij przypomnienie”, najwyżej raz na 24 godziny (§4a ust. 6).',
+  'Powierzenie przetwarzania danych obejmuje także sprzedaż voucherów i przypomnienia o ich ważności oraz dane osób, które kupują vouchery: imię, nazwisko, adres e-mail, wybraną okazję, dedykację i podpis „Od kogo” oraz akceptacje; dedykacja i podpis są usuwane 30 dni po Dniu zawodów, a w zamówieniu, które wygasło bez płatności lub zostało anulowane — 30 dni po wygaśnięciu lub anulowaniu (§10 ust. 2, 6, 7 lit. ha i ust. 14 lit. g).',
   'Zmiany umowy są aktualizacjami: nowa wersja obowiązuje od dnia wysłania informacji e-mailem, a kto się z nią nie zgadza, zgłasza to w ciągu 7 dni na lukasz@leszy.run (§13 ust. 6).',
 ])
 

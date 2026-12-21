@@ -453,7 +453,7 @@ describe('a voucher link with its competition (?kod=…&k=<categoryId>)', () => 
 })
 
 describe('GiftVoucherEnded', () => {
-  it('GV-P4 has its own text for every reason an unpaid voucher order is dropped (no generic fallback)', async () => {
+  it('GV-P4b has its own text for every reason an unpaid voucher order is dropped (no generic fallback)', async () => {
     const { readFile } = await import('node:fs/promises')
     const src = await readFile(new URL('../../src/components/registration/GiftVoucherView.jsx', import.meta.url), 'utf8')
     const block = src.slice(src.indexOf('const ENDED_TEXT = {'), src.indexOf('}', src.indexOf('const ENDED_TEXT = {')))
