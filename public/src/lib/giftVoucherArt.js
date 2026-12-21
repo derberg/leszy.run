@@ -24,3 +24,23 @@ export const OCCASION_STYLES = {
     codeBg: '#b0154f', codeFg: '#ffffff', stubLogo: dark, kicker: 'Dla Ciebie, z miłością',
   },
 }
+
+/**
+ * Where the PDF draws its text, code panel and QR, in mockup px (800 × 563.8, origin top left;
+ * layoutGiftVoucher's units). No piece of an occasion's overlay (confetti, balloons, streamers,
+ * baubles, hearts, snow) may paint inside them; only the faint Leszy watermark lies under the text.
+ * Each zone is the largest box its text can take (any event name, competition and place, a
+ * dedication of up to 120 and „Od kogo” of up to 40 characters) plus an 8 px margin:
+ * tests/unit/giftVoucherArt.test.js checks both, the layout against the zones and the rendered
+ * overlays (scripts/voucherArtLayers.js) against them.
+ */
+export const ART_KEEP_OUT = [
+  // Kicker, the event name (up to 3 lines), competition · date · place (up to 2 lines).
+  { name: 'title', x: 26, y: 24, w: 516, h: 196 },
+  // The dedication: up to 3 lines at 20 px, 330 px wide, above „Od kogo”.
+  { name: 'dedication', x: 26, y: 416, w: 346, h: 98 },
+  // „— Od kogo”: one line, as wide as the left column.
+  { name: 'from', x: 26, y: 503, w: 516, h: 37 },
+  // The stub: logo, QR, code panel, „Ważny do” and the address (and its dashed border).
+  { name: 'stub', x: 560, y: 0, w: 240, h: 564 },
+]

@@ -9,31 +9,13 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
+import { OCCASIONS, overlaySvg, watermarkBox } from './voucherArtLayers.js'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const OUT = here('../public/voucher/')
 const W = 1190
 const H = 839
 const K = W / 800 // mockup px → image px
-
-const OCCASIONS = {
-  prezent: {
-    bg: { type: 'linear', stops: [[0, '#0D110C'], [1, '#1F291B']] },
-    stub: 'none', stubBorder: ['#E4E6D6', 0.4], fg: '#E4E6D6', opacity: 0.16, overlay: null,
-  },
-  swieta: {
-    bg: { type: 'radial', at: [0.25, 0.15], stops: [[0, '#1f5a30'], [0.6, '#0e3a1e'], [1, '#0a2a16']] },
-    stub: ['#b8102b', 1], stubBorder: ['#ffffff', 0.5], fg: '#fff7e6', opacity: 0.22, overlay: 'swieta',
-  },
-  urodziny: {
-    bg: { type: 'solid', color: '#fff4e0' },
-    stub: ['#ffd23f', 1], stubBorder: ['#2b1d3a', 0.4], fg: '#2b1d3a', opacity: 0.13, overlay: 'urodziny',
-  },
-  walentynki: {
-    bg: { type: 'linear', stops: [[0, '#ffe3ea'], [1, '#ffc2d1']] },
-    stub: ['#ffffff', 0.45], stubBorder: ['#5a1028', 0.35], fg: '#5a1028', opacity: 0.14, overlay: 'walentynki',
-  },
-}
 
 const stopsSvg = (stops) => stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')
 
@@ -71,18 +53,16 @@ async function tinted(svgPath, width, height, color, opacity = 1) {
 const png = (img) => img.png({ compressionLevel: 9, effort: 10 })
 
 async function renderBackground(name, o) {
-  // The mockup's watermark box: right 192px, bottom -12px, 624×340 of 800×566.
-  const box = { x: (800 - 192 - 624) * K, y: (566 + 12 - 340) * K, w: 624 * K, h: 340 * K }
+  const box = watermarkBox(K)
   // Rendered 2× and placed at its exact (fractional) box, so it lines up with the overlay.
   const mark = await tinted(here('../public/logo-bez-napisu.svg'), Math.round(box.w * 2), Math.round(box.h * 2), o.fg, o.opacity)
-  const overlay = o.overlay ? readFileSync(here(`voucher-art/${o.overlay}.svgfrag`), 'utf8') : ''
   const stubX = (800 - 232) * K
   const bw = 2 * K
   const fill = (c) => (c === 'none' ? 'none' : `${c[0]}" fill-opacity="${c[1]}`)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`
     + background(o.bg)
     + `<image x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" preserveAspectRatio="none" xlink:href="data:image/png;base64,${mark.toString('base64')}"/>`
-    + `<svg x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" viewBox="0 0 2760 1504" overflow="visible">${overlay}</svg>`
+    + overlaySvg(name, K)
     + `<rect x="${stubX}" y="0" width="${W - stubX}" height="${H}" fill="${fill(o.stub)}"/>`
     + `<line x1="${stubX + bw / 2}" y1="0" x2="${stubX + bw / 2}" y2="${H}" stroke="${o.stubBorder[0]}" stroke-opacity="${o.stubBorder[1]}" stroke-width="${bw}" stroke-dasharray="${3 * bw} ${3 * bw}"/>`
     + '</svg>'
