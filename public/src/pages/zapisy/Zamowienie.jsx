@@ -13,6 +13,7 @@ import PageTop from '../../components/registration/PageTop.jsx'
 import DoneActions from '../../components/registration/DoneActions.jsx'
 import RegisteredPerson from '../../components/registration/RegisteredPerson.jsx'
 import TransferLink from '../../components/registration/TransferLink.jsx'
+import GiftVoucherView from '../../components/registration/GiftVoucherView.jsx'
 import { orderPeople, personGroupLabel, showsConsentTags } from '../../lib/consentTag.js'
 import { labelCls, linkCls, primaryBtn, secondaryBtn } from '../../components/registration/ui.js'
 import { formatPln } from '@registration/money.js'
@@ -49,6 +50,8 @@ import { eventPath } from './RegistrationEventPage.jsx'
 // surcharge (kind 'surcharge', a competition change paid online) → „Dopłata: zmiana z <A> na <B>”, the
 //             amount, the deadline, „Zapłać” and „Rezygnuję ze zmiany”; paid → „Konkurencja zmieniona”;
 //             expired / cancelled → the entry stays in A, and why. No people, consent or transfer block.
+// voucher (kind 'voucher', a gift voucher) → paid: GiftVoucherView (code, status, „Ważny do”, the
+//             gift texts, editable while unused); pending: „Zapłać” / „Anuluj” as above; ended as above.
 
 const warsaw = new Intl.DateTimeFormat('pl-PL', {
   timeZone: 'Europe/Warsaw', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -502,6 +505,10 @@ export default function Zamowienie() {
     body = <Message>Nie znaleźliśmy tego zgłoszenia na Twoim koncie.</Message>
   } else if (order.status === 'error') {
     body = <Message>Nie udało się wczytać zgłoszenia. Odśwież stronę.</Message>
+  } else if (order.order.kind === 'voucher' && order.order.voucher) {
+    // A paid gift voucher (order-status's voucher block). Unpaid or ended, it shows as any order below.
+    const href = raw ? eventPath(raw.slug) : order.order.event.slug ? eventPath(order.order.event.slug) : null
+    body = <GiftVoucherView orderId={orderId} order={order.order} eventHref={href} onAgain={order.again} />
   } else if (order.order.kind === 'surcharge') {
     body = <SurchargeOrder orderId={orderId} order={order.order} raw={raw} polling={order.polling} onAgain={order.again} />
   } else if (paidOrderCancelled(order.order)) {

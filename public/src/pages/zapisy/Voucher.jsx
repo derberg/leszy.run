@@ -7,13 +7,11 @@ import useSeo from '../../hooks/useSeo.js'
 import { callFunction, requestCode } from '../../lib/auth.js'
 import { isUnlistedRegistration } from '../../lib/eventListing.js'
 import { giftSaleFrom, sessionStore, voucherFailure, voucherOrderBody, voucherPageModel } from '../../lib/giftVoucherPage.js'
-import {
-  GIFT_DEDICATION_MAX, GIFT_FROM_MAX, GIFT_OCCASIONS, GIFT_OCCASION_LABELS, VOUCHER_ORDER_REFUSALS, validateGift,
-  validateVoucherBuyer,
-} from '@registration/giftVouchers.js'
+import { VOUCHER_ORDER_REFUSALS, validateGift, validateVoucherBuyer } from '@registration/giftVouchers.js'
 import { formatPln } from '@registration/money.js'
 import CodeStep from '../../components/registration/CodeStep.jsx'
 import EmailInput from '../../components/registration/EmailInput.jsx'
+import GiftTextFields, { Field } from '../../components/registration/GiftTextFields.jsx'
 import PageTop from '../../components/registration/PageTop.jsx'
 import { inputCls, labelCls, linkCls, primaryBtn, secondaryBtn } from '../../components/registration/ui.js'
 import RegistrationShell from './RegistrationShell.jsx'
@@ -28,35 +26,8 @@ import { eventPath, voucherPath } from './RegistrationEventPage.jsx'
 // (CodeStep), which the order call verifies and which logs the buyer in. Every refusal is shown with
 // the server's own Polish message. Read from /api/event only, like RA1.
 
-// The occasion's colour on its tile, after the approved PDF designs (theme tokens, so both modes work).
-const OCCASION_ACCENT = {
-  prezent: 'border-apex-yellow text-apex-yellow',
-  swieta: 'border-apex-red text-apex-red-text',
-  urodziny: 'border-apex-cyan text-apex-cyan-text',
-  walentynki: 'border-apex-rose text-apex-rose',
-}
-
-function Counter({ id, n, max }) {
-  return <span id={id} className={`font-mono text-xs ${n > max ? 'text-apex-red-text' : 'text-apex-muted'}`} data-testid={id}>{n}/{max}</span>
-}
-
-const codePoints = (s) => [...(s ?? '')].length
-
 // Refusals create-voucher-order gives only after the code verified (and logged the buyer in).
 const AFTER_CODE = new Set([...Object.keys(VOUCHER_ORDER_REFUSALS), 'dpay_unavailable'].filter((c) => c !== 'session_required'))
-
-function Field({ id, label, error, children, right }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex justify-between items-baseline gap-3">
-        <label htmlFor={id} className={labelCls}>{label}</label>
-        {right}
-      </div>
-      {children}
-      {error && <p id={`${id}-error`} className="text-apex-red-text text-sm" data-testid={`${id}-error`}>{error}</p>}
-    </div>
-  )
-}
 
 function Closed({ raw, message }) {
   return (
@@ -223,36 +194,12 @@ function VoucherForm({ raw }) {
         </select>
       </Field>
 
-      <fieldset className="flex flex-col gap-2" data-testid="gv-occasions">
-        <legend className={`${labelCls} mb-2`}>Okazja</legend>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {GIFT_OCCASIONS.map((o) => {
-            const on = occasion === o
-            return (
-              <label key={o} className={`min-h-12 flex items-center justify-center px-3 border-2 cursor-pointer font-display font-extrabold text-lg uppercase whitespace-nowrap transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-apex-yellow ${on
-                ? `${OCCASION_ACCENT[o]} bg-apex-surface-2`
-                : 'border-apex-border-mid text-apex-text hover:border-apex-border-bright'}`}>
-                <input type="radio" name="gv-occasion" value={o} checked={on} onChange={() => setOccasion(o)} className="sr-only" />
-                {GIFT_OCCASION_LABELS[o]}
-              </label>
-            )
-          })}
-        </div>
-        {err('occasion') && <p className="text-apex-red-text text-sm">{err('occasion')}</p>}
-      </fieldset>
-
-      <Field id="gv-dedication" label="Dedykacja (opcjonalnie)" error={err('dedication')}
-        right={<Counter id="gv-dedication-count" n={codePoints(dedication)} max={GIFT_DEDICATION_MAX} />}>
-        <input id="gv-dedication" className={inputCls} value={dedication} maxLength={GIFT_DEDICATION_MAX * 2}
-          placeholder="np. Żeby w nowym sezonie biegła po swoje!" aria-describedby="gv-dedication-count"
-          onChange={(e) => setDedication(e.target.value.replace(/[\r\n]+/g, ' '))} />
-      </Field>
-
-      <Field id="gv-from" label="Od kogo (opcjonalnie)" error={err('from')}
-        right={<Counter id="gv-from-count" n={codePoints(giftFrom)} max={GIFT_FROM_MAX} />}>
-        <input id="gv-from" className={inputCls} value={giftFrom} maxLength={GIFT_FROM_MAX * 2} aria-describedby="gv-from-count"
-          onChange={(e) => setGiftFrom(e.target.value.replace(/[\r\n]+/g, ' '))} />
-      </Field>
+      <GiftTextFields prefix="gv" value={{ occasion, dedication, from: giftFrom }} errors={fields}
+        onChange={(p) => {
+          if ('occasion' in p) setOccasion(p.occasion)
+          if ('dedication' in p) setDedication(p.dedication)
+          if ('from' in p) setGiftFrom(p.from)
+        }} />
 
       <div className="flex flex-col gap-4">
         <span className={labelCls}>Kupujący</span>

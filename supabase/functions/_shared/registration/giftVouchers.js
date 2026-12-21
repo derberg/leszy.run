@@ -53,6 +53,14 @@ export const VOUCHER_ORDER_REFUSALS = {
   no_price: [409, 'Ta konkurencja nie ma jeszcze ceny. Spróbuj później.'],
 }
 
+// update-voucher-gift's answers to update_voucher_gift's refusals (the order page's text edit): a
+// voucher taken by an entry, redeemed, expired or refunded keeps its texts.
+export const VOUCHER_GIFT_REFUSALS = {
+  not_found: [404, 'Not found'],
+  voucher_used: [409, 'Voucher został już wykorzystany.'],
+  invalid_gift: [422, 'Popraw zaznaczone pola.'],
+}
+
 const DAY_MS = 24 * 3600 * 1000
 // C0 and C1 control characters, DEL, and the Unicode line and paragraph separators: the dedication
 // and „Od kogo” are one line each on the PDF. The SQL twin refuses the same set.

@@ -3,7 +3,7 @@
 // the shared ones (giftVouchers.js: giftOffer, giftValidUntil, the refusal texts); nothing here asks
 // the server about a code. Imports by relative path so node --test loads it.
 import {
-  GIFT_VOUCHERS_FROM, VOUCHER_ORDER_REFUSALS, forfeitSentence, giftOffer, giftValidUntil, giftValidUntilLabel,
+  GIFT_OCCASION_LABELS, GIFT_VOUCHERS_FROM, VOUCHER_ORDER_REFUSALS, forfeitSentence, giftOffer, giftValidUntil, giftValidUntilLabel,
 } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 import { PAYMENTS_OFF_REFUSAL } from '../../../supabase/functions/_shared/registration/moneyLive.js'
 import { normalizeCode } from '../../../supabase/functions/_shared/registration/vouchers.js'
@@ -146,4 +146,40 @@ export function readStoredKod(slug) {
 }
 export function storeKod(slug, kod) {
   try { window.sessionStorage.setItem(kodStorageKey(slug), kod) } catch { /* storage off: the link still carries it */ }
+}
+
+// ---------------------------------------------------------------- the order page (GiftVoucherView)
+
+const STATUS_LABELS = { aktywny: 'Aktywny', wykorzystany: 'Wykorzystany', 'wygasły': 'Wygasły', 'zwrócony': 'Zwrócony' }
+
+/**
+ * What the order page shows of a paid gift voucher (order-status kind 'voucher'), or null when there
+ * is none (not paid yet, or the payment was refunded instead of issuing it). The occasion, dedication
+ * and „Od kogo” can be changed only while the voucher is „aktywny” (update-voucher-gift refuses a
+ * voucher taken by an entry even then, 409 voucher_used).
+ * @param {object|null} order order-status's data
+ */
+export function giftVoucherViewModel(order) {
+  const v = order?.voucher
+  if (!v) return null
+  return {
+    code: v.code,
+    status: v.status,
+    statusLabel: STATUS_LABELS[v.status] ?? v.status,
+    validUntilLabel: giftValidUntilLabel(v.validUntil),
+    competition: v.competition ?? null,
+    occasion: v.occasion,
+    occasionLabel: GIFT_OCCASION_LABELS[v.occasion] ?? null,
+    dedication: v.dedication ?? null,
+    from: v.from ?? null,
+    eventName: v.event?.name ?? null,
+    eventSlug: v.event?.slug ?? null,
+    editable: v.status === 'aktywny',
+  }
+}
+
+/** update-voucher-gift's body: the texts trimmed, an empty one null. */
+export function giftTextBody(orderId, { occasion, dedication, from }) {
+  const text = (s) => (typeof s === 'string' && s.trim() !== '' ? s.trim() : null)
+  return { orderId, occasion, dedication: text(dedication), from: text(from) }
 }

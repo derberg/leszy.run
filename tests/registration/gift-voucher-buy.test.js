@@ -5,13 +5,14 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { EDGE_PROXY, localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
 import { lastCodeFor, startCapture } from './helpers/emailCapture.js'
-import { acceptAgreement, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
+import { acceptAgreement, callFn, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
+import { adult, orderGroupOk } from './helpers/groups.js'
 import { dpayReset, startDpayMock } from './helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from './helpers/dpayMock.js'
-import { attemptFor, competitionOf, confirmOk, db, one, paidOrderOk, rows, runnerEmail, setSettings } from './helpers/orders.js'
+import { attemptFor, competitionOf, confirmOk, db, one, paidOrderOk, profileFor, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
 import {
-  GIFT_FROM_PAST, assertHeldInvariant, buyVoucher, createVoucherOrder, enableGiftVouchers, paidVoucher,
+  GIFT_FROM_PAST, assertHeldInvariant, buyVoucher, createVoucherOrder, enableGiftVouchers, paidVoucher, setValidUntil,
 } from './helpers/giftVouchers.js'
 import {
   GIFT_FORFEIT_VERSION, SERVICE_REGULAMIN_VERSION, VOUCHER_ORDER_REFUSALS, giftValidUntil, giftValidUntilLabel,
@@ -342,4 +343,122 @@ test('GV-B11 create-voucher-order: a tampered later date → 409 valid_until_cha
   assert.equal(r.body.validUntil, server)
   assert.equal(r.body.error, `Data ważności vouchera zmieniła się na ${giftValidUntilLabel(server)}. Zaznacz ją ponownie.`)
   assert.deepEqual(await writes(event.eventId), before)
+})
+
+// ---------------------------------------------------------------- the order page (task 12)
+
+/** A paid gift voucher bought by a fresh account → { event, orderId, voucher, buyer (session), email }. */
+async function boughtGift(label, gift = { occasion: 'prezent' }) {
+  const event = await giftEvent()
+  await enableGiftVouchers(event.eventId)
+  const email = runnerEmail(label)
+  const buyer = await sessionFor(email)
+  const { orderId, voucher } = await paidVoucher(event, { email, profileId: buyer.profileId, gift })
+  return { event, orderId, voucher, buyer, email }
+}
+const giftOf = async (orderId) => {
+  const o = await one('orders', { id: orderId })
+  return { occasion: o.gift_occasion, dedication: o.gift_dedication, from: o.gift_from }
+}
+
+test('GV-B6 order-status for a voucher order: the buyer sees the code and status; anybody else 404 with no voucher', async () => {
+  const { event, orderId, voucher, buyer } = await boughtGift('gift-b6', { occasion: 'urodziny', dedication: 'Sto lat', from: 'Tata' })
+  const rs = await one('registration_settings', { event_id: event.eventId })
+
+  const r = await callFn('order-status', buyer, { orderId })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const d = r.body.data
+  assert.equal(d.kind, 'voucher')
+  assert.equal(d.status, 'paid')
+  assert.equal(d.total, PRICE)
+  assert.equal(d.lateRefund, false)
+  assert.equal(d.voucher.code, voucher.code)
+  assert.equal(d.voucher.status, 'aktywny')
+  assert.equal(new Date(d.voucher.validUntil).toISOString(), new Date(voucher.valid_until).toISOString())
+  assert.equal(d.voucher.competition, 'Bieg 9 km')
+  assert.deepEqual([d.voucher.occasion, d.voucher.dedication, d.voucher.from], ['urodziny', 'Sto lat', 'Tata'])
+  assert.deepEqual(d.voucher.event, { name: rs.name, slug: rs.slug, eventDate: rs.event_date, place: rs.town_label ?? null })
+
+  const other = await sessionFor(runnerEmail('gift-b6-other'))
+  const o = await callFn('order-status', other, { orderId })
+  assert.equal(o.status, 404)
+  assert.equal(o.body.data, undefined)
+  assert.ok(!JSON.stringify(o.body).includes(voucher.code), 'the code is in no other answer')
+
+  // A pending voucher order has no voucher yet.
+  const email = runnerEmail('gift-b6-pending')
+  const pendingBuyer = await sessionFor(email)
+  const pending = await buyVoucher(event, { email, profileId: pendingBuyer.profileId })
+  const p = await callFn('order-status', pendingBuyer, { orderId: pending.orderId })
+  assert.equal(p.status, 200, JSON.stringify(p.body))
+  assert.deepEqual([p.body.data.kind, p.body.data.status, p.body.data.voucher], ['voucher', 'pending', null])
+})
+
+test('GV-B7 update-voucher-gift: the buyer changes the texts of an unused voucher; used, expired or refunded → 409 voucher_used', async () => {
+  const { orderId, buyer } = await boughtGift('gift-b7')
+  const ok = await callFn('update-voucher-gift', buyer, { orderId, occasion: 'urodziny', dedication: 'Sto lat' })
+  assert.equal(ok.status, 200, JSON.stringify(ok.body))
+  assert.deepEqual(ok.body.data, { occasion: 'urodziny', dedication: 'Sto lat', from: null })
+  assert.deepEqual(await giftOf(orderId), { occasion: 'urodziny', dedication: 'Sto lat', from: null })
+
+  // Nobody but the buyer, and no session at all.
+  const other = await sessionFor(runnerEmail('gift-b7-other'))
+  assert.equal((await callFn('update-voucher-gift', other, { orderId, occasion: 'swieta' })).status, 404)
+  assert.equal((await callFn('update-voucher-gift', null, { orderId, occasion: 'swieta' })).status, 401)
+  assert.deepEqual(await giftOf(orderId), { occasion: 'urodziny', dedication: 'Sto lat', from: null })
+
+  const refused = async (id, session) => {
+    const before = await giftOf(id)
+    const r = await callFn('update-voucher-gift', session, { orderId: id, occasion: 'walentynki', dedication: 'Zmiana', from: 'Ktoś' })
+    assert.equal(r.status, 409, JSON.stringify(r.body))
+    assert.deepEqual([r.body.code, r.body.error], ['voucher_used', 'Voucher został już wykorzystany.'])
+    assert.deepEqual(await giftOf(id), before, 'row unchanged')
+  }
+
+  // Redeemed: a confirmed 0 zł entry with the code.
+  const used = await boughtGift('gift-b7-used')
+  const out = await orderGroupOk(used.event, [adult(used.event.categoryIds[0], 'self', runnerEmail('gift-b7-runner'), { voucherCode: used.voucher.code })], { displayed: 0 })
+  assert.equal(out.status, 'paid')
+  await refused(used.orderId, used.buyer)
+
+  // Expired by the job.
+  const expired = await boughtGift('gift-b7-expired')
+  await setValidUntil(expired.voucher.id, Date.now() - 1_000)
+  assert.ifError((await rpc('expire_gift_vouchers', {})).error)
+  assert.ok((await one('vouchers', { id: expired.voucher.id })).expired_at)
+  await refused(expired.orderId, expired.buyer)
+
+  // Refunded in full (the organizer's reserve and dpay's acceptance).
+  const refunded = await boughtGift('gift-b7-refunded')
+  const [line] = await rows('order_lines', { order_id: refunded.orderId })
+  const reserved = await rpc('reserve_organizer_refund', {
+    p_line_id: line.id, p_grosze: PRICE, p_actor: await profileFor('owner@zatyrani-test.local'),
+    p_request_key: crypto.randomUUID(), p_registration_id: null,
+  })
+  assert.ifError(reserved.error)
+  assert.ifError((await rpc('finish_organizer_refund', { p_refund_id: reserved.data.refundId, p_outcome: 'accepted' })).error)
+  await refused(refunded.orderId, refunded.buyer)
+  assert.equal((await callFn('order-status', refunded.buyer, { orderId: refunded.orderId })).body.data.voucher.status, 'zwrócony')
+})
+
+test('GV-B8 update-voucher-gift: a 121-character dedication → 422 fields.dedication, row unchanged; the RPC refuses it too', async () => {
+  const { orderId, buyer } = await boughtGift('gift-b8', { occasion: 'prezent', dedication: 'Pierwsza', from: 'Ania' })
+  const r = await callFn('update-voucher-gift', buyer, { orderId, occasion: 'prezent', dedication: 'ż'.repeat(121) })
+  assert.equal(r.status, 422, JSON.stringify(r.body))
+  assert.equal(r.body.code, 'fields')
+  assert.ok(r.body.fields?.dedication, JSON.stringify(r.body))
+  assert.deepEqual(await giftOf(orderId), { occasion: 'prezent', dedication: 'Pierwsza', from: 'Ania' })
+
+  const rpcRefused = await rpc('update_voucher_gift', {
+    p_order_id: orderId, p_profile_id: buyer.profileId, p_gift: { occasion: 'prezent', dedication: 'ż'.repeat(121) },
+  })
+  assert.equal(rpcRefused.error?.message, 'invalid_gift')
+  const notBuyer = await rpc('update_voucher_gift', {
+    p_order_id: orderId, p_profile_id: await profileFor(runnerEmail('gift-b8-other')), p_gift: { occasion: 'prezent' },
+  })
+  assert.equal(notBuyer.error?.message, 'not_found')
+  // 120 characters is fine.
+  const ok = await callFn('update-voucher-gift', buyer, { orderId, occasion: 'swieta', dedication: 'ż'.repeat(120), from: '' })
+  assert.equal(ok.status, 200, JSON.stringify(ok.body))
+  assert.deepEqual(await giftOf(orderId), { occasion: 'swieta', dedication: 'ż'.repeat(120), from: null })
 })

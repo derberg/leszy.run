@@ -164,13 +164,38 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     code = v[0].code
   })
 
-  // The order page's voucher block (code, „Ważny do”, „Pobierz PDF”) is Task 12's (order-status voucher
-  // branch, GiftVoucherView); until it lands this half of GV-P2 cannot pass.
-  test.fixme('GV-P2 the order page shows the code and „Ważny do”', async ({ actors }) => {
-    const page = await actors.runner.newPage()
+  // The order page's voucher block (Task 12): the code, „Ważny do” and the gift texts, which the buyer
+  // can change while the voucher is unused.
+  test('GV-P2 the order page shows the code and „Ważny do”, and the dedication can be changed', async ({ browser, actors }) => {
+    // Somebody else's session gets nothing of the order (order-status 404).
+    const stranger = await actors.runner.newPage()
+    await stranger.goto(`/zamowienie/${orderId}`)
+    await expect(stranger.getByText('Nie znaleźliśmy tego zgłoszenia na Twoim koncie.')).toBeVisible()
+    await expect(stranger.getByText(CODE_RE)).toHaveCount(0)
+
+    // The buyer (the address the purchase logged in).
+    const context = await browser.newContext()
+    const { token } = await sessionFor(buyer.email)
+    await context.addCookies([{ name: 'leszy_session', value: token, domain: 'localhost', path: '/', httpOnly: true, secure: false, sameSite: 'Lax' }])
+    const page = await context.newPage()
     await page.goto(`/zamowienie/${orderId}`)
+    await expect(page.getByTestId('gv-code')).toHaveText(code)
     await expect(page.getByText(CODE_RE)).toBeVisible()
     await expect(page.getByText(/Ważny do \d\d\.\d\d\.\d{4}/)).toBeVisible()
+    await expect(page.getByTestId('gv-status')).toHaveText(/Aktywny/i)
+    await expect(page.getByTestId('gv-dedication')).toHaveText('Sto lat, biegnij po swoje!')
+
+    await page.getByTestId('gv-edit').click()
+    await page.getByRole('radio', { name: 'Święta' }).check({ force: true })
+    await page.locator('#gve-dedication').fill('Wesołych Świąt!')
+    await page.locator('#gve-from').fill('')
+    await page.getByTestId('gve-save').click()
+    await expect(page.getByTestId('gv-dedication')).toHaveText('Wesołych Świąt!')
+    await expect(page.getByTestId('gv-occasion')).toHaveText('Święta')
+    await expect(page.getByTestId('gv-from')).toHaveCount(0)
+    const { data } = await admin().from('orders').select('gift_occasion, gift_dedication, gift_from').eq('id', orderId)
+    expect(data[0]).toEqual({ gift_occasion: 'swieta', gift_dedication: 'Wesołych Świąt!', gift_from: null })
+    await context.close()
   })
 
   test('GV-P3 /events/<slug>?kod=<code> opens the form with the code checked and a 0,00 zł total', async ({ actors }) => {

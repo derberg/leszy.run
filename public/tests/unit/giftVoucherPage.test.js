@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   voucherPageModel, giftSaleFrom, GIFT_FROM_TEST_KEY, kodFromSearch, withKod, kodStripText, kodDirectCategory,
-  kodStorageKey, voucherOrderBody, voucherFailure,
+  kodStorageKey, voucherOrderBody, voucherFailure, giftVoucherViewModel, giftTextBody,
 } from '../../src/lib/giftVoucherPage.js'
 import { newDraft } from '../../src/lib/groupDraft.js'
 
@@ -175,5 +175,43 @@ describe('the order request and its refusals', () => {
       { step: 'code', message: 'Nieprawidłowy kod.', fields: {} })
     // The code opened the session, then the sale refused: back to the form.
     assert.equal(voucherFailure(err({ status: 409, code: 'full', message: 'Brak wolnych miejsc' }), { onCode: true }).step, 'form')
+  })
+})
+
+describe('giftVoucherViewModel (the order page, Task 12)', () => {
+  const order = (status, over = {}) => ({
+    kind: 'voucher', status: 'paid', total: 9900,
+    voucher: {
+      code: 'NBK-AB2C-D3EF', status, validUntil: '2027-02-10T23:00:00.000Z', competition: 'Bieg 10 km',
+      occasion: 'urodziny', dedication: 'Sto lat!', from: 'Tata',
+      event: { name: 'Niebokros 2027', slug: 'niebokros-2027', eventDate: '2027-04-10', place: 'Niebo' },
+      ...over,
+    },
+  })
+
+  it('an active voucher: code, „Ważny do”, the competition, the gift texts, editable', () => {
+    assert.deepEqual(giftVoucherViewModel(order('aktywny')), {
+      code: 'NBK-AB2C-D3EF', status: 'aktywny', statusLabel: 'Aktywny', validUntilLabel: '10.02.2027',
+      competition: 'Bieg 10 km', occasion: 'urodziny', occasionLabel: 'Urodziny', dedication: 'Sto lat!', from: 'Tata',
+      eventName: 'Niebokros 2027', eventSlug: 'niebokros-2027', editable: true,
+    })
+  })
+
+  it('a used, expired or refunded voucher is not editable', () => {
+    for (const [status, label] of [['wykorzystany', 'Wykorzystany'], ['wygasły', 'Wygasły'], ['zwrócony', 'Zwrócony']]) {
+      const m = giftVoucherViewModel(order(status))
+      assert.equal(m.editable, false, status)
+      assert.equal(m.statusLabel, label)
+    }
+  })
+
+  it('no voucher (not paid yet, or refunded instead of issued) → null', () => {
+    assert.equal(giftVoucherViewModel({ kind: 'voucher', status: 'pending', voucher: null }), null)
+    assert.equal(giftVoucherViewModel(null), null)
+  })
+
+  it('the edit body trims and sends null for an empty text', () => {
+    assert.deepEqual(giftTextBody('o1', { occasion: 'swieta', dedication: '  Wesołych ', from: '' }),
+      { orderId: 'o1', occasion: 'swieta', dedication: 'Wesołych', from: null })
   })
 })
