@@ -536,3 +536,36 @@ test.describe('GV-P5 a competition full of held places', () => {
     await expect(again.getByTestId('registration-submit')).toBeDisabled()
   })
 })
+
+// The organizer's Płatności: the sold gift vouchers list sits inside „Vouchery na prezent”, under the
+// switch, not in a card of its own below „Kody rabatowe”; it stays there after selling is switched
+// off, and is absent while none is sold.
+test.describe('GV-O1 Płatności: the sold vouchers inside „Vouchery na prezent”', () => {
+  test('listed under the switch, kept with selling switched off, absent when none sold', async ({ actors }) => {
+    const event = await giftEvent()
+    const categoryId = event.categoryIds[0]
+    const voucher = paidVoucherInNode(event, { categoryId, email: buyerEmail('panel'), displayedTotal: 9900 })
+    const page = await actors.owner.newPage()
+    await page.goto(`/klub/zatyrani-test/wydarzenia/${event.eventId}/platnosci`)
+    const settings = page.getByTestId('gift-voucher-settings')
+    const list = settings.getByTestId('gift-vouchers')
+    await expect(list).toBeVisible()
+    await expect(list.getByRole('heading', { name: 'Sprzedane vouchery' })).toBeVisible()
+    await expect(list.getByTestId(/^gift-voucher-(row|card)$/).filter({ visible: true })).toContainText([voucher.code])
+    await expect(page.getByTestId('gift-vouchers')).toHaveCount(1)
+    await expect(page.getByTestId('vouchers').getByTestId('gift-vouchers')).toHaveCount(0)
+    await expect(page.getByText('Vouchery prezentowe')).toHaveCount(0)
+
+    const { error } = await admin().from('registration_settings').update({ gift_vouchers_enabled: false }).eq('event_id', event.eventId)
+    if (error) throw error
+    await page.reload()
+    await expect(settings.getByTestId('gift-vouchers-enabled')).not.toBeChecked()
+    await expect(settings.getByTestId('gift-vouchers').getByTestId(/^gift-voucher-(row|card)$/).filter({ visible: true })).toContainText([voucher.code])
+
+    const none = await giftEvent()
+    await page.goto(`/klub/zatyrani-test/wydarzenia/${none.eventId}/platnosci`)
+    await expect(page.getByTestId('gift-vouchers-enabled')).toBeChecked()
+    await expect(page.getByTestId('vouchers')).toBeVisible()
+    await expect(page.getByTestId('gift-vouchers')).toHaveCount(0)
+  })
+})

@@ -4,14 +4,12 @@ import { warsawToday } from '@registration/dates.js'
 import { callFunction } from '../../../../lib/auth.js'
 import { downloadCsv } from '../../../../lib/csvDownload.js'
 import { competitionOn, toggleCompetition } from '../../../../lib/extraRows.js'
-import { giftRefundRow, giftVoucherView, voucherRequest, voucherView } from '../../../../lib/vouchersModel.js'
-import ActionMenu from '../../../../components/ActionMenu.jsx'
+import { voucherRequest, voucherView } from '../../../../lib/vouchersModel.js'
 import { partnerOptionLabel } from '../../../../lib/partnersModel.js'
 import { btnGhost, btnPrimary } from '../../settingsUi.js'
 import EntryDialog, { FieldMessage, dialogInput, dialogLabel } from '../entries/EntryDialog.jsx'
 import { Seg, cardClass, cardTitle, dangerSmall, ghostSmall, monoLabel, tdClass, thClass } from '../wizardUi.jsx'
 import ConfirmDelete from './ConfirmDelete.jsx'
-import RefundDialog from '../entries/RefundDialog.jsx'
 
 // Płatności „Kody rabatowe” (A6, Plan 7). It goes through organizer-vouchers and, unlike the
 // sections, applies at once, in a draft and after publish alike (ruling 11). Owner and admins only:
@@ -20,9 +18,9 @@ import RefundDialog from '../entries/RefundDialog.jsx'
 // which organizer-vouchers' `list` carries, hidden partners marked „(ukryty)”.
 // A dialog keeps the dialogs of the entries panel (EntryDialog): a 422 marks its fields, any other
 // refusal reads next to the buttons. A row action's refusal reads under its card.
-// „Vouchery prezentowe” lists the paid gift vouchers (giftVouchers of `list`), read-only: paid goods,
-// never edited, disabled or deleted here. Its one action, behind ⋯, is „Zwróć wpłatę”: the entries
-// panel's RefundDialog on the voucher's order line (organizer-refund), the money back to the buyer.
+// One organizer-vouchers `list` feeds both this card and the sold gift vouchers: Płatności loads it
+// with useOrganizerVouchers and passes it here and to GiftVoucherList.jsx, which renders the gift
+// vouchers inside „Vouchery na prezent”.
 
 const vouchersCall = (eventId, body) => callFunction('organizer-vouchers', { eventId, ...body })
 const failure = (err) => (err.status == null ? 'Brak połączenia.' : err.message)
@@ -128,88 +126,15 @@ function CodeDialog({ eventId, generate, partners, competitions, onClose, onDone
 
 const EMPTY = { status: 'loading', vouchers: [], giftVouchers: [], partners: [] }
 
-/** „Vouchery prezentowe”: one card per voucher under 640 px, a table above; ⋯ „Zwróć wpłatę” when refundable. */
-function GiftVouchers({ gifts, notice, onRefund }) {
-  const rows = gifts.map((g) => ({ raw: g, ...giftVoucherView(g) }))
-  const menu = (v) => (v.refundable ? (
-    <ActionMenu label={`Akcje — ${v.code}`} testId="gift-voucher-menu"
-      items={[{ key: 'refund', label: 'Zwróć wpłatę', onSelect: (trigger) => onRefund(v.raw, trigger) }]} />
-  ) : null)
-  const statusClass = (v) => `font-mono text-[11px] whitespace-nowrap ${v.active ? 'text-apex-yellow' : 'text-apex-muted'}`
-  return (
-    <section className={cardClass} data-testid="gift-vouchers">
-      <h2 className={cardTitle}>Vouchery prezentowe</h2>
-      {notice}
-      {rows.length === 0 ? <p className="text-apex-muted text-sm" data-testid="gift-vouchers-empty">Brak voucherów.</p> : (
-        <>
-          <ul className="sm:hidden flex flex-col gap-2" data-testid="gift-voucher-cards">
-            {rows.map((v) => (
-              <li key={v.id} data-testid="gift-voucher-card" className="border border-apex-border bg-apex-surface-2 p-3 flex flex-col gap-1.5 min-w-0">
-                <div className="flex items-start justify-between gap-3 min-w-0">
-                  <div className="flex flex-col gap-1 min-w-0">
-                    <span className="font-mono text-apex-text-bright [overflow-wrap:anywhere]">{v.code}</span>
-                    <span className={statusClass(v)}>{v.status}</span>
-                  </div>
-                  {menu(v)}
-                </div>
-                <span className="font-sans text-sm text-apex-text break-words">{v.competition} · {v.buyer}</span>
-                <span className="font-mono text-xs text-apex-muted [overflow-wrap:anywhere]">{v.paid} · {v.paidAt} · do {v.validUntil}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="hidden sm:block relative overflow-x-auto max-w-full border border-apex-border">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th className={thClass}>Kod</th>
-                  <th className={thClass}>Konkurencja</th>
-                  <th className={thClass}>Kupujący</th>
-                  <th className={thClass}>Kwota</th>
-                  <th className={thClass}>Data zakupu</th>
-                  <th className={thClass}>Ważny do</th>
-                  <th className={thClass}>Status</th>
-                  <th className={thClass}><span className="sr-only">Akcje</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((v) => (
-                  <tr key={v.id} data-testid="gift-voucher-row" className={v.active ? '' : 'text-apex-muted'}>
-                    <td className={`${tdClass} font-mono text-apex-text-bright whitespace-nowrap`}>{v.code}</td>
-                    <td className={`${tdClass} min-w-[120px]`}>{v.competition}</td>
-                    <td className={`${tdClass} min-w-[120px]`}>{v.buyer}</td>
-                    <td className={`${tdClass} font-mono whitespace-nowrap`}>{v.paid}</td>
-                    <td className={`${tdClass} font-mono whitespace-nowrap`}>{v.paidAt}</td>
-                    <td className={`${tdClass} font-mono whitespace-nowrap`}>{v.validUntil}</td>
-                    <td className={tdClass}><span className={statusClass(v)}>{v.status}</span></td>
-                    <td className={`${tdClass} text-right py-1`}>{menu(v)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </section>
-  )
-}
-
 /**
- * @param {{ eventId: string, competitions: { categoryId: string, name: string, hiddenAt?: string|null }[],
- *   giftVouchersOn?: boolean, charity?: boolean }} props
- *   `giftVouchersOn`: the event sells gift vouchers (the section shows, empty too); `charity`: the
- *   refund dialog's fee note names no invoice.
+ * organizer-vouchers' `list`, loaded once for Płatności: the codes (this card) and the sold gift
+ * vouchers (GiftVoucherList). `enabled` false (a member, money features off) never calls it.
+ * @returns {{ state: { status: 'loading'|'ok'|'error', vouchers: object[], giftVouchers: object[], partners: object[] },
+ *   reload: () => Promise<void> }}
  */
-export default function Vouchers({ eventId, competitions, giftVouchersOn = false, charity = false }) {
+export function useOrganizerVouchers(eventId, enabled = true) {
   const [state, setState] = useState(EMPTY)
-  const [dialog, setDialog] = useState(null) // { kind: 'code' | 'generate', trigger }
-  const [notice, setNotice] = useState(null) // { text, error, card: 'codes' }
-  const [busyRow, setBusyRow] = useState(null)
-  const [exporting, setExporting] = useState(false)
-  const [confirm, setConfirm] = useState(null) // { question, card, rowId, body, text, trigger }
-  const [refund, setRefund] = useState(null) // { gift, trigger }
-  const shown = competitions.filter((c) => c.categoryId && !c.hiddenAt)
-
-  const load = useCallback(async () => {
+  const reload = useCallback(async () => {
     try {
       const r = await vouchersCall(eventId, { action: 'list' })
       setState({ status: 'ok', vouchers: r.data.vouchers ?? [], giftVouchers: r.data.giftVouchers ?? [], partners: r.data.partners ?? [] })
@@ -217,8 +142,23 @@ export default function Vouchers({ eventId, competitions, giftVouchersOn = false
       setState((s) => (s.status === 'ok' ? s : { ...EMPTY, status: 'error' }))
     }
   }, [eventId])
+  useEffect(() => { if (enabled) reload() }, [enabled, reload])
+  return { state, reload }
+}
 
-  useEffect(() => { load() }, [load])
+/**
+ * @param {{ eventId: string, competitions: { categoryId: string, name: string, hiddenAt?: string|null }[],
+ *   list: ReturnType<typeof useOrganizerVouchers> }} props
+ *   `list`: the shared organizer-vouchers list and its reload.
+ */
+export default function Vouchers({ eventId, competitions, list }) {
+  const { state, reload: load } = list
+  const [dialog, setDialog] = useState(null) // { kind: 'code' | 'generate', trigger }
+  const [notice, setNotice] = useState(null) // { text, error, card: 'codes' }
+  const [busyRow, setBusyRow] = useState(null)
+  const [exporting, setExporting] = useState(false)
+  const [confirm, setConfirm] = useState(null) // { question, card, rowId, body, text, trigger }
+  const shown = competitions.filter((c) => c.categoryId && !c.hiddenAt)
 
   async function act(card, rowId, body, text) {
     setBusyRow(rowId)
@@ -265,18 +205,6 @@ export default function Vouchers({ eventId, competitions, giftVouchersOn = false
     const back = dialog?.trigger
     setDialog(null)
     requestAnimationFrame(() => { if (back?.isConnected) back.focus() })
-  }
-
-  function closeRefund() {
-    const back = refund?.trigger
-    setRefund(null)
-    requestAnimationFrame(() => { if (back?.isConnected) back.focus() })
-  }
-
-  async function refunded(result) {
-    closeRefund()
-    setNotice({ card: 'gifts', text: result.text, error: result.error })
-    await load()
   }
 
   async function done(card, text) {
@@ -372,15 +300,6 @@ export default function Vouchers({ eventId, competitions, giftVouchersOn = false
         )}
       </section>
 
-      {(giftVouchersOn || state.giftVouchers.length > 0) && (
-        <GiftVouchers gifts={state.giftVouchers} notice={<Notice card="gifts" />}
-          onRefund={(gift, trigger) => { setNotice(null); setRefund({ gift, trigger }) }} />
-      )}
-
-      {refund && (
-        <RefundDialog row={giftRefundRow(refund.gift)} team={null} charity={charity}
-          onClose={closeRefund} onDone={refunded} onFailed={load} />
-      )}
       {(dialog?.kind === 'code' || dialog?.kind === 'generate') && (
         <CodeDialog eventId={eventId} generate={dialog.kind === 'generate'} partners={state.partners} competitions={shown}
           onClose={close} onDone={(text) => done('codes', text)} />

@@ -6,7 +6,8 @@ import { btnPrimary, errorClass, fieldInput, savedClass } from '../../settingsUi
 import { useKlub } from '../../context.js'
 import { IbanMissing } from '../../sections/PayoutDetails.jsx'
 import { FieldError, InfoTip, Seg, cardClass, cardTitle, monoLabel, sectionErrors } from '../wizardUi.jsx'
-import Vouchers from './Vouchers.jsx'
+import GiftVoucherList from './GiftVoucherList.jsx'
+import Vouchers, { useOrganizerVouchers } from './Vouchers.jsx'
 
 // A6: the payment window (24 h, 7 or 14 days, or „do końca zapisów”, with an ⓘ saying an unpaid
 // entry expires and holds no place, and which e-mails the runner gets; the `payments` section: autosaved in a draft,
@@ -14,6 +15,8 @@ import Vouchers from './Vouchers.jsx'
 // „Możliwe do”, at the latest the day before the race; part of `payments`, so every save sends the
 // window and the transfer together, and a quick edit of one never drops the other), and the codes
 // (Vouchers.jsx, organizer-vouchers, applied at once; partners have their own step, Partnerzy).
+// The sold gift vouchers (GiftVoucherList.jsx) sit in „Vouchery na prezent”, under the switch; both
+// read the one organizer-vouchers list loaded here (useOrganizerVouchers).
 // No transfer fee: ruling 1.
 // The payout is not a section (ruling P3-R1): the club owner sets it through
 // update-event-payout and it applies at once; an admin sees it masked
@@ -210,6 +213,11 @@ export default function Platnosci({ event, queue, saveState, readOnly, reload })
   const untilId = useId()
   const giftDaysId = useId()
   const lastDay = s.eventDate ? dayBefore(s.eventDate) : undefined
+  // Owner and admins only (organizer-vouchers answers a member 404), and only with money features live.
+  const vouchersOn = writer && event.moneyLive !== false
+  const vouchers = useOrganizerVouchers(s.eventId, vouchersOn)
+  // Shown while any voucher was sold, selling switched off since included; hidden when none was.
+  const soldGifts = vouchersOn ? vouchers.state.giftVouchers : []
 
   // The whole section each time: autosave keeps one value per section, the latest.
   // The gift keys go only where the card shows: a missing key keeps the stored value.
@@ -333,13 +341,13 @@ export default function Platnosci({ event, queue, saveState, readOnly, reload })
           </fieldset>
           <FieldError message={errors.giftVouchersEnabled ?? errors.giftVoucherDays} />
           <p className="font-sans text-sm text-apex-muted" data-testid="gift-voucher-rule">{GIFT_RULE}</p>
+          {soldGifts.length > 0 && (
+            <GiftVoucherList gifts={soldGifts} charity={s.isCharity === true} reload={vouchers.reload} />
+          )}
         </section>
       )}
 
-      {writer && event.moneyLive !== false && (
-        <Vouchers eventId={s.eventId} competitions={event.competitions ?? []} giftVouchersOn={giftShown && gift.enabled}
-          charity={s.isCharity === true} />
-      )}
+      {vouchersOn && <Vouchers eventId={s.eventId} competitions={event.competitions ?? []} list={vouchers} />}
     </div>
   )
 }
