@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { voucherRequest, voucherView } from '../../src/lib/vouchersModel.js'
+import { giftRefundRow, giftVoucherView, voucherRequest, voucherView } from '../../src/lib/vouchersModel.js'
 
 // Płatności „Kody rabatowe” (A6, Plan 7 task 9b): one row of organizer-vouchers' list as the table
 // shows it, and the form as the request organizer-vouchers takes.
@@ -47,5 +47,35 @@ describe('voucherRequest', () => {
     assert.deepEqual(voucherRequest({ n: '20', prefix: 'radio', percent: '10', validUntil: '2027-11-30', partnerId: 'p', categoryIds: ['c'] }, { generate: true }), {
       n: 20, prefix: 'radio', percent: 10, validUntil: '2027-11-30', partnerId: 'p', categoryIds: ['c'],
     })
+  })
+})
+
+describe('giftVoucherView', () => {
+  const gift = (over = {}) => ({
+    id: 'g', code: 'ABCD2345', competition: 'Bieg 9 km', buyerName: 'Ola Leśna', paid: 9900,
+    paidAt: '2027-01-11T23:30:00.000Z', validUntil: '2027-02-10', status: 'aktywny', lineId: 'l', refunded: 0, refundable: true, ...over,
+  })
+
+  it('the row as the list shows it: amount in złoty, dates DD.MM.RRRR (payment on its Warsaw day)', () => {
+    assert.deepEqual(giftVoucherView(gift()), {
+      id: 'g', code: 'ABCD2345', competition: 'Bieg 9 km', buyer: 'Ola Leśna', paid: '99,00 zł',
+      paidAt: '12.01.2027', validUntil: '10.02.2027', status: 'AKTYWNY', active: true, refundable: true,
+    })
+  })
+  it('maps every status word', () => {
+    const words = ['aktywny', 'wykorzystany', 'wygasły', 'zwrócony'].map((status) => giftVoucherView(gift({ status })))
+    assert.deepEqual(words.map((w) => w.status), ['AKTYWNY', 'WYKORZYSTANY', 'WYGASŁY', 'ZWRÓCONY'])
+    assert.deepEqual(words.map((w) => w.active), [true, false, false, false])
+  })
+  it('an erased buyer name and a missing date read „—”; refundable only with a line', () => {
+    const v = giftVoucherView(gift({ buyerName: null, paidAt: null, lineId: null }))
+    assert.deepEqual([v.buyer, v.paidAt, v.refundable], ['—', '—', false])
+  })
+  it('the refund dialog\'s row: the voucher line only, refunded to the buyer; no entry to cancel unless redeemed', () => {
+    assert.deepEqual(giftRefundRow(gift({ refunded: 1000 })), {
+      id: null, name: 'Voucher ABCD2345', competition: 'Bieg 9 km', paidAmount: 9900, refundUnconfirmed: 0,
+      lines: [{ id: 'l', kind: 'voucher', amount: 9900, refunded: 1000, gift: false }],
+    })
+    assert.equal(giftRefundRow(gift({ status: 'wykorzystany', refunded: 0 })).lines[0].gift, true)
   })
 })

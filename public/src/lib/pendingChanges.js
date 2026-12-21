@@ -5,7 +5,7 @@
 // fields, values as the database spells them.
 import { noticeRows } from '../../../supabase/functions/_shared/registration/changeDiff.js'
 import { countLabel } from './categoryRows.js'
-import { pluralPl } from './plural.js'
+import { countPl, pluralPl } from './plural.js'
 
 const PEOPLE = ['osoba', 'osoby', 'osób']
 // „Powiadomiono 34 osoby”, „nie udało się wysłać do 4 osób”.
@@ -69,6 +69,21 @@ export function noticeTarget(affected, competitions, eventName) {
 }
 
 export const peopleLabel = (n) => countLabel(n, PEOPLE)
+
+const BUYERS = ['nabywca vouchera', 'nabywcy voucherów', 'nabywców voucherów']
+
+/**
+ * The notice checkbox's audience: the registered runners on `target` and, for a date or place
+ * change, the buyers of active gift vouchers, each named and counted apart (an address that is
+ * both counts as a runner). `buyerCount` comes from preview_changes; missing, there are none.
+ * @returns {{ who: string, count: string }}
+ */
+export function noticeAudienceLine(target, recipientCount, buyerCount = 0) {
+  const runners = recipientCount - buyerCount
+  if (buyerCount === 0) return { who: `zapisanych na ${target}`, count: peopleLabel(runners) }
+  if (runners === 0) return { who: `nabywców voucherów na ${target}`, count: countPl(buyerCount, BUYERS) }
+  return { who: `zapisanych na ${target} i nabywców voucherów`, count: `${peopleLabel(runners)} · ${countPl(buyerCount, BUYERS)}` }
+}
 
 /** The suggested e-mail: the event's name and the rows that concern runners. */
 export function defaultNotice(eventName, diff) {

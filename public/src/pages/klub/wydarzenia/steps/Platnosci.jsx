@@ -188,6 +188,11 @@ function dayBefore(isoDate) {
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10)
 }
 
+// „Vouchery na prezent” (gift voucher): part of `payments`, like the transfer. Paid events only, and only
+// while money features are live (the save strips the switch otherwise: payloadWithoutMoneyFeatures).
+const GIFT_DAYS = [7, 14, 21, 30, 45, 60, 90]
+const GIFT_RULE = 'Voucher trzyma miejsce do wykorzystania lub wygaśnięcia; niewykorzystany wygasa bez zwrotu.'
+
 const TRANSFER_TIP = 'Zawodnik może przekazać opłacony pakiet innej osobie. Ta osoba dostaje link, wypełnia formularz zapisu (bez płatności) i dopiero wtedy pakiet przechodzi na nią. Link działa także po zamknięciu zapisów, do podanej daty. Rozliczenie pieniędzy między nimi nas nie dotyczy.'
 const RUNNER_CHANGE_TIP = 'Działa tylko, dopóki zapisy są otwarte. Po zamknięciu zapisów zmiany wprowadza organizator.'
 
@@ -198,12 +203,16 @@ export default function Platnosci({ event, queue, saveState, readOnly, reload })
   const [transfer, setTransfer] = useState({ enabled: s.transferEnabled === true, until: s.transferUntil ?? '' })
   // Ticked unless the club refused: the column defaults to true for every event.
   const [runnerChange, setRunnerChange] = useState(s.runnerCompetitionChange !== false)
+  const giftShown = event.moneyLive !== false && (s.pricingMode ?? 'free') !== 'free'
+  const [gift, setGift] = useState({ enabled: s.giftVouchersEnabled === true, days: s.giftVoucherDays ?? 30 })
   const errors = sectionErrors(saveState, 'payments')
   const untilId = useId()
+  const giftDaysId = useId()
   const lastDay = s.eventDate ? dayBefore(s.eventDate) : undefined
 
   // The whole section each time: autosave keeps one value per section, the latest.
-  function send(window, t, runner = runnerChange) {
+  // The gift keys go only where the card shows: a missing key keeps the stored value.
+  function send(window, t, runner = runnerChange, g = gift) {
     queue('payments', {
       ...(window === UNTIL_CLOSE
         ? { paymentWindowUntilClose: true }
@@ -211,7 +220,13 @@ export default function Platnosci({ event, queue, saveState, readOnly, reload })
       transferEnabled: t.enabled,
       runnerCompetitionChange: runner,
       ...(t.enabled ? { transferUntil: t.until || null } : {}),
+      ...(giftShown ? { giftVouchersEnabled: g.enabled, giftVoucherDays: g.days } : {}),
     })
+  }
+
+  function changeGift(next) {
+    setGift(next)
+    send(choice, transfer, runnerChange, next)
   }
 
   function pick(value) {
@@ -293,7 +308,37 @@ export default function Platnosci({ event, queue, saveState, readOnly, reload })
         </fieldset>
       </section>
 
-      {writer && event.moneyLive !== false && <Vouchers eventId={s.eventId} competitions={event.competitions ?? []} />}
+      {giftShown && (
+        <section className={cardClass} data-testid="gift-voucher-settings">
+          <h2 className={cardTitle}>Vouchery na prezent</h2>
+          <fieldset disabled={readOnly} className="flex flex-col gap-3.5 min-w-0">
+            <label className="flex items-center gap-2.5 font-sans text-base text-apex-text-bright min-h-9">
+              <input type="checkbox" className="w-[18px] h-[18px] accent-apex-yellow" data-testid="gift-vouchers-enabled"
+                checked={gift.enabled} onChange={(e) => changeGift({ ...gift, enabled: e.target.checked })} />
+              Sprzedawaj vouchery na prezent
+            </label>
+            {gift.enabled && (
+              <div className="max-w-[240px]">
+                <label htmlFor={giftDaysId} className={label}>Ważność vouchera</label>
+                <select id={giftDaysId} value={gift.days} data-testid="gift-voucher-days"
+                  aria-invalid={errors.giftVoucherDays ? 'true' : undefined}
+                  onChange={(e) => changeGift({ ...gift, days: Number(e.target.value) })}
+                  className={`${fieldInput} tabular-nums ${errors.giftVoucherDays ? 'border-apex-red' : ''}`}>
+                  {(GIFT_DAYS.includes(gift.days) ? GIFT_DAYS : [...GIFT_DAYS, gift.days].sort((a, b) => a - b))
+                    .map((d) => <option key={d} value={d}>{d} dni</option>)}
+                </select>
+              </div>
+            )}
+          </fieldset>
+          <FieldError message={errors.giftVouchersEnabled ?? errors.giftVoucherDays} />
+          <p className="font-sans text-sm text-apex-muted" data-testid="gift-voucher-rule">{GIFT_RULE}</p>
+        </section>
+      )}
+
+      {writer && event.moneyLive !== false && (
+        <Vouchers eventId={s.eventId} competitions={event.competitions ?? []} giftVouchersOn={giftShown && gift.enabled}
+          charity={s.isCharity === true} />
+      )}
     </div>
   )
 }

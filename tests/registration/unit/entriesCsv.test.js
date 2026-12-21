@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { entriesToCsv, vouchersToCsv } from '../../../supabase/functions/_shared/registration/entriesCsv.js'
+import { entriesToCsv, giftVouchersToCsv, vouchersToCsv } from '../../../supabase/functions/_shared/registration/entriesCsv.js'
 
 const HEADER = 'Nr;Imię;Nazwisko;Data urodzenia;Płeć;Kategoria;Konkurencja;Drużyna;Klub;Miejscowość;Narodowość;E-mail;Telefon;Kontakt ICE;Telefon ICE;Opiekun;E-mail opiekuna;Status;Wpłata (zł);Zwrócono (zł);Regulamin;Partner;Kod rabatowy;Data zapisu;Brak danych;Notatka o wpłacie;Dopłata czeka (zł);Zmiana konkurencji na;Dodatki'
 const quotedHeader = HEADER.split(';').map((h) => `"${h}"`).join(';')
@@ -147,6 +147,23 @@ describe('vouchersToCsv (Plan 7, organizer-vouchers export)', () => {
     assert.deepEqual(cells.slice(4), ['', '', ''])
     const bad = cellsOf(vouchersToCsv([{ ...V, partner: { name: '=HYPERLINK(1)' }, note: '@cmd' }]).split('\r\n')[1])
     assert.deepEqual(bad.slice(5), ["'=HYPERLINK(1)", "'@cmd"])
+  })
+})
+
+describe('giftVouchersToCsv (gift voucher, organizer-vouchers export)', () => {
+  const G = { code: 'ABCD2345', competition: 'Bieg 9 km', buyerName: 'Ola Leśna', paid: 9900,
+    paidAt: '2027-01-11T23:30:00.000Z', validUntil: '2027-02-10', status: 'aktywny' }
+
+  it('no BOM, the header, the Warsaw day of payment and the amount in złoty', () => {
+    const csv = giftVouchersToCsv([G])
+    const [header, line] = csv.split('\r\n')
+    assert.equal(header, '"Kod";"Konkurencja";"Kupujący";"Kwota";"Data zakupu";"Ważny do";"Status"')
+    assert.deepEqual(cellsOf(line), ['ABCD2345', 'Bieg 9 km', 'Ola Leśna', '99,00', '2027-01-12', '2027-02-10', 'aktywny'])
+  })
+
+  it('an erased buyer name is empty, a formula in it is defused', () => {
+    assert.equal(cellsOf(giftVouchersToCsv([{ ...G, buyerName: null }]).split('\r\n')[1])[2], '')
+    assert.equal(cellsOf(giftVouchersToCsv([{ ...G, buyerName: '=HYPERLINK(1)' }]).split('\r\n')[1])[2], "'=HYPERLINK(1)")
   })
 })
 

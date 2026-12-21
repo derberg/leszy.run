@@ -245,6 +245,7 @@ test('GV-L4 the opt-in change notice reaches an active voucher buyer when the pl
   r = await action(event, 'preview_changes')
   // runner, buyer, both (one address); the redeeming runner is registered too.
   assert.equal(r.body.data.recipientCount, 4, JSON.stringify(r.body))
+  assert.equal(r.body.data.buyerCount, 1, 'the buyer who also runs counts as a runner')
   const subject = `Zmiana miejsca ${crypto.randomBytes(3).toString('hex')}`
   r = await publish(event, { send: true, subject, body: 'Start w Pilchowicach.' })
   assert.equal(r.status, 200, JSON.stringify(r.body))
@@ -269,6 +270,7 @@ test('GV-L4 the opt-in change notice reaches an active voucher buyer when the pl
   assert.equal(r.status, 200, JSON.stringify(r.body))
   r = await action(second, 'preview_changes')
   assert.equal(r.body.data.recipientCount, 1)
+  assert.equal(r.body.data.buyerCount, 0)
   const subject2 = `Zmiana godziny ${crypto.randomBytes(3).toString('hex')}`
   r = await publish(second, { send: true, subject: subject2, body: 'Start o 10:30.' })
   assert.equal(r.status, 200, JSON.stringify(r.body))

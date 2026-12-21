@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  changeValue, changesSummary, noticeTarget, defaultNotice, peopleLabel, noticeResult, registeredLine, registeredParts, closesLabel,
+  changeValue, changesSummary, noticeAudienceLine, noticeTarget, defaultNotice, peopleLabel, noticeResult, registeredLine, registeredParts, closesLabel,
   missingAfterPublish, noticeCheck,
 } from '../../src/lib/pendingChanges.js'
 
@@ -49,6 +49,19 @@ test('noticeTarget: everyone → the event; one competition → its name', () =>
   assert.equal(noticeTarget({ all: true, categoryIds: [] }, competitions, 'Bieg Leszego'), 'Bieg Leszego')
   assert.equal(noticeTarget({ all: false, categoryIds: [C1] }, competitions, 'Bieg Leszego'), 'Bieg 9 km')
   assert.equal(noticeTarget({ all: false, categoryIds: [C1, C2] }, competitions, 'Bieg Leszego'), 'Bieg 9 km, Nordic walking 3 km')
+})
+
+test('noticeAudienceLine: registered runners and voucher buyers named apart, each in its Polish form (gift voucher)', () => {
+  assert.deepEqual(noticeAudienceLine('Bieg Leszego', 3, 0), { who: 'zapisanych na Bieg Leszego', count: '3 osoby' })
+  assert.deepEqual(noticeAudienceLine('Bieg Leszego', 4, 1),
+    { who: 'zapisanych na Bieg Leszego i nabywców voucherów', count: '3 osoby · 1 nabywca vouchera' })
+  assert.deepEqual(noticeAudienceLine('Bieg Leszego', 6, 5),
+    { who: 'zapisanych na Bieg Leszego i nabywców voucherów', count: '1 osoba · 5 nabywców voucherów' })
+  assert.deepEqual(noticeAudienceLine('Bieg Leszego', 2, 2), { who: 'nabywców voucherów na Bieg Leszego', count: '2 nabywcy voucherów' })
+  assert.deepEqual(noticeAudienceLine('Bieg Leszego', 22, 22).count, '22 nabywcy voucherów')
+  assert.deepEqual(noticeAudienceLine('Bieg Leszego', 12, 12).count, '12 nabywców voucherów')
+  // An older preview without buyerCount: everyone is a runner.
+  assert.deepEqual(noticeAudienceLine('Bieg Leszego', 2), { who: 'zapisanych na Bieg Leszego', count: '2 osoby' })
 })
 
 test('peopleLabel: Polish counts', () => {

@@ -24,6 +24,7 @@ import { adult, isDeadlock, orderGroup } from './helpers/groups.js'
 import { makeVoucher, vouchersMade } from './helpers/cart.js'
 import { assertVoucherInvariant } from './helpers/voucherInvariant.js'
 import { dayBefore, enableTransfers } from './helpers/transfers.js'
+import { enableGiftVouchers, paidVoucher } from './helpers/giftVouchers.js'
 import { warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
 
 const PRICE = 6000
@@ -127,7 +128,7 @@ test('V-30 organizer-vouchers: a member, an outsider, another club\'s admin and 
   for (const [who, session] of [['owner', owner], ['admin', adminS]]) {
     const r = await vouchers(event.eventId, reads, session)
     assert.equal(r.status, 200, `${who}: ${JSON.stringify(r.body)}`)
-    assert.deepEqual(r.body.data, { vouchers: [], partners: [] })
+    assert.deepEqual(r.body.data, { vouchers: [], giftVouchers: [], partners: [] })
   }
   const byAdmin = await vouchers(event.eventId, { action: 'create', percent: 15, maxUses: 1 }, adminS)
   assert.equal(byAdmin.status, 201, JSON.stringify(byAdmin.body))
@@ -758,4 +759,101 @@ test('V-36 ruling 11 under the row lock: an edit waiting on a claim sees the use
     () => rpc('update_voucher', { p_voucher_id: limit.id, p_fields: { max_uses: 1 }, p_actor: null }), async () => {})
   assert.equal(b.error?.message, 'below_used', JSON.stringify(b))
   assert.deepEqual([(await one('vouchers', { id: limit.id })).max_uses, (await one('vouchers', { id: limit.id })).used], [2, 2])
+})
+
+// ---------------------------------------------------------------- GV-O (gift voucher, task 10)
+
+/** A paid event selling gift vouchers, one ordinary code and one paid gift voucher → { event, code, gift, line }. */
+async function eventWithGift() {
+  const event = await paidEvent()
+  await enableGiftVouchers(event.eventId)
+  const code = await createVoucher(event.eventId)
+  const { orderId, voucher } = await paidVoucher(event, { email: runnerEmail('gift-buyer') })
+  const [line] = await rows('order_lines', { order_id: orderId })
+  return { event, code, gift: voucher, line, orderId }
+}
+
+test('GV-O1 list: codes are the organizer\'s only; giftVouchers carry the paid voucher, its buyer\'s name, amount and status, refundable; a member 404', async () => {
+  const { event, code, gift, line, orderId } = await eventWithGift()
+  const order = await one('orders', { id: orderId })
+  for (const [who, session] of [['owner', owner], ['admin', adminS]]) {
+    const r = await vouchers(event.eventId, { action: 'list' }, session)
+    assert.equal(r.status, 200, `${who}: ${JSON.stringify(r.body)}`)
+    assert.deepEqual(r.body.data.vouchers.map((v) => v.id), [code.id], `${who}: no gift voucher among the codes`)
+    assert.deepEqual(r.body.data.giftVouchers, [{
+      id: gift.id,
+      code: gift.code,
+      competition: 'Bieg 9 km',
+      buyerName: 'Ola Leśna',
+      paid: PRICE,
+      paidAt: new Date(order.paid_at).toISOString(),
+      validUntil: warsawToday(new Date(Date.parse(gift.valid_until) - 1)),
+      status: 'aktywny',
+      lineId: line.id,
+      refunded: 0,
+      refundable: true,
+    }], who)
+    // Nothing else of the buyer: no address, no dedication.
+    assert.ok(!JSON.stringify(r.body).includes(order.buyer_email), `${who}: the buyer's address`)
+  }
+  const m = await vouchers(event.eventId, { action: 'list' }, member)
+  assert.equal(m.status, 404, JSON.stringify(m.body))
+  assert.equal(m.body.giftVouchers, undefined)
+})
+
+test('GV-O1 refundable: false once the line is refunded in full or a refund is in flight, and on race day', async () => {
+  const { event, gift, line } = await eventWithGift()
+  const giftRow = async () => (await vouchers(event.eventId, { action: 'list' })).body.data.giftVouchers.find((g) => g.id === gift.id)
+  // A refund in flight (dpay has not answered): not offered again.
+  const { error } = await db().from('order_lines').update({ refunded: 1000 }).eq('id', line.id)
+  assert.ifError(error)
+  const attempt = await one('payment_attempts', { order_id: line.order_id })
+  const ins = await db().from('refunds').insert({
+    order_id: line.order_id, payment_attempt_id: attempt.id, order_line_id: line.id, amount: 1000, kind: 'organizer',
+    reason: 'test', message_id: `t${rand()}`, dpay_status: 'pending',
+  }).select('id').single()
+  assert.ifError(ins.error)
+  assert.equal((await giftRow()).refundable, false, 'in flight')
+  await db().from('refunds').update({ dpay_status: 'accepted' }).eq('id', ins.data.id)
+  assert.equal((await giftRow()).refundable, true, 'settled, money left')
+  await db().from('order_lines').update({ refunded: PRICE }).eq('id', line.id)
+  assert.equal((await giftRow()).refundable, false, 'nothing left')
+  await db().from('order_lines').update({ refunded: 1000 }).eq('id', line.id)
+  await setSettings(event.eventId, { event_date: warsawToday() })
+  assert.equal((await giftRow()).refundable, false, 'race day')
+})
+
+test('GV-O2 update, disable and delete of a gift voucher → 409 gift_voucher, the row unchanged', async () => {
+  const { event, gift } = await eventWithGift()
+  const before = await one('vouchers', { id: gift.id })
+  for (const body of [
+    { action: 'update', id: gift.id, percent: 50 },
+    { action: 'update', id: gift.id, note: 'x' },
+    { action: 'disable', id: gift.id },
+    { action: 'delete', id: gift.id },
+  ]) {
+    const r = await vouchers(event.eventId, body)
+    assert.equal(r.status, 409, `${body.action}: ${JSON.stringify(r.body)}`)
+    assert.deepEqual(r.body, { error: 'Voucher prezentowy jest opłacony — nie można go zmienić.', code: 'gift_voucher' })
+  }
+  assert.deepEqual(await one('vouchers', { id: gift.id }), before)
+  for (const name of ['voucher_updated', 'voucher_disabled', 'voucher_deleted']) {
+    assert.deepEqual(await actions(event.eventId, name), [], name)
+  }
+})
+
+test('GV-O3 export: the codes, then the gift vouchers under Kod;Konkurencja;Kupujący;Kwota;Data zakupu;Ważny do;Status', async () => {
+  const { event, code, gift, orderId } = await eventWithGift()
+  const order = await one('orders', { id: orderId })
+  const r = await vouchers(event.eventId, { action: 'export' })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const lines = r.body.data.csv.split('\r\n')
+  assert.equal(lines[0], '\uFEFF"Kod";"Rabat";"Wykorzystano";"Limit";"Ważny do";"Partner";"Notatka"')
+  assert.ok(lines[1].startsWith(`"${code.code}";`))
+  assert.equal(lines[2], '')
+  assert.equal(lines[3], '"Kod";"Konkurencja";"Kupujący";"Kwota";"Data zakupu";"Ważny do";"Status"')
+  const validUntil = warsawToday(new Date(Date.parse(gift.valid_until) - 1))
+  assert.equal(lines[4], `"${gift.code}";"Bieg 9 km";"Ola Leśna";"60,00";"${warsawToday(new Date(order.paid_at))}";"${validUntil}";"aktywny"`)
+  assert.equal(lines.length, 5)
+  assert.deepEqual((await actions(event.eventId, 'vouchers_exported'))[0].payload, { rows: 1, giftVouchers: 1 })
 })

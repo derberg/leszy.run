@@ -112,6 +112,26 @@ export function vouchersToCsv(vouchers) {
   return toCsv(VOUCHER_COLUMNS, vouchers)
 }
 
+// The paid gift vouchers (organizer-vouchers `export`, after the codes). The buyer's name is the
+// buyer's own typing: escaped like every cell. Days are Warsaw days, YYYY-MM-DD.
+const GIFT_VOUCHER_COLUMNS = [
+  ['Kod', (g) => g.code],
+  ['Konkurencja', (g) => g.competition],
+  ['Kupujący', (g) => g.buyerName],
+  ['Kwota', (g) => zloty(g.paid)],
+  ['Data zakupu', (g) => (g.paidAt ? warsawToday(new Date(g.paidAt)) : '')],
+  ['Ważny do', (g) => g.validUntil],
+  ['Status', (g) => g.status],
+]
+
+/**
+ * @param {{ code, competition, buyerName, paid, paidAt, validUntil, status }[]} gifts organizer-vouchers'
+ *   `list` giftVouchers. No BOM: the section follows the codes in one file.
+ */
+export function giftVouchersToCsv(gifts) {
+  return toCsv(GIFT_VOUCHER_COLUMNS, gifts).slice(1)
+}
+
 const EXTRAS_COLUMNS = [
   ['Nr', (i) => i.bib],
   ['Imię', (i) => (i.firstName || i.lastName ? i.firstName : i.name)],

@@ -300,7 +300,7 @@ async function previewChanges(admin, req, settings) {
     .select('payload, updated_at').eq('event_id', settings.event_id).maybeSingle()
   if (error) throw error
   if (!pending) {
-    return json({ data: { diff: [], affected: { all: false, categoryIds: [] }, recipientCount: 0, updatedAt: null, giftVoucherWarnings: [] } }, 200, req)
+    return json({ data: { diff: [], affected: { all: false, categoryIds: [] }, recipientCount: 0, buyerCount: 0, updatedAt: null, giftVoucherWarnings: [] } }, 200, req)
   }
   const live = await liveSnapshot(admin, settings)
   const diff = changeDiff(live, pending.payload)
@@ -308,7 +308,10 @@ async function previewChanges(admin, req, settings) {
   const recipients = await noticeRecipients(admin, settings.event_id, affected, { buyers: noticeReachesBuyers(diff) })
   const holds = await loadGiftVoucherHolds(admin, settings.event_id, live.competitions)
   return json({ data: {
-    diff, affected, recipientCount: recipients.length, updatedAt: pending.updated_at,
+    diff, affected, recipientCount: recipients.length,
+    // Of those, the gift voucher buyers who are not also registered (the dialog names them apart).
+    buyerCount: recipients.filter((r) => r.toRole === 'buyer').length,
+    updatedAt: pending.updated_at,
     giftVoucherWarnings: giftVoucherWarnings(diff, holds),
   } }, 200, req)
 }
@@ -351,7 +354,7 @@ async function discardChanges(admin, req, session, settings) {
 // is no longer the staged row's updated_at: nothing applied, nothing sent.
 // POST { eventId, action: 'discard_changes' } → 200 { data: { discarded } }.
 // POST { eventId, action: 'preview_changes' }
-//   → 200 { data: { diff, affected: { all, categoryIds }, recipientCount, updatedAt, giftVoucherWarnings } }:
+//   → 200 { data: { diff, affected: { all, categoryIds }, recipientCount, buyerCount, updatedAt, giftVoucherWarnings } }:
 // what publish_changes would apply and how many confirmed registrants a
 // notice would reach (one per address; a date or place change adds the buyers
 // of active gift vouchers), and the warning lines when the date, the close or

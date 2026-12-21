@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { publishRegistrationChanges } from '../../../lib/organizer.js'
-import { changeValue, defaultNotice, noticeCheck, noticeTarget, peopleLabel } from '../../../lib/pendingChanges.js'
+import { changeValue, defaultNotice, noticeAudienceLine, noticeCheck, noticeTarget } from '../../../lib/pendingChanges.js'
 import { btnGhost, btnPrimary, fieldInput } from '../settingsUi.js'
 import { FieldError, monoLabel } from './wizardUi.jsx'
 
@@ -12,13 +12,15 @@ import { FieldError, monoLabel } from './wizardUi.jsx'
 // the new rows and audience, unticked, and asks again. Tab stays inside it.
 // A date, close or limit change while gift vouchers are active shows the
 // owner's warning (preview_changes' giftVoucherWarnings) above the buttons.
+// A date or place change also mails the buyers of active gift vouchers: the box names and counts
+// them apart from the registered runners (buyerCount, noticeAudienceLine).
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
 
 export default function PublishChangesDialog({ eventId, eventName, competitions, preview: initial, refresh, onCancel, onPublished }) {
   const titleId = useId()
   const [preview, setPreview] = useState(initial)
-  const { diff, affected, recipientCount, giftVoucherWarnings = [] } = preview
+  const { diff, affected, recipientCount, buyerCount = 0, giftVoucherWarnings = [] } = preview
   const [send, setSend] = useState(false)
   const [notice, setNotice] = useState(() => defaultNotice(eventName, diff))
   const [busy, setBusy] = useState(false)
@@ -27,6 +29,7 @@ export default function PublishChangesDialog({ eventId, eventName, competitions,
   const dialog = useRef(null)
   const offered = recipientCount > 0
   const target = noticeTarget(affected, competitions, eventName)
+  const audience = noticeAudienceLine(target, recipientCount, buyerCount)
 
   useEffect(() => {
     dialog.current?.focus()
@@ -121,7 +124,7 @@ export default function PublishChangesDialog({ eventId, eventName, competitions,
             <label className="flex gap-2.5 items-start text-[17px] text-apex-text-bright leading-snug cursor-pointer">
               <input type="checkbox" checked={send} onChange={(e) => setSend(e.target.checked)}
                 className="accent-apex-yellow w-[18px] h-[18px] mt-0.5 flex-none" />
-              <span>Powiadom mailem zapisanych na {target} <span className="font-mono text-apex-yellow uppercase">· {peopleLabel(recipientCount)}</span></span>
+              <span>Powiadom mailem {audience.who} <span className="font-mono text-apex-yellow uppercase">· {audience.count}</span></span>
             </label>
             {send && (
               <>

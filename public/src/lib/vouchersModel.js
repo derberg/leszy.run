@@ -1,6 +1,9 @@
 // Płatności „Kody rabatowe” (A6, Plan 7): organizer-vouchers' rows as the table shows them, and
 // the forms as the request organizer-vouchers takes. The server validates everything; a value the
 // form cannot read as a whole number goes as typed, so the 422 names its field.
+// Relative paths, not the @registration alias, so node --test loads this file as well.
+import { warsawToday } from '../../../supabase/functions/_shared/registration/dates.js'
+import { formatPln } from '../../../supabase/functions/_shared/registration/money.js'
 
 /** 'YYYY-MM-DD' → 'd.mm.yyyy' */
 const day = (iso) => {
@@ -50,4 +53,47 @@ export function voucherRequest(form, { generate = false } = {}) {
   if (generate) return { n: whole(form.n), prefix: orNull(form.prefix), ...common }
   const code = orNull(form.code)
   return { ...(code ? { code } : {}), percent: common.percent, maxUses: whole(form.maxUses), ...common }
+}
+
+/** 'YYYY-MM-DD' → 'DD.MM.RRRR' */
+const fullDay = (iso) => {
+  const [y, m, d] = iso.split('-')
+  return `${d}.${m}.${y}`
+}
+
+/**
+ * One paid gift voucher of organizer-vouchers' `list` (giftVouchers) as „Vouchery prezentowe” shows it.
+ * `status` is giftVoucherStatus's word; `active` marks the only state that still holds a place.
+ * @param {{ id, code, competition, buyerName: string|null, paid: number, paidAt: string|null,
+ *   validUntil: string|null, status: 'aktywny'|'wykorzystany'|'wygasły'|'zwrócony', lineId: string|null, refundable: boolean }} g
+ */
+export function giftVoucherView(g) {
+  return {
+    id: g.id,
+    code: g.code,
+    competition: g.competition ?? '—',
+    buyer: g.buyerName || '—',
+    paid: formatPln(g.paid),
+    paidAt: g.paidAt ? fullDay(warsawToday(new Date(g.paidAt))) : '—',
+    validUntil: g.validUntil ? fullDay(g.validUntil) : '—',
+    status: g.status.toLocaleUpperCase('pl-PL'),
+    active: g.status === 'aktywny',
+    refundable: g.refundable === true && Boolean(g.lineId),
+  }
+}
+
+/**
+ * The row RefundDialog takes for a gift voucher: its one voucher line, refunded to the buyer. No
+ * entry is named (registrationId null). A redeemed voucher's line is the entry's money (`gift`), so
+ * the dialog says when a full refund cancels that entry.
+ */
+export function giftRefundRow(g) {
+  return {
+    id: null,
+    name: `Voucher ${g.code}`,
+    competition: g.competition,
+    paidAmount: g.paid,
+    refundUnconfirmed: 0,
+    lines: [{ id: g.lineId, kind: 'voucher', amount: g.paid, refunded: g.refunded ?? 0, gift: g.status === 'wykorzystany' }],
+  }
 }
