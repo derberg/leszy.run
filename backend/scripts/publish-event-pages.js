@@ -8,6 +8,9 @@
 // --reslug=<slug>,<slug>: give up these published series slugs on purpose (a naming rule
 //   was fixed); their series get a newly computed slug and the old address redirects.
 //   Review the dry run's "moved to another series" list before --apply.
+// --merge=<from>:<to>[,…]: join a renamed race's series to another for good (the old address redirects).
+// --rename=<from>:<to>[,…]: give a series an address chosen by hand ("lisia-dycha"); runs after the
+//   merges, the old address redirects and is never reused.
 
 import { createClient } from '@supabase/supabase-js'
 import { resolve, dirname } from 'path'
@@ -181,7 +184,15 @@ async function main() {
     process.exit(1)
   }
   if (merge.length) console.log(`Merging series: ${merge.map(([a, b]) => `${a} → ${b}`).join(', ')}\n`)
-  const reseries = assignSeries(oldManifest, newManifest, registry, { reslug, merge })
+  // --rename=<from>:<to>[,<from>:<to>]: a series gets an address chosen by hand; the old one redirects.
+  const renameArg = process.argv.find(a => a.startsWith('--rename='))?.slice('--rename='.length) || ''
+  const rename = renameArg.split(',').map(x => x.trim()).filter(Boolean).map(x => x.split(':'))
+  if (rename.some(p => p.length !== 2) || process.argv.includes('--rename')) {
+    console.error('Write --rename=<from-slug>:<to-slug>[,<from>:<to>].')
+    process.exit(1)
+  }
+  if (rename.length) console.log(`Renaming series: ${rename.map(([f, t]) => `${f} → ${t}`).join(', ')}\n`)
+  const reseries = assignSeries(oldManifest, newManifest, registry, { reslug, merge, rename })
   const seriesCount = new Set(Object.values(newManifest).map(e => e.series)).size
   // The day each race's page last changed (sitemap <lastmod>). After the series, which is part
   // of what the page shows.

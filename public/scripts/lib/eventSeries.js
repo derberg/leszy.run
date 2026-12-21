@@ -196,16 +196,26 @@ const mostCommon = values => {
  * @param {Record<string, object>} prev the published manifest
  * @param {Record<string, object>} next the manifest being built
  * @param {Record<string, string>} [registry] every series slug ever published, by series key
- * @param {{ reslug?: Iterable<string>, merge?: Iterable<[string, string]> }} [options]
+ * @param {{ reslug?: Iterable<string>, merge?: Iterable<[string, string]>, rename?: Iterable<[string, string]> }} [options]
  *   reslug: published slugs to give up on purpose (a naming rule was fixed): their series get
  *   a newly computed slug, and the old one becomes a redirect that no other series may take.
  *   merge: [from, to] series slugs, for a race renamed between years ("NieboCross - Pamięci
  *   Marka Nowakowskiego" → "II NieboCross"): `from`'s races join `to` for good (the registry
  *   keeps an alias), and the `from` address redirects
+ *   rename: [from, to] series slugs: the series that carries `from` gets the address `to`, chosen by
+ *   hand ("lisia-dycha-67-i-grand-prix-…" → "lisia-dycha"); `from` stays a redirect for good. Runs
+ *   after the merges, so a merge target can be renamed in the same run.
  * @returns {{ id: string, from: string, to: string }[]} events whose series slug changed
  */
-export function assignSeries(prev, next, registry = {}, { reslug = [], merge = [] } = {}) {
+export function assignSeries(prev, next, registry = {}, { reslug = [], merge = [], rename = [] } = {}) {
   const dropped = new Set(reslug)
+  const renameTo = new Map()
+  for (const [from, to] of rename) {
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(to || '')) throw new Error(`--rename: ${to} is not an address (a-z, 0-9, single dashes)`)
+    if (from === to) throw new Error(`--rename: ${from} to itself`)
+    renameTo.set(from, to)
+    dropped.add(from)
+  }
   const prevById = new Map()
   for (const entry of Object.values(prev || {})) {
     if (entry?.id && entry.series) prevById.set(entry.id, entry)
@@ -274,8 +284,20 @@ export function assignSeries(prev, next, registry = {}, { reslug = [], merge = [
   // 1. Groups that had a slug keep it: the most common one among their races, else the
   // one the registry remembers for the series.
   const fresh = []
+  const renamed = new Set()
   for (const g of groups) {
     const had = mostCommon(g.slugs.map(s => prevById.get(next[s].id)?.series).filter(Boolean))
+    const from = had.find(s => renameTo.has(s))
+    if (from) {
+      const to = renameTo.get(from)
+      // Not an address another series on the calendar carries (it keeps its own in step 1).
+      const heldByOther = groups.some(o => o !== g && o.slugs.some(x => prevSeries(x) === to))
+      if (heldByOther || !free(to, g) || dropped.has(to)) throw new Error(`--rename: ${to} is taken`)
+      taken.add(to)
+      slugFor.set(g, to)
+      renamed.add(from)
+      continue
+    }
     const keep = had.find(s => keepable(s, g)) || (registry[g.key] && free(registry[g.key], g) ? registry[g.key] : null)
     if (keep) {
       taken.add(keep)
@@ -305,6 +327,8 @@ export function assignSeries(prev, next, registry = {}, { reslug = [], merge = [
     taken.add(slug)
     slugFor.set(g, slug)
   }
+
+  for (const from of renameTo.keys()) if (!renamed.has(from)) throw new Error(`--rename: no published series ${from}`)
 
   // An alias follows its target's address and key, whatever happened to them in this run
   // (given up with reslug, renamed).
