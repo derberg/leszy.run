@@ -6,7 +6,7 @@ pomiarczasuatelier.pl was dropped on 2026-03-28: its sign-ups all go through dos
 
 | Source | Events/year | Method | Data quality |
 |--------|-------------|--------|--------------|
-| maratonypolskie.pl | 500+ | Playwright (HTML tables) | Low (listing only, no reg URLs; a name the listing cut with "..." is read from the detail page. robots.txt allows only Googlebot; kept by operator decision 2026-11-26, since about 1/6 of upcoming calendar events come from it alone) |
+| maratonypolskie.pl | 500+ | Playwright (HTML tables) | Low (listing only, no reg URLs; a name the listing cut with "..." is read from the detail page; the discipline icon gives event_types (ik_61/ik_63 trail, ik_70 ultra, ik_19 ski is dropped). robots.txt allows only Googlebot; kept by operator decision 2026-11-26, since about 1/6 of upcoming calendar events come from it alone) |
 | b4sportonline.pl | 100+ | fetch+Cheerio (AJAX pagination) | Medium (city, name, date, reg URL, some distances) |
 | datasport.pl | 200+ | Cheerio (detail pages) | High (distances from h4 headings) |
 | elektronicznezapisy.pl | 300-500 | Cheerio + dostartu API enrichment | Medium-High |

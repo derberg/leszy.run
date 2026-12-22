@@ -72,12 +72,20 @@ const sources = [
     scrape: scrapeMaratonypolskie,
     table: 'scraper_maratonypolskie',
     // name: a recovered full name (wantsEvent in the source) must re-queue the merge.
-    knownColumns: 'source_id, name',
+    // event_types: so must a type read from the discipline icon of a known row.
+    knownColumns: 'source_id, name, event_types',
+    // The icon gives one coarse type; the enricher's richer list in scraper_all
+    // (["trail","ultra"], ["nordic walking","trail"]) must survive a refresh.
+    additiveFields: ['event_types'],
+    // A known row re-listed for a cut name whose icon now gives no type keeps
+    // the type it stored.
+    notFetchedWhenKnown: ['event_types'],
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
       location: raw.location || null,
       distances: raw.distances || null,
+      event_types: raw.event_types && raw.event_types.length > 0 ? raw.event_types : null,
       source_id: raw.source_id || null,
       source_url: raw.source_url || null,
     }),
@@ -1202,12 +1210,29 @@ export function changedKnownFields(row, known, knownColumns) {
   const columns = String(knownColumns).split(',').map((c) => c.trim()).filter(Boolean)
   // null and undefined are the same absence here: a scraper omits a field it did
   // not find, and the column holds NULL. Treating those as different would clear
-  // merged_at on every run for every row.
-  const same = (a, b) => (a ?? null) === (b ?? null)
+  // merged_at on every run for every row. An array column (event_types) is
+  // compared by value: two equal arrays are never the same object.
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
   return columns.filter((c) => c !== 'source_id' && !same(row[c], known[c]))
 }
 
 // --- Helpers for scraper_all dedup ---
+
+// A terrain type already stored (the enricher read the regulamin) is not joined
+// by a different one from the source: ["uliczny"] never becomes ["uliczny","trail"].
+const ADDITIVE_TERRAIN = new Set(['trail', 'ocr', 'uliczny'])
+
+/**
+ * An array field a source only adds to (its `additiveFields`): the stored values
+ * plus the incoming ones, or null when the incoming adds nothing, so the merge
+ * leaves the row alone instead of replacing a richer list with a shorter one.
+ */
+export function unionArray(existing, incoming) {
+  const have = Array.isArray(existing) ? existing : []
+  const hasTerrain = have.some((v) => ADDITIVE_TERRAIN.has(v))
+  const added = (incoming || []).filter((v) => !have.includes(v) && !(hasTerrain && ADDITIVE_TERRAIN.has(v)))
+  return added.length > 0 ? [...have, ...added] : null
+}
 
 function isEmpty(val) {
   return val === null || val === undefined ||
@@ -1623,10 +1648,15 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
             const overwrittenFields = []
             const filledFields = []
             const scraperAuthoritative = new Set(source.overwriteFields || [])
+            const additive = new Set(source.additiveFields || [])
             for (const key of RAW_MERGE_FIELDS) {
-              const newVal = row[key]
+              let newVal = row[key]
               if (newVal === null || newVal === undefined) continue
               if (Array.isArray(newVal) && newVal.length === 0) continue
+              if (additive.has(key)) {
+                newVal = unionArray(existing[key], newVal)
+                if (!newVal) continue
+              }
 
               if (incomingWins || scraperAuthoritative.has(key)) {
                 updates[key] = newVal
