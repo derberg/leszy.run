@@ -142,13 +142,16 @@ function citiesConflict(locA, locB) {
   if (!cityA || !cityB) return false
   const a = foldDiacritics(cityA)
   const b = foldDiacritics(cityB)
-  if (a.includes(b) || b.includes(a)) return false
+  // Containment counts only from the start of a word: "opole" inside
+  // "kozmin wielkopolski" is not Opole (two races on 2027-01-31 merged on it).
+  const words = s => foldDiacritics(s).replace(/[^a-z]+/g, ' ').trim()
+  const atWordStart = (needle, hay) => ` ${words(hay)}`.includes(` ${words(needle)}`)
+  if (atWordStart(b, a) || atWordStart(a, b)) return false
   if (Math.min(a.length, b.length) >= 5 && editDistance(a, b) <= 2) return false
 
-  const words = s => foldDiacritics(s).replace(/[^a-z]+/g, ' ').trim()
   const sharesWord = (city, location) => {
     const haystack = ` ${words(location)} `
-    return words(city).split(' ').some(w => w.length >= 4 && haystack.includes(w.slice(0, Math.max(4, w.length - 2))))
+    return words(city).split(' ').some(w => w.length >= 4 && haystack.includes(` ${w.slice(0, Math.max(4, w.length - 2))}`))
   }
   return !sharesWord(cityA, locB) && !sharesWord(cityB, locA)
 }
