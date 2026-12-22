@@ -438,7 +438,7 @@ export async function downloadGiftVoucherPdf(view) {
   // The organizer's logo is optional: a failed download leaves the Leszy logo, never fails the PDF.
   const logoUrl = view.event?.organizer?.logoUrl
   const [fontBytes, bg, stubLogo, organizerLogo] = await Promise.all([
-    Promise.all(urls.map(load)), load(style.bg), load(style.stubLogo),
+    Promise.all(urls.map((u) => load(u))), load(style.bg), load(style.stubLogo),
     /^https:\/\//.test(logoUrl ?? '') ? load(logoUrl, { signal: AbortSignal.timeout(8000) }).catch(() => null) : null,
   ])
   const fonts = Object.fromEntries(keys.map((k, i) => [k, fontBytes[i]]))
