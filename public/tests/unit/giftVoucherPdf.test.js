@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { PDFDocument, PDFName } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import {
-  buildGiftVoucherPdf, fontSafeText, giftVoucherFileName, giftVoucherUrl, layoutGiftVoucher, qrMatrix,
+  buildGiftVoucherPdf, fontSafeText, giftVoucherFileName, giftVoucherUrl, layoutGiftVoucher, qrMatrix, websiteLabel,
 } from '../../src/lib/giftVoucherPdf.js'
 import { OCCASION_STYLES } from '../../src/lib/giftVoucherArt.js'
 
@@ -132,4 +132,62 @@ test('metadata: the title only, nothing naming the buyer', async () => {
 
 test('the file name is voucher-<slug>-<code>.pdf', () => {
   assert.equal(giftVoucherFileName({ code: 'NBK-7Q4M-X2Z9', event: { slug: 'niebokros-2027' } }), 'voucher-niebokros-2027-NBK-7Q4M-X2Z9.pdf')
+})
+
+const ORG = { name: 'Klub Biegowy Testowo Gmina Przykładowo Dolna', websiteUrl: 'https://www.testowo.example/', logoUrl: 'https://x.example/logo.png' }
+
+test('the organizer under the logo: „ORGANIZATOR”, the name in at most 2 lines and the website, all inside the stub', async () => {
+  const measure = await measurer()
+  const layout = layoutGiftVoucher({ voucher: V, event: { ...E, organizer: ORG }, url: U, measure, logoSize: { width: 512, height: 121 } })
+  const roles = layout.lines.filter(l => l.role.startsWith('organizer'))
+  assert.equal(roles[0].text, 'ORGANIZATOR')
+  const names = roles.filter(l => l.role === 'organizer')
+  assert.ok(names.length >= 1 && names.length <= 2)
+  assert.equal(names.map(l => l.text).join(' '), ORG.name)
+  assert.equal(roles.at(-1).text, 'testowo.example')
+  for (const l of roles) {
+    assert.equal(l.side, 'stub')
+    assert.ok(l.x >= layout.stubLeft && l.x + l.width <= layout.width, `${l.text} leaves the stub`)
+  }
+  // Logo, name, QR, code and the address in this order, none overlapping.
+  const site = layout.lines.find(l => l.role === 'site')
+  assert.ok(layout.logo.y + layout.logo.h < roles[0].top)
+  assert.ok(roles.at(-1).top + roles.at(-1).lineHeight <= layout.qr.y)
+  assert.ok(layout.qr.y + layout.qr.box <= layout.chip.y)
+  assert.ok(layout.chip.y + layout.chip.h <= site.top)
+  assert.ok(site.top + site.lineHeight <= layout.height - 20)
+})
+
+test('a wide organizer logo gets a low tile as wide as the column; no logo keeps the square Leszy logo', async () => {
+  const measure = await measurer()
+  const wide = layoutGiftVoucher({ voucher: V, event: { ...E, organizer: ORG }, url: U, measure, logoSize: { width: 512, height: 121 } })
+  assert.equal(wide.logo.tile, true)
+  assert.ok(Math.abs(wide.logo.w - (232 - 36)) < 1e-6, 'as wide as the column')
+  assert.ok(wide.logo.h < 80, 'low')
+  assert.ok(wide.logo.x >= wide.stubLeft)
+  const tall = layoutGiftVoucher({ voucher: V, event: { ...E, organizer: ORG }, url: U, measure, logoSize: { width: 300, height: 600 } })
+  assert.ok(Math.abs(tall.logo.h - 130) < 1e-6 && tall.logo.w < 130, 'a tall logo is 130 high at most')
+  const leszy = layoutGiftVoucher({ voucher: V, event: E, url: U, measure })
+  assert.deepEqual([leszy.logo.w, leszy.logo.h, leszy.logo.tile], [150, 150, false])
+  assert.equal(leszy.lines.filter(l => l.role.startsWith('organizer')).length, 0)
+})
+
+test('the PDF builds with an organizer logo (PNG and JPEG) and falls back to the Leszy logo on bytes that are no image', async () => {
+  const png = file('public/voucher/stub-logo-dark.png')
+  const sharp = (await import('sharp')).default
+  const jpg = new Uint8Array(await sharp(Buffer.from(png)).flatten({ background: '#ffffff' }).jpeg().toBuffer())
+  for (const organizerLogo of [png, jpg, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), null]) {
+    const bytes = await buildGiftVoucherPdf({
+      voucher: { ...V, occasion: 'swieta' }, event: { ...E, organizer: ORG }, url: U, fonts, art: { ...artFor('swieta'), organizerLogo },
+    })
+    assert.equal((await PDFDocument.load(bytes)).getPageCount(), 1)
+  }
+})
+
+test('websiteLabel: host and path without the scheme, www and a trailing slash; anything else is empty', () => {
+  assert.equal(websiteLabel('https://www.zatyrani.pl/'), 'zatyrani.pl')
+  assert.equal(websiteLabel('http://Klub.Example/biegi/'), 'klub.example/biegi')
+  assert.equal(websiteLabel('https://klub.example/a?b=1#c'), 'klub.example/a')
+  assert.equal(websiteLabel('javascript:alert(1)'), '')
+  assert.equal(websiteLabel(null), '')
 })

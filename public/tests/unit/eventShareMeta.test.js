@@ -125,3 +125,30 @@ describe('readEventShareFields', () => {
     assert.equal((await readEventShareFields(client({ rows }), 'x')).name, 'Stary bieg')
   })
 })
+
+describe('injectShareMeta: the gift voucher page (/events/<slug>/voucher)', () => {
+  const fields = eventShareFields(registration, null)
+  const html = injectShareMeta(shell, fields, 'niebocross-2027', { voucher: true })
+
+  it('has the page title, its own address and the voucher image', () => {
+    assert.match(html, /<title>Voucher w prezencie — NieboCross 2027 — Leszy\.run<\/title>/)
+    assert.equal(meta(html, 'property', 'og:url'), 'https://www.leszy.run/events/niebocross-2027/voucher')
+    assert.match(html, /<link rel="canonical" href="https:\/\/www\.leszy\.run\/events\/niebocross-2027\/voucher"/)
+    assert.equal(meta(html, 'property', 'og:image'), 'https://www.leszy.run/api/event-og?slug=niebocross-2027&amp;v=voucher')
+    assert.equal(meta(html, 'name', 'twitter:image'), 'https://www.leszy.run/api/event-og?slug=niebocross-2027&amp;v=voucher')
+    assert.match(meta(html, 'property', 'og:description'), /^Kup voucher na start w zawodach NieboCross 2027 w prezencie/)
+  })
+
+  it('keeps an unlisted event out of search', () => {
+    assert.equal(meta(html, 'name', 'robots'), 'noindex, follow')
+  })
+
+  it('vercel.json sends /events/<slug>/voucher to event-page and gives event-og the voucher art', () => {
+    const vercel = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'))
+    const rule = vercel.rewrites.find((r) => r.source === '/events/:slug/voucher')
+    assert.equal(rule?.destination, '/api/event-page?slug=:slug&voucher=1')
+    // Before the catch-all that would serve the bare shell.
+    assert.ok(vercel.rewrites.indexOf(rule) < vercel.rewrites.findIndex((r) => r.source.startsWith('/(events|profil')))
+    assert.match(vercel.functions['api/event-og.js'].includeFiles, /public\/voucher\/bg-\*\.png/)
+  })
+})

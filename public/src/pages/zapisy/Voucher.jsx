@@ -4,6 +4,7 @@ import useAuth, { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
 import useSeo from '../../hooks/useSeo.js'
+import { voucherShareDescription, voucherShareImage, voucherShareTitle } from '../../lib/eventShareMeta.js'
 import { callFunction, requestCode } from '../../lib/auth.js'
 import { isUnlistedRegistration } from '../../lib/eventListing.js'
 import { giftSaleFrom, sessionStore, voucherFailure, voucherOrderBody, voucherPageModel } from '../../lib/giftVoucherPage.js'
@@ -255,11 +256,12 @@ function VoucherForm({ raw }) {
 
 function Seo({ raw }) {
   useSeo({
-    title: `Voucher w prezencie — ${raw.name}`,
+    title: voucherShareTitle(raw.name),
     path: voucherPath(raw.slug),
+    image: voucherShareImage(raw.slug),
     // A link-only event stays out of search here too.
     noindex: isUnlistedRegistration(raw),
-    description: `Kup voucher na start w zawodach ${raw.name} w prezencie: wybierz konkurencję i okazję, dodaj dedykację.`,
+    description: voucherShareDescription(raw.name),
   })
   return null
 }

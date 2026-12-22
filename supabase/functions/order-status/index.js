@@ -98,10 +98,23 @@ async function ownTransferViews(admin, view, userId) {
  * A gift voucher order's voucher as its buyer sees it (null until the payment issued it, and for good
  * when the payment was refunded instead). The code is in this answer only: the session is the buyer's.
  */
-function voucherBlock(view) {
+async function voucherBlock(admin, view) {
   const v = view.voucher
   if (!v) return null
   const s = view.settings
+  // The organizer printed on the voucher: the club's public name, logo and website (else the event's
+  // own page), as RA1's „Organizator” shows them. Never the NIP, address or IBAN.
+  let organizer = null
+  if (s?.club_id) {
+    const [{ data: club, error: cErr }, { data: site, error: sErr }] = await Promise.all([
+      admin.from('clubs').select('name, logo_url, website_url').eq('id', s.club_id).maybeSingle(),
+      admin.from('registration_settings').select('website_url').eq('event_id', s.event_id).maybeSingle(),
+    ])
+    if (cErr || sErr) console.error('order-status: organizer read failed:', (cErr ?? sErr).message)
+    if (club?.name) {
+      organizer = { name: club.name, logoUrl: club.logo_url ?? null, websiteUrl: club.website_url ?? site?.website_url ?? null }
+    }
+  }
   return {
     code: v.code,
     status: v.status,
@@ -114,7 +127,7 @@ function voucherBlock(view) {
     occasion: v.occasion,
     dedication: v.dedication,
     from: v.from,
-    event: { name: s?.name ?? null, slug: s?.slug ?? null, eventDate: s?.event_date ?? null, place: s?.town_label ?? null },
+    event: { name: s?.name ?? null, slug: s?.slug ?? null, eventDate: s?.event_date ?? null, place: s?.town_label ?? null, organizer },
   }
 }
 
@@ -130,7 +143,7 @@ function voucherBlock(view) {
 // A gift voucher order (kind 'voucher') adds total, lateRefund and voucher: { code, status, validUntil,
 // inUse (an entry awaiting payment has taken the code), refundPending (the organizer's refund of it
 // is reserved, not settled: the code is out of use), competition, isKids (a kids competition), categoryId (the voucher's competition, for its link), occasion, dedication, from,
-// event: { name, slug, eventDate, place } } | null, lines: [].
+// event: { name, slug, eventDate, place, organizer: { name, logoUrl, websiteUrl } | null } } | null, lines: [].
 // The order page's state, for the buyer only (401 without a session, 404 otherwise). While the
 // order is pending and dpay may have taken the money without an IPN reaching us, it asks dpay
 // (see poll) before answering.
@@ -201,7 +214,7 @@ Deno.serve(async (req) => {
             total: view.order.total,
             lateRefund: (late ?? []).length > 0,
           }
-        : { total: view.order.total, lateRefund: (late ?? []).length > 0, voucher: voucherBlock(view) }
+        : { total: view.order.total, lateRefund: (late ?? []).length > 0, voucher: await voucherBlock(admin, view) }
     }
     return json({
       data: {
