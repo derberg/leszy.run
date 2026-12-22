@@ -18,7 +18,7 @@
 //     so a row that got in before a filter learned its words is still here;
 //   - it duplicates a live event, or another row approved in the same run, by
 //     the rule of the admin "Duplikaty" tab (isDuplicatePair: same date, close
-//     name, no clashing town). Approving it would show the race twice; a
+//     name, no clashing town, not a kids race beside its main race). Approving it would show the race twice; a
 //     person decides which row stays. A pair dismissed there is not held.
 
 import { isReadyToAccept, missingRequiredFields } from '@leszyrun/ui/eventCompleteness'
@@ -78,7 +78,7 @@ export function decideAutoApprove(row, today) {
  *
  * @param {object[]} rows  pending calendar_events rows
  * @param {string} today  YYYY-MM-DD in Europe/Warsaw
- * @param {{ active?: Array<{id, name, date, location}>, dismissed?: Set<string> }} [opts]
+ * @param {{ active?: Array<{id, name, date, location, registration_url}>, dismissed?: Set<string> }} [opts]
  *   active: the live (status 'active') future events; dismissed: `${id1}:${id2}`
  *   keys of pairs dismissed in the Duplikaty tab, both orders
  */

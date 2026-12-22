@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { resultsPathOf,
-  seriesName, townKey, isKidsRace, groupSeries, assignSeries, seriesPages, isGenericName, seriesRedirects,
+  seriesName, townKey, isKidsRace, isKidsRaceBeside, groupSeries, assignSeries, seriesPages, isGenericName, seriesRedirects,
 } from '../../scripts/lib/eventSeries.js'
 
 const e = (id, name, date, location, extra = {}) => ({ id, name, date, location, ...extra })
@@ -415,4 +415,12 @@ test('rename refuses a series merged away in the same run', () => {
   assignSeries({}, p0, {})
   const again = manifestOf(e('a', 'Bieg Alfa', '2026-04-12', 'X'), e('b', 'Bieg Beta', '2027-04-12', 'X'))
   assert.throws(() => assignSeries(p0, again, {}, { merge: [[p0['a-slug'].series, p0['b-slug'].series]], rename: [[p0['a-slug'].series, 'xx']] }))
+})
+
+test('isKidsRaceBeside: the kids race of a series, not a longer name of it', () => {
+  const main = { name: 'III Szczeciński Bieg Klimatyczny', location: 'Szczecin' }
+  assert.equal(isKidsRaceBeside({ name: 'III SZCZECIŃSKI BIEG KLIMATYCZNY - BIEG DLA DZIECI', location: 'Szczecin' }, main), true)
+  assert.equal(isKidsRaceBeside(main, { name: 'III SZCZECIŃSKI BIEG KLIMATYCZNY - BIEG DLA DZIECI', location: 'Szczecin' }), false)
+  assert.equal(isKidsRaceBeside({ name: 'III Szczeciński Bieg Klimatyczny Nordic Walking', location: 'Szczecin', is_kids: true }, main), false)
+  assert.equal(isKidsRaceBeside({ name: 'III Szczeciński Bieg Klimatyczny dzieci', location: 'Police' }, main), false)
 })

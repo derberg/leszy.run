@@ -23,5 +23,7 @@ COPY packages/ui/src/ packages/ui/src/
 # publish-landing-pages.js (a pipeline step) uploads the /listy manifest to
 # Supabase Storage through the public app's storage module.
 COPY public/scripts/lib/publicData.js public/scripts/lib/
+# duplicateGroups.js (admin Duplikaty, run-auto-approve) reads the series rule.
+COPY public/scripts/lib/eventSeries.js public/scripts/lib/
 EXPOSE 3001
 CMD ["node", "--watch", "backend/src/server.js"]

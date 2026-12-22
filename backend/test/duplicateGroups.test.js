@@ -18,12 +18,36 @@ test('same-name races in different towns are not duplicates', () => {
 
 test('one race listed twice in one town is still offered', () => {
   assert.equal(isDuplicatePair(
-    ev('a', 'XVIII BIEG NIEPODLEGŁOŚCI', 'Ciepielowice'),
-    ev('b', 'XVIII BIEG NIEPODLEGŁOŚCI - Biegi Dzieci', 'Ciepielowice'),
-  ), true)
-  assert.equal(isDuplicatePair(
     ev('a', 'Wataha 7 km', 'Działdowo'),
     ev('b', 'Wataha 7 km Nordic Walking', 'Działdowo'),
+  ), true)
+})
+
+// "Duplikaty" on 2026-12-22: protiming24 lists the kids' races and the 5 km as two
+// startmeta pages, each with its own signup. The race page (#626) shows them as two tabs.
+test('a kids race beside the main one is not a duplicate', () => {
+  const main = ev('a', 'III SZCZECIŃSKI BIEG KLIMATYCZNY', 'Szczecin', '2027-04-18')
+  const kids = ev('b', 'III SZCZECIŃSKI BIEG KLIMATYCZNY - BIEG DLA DZIECI', 'Szczecin', '2027-04-18')
+  assert.equal(isDuplicatePair(main, kids), false)
+  assert.equal(isDuplicatePair(kids, main), false)
+  assert.equal(isDuplicatePair(
+    ev('a', 'XVIII BIEG NIEPODLEGŁOŚCI', 'Ciepielowice'),
+    ev('b', 'XVIII BIEG NIEPODLEGŁOŚCI - Biegi Dzieci', 'Ciepielowice'),
+  ), false)
+})
+
+test('a kids race at the main race signup address is still a duplicate', () => {
+  const url = 'https://www.protiming24.pl/startmeta/a868c0c0/registration/'
+  assert.equal(isDuplicatePair(
+    { ...ev('a', 'III SZCZECIŃSKI BIEG KLIMATYCZNY', 'Szczecin'), registration_url: url },
+    { ...ev('b', 'III SZCZECIŃSKI BIEG KLIMATYCZNY - BIEG DLA DZIECI', 'Szczecin'), registration_url: 'https://www.protiming24.pl/startmeta/A868C0C0/registration' },
+  ), true)
+})
+
+test('extra words that do not say kids keep the pair a duplicate', () => {
+  assert.equal(isDuplicatePair(
+    { ...ev('a', 'Wataha 7 km', 'Działdowo'), event_type: ['dzieci'] },
+    { ...ev('b', 'Wataha 7 km Nordic Walking', 'Działdowo'), event_type: ['dzieci'], is_kids: true },
   ), true)
 })
 
