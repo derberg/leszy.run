@@ -3,7 +3,7 @@
 // without dpay settings.
 import { dpayConfig, transactionDetails } from '../dpay.js'
 import { SENDGRID_TIMEOUT_MS, sendEmail } from '../email.js'
-import { operatorAlertEmail, orderExpiredEmail, paymentReminderEmail } from './emails.js'
+import { operatorAlertEmail, orderExpiredEmail, paymentReminderEmail, payoutChangedAlertEmail, refundsMadeEmail } from './emails.js'
 import {
   checkAttemptsAtDpay, executeRefund, loadOrderView, refundLedger, logPaymentEvent, orderEmailArgs, orderMailTags, raiseAlert, sendOrderConfirmation,
 } from './orderFlow.js'
@@ -302,24 +302,50 @@ async function eachLimited(items, fn, width = 5) {
   for (let i = 0; i < items.length; i += width) await Promise.all(items.slice(i, i + width).map(fn))
 }
 
-// Steps 1 and 8. Marks only what went out.
-async function digest(admin, alertTo) {
+// Kinds with an e-mail of their own, so a routine refund never hides under „wymagają sprawdzenia”.
+const OWN_MAIL = { payout_changed: payoutChangedAlertEmail, refund_made: refundsMadeEmail }
+
+// Who ordered each refund: { refundId: username }. Only an extra in the mail, so a failure is logged.
+async function refundActors(admin, alerts) {
+  const ids = alerts.filter((a) => a.kind === 'refund_made' && a.payload?.refundId).map((a) => a.payload.refundId)
+  if (!ids.length) return {}
+  const { data, error } = await admin.from('refunds').select('id, profiles(username)').in('id', ids)
+  if (error) console.error('registration-jobs: refund actors not read:', error.message)
+  return Object.fromEntries((data ?? []).map((r) => [r.id, r.profiles?.username ?? null]))
+}
+
+// Steps 1 and 9. One e-mail per group, sent side by side and each marked only when it went out; a
+// group that fails does not hold back the others. Exported for its unit test (`send`).
+export async function digest(admin, alertTo, { send = sendEmail } = {}) {
   const { data: alerts, error } = await admin.from('operator_alerts')
     .select('id, kind, order_id, payload, created_at').is('emailed_at', null)
     .order('created_at').limit(LIMIT.alerts)
   if (error) throw error
   if (!alerts?.length) return 0
-  const res = await sendEmail({
-    to: alertTo,
-    ...operatorAlertEmail({
-      alerts: alerts.map((a) => ({ kind: a.kind, orderId: a.order_id, payload: a.payload, createdAt: a.created_at })),
-    }),
-  })
-  if (res && res.ok === false) throw new Error(`digest not accepted (${res.status})`)
-  const { error: mErr } = await admin.from('operator_alerts').update({ emailed_at: new Date().toISOString() })
-    .in('id', alerts.map((a) => a.id)).is('emailed_at', null)
-  if (mErr) console.error('registration-jobs: alerts not marked e-mailed:', mErr.message)
-  return alerts.length
+  const by = await refundActors(admin, alerts)
+  const groups = new Map()
+  for (const a of alerts) {
+    const build = OWN_MAIL[a.kind] ?? operatorAlertEmail
+    groups.set(build, [...(groups.get(build) ?? []), a])
+  }
+  const results = await Promise.allSettled([...groups].map(async ([build, group]) => {
+    const res = await send({
+      to: alertTo,
+      ...build({
+        alerts: group.map((a) => ({
+          kind: a.kind, orderId: a.order_id, payload: a.payload, createdAt: a.created_at, by: by[a.payload?.refundId] ?? null,
+        })),
+      }),
+    })
+    if (res && res.ok === false) throw new Error(`digest not accepted (${res.status})`)
+    const { error: mErr } = await admin.from('operator_alerts').update({ emailed_at: new Date().toISOString() })
+      .in('id', group.map((a) => a.id)).is('emailed_at', null)
+    if (mErr) console.error('registration-jobs: alerts not marked e-mailed:', mErr.message)
+    return group.length
+  }))
+  const failed = results.find((r) => r.status === 'rejected')
+  if (failed) throw failed.reason
+  return results.reduce((n, r) => n + r.value, 0)
 }
 
 // Step 5. → { checked, confirmed, cut }
