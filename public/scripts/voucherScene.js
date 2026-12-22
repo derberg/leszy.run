@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
-import { OCCASIONS } from './voucherArtLayers.js'
+import { OCCASIONS, ART_TEXT_GAP } from './voucherArtLayers.js'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 
@@ -114,4 +114,14 @@ export async function renderScene(name, W, H, frame, { logo = 'plain', extra = '
     + extra
     + '</svg>'
   return sharp(Buffer.from(svg))
+}
+
+/**
+ * The watermark's frame (image px, `k` per mockup px) on a voucher with a dedication or „Od kogo”:
+ * the whole drawing (logo, name, overlay) centred in the gap between the title and the dedication,
+ * so no text lies on it. Without those texts the voucher keeps the large watermark (watermarkBox).
+ */
+export function textWatermarkBox(name, k = 1) {
+  const g = ART_TEXT_GAP
+  return frameFor(name, { x: g.x * k, y: g.y * k, w: g.w * k, h: g.h * k }, { logo: 'named', fill: 1 })
 }

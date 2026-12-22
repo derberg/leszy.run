@@ -3,14 +3,15 @@
 // Each background is the owner-approved mockup (800×566 CSS px, 2026-12-20) at 1190×839 (2× A5 at
 // 72 dpi, ×1.4875): the occasion's background, the Leszy watermark (logo-z-napisem.svg, with „LESZY.RUN”, as an alpha
 // mask in the occasion's colour) with the occasion's overlay (voucher-art/*.svgfrag, in the logo's
-// 2760×1504 viewBox) on top, then the stub panel with its dashed left border. The PDF draws the text,
+// 2760×1504 viewBox) on top, then the stub panel with its dashed left border. bg-<occasion>.png has
+// the large watermark, bg-<occasion>-tekst.png the small one for a voucher with a dedication or „Od kogo”. The PDF draws the text,
 // the QR code and the stub logo (stub-logo-light/dark.png, logo-z-napisem.svg in one colour).
 // The layers are drawn by voucherScene.js, which the share images (generate-voucher-og.js) use too.
 import { readFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { OCCASIONS, watermarkBox } from './voucherArtLayers.js'
-import { renderScene, tinted } from './voucherScene.js'
+import { renderScene, textWatermarkBox, tinted } from './voucherScene.js'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const OUT = here('../public/voucher/')
@@ -27,6 +28,8 @@ async function renderBackground(name, o) {
   const stub = `<rect x="${stubX}" y="0" width="${W - stubX}" height="${H}" fill="${fill(o.stub)}"/>`
     + `<line x1="${stubX + bw / 2}" y1="0" x2="${stubX + bw / 2}" y2="${H}" stroke="${o.stubBorder[0]}" stroke-opacity="${o.stubBorder[1]}" stroke-width="${bw}" stroke-dasharray="${3 * bw} ${3 * bw}"/>`
   await png(await renderScene(name, W, H, watermarkBox(K), { logo: 'named', extra: stub })).toFile(`${OUT}bg-${name}.png`)
+  // With a dedication or „Od kogo”: the drawing smaller, between the title and those texts.
+  await png(await renderScene(name, W, H, textWatermarkBox(name, K), { logo: 'named', extra: stub })).toFile(`${OUT}bg-${name}-tekst.png`)
 }
 
 async function renderStubLogo(name, color) {

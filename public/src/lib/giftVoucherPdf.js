@@ -10,7 +10,7 @@
 // font has no glyph for (an emoji) is dropped, never drawn as a box or allowed to fail the build.
 import { encode } from 'uqr'
 import { giftValidUntilLabel, giftVoucherLink } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
-import { OCCASION_STYLES } from './giftVoucherArt.js'
+import { OCCASION_STYLES, voucherBackground } from './giftVoucherArt.js'
 import { SITE } from './eventShareMeta.js'
 
 const PAGE_W = 595.28
@@ -438,7 +438,7 @@ export async function downloadGiftVoucherPdf(view) {
   // The organizer's logo is optional: a failed download leaves the Leszy logo, never fails the PDF.
   const logoUrl = view.event?.organizer?.logoUrl
   const [fontBytes, bg, stubLogo, organizerLogo] = await Promise.all([
-    Promise.all(urls.map((u) => load(u))), load(style.bg), load(style.stubLogo),
+    Promise.all(urls.map((u) => load(u))), load(voucherBackground(style, view)), load(style.stubLogo),
     /^https:\/\//.test(logoUrl ?? '') ? load(logoUrl, { signal: AbortSignal.timeout(8000) }).catch(() => null) : null,
   ])
   const fonts = Object.fromEntries(keys.map((k, i) => [k, fontBytes[i]]))

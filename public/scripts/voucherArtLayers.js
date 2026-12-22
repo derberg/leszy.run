@@ -42,6 +42,13 @@ export const watermarkBox = (k = 1) => ({
   h: 1504 * WM_SCALE * k,
 })
 
+/**
+ * The gap between the title's keep-out zone (ends at y 220) and the dedication's (starts at 416), as
+ * wide as the left column (x 26–542), with a 6 px margin: where the watermark goes on a voucher with
+ * a dedication or „Od kogo” (voucherScene.js textWatermarkBox). Mockup px of 800×566.
+ */
+export const ART_TEXT_GAP = { x: 26, y: 226, w: 516, h: 184 }
+
 /** The occasion's overlay (balloons, confetti, baubles, hearts, snow) as an SVG element, '' for none. */
 export function overlaySvg(name, k = 1) {
   const o = OCCASIONS[name]
