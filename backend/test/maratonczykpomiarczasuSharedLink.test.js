@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as cheerio from 'cheerio'
-import { scrape, parseTournamentPage, titleNamesCity } from '../src/scrapers/sources/maratonczykpomiarczasu.js'
+import { scrape, parseTournamentPage, titleNamesCity, slugId } from '../src/scrapers/sources/maratonczykpomiarczasu.js'
 
 // Three rows on https://www.maratonczykpomiarczasu.pl/wydarzenia-biegowe carry
 // the same sign-up link: Liga Centrum Nordic Walking Pabianice (2026-10-03),
@@ -30,18 +30,26 @@ const PANEL_URL = 'https://panel.maratonczykpomiarczasu.pl/bieg-zmecha'
 const PANEL_DUO_URL = 'https://panel.maratonczykpomiarczasu.pl/bieg-dwudniowy'
 const HUB_URL = `${ONWF}/liga-centrum-2026`
 
-const row = ({ slug, name, date, city, voivodeship = 'Łódzkie', regUrl, website = regUrl }) => `<tr>
-  <td class="views-field views-field-title"><a href="/content/${slug}">${name}</a></td>
-  <td class="views-field views-field-field-event-date"><span content="${date}T10:00:00+02:00">x</span></td>
-  <td class="views-field views-field-field-event-city">${city}</td>
-  <td class="views-field views-field-field-event-province">${voivodeship}</td>
-  <td class="views-field views-field-field-dystans-biegu">10 km, 5 km</td>
-  <td class="views-field views-field-field-link-do-zapisow"><a href="${regUrl}">Odnośnik</a></td>
-  <td class="views-field views-field-field-link-do-listy-startowej"><a href="${regUrl}">Odnośnik</a></td>
-  <td class="views-field views-field-field-link-do-strony-biegu"><a href="${website}">Odnośnik</a></td>
-</tr>`
+// A card of https://www.maratonczykpomiarczasu.pl/kalendarz/ (markup sampled
+// 2026-12-22); the site moved off Drupal and its old listing table is gone.
+const SLUG_NAME = {}
+const row = ({ slug, name, date, city, voivodeship = 'Łódzkie', regUrl, website = regUrl, distances = '10 km, 5 km', kinds = 'bieg nordic' }) => {
+  SLUG_NAME[slug] = name
+  const [y, m, d] = date.split('-')
+  const pills = distances ? distances.split(', ').map(x => `<span class="pigulka pigulka-ik"><span class="ik-dysc ik-bieg" title="Bieg"><span class="ukryte">Bieg</span></span>${x}</span>`).join('') : ''
+  const site = website && website !== regUrl ? `<a class="kal-kafel" href="${website}">Strona</a>` : ''
+  return `<li class="kal-wiersz" data-tekst="${name.toLowerCase()}" data-rodzaj="${kinds}" data-miasto="${city}" data-woj="${voivodeship.toLowerCase()}" data-miesiac="${y}-${m}">
+  <span class="kartka"><small>Nd</small><strong>${Number(d)}</strong><span>x</span></span>
+  <span class="kal-opis"><b>${name}</b>
+    <small>${city}, ${voivodeship.toLowerCase()} · start 10:00</small>
+    <span class="kal-pigulki">${pills}</span>
+  </span>
+  <span class="kal-akcje">${regUrl ? `<a class="przycisk przycisk-maly" href="${regUrl}">Zapisz się</a>` : ''}</span>
+  <span class="kal-kafle">${site}</span>
+</li>`
+}
 
-const listing = rows => `<html><body><table>${rows.join('\n')}</table></body></html>`
+const listing = rows => `<html><body><ul class="kal-lista">${rows.join('\n')}</ul></body></html>`
 
 const collapseRow = (left, right) => `<div class="row collapse-data">
   <div class="col-12 col-lg-3"><p>${left}</p></div>
@@ -135,13 +143,13 @@ function stubFetch(listingHtml, { search = SEARCH, pages = PAGES } = {}) {
       return { ok: true, status: 200, text: async () => search[name] || '' }
     }
     if (pages[u]) return { ok: true, status: 200, text: async () => pages[u] }
-    if (u.includes('wydarzenia-biegowe')) return { ok: true, status: 200, text: async () => listingHtml }
+    if (u.includes('/kalendarz/')) return { ok: true, status: 200, text: async () => listingHtml }
     return { ok: false, status: 404, text: async () => '' }
   }
   return { calls, restore: () => { globalThis.fetch = original } }
 }
 
-const byId = (rows, id) => rows.find(r => r.source_id === id)
+const byId = (rows, slug) => rows.find(r => r.source_id === slugId(SLUG_NAME[slug]))
 
 const PABIANICE_SITE = 'https://ligacentrum.pl/pabianice'
 

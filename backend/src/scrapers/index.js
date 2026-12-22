@@ -519,6 +519,9 @@ const sources = [
     name: 'maratonczykpomiarczasu',
     scrape: scrapeMaratonczykpomiarczasu,
     table: 'scraper_maratonczykpomiarczasu',
+    // registration_url, date and name let a calendar card find the row it was
+    // stored as before the site moved (assignIds in the source), so the id stays.
+    knownColumns: 'source_id, registration_url, date, name',
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
