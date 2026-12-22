@@ -74,6 +74,12 @@ const sources = [
     // name: a recovered full name (wantsEvent in the source) must re-queue the merge.
     // event_types: so must a type read from the discipline icon of a known row.
     knownColumns: 'source_id, name, event_types',
+    // The icon gives one coarse type; the enricher's richer list in scraper_all
+    // (["trail","ultra"], ["nordic walking","trail"]) must survive a refresh.
+    additiveFields: ['event_types'],
+    // A known row re-listed for a cut name whose icon now gives no type keeps
+    // the type it stored.
+    notFetchedWhenKnown: ['event_types'],
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
@@ -1212,6 +1218,22 @@ export function changedKnownFields(row, known, knownColumns) {
 
 // --- Helpers for scraper_all dedup ---
 
+// A terrain type already stored (the enricher read the regulamin) is not joined
+// by a different one from the source: ["uliczny"] never becomes ["uliczny","trail"].
+const ADDITIVE_TERRAIN = new Set(['trail', 'ocr', 'uliczny'])
+
+/**
+ * An array field a source only adds to (its `additiveFields`): the stored values
+ * plus the incoming ones, or null when the incoming adds nothing, so the merge
+ * leaves the row alone instead of replacing a richer list with a shorter one.
+ */
+export function unionArray(existing, incoming) {
+  const have = Array.isArray(existing) ? existing : []
+  const hasTerrain = have.some((v) => ADDITIVE_TERRAIN.has(v))
+  const added = (incoming || []).filter((v) => !have.includes(v) && !(hasTerrain && ADDITIVE_TERRAIN.has(v)))
+  return added.length > 0 ? [...have, ...added] : null
+}
+
 function isEmpty(val) {
   return val === null || val === undefined ||
     (Array.isArray(val) && val.length === 0) ||
@@ -1626,10 +1648,15 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
             const overwrittenFields = []
             const filledFields = []
             const scraperAuthoritative = new Set(source.overwriteFields || [])
+            const additive = new Set(source.additiveFields || [])
             for (const key of RAW_MERGE_FIELDS) {
-              const newVal = row[key]
+              let newVal = row[key]
               if (newVal === null || newVal === undefined) continue
               if (Array.isArray(newVal) && newVal.length === 0) continue
+              if (additive.has(key)) {
+                newVal = unionArray(existing[key], newVal)
+                if (!newVal) continue
+              }
 
               if (incomingWins || scraperAuthoritative.has(key)) {
                 updates[key] = newVal

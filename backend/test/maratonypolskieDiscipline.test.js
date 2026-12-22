@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseSearchResults, wantsEvent } from '../src/scrapers/sources/maratonypolskie.js'
-import { changedKnownFields } from '../src/scrapers/index.js'
+import { changedKnownFields, unionArray } from '../src/scrapers/index.js'
 
 // Each listing row starts with a discipline icon. The detail page labels them:
 // ik_63 "Biegi przełajowe", ik_61 "Biegi górskie", ik_70 "Ultra". ik_01 is the
@@ -42,4 +42,15 @@ test('a stored type array equal to the scraped one is not a change', () => {
   assert.deepEqual(changedKnownFields({ event_types: ['trail'] }, { event_types: ['trail'] }, 'source_id, event_types'), [])
   assert.deepEqual(changedKnownFields({ event_types: ['trail'] }, { event_types: null }, 'source_id, event_types'), ['event_types'])
   assert.deepEqual(changedKnownFields({ event_types: null }, { event_types: null }, 'source_id, event_types'), [])
+})
+
+// A re-listed row must not shrink the enricher's list in scraper_all to the
+// icon's one type (["trail","ultra"] -> ["ultra"]): event_types is additive here.
+test('the icon type is added to the stored types, never replaces them', () => {
+  assert.equal(unionArray(['trail', 'ultra'], ['ultra']), null)
+  assert.equal(unionArray(['nordic walking', 'trail'], ['trail']), null)
+  assert.equal(unionArray(['uliczny'], ['trail']), null)
+  assert.deepEqual(unionArray(['trail'], ['ultra']), ['trail', 'ultra'])
+  assert.deepEqual(unionArray(['nocny'], ['trail']), ['nocny', 'trail'])
+  assert.deepEqual(unionArray(null, ['trail']), ['trail'])
 })
