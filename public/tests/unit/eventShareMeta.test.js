@@ -155,6 +155,8 @@ describe('injectShareMeta: the gift voucher page (/events/<slug>/voucher)', () =
     assert.equal(rule?.destination, '/api/event-page?slug=:slug&voucher=1')
     // Before the catch-all that would serve the bare shell.
     assert.ok(vercel.rewrites.indexOf(rule) < vercel.rewrites.findIndex((r) => r.source.startsWith('/(events|profil')))
-    assert.match(vercel.functions['api/event-og.js'].includeFiles, /public\/voucher\/bg-\*\.png/)
+    // The scene is drawn from the logo with its name and the occasions' overlays (scripts/voucherScene.js).
+    assert.match(vercel.functions['api/event-og.js'].includeFiles, /public\/logo-z-napisem\.svg/)
+    assert.match(vercel.functions['api/event-og.js'].includeFiles, /scripts\/voucher-art\/\*\.svgfrag/)
   })
 })
