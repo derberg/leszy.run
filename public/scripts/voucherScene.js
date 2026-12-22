@@ -117,12 +117,17 @@ export async function renderScene(name, W, H, frame, { logo = 'plain', extra = '
   return sharp(Buffer.from(svg))
 }
 
+export const DRAWING_MARGIN = 30
+
 /**
  * The drawing alone (logo with „LESZY.RUN” and the occasion's overlay), transparent, cut to its
  * content box and `width` px wide: the PDF places it between a voucher's title and its dedication.
  */
 export async function renderDrawing(name, width) {
-  const c = sceneContent(name, 'named')
+  // The content box is measured at the letters' baseline; round letters (S, U) and antialiasing reach
+  // a little past it, so the cut keeps DRAWING_MARGIN viewBox units on every side.
+  const b = sceneContent(name, 'named')
+  const c = { x0: b.x0 - DRAWING_MARGIN, y0: b.y0 - DRAWING_MARGIN, x1: b.x1 + DRAWING_MARGIN, y1: b.y1 + DRAWING_MARGIN }
   const s = width / (c.x1 - c.x0)
   const height = Math.round((c.y1 - c.y0) * s)
   const frame = { x: -c.x0 * s, y: -c.y0 * s, w: 2760 * s, h: 1504 * s }
