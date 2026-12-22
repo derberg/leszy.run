@@ -1,4 +1,11 @@
 import { jaccardSimilarity, citiesMatch, citiesConflict } from '../scrapers/dedup.js'
+import { isKidsRaceBeside } from '../../../public/scripts/lib/eventSeries.js'
+
+/** Both rows sign up at one address: one signup listed twice, whatever the names say. */
+const sameRegistration = (a, b) => {
+  const url = r => String(r?.registration_url ?? '').trim().toLowerCase().replace(/\/+$/, '')
+  return url(a) !== '' && url(a) === url(b)
+}
 
 /**
  * Should the admin "Duplikaty" tab offer these two same-date events as one?
@@ -12,9 +19,14 @@ import { jaccardSimilarity, citiesMatch, citiesConflict } from '../scrapers/dedu
  * misspelt town, but never across two plainly different towns: on 11 November
  * every town runs a "Bieg Niepodległości", and the name-only tier put about
  * fifty of them in one group. The merge got the same guard in #284.
+ *
+ * A kids' race beside the main one ("… - Bieg dla dzieci") is not a duplicate:
+ * since #626 the race page shows the two as tabs of one series, each with its
+ * own signup. It still is one when both rows sign up at the same address.
  */
 export function isDuplicatePair(a, b) {
   if (citiesConflict(a.location, b.location)) return false
+  if (!sameRegistration(a, b) && (isKidsRaceBeside(a, b) || isKidsRaceBeside(b, a))) return false
   const sim = jaccardSimilarity(a.name, b.name)
   if (sim > 0.6) return true
   return citiesMatch(a.location, b.location) && sim > 0.15

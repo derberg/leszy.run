@@ -132,6 +132,21 @@ const containsWords = (hay, needle) => ` ${hay} `.includes(` ${needle} `)
 const attachable = key => key.split(' ').length >= 2 && key.length >= 8
 
 /**
+ * `kid` is the kids' race held beside `main`: same town, and its series name is main's
+ * plus words that say kids. "III Szczeciński Bieg Klimatyczny - Bieg dla dzieci" beside
+ * "III Szczeciński Bieg Klimatyczny". groupSeries puts such a pair on one page as two
+ * races, so the admin "Duplikaty" tab must not offer them as one race listed twice.
+ */
+export function isKidsRaceBeside(kid, main) {
+  const k = seriesName(kid?.name)
+  const m = seriesName(main?.name)
+  if (k === m || !attachable(m) || !containsWords(k, m)) return false
+  if (townKey(kid?.location) !== townKey(main?.location)) return false
+  const extra = ` ${k} `.replace(` ${m} `, ' ').trim().split(' ')
+  return extra.some(t => KIDS_TOKENS.test(t))
+}
+
+/**
  * Group manifest slugs into series. Pure and deterministic.
  * @param {Record<string, object>} manifest slug → entry
  * @returns {{ key: string, name: string, town: string, slugs: string[] }[]}

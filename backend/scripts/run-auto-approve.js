@@ -57,7 +57,7 @@ async function main() {
   // Live future events and dismissed pairs, for the duplicate hold. A failed
   // read throws: approving without the check could publish a race twice.
   const active = await fetchAllRows(
-    () => supabase.from('calendar_events').select('id, name, date, location')
+    () => supabase.from('calendar_events').select('id, name, date, location, registration_url')
       .eq('status', 'active')
       .gte('date', today)
       .order('id'),
