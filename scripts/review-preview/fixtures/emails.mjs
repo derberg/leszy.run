@@ -124,6 +124,30 @@ export default [
     }],
   },
   {
+    id: 'payoutChangedAlertEmail',
+    title: 'Operator alert — a payout account changed',
+    module: 'registration/emails.js',
+    export: 'payoutChangedAlertEmail',
+    args: [{
+      alerts: [
+        { payload: { scope: 'club', club: 'Klub Testowy', old: 'PL61 … 2874', new: 'PL27 … 0001', panel: true, due: [{ name: EVENT.name, date: '2027-05-15' }] }, createdAt: '2027-05-16T09:30:00Z' },
+        { payload: { scope: 'event', club: 'Klub Testowy', event: EVENT.name, oldMode: 'club', newMode: 'custom', old: null, new: 'PL27 … 0001', panel: false, due: [] }, createdAt: '2027-04-02T09:45:00Z' },
+      ],
+    }],
+  },
+  {
+    id: 'refundsMadeEmail',
+    title: 'Operator notice — refunds dpay accepted',
+    module: 'registration/emails.js',
+    export: 'refundsMadeEmail',
+    args: [{
+      alerts: [
+        { orderId: PAID_ORDER.id, payload: { grosze: 6000, event: EVENT.name, club: 'Klub Testowy', source: 'organizer' }, by: 'testowy', createdAt: '2027-04-02T09:30:00Z' },
+        { orderId: PAID_ORDER.id, payload: { grosze: 1500, event: EVENT.name, club: 'Klub Testowy', source: 'competition_change' }, by: null, createdAt: '2027-04-02T09:45:00Z' },
+      ],
+    }],
+  },
+  {
     id: 'freeConfirmationEmail/self',
     title: 'Free registration — one runner who registered themselves, with office hours',
     module: 'registration/emails.js',

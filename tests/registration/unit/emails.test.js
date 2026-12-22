@@ -9,6 +9,8 @@ import {
   orderExpiredEmail,
   paymentRefundedEmail,
   operatorAlertEmail,
+  payoutChangedAlertEmail,
+  refundsMadeEmail,
   ALERT_HINTS,
 } from '../../../supabase/functions/_shared/registration/emails.js'
 import { formatPln } from '../../../supabase/functions/_shared/registration/money.js'
@@ -486,4 +488,32 @@ test('OP-1 an order the organizer marked paid outside the system: a registration
   })
   assert.match(team.text, /Płatność: u organizatora/)
   assert.doesNotMatch(team.text, /dpay|w imieniu i na rzecz/)
+})
+
+test('PA-6 payoutChangedAlertEmail: old and new masked account, the outside-the-panel and payout-due warnings only when they apply', () => {
+  const at = '2027-04-02T09:45:00Z'
+  const m = payoutChangedAlertEmail({ alerts: [
+    { createdAt: at, payload: { scope: 'club', club: 'Klub <A>', old: 'PL61 … 2874', new: 'PL27 … 0001', panel: false, due: [{ name: 'Bieg X', date: '2027-04-01' }] } },
+  ] })
+  assert.equal(m.subject, '[ALERT] Zmiana konta do wypłat: Klub <A>')
+  assert.match(m.text, /PL61 … 2874 → PL27 … 0001/)
+  assert.match(m.text, /poza panelem, prosto w bazie/)
+  assert.match(m.text, /WYPŁATA W TYCH DNIACH: Bieg X \(01\.04\.2027\)/)
+  assert.ok(m.html.includes('Klub &lt;A&gt;') && !m.html.includes('<A>'))
+  const calm = payoutChangedAlertEmail({ alerts: [
+    { createdAt: at, payload: { scope: 'event', event: 'Bieg Y', club: 'K', oldMode: 'custom', newMode: 'club', old: 'PL27 … 0001', new: null, panel: true, due: [] } },
+  ] })
+  assert.match(calm.text, /PL27 … 0001 → konto klubu/)
+  assert.doesNotMatch(calm.text, /prosto w bazie|WYPŁATA/)
+})
+
+test('PA-6 refundsMadeEmail: the count and total in the subject, who ordered it only when known', () => {
+  const m = refundsMadeEmail({ alerts: [
+    { orderId: 'o-1', by: 'jan', createdAt: '2027-04-02T09:45:00Z', payload: { grosze: 6000, event: 'Bieg X', club: 'K', source: 'organizer' } },
+    { orderId: 'o-2', by: null, createdAt: '2027-04-02T09:46:00Z', payload: { grosze: 1500, event: 'Bieg X', club: 'K', source: 'external' } },
+  ] })
+  assert.equal(m.subject, `Zwroty: 2, razem ${formatPln(7500)}`)
+  assert.match(m.text, /zlecił\(a\): jan/)
+  assert.equal(m.text.match(/zlecił\(a\)/g).length, 1)
+  assert.match(m.text, /wpisany ręcznie/)
 })

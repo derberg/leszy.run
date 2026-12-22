@@ -303,6 +303,66 @@ export function operatorAlertEmail({ alerts }) {
   return { subject: `[ALERT] Płatności: ${kinds.join(', ')}`, text, html }
 }
 
+const listMail = (lead, entries, tail) => ({
+  text: [lead, '', ...entries.map((e) => `- ${e}`), '', ...tail].join('\n'),
+  html: `<p>${escapeHtml(lead)}</p><ul>${entries.map((e) => `<li>${escapeHtml(e)}</li>`).join('')}</ul>${tail.map((t) => `<p>${escapeHtml(t)}</p>`).join('')}`,
+})
+
+/**
+ * The operator's notice that a payout account changed: operator_alerts rows of kind payout_changed
+ * (migration 20261222180000), accounts already masked. It goes to the operator because the owner's
+ * own notice lands in the mailbox a thief would log in from.
+ */
+export function payoutChangedAlertEmail({ alerts }) {
+  const account = (p, side) => {
+    if (p.scope === 'event' && p[`${side}Mode`] !== 'custom') return 'konto klubu'
+    return p[side] ?? 'brak'
+  }
+  const entries = alerts.map(({ payload, createdAt }) => {
+    const p = payload ?? {}
+    return [
+      warsawDateTime(createdAt),
+      p.scope === 'event' ? `zawody ${p.event ?? p.eventId} (klub ${p.club ?? '—'})` : `klub ${p.club ?? p.clubId}`,
+      `rachunek: ${account(p, 'old')} → ${account(p, 'new')}`,
+      p.recipientChanged ? 'zmieniono też odbiorcę' : null,
+      p.panel ? null : 'UWAGA: zmiana zrobiona poza panelem, prosto w bazie',
+      p.due?.length ? `WYPŁATA W TYCH DNIACH: ${p.due.map((e) => `${e.name} (${isoDay(e.date)})`).join(', ')}` : null,
+    ].filter(Boolean).join(' · ')
+  })
+  const names = [...new Set(alerts.map((a) => a.payload?.event ?? a.payload?.club).filter(Boolean))]
+  return {
+    subject: `[ALERT] Zmiana konta do wypłat: ${names.join(', ') || alerts.length}`,
+    ...listMail('Zmieniono konto do wypłat:', entries, [
+      'Zanim wyślesz przelew na nowe konto, zadzwoń do właściciela klubu i potwierdź numer. Nie potwierdzaj e-mailem: kto przejął skrzynkę, odpisze za właściciela.',
+      'Jeżeli zmiany zrobionej poza panelem nie robiłeś Ty, wymień klucz service_role w Supabase.',
+    ]),
+  }
+}
+
+const REFUND_SOURCES = {
+  organizer: 'zwrot organizatora',
+  competition_change: 'zmiana na tańszą konkurencję',
+  external: 'zwrot z panelu dpay, wpisany ręcznie',
+}
+
+/** The operator's notice of accepted refunds: refund_made rows, `by` = the username who ordered it, or null. */
+export function refundsMadeEmail({ alerts }) {
+  const total = alerts.reduce((sum, a) => sum + (a.payload?.grosze ?? 0), 0)
+  const entries = alerts.map(({ payload, createdAt, orderId, by }) => {
+    const p = payload ?? {}
+    return [
+      warsawDateTime(createdAt), formatPln(p.grosze ?? 0), `${p.event ?? '—'} (klub ${p.club ?? '—'})`,
+      REFUND_SOURCES[p.source] ?? REFUND_SOURCES.organizer, by ? `zlecił(a): ${by}` : null, `zamówienie ${orderId ?? '—'}`,
+    ].filter(Boolean).join(' · ')
+  })
+  return {
+    subject: `Zwroty: ${alerts.length}, razem ${formatPln(total)}`,
+    ...listMail('Zwroty przyjęte przez dpay:', entries, [
+      'Pieniądze wracają do osoby, która zapłaciła. Jeżeli zwrotów jest nagle dużo, zadzwoń do klubu i sprawdź, czy to on je zleca.',
+    ]),
+  }
+}
+
 // ---------------------------------------------------------------- free sign-up and consent requests (Plan 4)
 
 const fullName = (p) => `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim()

@@ -473,7 +473,7 @@ test('O-34 dpay never answers → 202 after the function\'s dpay timeout, no run
   assert.equal((await one('order_lines', { id: e.lineId })).refunded, 2000, 'the reservation is kept')
 })
 
-test('O-34b dpay 400 although the refund went through → /pbl/details shows it → 200 accepted, the club\'s e-mail, no alert', async () => {
+test('O-34b dpay 400 although the refund went through → /pbl/details shows it → 200 accepted, the club\'s e-mail, no alert but the refund_made notice', async () => {
   const event = await paidEvent()
   const e = await paidEntry(event)
   await dpayMode({ refundFailedButDone: true })
@@ -482,7 +482,7 @@ test('O-34b dpay 400 although the refund went through → /pbl/details shows it 
   assert.equal(r.body.data.status, 'accepted')
   assert.equal((await one('refunds', { id: r.body.data.refundId })).dpay_status, 'accepted')
   assert.equal((await waitForMail(e.email, 1)).length, 1)
-  assert.deepEqual((await rows('operator_alerts', { order_id: e.orderId })).map((a) => a.kind), [])
+  assert.deepEqual((await rows('operator_alerts', { order_id: e.orderId })).map((a) => a.kind), ['refund_made'], 'only the operator\'s notice of the refund')
 
   // A 400 with nothing refunded at dpay is a refusal: the reservation goes back.
   await dpayMode({ refundFailedButDone: false, refundRejected: true })
