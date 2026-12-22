@@ -25,7 +25,7 @@
 //
 // A paid gift voucher holds a place in its competition until it is redeemed (competitions.held,
 // served by /api/event, not by start_list()). It is no entry, so it is never in „N opłacone” or in
-// „N / limit”; the card and the header name it („1 miejsce z vouchera”) and the bar shows it, so a
+// „N / limit”; the card and the header name it („1 z vouchera”) and the bar shows it, so a
 // smaller „wolne” on the event page is explained. Nothing about the buyer or the recipient.
 
 import { countPl, pluralPl } from './plural.js'
@@ -40,7 +40,7 @@ const teamsText = (n) => countPl(n, ['drużyna zapisana', 'drużyny zapisane', '
 const sizeText = (n) => countPl(n, ['osoba', 'osoby', 'osób'])
 const unnamedText = (n) => `+${n} ${pluralPl(n, 'czeka', 'czekają', 'czeka')} na potwierdzenie`
 
-const heldText = (n) => `${countPl(n, ['miejsce', 'miejsca', 'miejsc'])} z ${n === 1 ? 'vouchera' : 'voucherów'}`
+const heldText = (n) => `${n} z ${n === 1 ? 'vouchera' : 'voucherów'}`
 
 const isTeam = (e) => e.kind === 'team'
 
