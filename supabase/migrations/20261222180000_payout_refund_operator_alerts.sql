@@ -16,7 +16,12 @@
 
 CREATE FUNCTION public.registration_mask_iban(p_iban text) RETURNS text
   LANGUAGE sql IMMUTABLE SET search_path = ''
-AS $$ SELECT CASE WHEN nullif(p_iban, '') IS NULL THEN NULL ELSE left(p_iban, 4) || ' … ' || right(p_iban, 4) END $$;
+AS $$
+  -- A value too short to be an account (only a direct write can store one) is hidden whole.
+  SELECT CASE WHEN nullif(p_iban, '') IS NULL THEN NULL
+              WHEN char_length(p_iban) < 16 THEN '…'
+              ELSE left(p_iban, 4) || ' … ' || right(p_iban, 4) END
+$$;
 
 -- Paid events of a club whose payout is due about now (agreement §7 ust. 2: within 7 days of the
 -- race; 30 days back for one paid late). With p_event_id only that event; without it only the events
@@ -42,6 +47,10 @@ DECLARE
   v_old  text := CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.iban END;
   v_new  text := CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE NEW.iban END;
 BEGIN
+  -- A row moved to another club changes where that club is paid, whatever its IBAN.
+  IF TG_OP = 'UPDATE' AND OLD.club_id <> NEW.club_id THEN
+    v_old := NULL;
+  END IF;
   IF v_old IS NOT DISTINCT FROM v_new THEN
     RETURN NULL;
   END IF;

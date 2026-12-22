@@ -844,3 +844,5 @@ Every scenario, its expected result and where it is tested. Later plans append r
 | PA-4 | An organizer refund accepted / rejected by dpay | `refund_made` once / none | DB + edge fn | `tests/registration/payout-refund-alerts.test.js` › PA-4 an accepted organizer refund |
 | PA-5 | registration-jobs with a changed account, a refund and another alert waiting | three separate operator e-mails, each once | edge fn | `tests/registration/payout-refund-alerts.test.js` › PA-5 registration-jobs e-mails |
 | PA-6 | The two operator e-mails | warnings only when they apply, HTML escaped, totals | unit | `tests/registration/unit/emails.test.js` › PA-6 |
+| PA-7 | The alert row cannot be stored | the payout save and the refund still succeed | DB + edge fn | `tests/registration/payout-refund-alerts.test.js` › PA-7 an alert that cannot be stored |
+| PA-8 | The sender refuses one group of the operator digest | the other groups go out and are marked, the refused one waits for the next run | unit | `tests/registration/unit/operatorDigest.test.js` › PA-8 |

@@ -1,10 +1,11 @@
-// PA-1…PA-5 (docs/registration/scenario-matrix.md): the operator hears of a changed payout account and
+// PA-1…PA-5, PA-7 (docs/registration/scenario-matrix.md): the operator hears of a changed payout account and
 // of every accepted organizer refund (migration 20261222180000_payout_refund_operator_alerts.sql).
 // The alerts come from triggers, so a write past the panel is alerted too. LOCAL stack only.
 import { after, before, beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import postgres from 'postgres'
 import { localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
 import { clearMessages, messagesTo, startCapture } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
@@ -155,4 +156,22 @@ test('PA-5 registration-jobs e-mails the account change, the refunds and the oth
   const username = (await one('profiles', { email: 'owner@zatyrani-test.local' })).username
   assert.ok(refunds[0].text.includes(`zlecił(a): ${username}`), refunds[0].text)
   assert.ok(!rest[0].text.includes('refund_made') && !rest[0].text.includes('payout_changed'))
+})
+
+test('PA-7 an alert that cannot be stored blocks neither the payout save nor the refund', async () => {
+  const event = await paidEvent()
+  const e = await paidEntry(event)
+  const sql = postgres(localEnv().dbUrl, { max: 1, onnotice: () => {} })
+  try {
+    await sql`alter table public.operator_alerts add constraint pa7_refuse check (kind not in ('payout_changed', 'refund_made')) not valid`
+    assert.equal((await save()).status, 200)
+    assert.equal((await one('club_payout_details', { club_id: clubId })).iban, IBAN_A)
+    const r = await callFn('organizer-refund', owner, { lineId: e.lineId, grosze: 2000, requestKey: crypto.randomUUID() })
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.equal((await one('refunds', { id: r.body.data.refundId })).dpay_status, 'accepted')
+    assert.deepEqual([...await fresh('payout_changed'), ...await fresh('refund_made')], [])
+  } finally {
+    await sql`alter table public.operator_alerts drop constraint if exists pa7_refuse`
+    await sql.end()
+  }
 })
