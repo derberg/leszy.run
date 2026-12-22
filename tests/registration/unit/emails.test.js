@@ -517,3 +517,20 @@ test('PA-6 refundsMadeEmail: the count and total in the subject, who ordered it 
   assert.equal(m.text.match(/zlecił\(a\)/g).length, 1)
   assert.match(m.text, /wpisany ręcznie/)
 })
+
+test('PA-10 one unreadable payload never holds back the group; a look-alike account is called out; the subject stays short and on one line', () => {
+  const at = '2027-04-02T09:45:00Z'
+  const club = (over) => ({ createdAt: at, payload: { scope: 'club', club: 'K', old: 'PL61 … 2874', new: 'PL61 … 2874', ibanChanged: true, panel: true, due: [], ...over } })
+  const m = payoutChangedAlertEmail({ alerts: [club({ due: 'soon' }), club({}), { createdAt: at, payload: null }] })
+  assert.match(m.text, /nieczytelny wpis: .*soon/)
+  assert.match(m.text, /INNY numer/)
+  const many = payoutChangedAlertEmail({ alerts: Array.from({ length: 50 }, (_, i) => club({ club: `Klub\r\n${i} ${'x'.repeat(300)}` })) })
+  assert.ok(many.subject.length < 250 && !/[\r\n]/.test(many.subject), many.subject)
+  assert.match(many.subject, /i inne \(47\)$/)
+  const r = refundsMadeEmail({ alerts: [
+    { createdAt: at, orderId: 'o-1', payload: { grosze: 'dużo' } }, { createdAt: at, orderId: 'o-2', payload: { grosze: 6000 } }, { createdAt: at, payload: null },
+  ] })
+  assert.match(r.text, /nieczytelny wpis/)
+  assert.ok(r.text.includes('o-2'))
+  assert.equal(r.subject, `Zwroty: 3, razem ${formatPln(6000)}`)
+})

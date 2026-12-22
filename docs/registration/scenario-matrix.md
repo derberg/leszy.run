@@ -846,3 +846,5 @@ Every scenario, its expected result and where it is tested. Later plans append r
 | PA-6 | The two operator e-mails | warnings only when they apply, HTML escaped, totals | unit | `tests/registration/unit/emails.test.js` › PA-6 |
 | PA-7 | The alert row cannot be stored | the payout save and the refund still succeed | DB + edge fn | `tests/registration/payout-refund-alerts.test.js` › PA-7 an alert that cannot be stored |
 | PA-8 | The sender refuses one group of the operator digest | the other groups go out and are marked, the refused one waits for the next run | unit | `tests/registration/unit/operatorDigest.test.js` › PA-8 |
+| PA-9 | A payout row moved to another event or club straight in the table | both sides alerted, `panel` false | DB | `tests/registration/payout-refund-alerts.test.js` › PA-9 a payout row moved |
+| PA-10 | An unreadable payload, a look-alike account, 50 changes at once | the entry shown raw and the rest still sent; „INNY numer”; a short one-line subject | unit | `tests/registration/unit/emails.test.js` › PA-10 |

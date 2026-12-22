@@ -39,70 +39,82 @@ AS $$
      AND CASE WHEN p_event_id IS NULL THEN coalesce(d.payout_mode, 'club') = 'club' ELSE rs.event_id = p_event_id END
 $$;
 
+-- One payout_changed row. p_event_id null = the club's own account. Internal: the triggers below.
+CREATE FUNCTION public.registration_store_payout_alert(p_club_id uuid, p_event_id uuid, p_details jsonb,
+                                                       p_old text, p_new text, p_panel boolean) RETURNS void
+  LANGUAGE sql SET search_path = ''
+AS $$
+  INSERT INTO public.operator_alerts (kind, payload)
+  VALUES ('payout_changed', p_details || jsonb_build_object(
+    'clubId', p_club_id, 'club', (SELECT c.name FROM public.clubs c WHERE c.id = p_club_id),
+    'old', public.registration_mask_iban(p_old), 'new', public.registration_mask_iban(p_new),
+    'ibanChanged', p_old IS DISTINCT FROM p_new, 'panel', p_panel,
+    'due', public.registration_payouts_due(p_club_id, p_event_id)))
+$$;
+
 CREATE FUNCTION public.alert_club_payout_changed() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
-  v_club uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.club_id ELSE NEW.club_id END;
-  v_old  text := CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.iban END;
-  v_new  text := CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE NEW.iban END;
+  v_old text := CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.iban END;
+  v_new text := CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE NEW.iban END;
 BEGIN
-  -- A row moved to another club changes where that club is paid, whatever its IBAN.
+  -- A row moved to another club (never by the panel): one club lost its account, the other got it.
   IF TG_OP = 'UPDATE' AND OLD.club_id <> NEW.club_id THEN
-    v_old := NULL;
-  END IF;
-  IF v_old IS NOT DISTINCT FROM v_new THEN
+    PERFORM public.registration_store_payout_alert(OLD.club_id, NULL, '{"scope": "club"}', v_old, NULL, false);
+    PERFORM public.registration_store_payout_alert(NEW.club_id, NULL, '{"scope": "club"}', NULL, v_new, false);
     RETURN NULL;
   END IF;
-  INSERT INTO public.operator_alerts (kind, payload)
-  VALUES ('payout_changed', jsonb_build_object(
-    'scope', 'club', 'clubId', v_club,
-    'club', (SELECT c.name FROM public.clubs c WHERE c.id = v_club),
-    'old', public.registration_mask_iban(v_old), 'new', public.registration_mask_iban(v_new),
-    'panel', EXISTS (SELECT 1 FROM public.club_payout_history h
-                      WHERE h.club_id = v_club AND h.changed_at = now() AND h.new->>'iban' IS NOT DISTINCT FROM v_new),
-    'due', public.registration_payouts_due(v_club, NULL)));
+  IF v_old IS DISTINCT FROM v_new THEN
+    PERFORM public.registration_store_payout_alert(coalesce(NEW.club_id, OLD.club_id), NULL, '{"scope": "club"}', v_old, v_new,
+      TG_OP <> 'DELETE' AND EXISTS (SELECT 1 FROM public.club_payout_history h
+        WHERE h.club_id = NEW.club_id AND h.changed_at = now() AND h.new->>'iban' IS NOT DISTINCT FROM v_new));
+  END IF;
   RETURN NULL;
 EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING 'payout_changed alert not stored (club %): %', v_club, SQLERRM;
+  RAISE WARNING 'payout_changed alert not stored (club %): %', coalesce(NEW.club_id, OLD.club_id), SQLERRM;
   RETURN NULL;
 END $$;
 
+-- No row means the club's own account, so a first row saying 'club' changes nothing, and a deleted or
+-- moved row puts its event back on the club's account.
 CREATE FUNCTION public.alert_event_payout_changed() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
-  v_event uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.event_id ELSE NEW.event_id END;
-  v_omode text := CASE WHEN TG_OP = 'INSERT' THEN 'club' ELSE OLD.payout_mode END;
-  v_nmode text := CASE WHEN TG_OP = 'DELETE' THEN 'club' ELSE NEW.payout_mode END;
-  v_old   text := CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD.payout_iban END;
-  v_new   text := CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE NEW.payout_iban END;
-  v_who   boolean := false; -- the recipient's name or tax id changed
-  v_club  uuid;
-  v_name  text;
+  v_moved boolean := TG_OP = 'UPDATE' AND OLD.event_id <> NEW.event_id;
+  -- What this event had before: its old row, or the club's account when it had none.
+  v_omode text := CASE WHEN TG_OP = 'UPDATE' AND NOT v_moved THEN OLD.payout_mode ELSE 'club' END;
+  v_old   text := CASE WHEN TG_OP = 'UPDATE' AND NOT v_moved THEN OLD.payout_iban END;
+  v_who   boolean; -- another recipient or tax id on the same event, both times its own account
+  v_event record;
 BEGIN
-  IF TG_OP = 'UPDATE' THEN
-    v_who := (OLD.payout_recipient, OLD.payout_tax_id) IS DISTINCT FROM (NEW.payout_recipient, NEW.payout_tax_id);
+  IF TG_OP = 'DELETE' OR v_moved THEN
+    IF OLD.payout_mode <> 'club' THEN
+      SELECT rs.club_id, rs.name INTO v_event FROM public.registration_settings rs WHERE rs.event_id = OLD.event_id;
+      PERFORM public.registration_store_payout_alert(v_event.club_id, OLD.event_id, jsonb_build_object(
+        'scope', 'event', 'eventId', OLD.event_id, 'event', v_event.name,
+        'oldMode', OLD.payout_mode, 'newMode', 'club', 'recipientChanged', false), OLD.payout_iban, NULL, false);
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+      RETURN NULL;
+    END IF;
   END IF;
-  -- No row means the club's own account, so a first row saying 'club' changes nothing.
-  IF v_omode = v_nmode AND v_old IS NOT DISTINCT FROM v_new AND NOT v_who THEN
-    RETURN NULL;
+  v_who := TG_OP = 'UPDATE' AND NOT v_moved AND OLD.payout_mode = 'custom' AND NEW.payout_mode = 'custom'
+    AND (OLD.payout_recipient, OLD.payout_tax_id) IS DISTINCT FROM (NEW.payout_recipient, NEW.payout_tax_id);
+  IF v_who OR NEW.payout_mode <> v_omode OR NEW.payout_iban IS DISTINCT FROM v_old THEN
+    SELECT rs.club_id, rs.name INTO v_event FROM public.registration_settings rs WHERE rs.event_id = NEW.event_id;
+    PERFORM public.registration_store_payout_alert(v_event.club_id, NEW.event_id, jsonb_build_object(
+      'scope', 'event', 'eventId', NEW.event_id, 'event', v_event.name,
+      'oldMode', v_omode, 'newMode', NEW.payout_mode,
+      'recipientChanged', v_who), v_old, NEW.payout_iban,
+      EXISTS (SELECT 1 FROM public.event_payout_history h
+               WHERE h.event_id = NEW.event_id AND h.changed_at = now() AND h.new->>'payout_mode' = NEW.payout_mode
+                 AND h.new->>'payout_iban' IS NOT DISTINCT FROM NEW.payout_iban));
   END IF;
-  SELECT rs.club_id, rs.name INTO v_club, v_name FROM public.registration_settings rs WHERE rs.event_id = v_event;
-  INSERT INTO public.operator_alerts (kind, payload)
-  VALUES ('payout_changed', jsonb_build_object(
-    'scope', 'event', 'clubId', v_club, 'eventId', v_event,
-    'club', (SELECT c.name FROM public.clubs c WHERE c.id = v_club), 'event', v_name,
-    'oldMode', v_omode, 'newMode', v_nmode,
-    'old', public.registration_mask_iban(v_old), 'new', public.registration_mask_iban(v_new),
-    'recipientChanged', v_who,
-    'panel', EXISTS (SELECT 1 FROM public.event_payout_history h
-                      WHERE h.event_id = v_event AND h.changed_at = now() AND h.new->>'payout_mode' = v_nmode
-                        AND h.new->>'payout_iban' IS NOT DISTINCT FROM v_new),
-    'due', public.registration_payouts_due(v_club, v_event)));
   RETURN NULL;
 EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING 'payout_changed alert not stored (event %): %', v_event, SQLERRM;
+  RAISE WARNING 'payout_changed alert not stored (event %): %', coalesce(NEW.event_id, OLD.event_id), SQLERRM;
   RETURN NULL;
 END $$;
 
@@ -133,6 +145,7 @@ END $$;
 
 REVOKE EXECUTE ON FUNCTION public.registration_mask_iban(text)          FROM public, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.registration_payouts_due(uuid, uuid)  FROM public, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.registration_store_payout_alert(uuid, uuid, jsonb, text, text, boolean) FROM public, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.alert_club_payout_changed()           FROM public, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.alert_event_payout_changed()          FROM public, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.alert_refund_made()                   FROM public, anon, authenticated;

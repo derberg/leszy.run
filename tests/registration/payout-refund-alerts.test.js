@@ -1,4 +1,4 @@
-// PA-1…PA-5, PA-7 (docs/registration/scenario-matrix.md): the operator hears of a changed payout account and
+// PA-1…PA-5, PA-7, PA-9 (docs/registration/scenario-matrix.md): the operator hears of a changed payout account and
 // of every accepted organizer refund (migration 20261222180000_payout_refund_operator_alerts.sql).
 // The alerts come from triggers, so a write past the panel is alerted too. LOCAL stack only.
 import { after, before, beforeEach, test } from 'node:test'
@@ -174,4 +174,28 @@ test('PA-7 an alert that cannot be stored blocks neither the payout save nor the
     await sql`alter table public.operator_alerts drop constraint if exists pa7_refuse`
     await sql.end()
   }
+})
+
+test('PA-9 a payout row moved to another event or club straight in the table: both sides are alerted', async () => {
+  const [a, b] = [await paidEvent(), await paidEvent()]
+  const custom = await callFn('update-event-payout', owner, { eventId: a.eventId, mode: 'custom', recipient: 'Fundacja Testowa', taxId: '5260250274', iban: IBAN_B, title: 'Zbiórka' })
+  assert.equal(custom.status, 200, JSON.stringify(custom.body))
+  await clearAlerts()
+  assert.ifError((await db().from('event_payout_details').update({ event_id: b.eventId }).eq('event_id', a.eventId)).error)
+  const moved = (await fresh('payout_changed')).map((x) => x.payload)
+  const side = (id) => { const p = moved.find((x) => x.eventId === id); return [p?.oldMode, p?.newMode, p?.old, p?.new, p?.panel] }
+  assert.equal(moved.length, 2)
+  assert.deepEqual(side(a.eventId), ['custom', 'club', MASK_B, null, false])
+  assert.deepEqual(side(b.eventId), ['club', 'custom', null, MASK_B, false])
+  await clearAlerts()
+  assert.ifError((await db().from('event_payout_details').delete().eq('event_id', b.eventId)).error)
+  assert.equal((await fresh('payout_changed')).length, 1, 'a deleted custom row')
+
+  await save()
+  await clearAlerts()
+  const other = (await one('clubs', { slug: 'inny-klub' })).id
+  assert.ifError((await db().from('club_payout_details').update({ club_id: other }).eq('club_id', clubId)).error)
+  const clubs = (await fresh('payout_changed')).map((x) => x.payload)
+  assert.ifError((await db().from('club_payout_details').delete().eq('club_id', other)).error)
+  assert.deepEqual(clubs.map((p) => [p.clubId, p.old, p.new]).sort(), [[clubId, MASK_A, null], [other, null, MASK_A]].sort())
 })
