@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { voucherShareImage } from '../../src/lib/eventShareMeta.js'
 import { eventShareFields, injectShareMeta, isEventSlug, polishDate, readEventShareFields, shortBlurb, competitionTags } from '../../src/lib/eventShareMeta.js'
 
 const shell = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
@@ -123,5 +124,39 @@ describe('readEventShareFields', () => {
   it('falls back to the events row', async () => {
     const rows = [{ name: 'Stary bieg', date: '2026-04-12', location: 'X', visibility: 'public' }]
     assert.equal((await readEventShareFields(client({ rows }), 'x')).name, 'Stary bieg')
+  })
+})
+
+describe('injectShareMeta: the gift voucher page (/events/<slug>/voucher)', () => {
+  const fields = eventShareFields(registration, null)
+  const html = injectShareMeta(shell, fields, 'niebocross-2027', { voucher: true })
+
+  it('has the page title, its own address and the voucher image', () => {
+    assert.match(html, /<title>Voucher w prezencie — NieboCross 2027 — Leszy\.run<\/title>/)
+    assert.equal(meta(html, 'property', 'og:url'), 'https://www.leszy.run/events/niebocross-2027/voucher')
+    assert.match(html, /<link rel="canonical" href="https:\/\/www\.leszy\.run\/events\/niebocross-2027\/voucher"/)
+    assert.match(meta(html, 'property', 'og:image'), /^https:\/\/www\.leszy\.run\/api\/event-og\?slug=niebocross-2027&amp;v=voucher&amp;o=(swieta|prezent|walentynki)$/)
+    assert.equal(meta(html, 'name', 'twitter:image'), meta(html, 'property', 'og:image'))
+    assert.match(meta(html, 'property', 'og:description'), /^Kup voucher na start w zawodach NieboCross 2027 w prezencie/)
+  })
+
+  it('keeps an unlisted event out of search', () => {
+    assert.equal(meta(html, 'name', 'robots'), 'noindex, follow')
+  })
+
+  it('names the season in the image address, so a cached Christmas image is not reused in January', () => {
+    assert.equal(voucherShareImage('x-1', new Date('2026-12-22T10:00:00Z')), 'https://www.leszy.run/api/event-og?slug=x-1&v=voucher&o=swieta')
+    assert.equal(voucherShareImage('x-1', new Date('2027-01-05T10:00:00Z')), 'https://www.leszy.run/api/event-og?slug=x-1&v=voucher&o=prezent')
+  })
+
+  it('vercel.json sends /events/<slug>/voucher to event-page and gives event-og the voucher art', () => {
+    const vercel = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'))
+    const rule = vercel.rewrites.find((r) => r.source === '/events/:slug/voucher')
+    assert.equal(rule?.destination, '/api/event-page?slug=:slug&voucher=1')
+    // Before the catch-all that would serve the bare shell.
+    assert.ok(vercel.rewrites.indexOf(rule) < vercel.rewrites.findIndex((r) => r.source.startsWith('/(events|profil')))
+    // The scene is drawn from the logo with its name and the occasions' overlays (scripts/voucherScene.js).
+    assert.match(vercel.functions['api/event-og.js'].includeFiles, /public\/logo-z-napisem\.svg/)
+    assert.match(vercel.functions['api/event-og.js'].includeFiles, /scripts\/voucher-art\/\*\.svgfrag/)
   })
 })

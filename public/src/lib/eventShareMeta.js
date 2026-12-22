@@ -105,8 +105,9 @@ export function truncate(s, max) {
  * the image with that banner. og:url keeps `?z=1`, because Facebook reads the
  * tags of og:url's page; the canonical stays the plain page.
  */
-export function injectShareMeta(shell, fields, slug, { signedUp = false } = {}) {
+export function injectShareMeta(shell, fields, slug, { signedUp = false, voucher = false } = {}) {
   const date = polishDate(fields.date)
+  if (voucher) return injectVoucherMeta(shell, fields, slug)
   const title = signedUp
     ? `Jestem na liście startowej: ${[fields.name, date].filter(Boolean).join(' — ')}`
     : [fields.name, date].filter(Boolean).join(' — ') + ' — Leszy.run'
@@ -136,6 +137,53 @@ export function injectShareMeta(shell, fields, slug, { signedUp = false } = {}) 
   html = set(html, /(<meta name="twitter:title" content=")[^"]*"/, t)
   html = set(html, /(<meta name="twitter:description" content=")[^"]*"/, d)
   html = set(html, /(<meta name="twitter:image" content=")[^"]*"/, image)
+  return html
+}
+
+/** The gift voucher page's title, description and share image; Voucher.jsx's useSeo() uses them too. */
+export const voucherShareTitle = (name) => `Voucher w prezencie — ${name}`
+export const voucherShareDescription = (name) =>
+  `Kup voucher na start w zawodach ${name} w prezencie: wybierz konkurencję i okazję, dodaj dedykację.`
+/** The occasion of the share image on `now` (Warsaw): 1–26 December Christmas, 1–14 February Valentine's. */
+export function voucherOgOccasion(now = new Date()) {
+  const [m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw', month: 'numeric', day: 'numeric' })
+    .formatToParts(now).filter((p) => p.type !== 'literal').map((p) => Number(p.value))
+  if (m === 12 && d <= 26) return 'swieta'
+  if (m === 2 && d <= 14) return 'walentynki'
+  return 'prezent'
+}
+
+/**
+ * The voucher page's share image. The occasion is in the address, so a crawler that cached the
+ * Christmas image (Facebook keeps its own copy for weeks) fetches a new one when the season changes.
+ */
+export const voucherShareImage = (slug, now = new Date()) =>
+  `${SITE}/api/event-og?slug=${slug}&v=voucher&o=${voucherOgOccasion(now)}`
+
+/**
+ * The gift voucher page (/events/<slug>/voucher): its own title, canonical and
+ * og:url, and the voucher image (api/event-og.js &v=voucher). Robots as the event page.
+ */
+function injectVoucherMeta(shell, fields, slug) {
+  // The same title and description as the page's own useSeo() (pages/zapisy/Voucher.jsx).
+  const title = `${voucherShareTitle(fields.name)} — Leszy.run`
+  const description = voucherShareDescription(fields.name)
+  const url = `${SITE}/events/${slug}/voucher`
+  const image = escapeAttr(voucherShareImage(slug))
+  const t = escapeAttr(title)
+  const d = escapeAttr(description)
+  let html = shell.replace(/<title>[^<]*<\/title>/, `<title>${t}</title>`)
+  html = setAttr(html, /(<meta name="description" content=")[^"]*"/, d)
+  html = setAttr(html, /(<meta name="robots" content=")[^"]*"/, fields.noindex ? 'noindex, follow' : 'index, follow')
+  html = setAttr(html, /(<link rel="canonical" href=")[^"]*"/, url)
+  html = setAttr(html, /(<meta property="og:title" content=")[^"]*"/, t)
+  html = setAttr(html, /(<meta property="og:description" content=")[^"]*"/, d)
+  html = setAttr(html, /(<meta property="og:url" content=")[^"]*"/, url)
+  html = setAttr(html, /(<meta property="og:image" content=")[^"]*"/, image)
+  html = setAttr(html, /(<meta property="og:image:alt" content=")[^"]*"/, t)
+  html = setAttr(html, /(<meta name="twitter:title" content=")[^"]*"/, t)
+  html = setAttr(html, /(<meta name="twitter:description" content=")[^"]*"/, d)
+  html = setAttr(html, /(<meta name="twitter:image" content=")[^"]*"/, image)
   return html
 }
 

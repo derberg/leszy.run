@@ -90,24 +90,57 @@ describe('ART_KEEP_OUT: where the PDF draws text, the code panel and the QR', ()
     assert.ok(checked > 1000)
   })
 
+  // The large watermark (bg-<occasion>.png) is used only without a dedication and „Od kogo”, the
+  // small one (bg-<occasion>-tekst.png) with them: its overlay must keep out of every zone.
   for (const occasion of GIFT_OCCASIONS) {
-    it(`${occasion}: no piece of the overlay paints inside a keep-out zone`, async () => {
-      const sharp = (await import('sharp')).default
-      const { overlaySvg } = await import('../../scripts/voucherArtLayers.js')
-      const W = 800
-      const H = 564
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${overlaySvg(occasion, 1)}</svg>`
-      const { data, info } = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
-      const hits = []
-      for (const z of ART_KEEP_OUT) {
-        for (let y = Math.max(0, Math.floor(z.y)); y < Math.min(info.height, Math.ceil(z.y + z.h)); y++) {
-          for (let x = Math.max(0, Math.floor(z.x)); x < Math.min(info.width, Math.ceil(z.x + z.w)); x++) {
-            if (data[(y * info.width + x) * 4 + 3] > 0) { hits.push(`${z.name} at ${x},${y}`); break }
+    for (const variant of ['large', 'small']) {
+      it(`${occasion} (${variant} watermark): no piece of the overlay paints inside a keep-out zone`, async () => {
+        const sharp = (await import('sharp')).default
+        const { overlaySvg } = await import('../../scripts/voucherArtLayers.js')
+        const { overlayAt, textWatermarkBox } = await import('../../scripts/voucherScene.js')
+        const W = 800
+        const H = 564
+        const overlay = variant === 'large' ? overlaySvg(occasion, 1) : overlayAt(occasion, textWatermarkBox(occasion, 1))
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${overlay}</svg>`
+        const { data, info } = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+        const zones = variant === 'large' ? ART_KEEP_OUT.filter((z) => z.name === 'title' || z.name === 'stub') : ART_KEEP_OUT
+        const hits = []
+        for (const z of zones) {
+          for (let y = Math.max(0, Math.floor(z.y)); y < Math.min(info.height, Math.ceil(z.y + z.h)); y++) {
+            for (let x = Math.max(0, Math.floor(z.x)); x < Math.min(info.width, Math.ceil(z.x + z.w)); x++) {
+              if (data[(y * info.width + x) * 4 + 3] > 0) { hits.push(`${z.name} at ${x},${y}`); break }
+            }
+            if (hits.length > 20) break
           }
-          if (hits.length > 20) break
         }
-      }
-      assert.deepEqual(hits, [])
-    })
+        assert.deepEqual(hits, [])
+      })
+    }
   }
+
+  it('the small watermark\'s drawing lies between the title and the dedication, under no text', async () => {
+    const { sceneContent, textWatermarkBox } = await import('../../scripts/voucherScene.js')
+    for (const occasion of GIFT_OCCASIONS) {
+      const f = textWatermarkBox(occasion, 1)
+      const c = sceneContent(occasion, 'named')
+      const s = f.w / 2760
+      const box = { x: f.x + c.x0 * s, y: f.y + c.y0 * s, w: (c.x1 - c.x0) * s, h: (c.y1 - c.y0) * s }
+      for (const z of ART_KEEP_OUT) {
+        const apart = box.x + box.w <= z.x || z.x + z.w <= box.x || box.y + box.h <= z.y || z.y + z.h <= box.y
+        assert.ok(apart, `${occasion}: ${JSON.stringify(box)} overlaps ${z.name}`)
+      }
+    }
+  })
+
+  it('the PDF takes the small watermark when the voucher has a dedication or „Od kogo”', async () => {
+    const { voucherBackground } = await import('../../src/lib/giftVoucherArt.js')
+    const st = OCCASION_STYLES.swieta
+    assert.equal(voucherBackground(st, { dedication: '', from: '  ' }), st.bg)
+    assert.equal(voucherBackground(st, {}), st.bg)
+    assert.equal(voucherBackground(st, { dedication: 'Sto lat!' }), st.bgText)
+    assert.equal(voucherBackground(st, { from: 'Ania' }), st.bgText)
+    for (const o of Object.values(OCCASION_STYLES)) {
+      for (const path of [o.bg, o.bgText]) assert.ok(readFileSync(PUBLIC_DIR + path.slice(1)).length > 0, path)
+    }
+  })
 })

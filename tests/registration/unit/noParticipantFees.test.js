@@ -18,6 +18,7 @@ const RUNNER_FACING = [
   'public/src/lib/giftVoucherPage.js',
   'public/src/lib/giftVoucherPdf.js',
   'public/src/lib/giftVoucherArt.js',
+  'public/scripts/generate-voucher-og.js',
   'public/src/lib/groupDraft.js',
   'public/src/legal/runnerDataInfo.js',
   'public/src/legal/organizerAgreement.js',

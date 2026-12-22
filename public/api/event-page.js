@@ -60,13 +60,15 @@ export default async function handler(req, res) {
   const slug = params.get('slug')
   // ?z=1: the link a runner shares from the registration page.
   const signedUp = params.get('z') === '1'
+  // /events/<slug>/voucher (vercel.json): the gift voucher page, with its own title and image.
+  const voucher = params.get('voucher') === '1'
   // An address that names no event gets the app too, which shows its own "not found",
   // but at HTTP 404: the page must never break because the preview could not be made.
   if (!isEventSlug(slug)) return sendNotFound(res, shell, NOT_FOUND_CACHE)
   try {
     const fields = await readEventShareFields(client(), slug)
     if (!fields) return sendNotFound(res, shell, NOT_FOUND_CACHE)
-    send(res, injectShareMeta(shell, fields, slug, { signedUp }), CACHED)
+    send(res, injectShareMeta(shell, fields, slug, { signedUp, voucher }), CACHED)
   } catch (err) {
     console.error(`[api/event-page] ${slug}: ${err.message}`)
     send(res, shell, NO_STORE)

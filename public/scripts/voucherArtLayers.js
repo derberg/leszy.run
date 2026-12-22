@@ -26,8 +26,28 @@ export const OCCASIONS = {
   },
 }
 
-/** The mockup's watermark box (right 192 px, bottom −12 px, 624×340 of 800×566), times `k`. */
-export const watermarkBox = (k = 1) => ({ x: (800 - 192 - 624) * k, y: (566 + 12 - 340) * k, w: 624 * k, h: 340 * k })
+// The watermark is the logo with „LESZY.RUN” under it (logo-z-napisem.svg, drawn in the same
+// 2760×1504 frame). Its drawing is centred where the mockup's was (x 308.6 of 800), the name's foot
+// 18 px above the page's bottom (566), at the largest scale that keeps the tallest overlay (the
+// mistletoe, 72 units above the logo) below the title's keep-out zone (y 220): 0.215 mockup px a unit.
+const WM_SCALE = 0.215
+const WM_CENTRE_X = 308.6
+const WM_NAME_FOOT = 548
+
+/** The watermark's frame (the logo's 2760×1504 viewBox) in mockup px of 800×566, times `k`. */
+export const watermarkBox = (k = 1) => ({
+  x: (WM_CENTRE_X - 1436 * WM_SCALE) * k,
+  y: (WM_NAME_FOOT - 1443 * WM_SCALE) * k,
+  w: 2760 * WM_SCALE * k,
+  h: 1504 * WM_SCALE * k,
+})
+
+/**
+ * The gap between the title's keep-out zone (ends at y 220) and the dedication's (starts at 416), as
+ * wide as the left column (x 26–542), with a 6 px margin: where the watermark goes on a voucher with
+ * a dedication or „Od kogo” (voucherScene.js textWatermarkBox). Mockup px of 800×566.
+ */
+export const ART_TEXT_GAP = { x: 26, y: 226, w: 516, h: 184 }
 
 /** The occasion's overlay (balloons, confetti, baubles, hearts, snow) as an SVG element, '' for none. */
 export function overlaySvg(name, k = 1) {

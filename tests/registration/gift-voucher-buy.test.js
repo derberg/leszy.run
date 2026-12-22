@@ -382,7 +382,13 @@ test('GV-B6 order-status for a voucher order: the buyer sees the code and status
   // The PDF's QR and the order page's link carry it (giftVoucherLink's `k`).
   assert.equal(d.voucher.categoryId, event.categoryIds[0])
   assert.deepEqual([d.voucher.occasion, d.voucher.dedication, d.voucher.from], ['urodziny', 'Sto lat', 'Tata'])
-  assert.deepEqual(d.voucher.event, { name: rs.name, slug: rs.slug, eventDate: rs.event_date, place: rs.town_label ?? null })
+  // The organizer printed on the voucher: the club's public name, logo and website (else the event's
+  // own page), and nothing else of the club.
+  const club = await one('clubs', { id: rs.club_id })
+  assert.deepEqual(d.voucher.event, {
+    name: rs.name, slug: rs.slug, eventDate: rs.event_date, place: rs.town_label ?? null,
+    organizer: { name: club.name, logoUrl: club.logo_url ?? null, websiteUrl: club.website_url ?? rs.website_url ?? null },
+  })
 
   const other = await sessionFor(runnerEmail('gift-b6-other'))
   const o = await callFn('order-status', other, { orderId })
