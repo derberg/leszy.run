@@ -155,6 +155,7 @@ something new.
 | A ski race whose name has no ski word | XIV Bieg Podhalański im. Jana Pawła II (ultimasport) and 5 active rows (Bieg Lotników, Nocna 12, Leśna 12, Puchar Kościeliska, Sylwester na biegówkach): only the regulamin says biegi narciarskie / styl klasyczny / PZN | `looksLikeSkiRegulamin` in `lib/nonRunningSport.js`; ultimasport reads the PDF |
 | A regulamin link to a file that does not exist | dostartu's API names `statute_files/<id>_pl.pdf` for races whose organizer never uploaded one; the address answers 200 with the site's JavaScript shell. `detectKind` read it as a PDF by its extension, pdftotext gave nothing, and an empty PDF counts as a scan (`unknown`), so 13 of 88 future rows kept a dead link (2026-12-17, Zima Małych Mistrzów) | `detectKind` and `isDocumentAddress` in `scripts/lib/regulaminDocument.js` |
 | A platform's test event or a roller race published | dostartu's "Sylwestrowy bieg testowy" and "Zawody testowe dla MKTeam", timesport's "Mazurski Maraton Rolkowy" were active (2026-12-17); "Test Coopera" is a real run | `TEST_EVENT` in `lib/placeholderEvent.js`, rolki in `lib/nonRunningSport.js` |
+| A type the listing shows as an icon | maratonypolskie marks each row with a discipline icon (przełaj, górski, ultra); the scraper read it only to drop ski races, so 3 Bieg Niezłomnych and Wilcze Gronie had no event_type (2026-12-22) | `ICON_TYPES` in `sources/maratonypolskie.js` |
 
 ## Traps
 
