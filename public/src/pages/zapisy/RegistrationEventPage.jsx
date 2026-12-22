@@ -120,9 +120,12 @@ function stateText(c, opensLabel) {
 function CapacityBar({ c, className = '' }) {
   if (c.capacity == null || c.capacity === 0) return null
   const pct = Math.min(100, Math.round((c.taken / c.capacity) * 100))
+  // Places paid gift vouchers hold are taken too, so the bar agrees with „wolne N”.
+  const heldPct = Math.min(100 - Math.max(pct, 2), Math.round(((c.held ?? 0) / c.capacity) * 100))
   return (
-    <div className={`bg-apex-surface-3 overflow-hidden ${className}`} aria-hidden="true">
+    <div className={`bg-apex-surface-3 overflow-hidden flex ${className}`} aria-hidden="true">
       <div className="h-full bg-apex-yellow" style={{ width: `${Math.max(pct, 2)}%` }} />
+      {heldPct > 0 && <div className="h-full bg-apex-rose" style={{ width: `${heldPct}%` }} />}
     </div>
   )
 }

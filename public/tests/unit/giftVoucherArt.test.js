@@ -35,6 +35,12 @@ describe('OCCASION_STYLES', () => {
 
 const inside = (r, z) => r.x >= z.x && r.y >= z.y && r.x + r.w <= z.x + z.w && r.y + r.h <= z.y + z.h
 
+// The drawings' pixel sizes, as the PDF embeds them.
+const SCENE_SIZE = Object.fromEntries(GIFT_OCCASIONS.map((o) => {
+  const [width, height] = pngSize(OCCASION_STYLES[o].scene)
+  return [o, { width, height }]
+}))
+
 async function measurer() {
   const { PDFDocument } = await import('pdf-lib')
   const fontkit = (await import('@pdf-lib/fontkit')).default
@@ -71,8 +77,19 @@ describe('ART_KEEP_OUT: where the PDF draws text, the code panel and the QR', ()
     const names = samples(80, ['Bieg', 'WMWMWMWM', 'Międzynarodowy Półmaraton'])
     const facts = ['Bieg dzieci 1 km', 'Półmaraton górski 21 km z przewyższeniem i podbiegami na szczyt']
     let checked = 0
+    let scenes = 0
     const check = (voucher, event) => {
-      const layout = layoutGiftVoucher({ voucher, event, url: 'https://www.leszy.run/events/x?kod=NBK-7Q4M-X2Z9', measure })
+      const layout = layoutGiftVoucher({ voucher, event, url: 'https://www.leszy.run/events/x?kod=NBK-7Q4M-X2Z9', measure, sceneSize: SCENE_SIZE[voucher.occasion] })
+      if (layout.scene) {
+        // The drawing (scene-<occasion>.png) between the texts: in the left column, on no text line.
+        const sc = layout.scene
+        assert.ok(sc.x >= 26 && sc.x + sc.w <= 542 && sc.y >= 0 && sc.y + sc.h <= 564, `scene ${JSON.stringify(sc)}`)
+        for (const l of layout.lines) {
+          const apart = sc.y + sc.h <= l.top || l.top + l.lineHeight <= sc.y || sc.x + sc.w <= l.x || l.x + (l.side === 'left' ? l.box : l.width) <= sc.x
+          assert.ok(apart, `scene ${JSON.stringify(sc)} on ${l.role} „${l.text}”`)
+        }
+        scenes++
+      }
       for (const l of layout.lines) {
         const r = { x: l.x, y: l.top, w: l.side === 'left' ? l.box : l.width, h: l.lineHeight }
         assert.ok(inside(r, zone(l.role)), `${l.role} „${l.text}” ${JSON.stringify(r)} outside ${zone(l.role).name}`)
@@ -84,63 +101,46 @@ describe('ART_KEEP_OUT: where the PDF draws text, the code panel and the QR', ()
     }
     const base = { code: 'NBK-7Q4M-X2Z9', competition: 'Bieg 10 km', validUntil: '2027-01-19T23:00:00.000Z', occasion: 'urodziny' }
     const ev = { name: 'Niebokros 2027', slug: 'niebokros-2027', eventDate: '2027-03-14', place: 'Puszcza Zielonka' }
-    for (const d of dedications) for (const f of [froms[0], froms.at(-1)]) check({ ...base, dedication: d, from: f }, ev)
+    for (const occasion of GIFT_OCCASIONS) for (const d of dedications) for (const f of [froms[0], froms.at(-1)]) check({ ...base, occasion, dedication: d, from: f }, ev)
     for (const f of froms) check({ ...base, dedication: dedications.at(-1), from: f }, ev)
     for (const n of names) for (const c of facts) check({ ...base, competition: c }, { ...ev, name: n, place: 'Szklarska Poręba, Polana Jakuszycka' })
     assert.ok(checked > 1000)
+    assert.ok(scenes > 100, 'a voucher with a dedication gets the drawing between the texts')
   })
 
-  // The large watermark (bg-<occasion>.png) is used only without a dedication and „Od kogo”, the
-  // small one (bg-<occasion>-tekst.png) with them: its overlay must keep out of every zone.
+  // The large watermark (bg-<occasion>.png) is used only without a dedication and „Od kogo”: its
+  // overlay must keep out of the title and the stub. With them the drawing is placed between the texts.
   for (const occasion of GIFT_OCCASIONS) {
-    for (const variant of ['large', 'small']) {
-      it(`${occasion} (${variant} watermark): no piece of the overlay paints inside a keep-out zone`, async () => {
-        const sharp = (await import('sharp')).default
-        const { overlaySvg } = await import('../../scripts/voucherArtLayers.js')
-        const { overlayAt, textWatermarkBox } = await import('../../scripts/voucherScene.js')
-        const W = 800
-        const H = 564
-        const overlay = variant === 'large' ? overlaySvg(occasion, 1) : overlayAt(occasion, textWatermarkBox(occasion, 1))
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${overlay}</svg>`
-        const { data, info } = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
-        const zones = variant === 'large' ? ART_KEEP_OUT.filter((z) => z.name === 'title' || z.name === 'stub') : ART_KEEP_OUT
-        const hits = []
-        for (const z of zones) {
-          for (let y = Math.max(0, Math.floor(z.y)); y < Math.min(info.height, Math.ceil(z.y + z.h)); y++) {
-            for (let x = Math.max(0, Math.floor(z.x)); x < Math.min(info.width, Math.ceil(z.x + z.w)); x++) {
-              if (data[(y * info.width + x) * 4 + 3] > 0) { hits.push(`${z.name} at ${x},${y}`); break }
-            }
-            if (hits.length > 20) break
+    it(`${occasion} (large watermark): no piece of the overlay paints inside the title or the stub`, async () => {
+      const sharp = (await import('sharp')).default
+      const { overlaySvg } = await import('../../scripts/voucherArtLayers.js')
+      const W = 800
+      const H = 564
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${overlaySvg(occasion, 1)}</svg>`
+      const { data, info } = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+      const hits = []
+      for (const z of ART_KEEP_OUT.filter((z) => z.name === 'title' || z.name === 'stub')) {
+        for (let y = Math.max(0, Math.floor(z.y)); y < Math.min(info.height, Math.ceil(z.y + z.h)); y++) {
+          for (let x = Math.max(0, Math.floor(z.x)); x < Math.min(info.width, Math.ceil(z.x + z.w)); x++) {
+            if (data[(y * info.width + x) * 4 + 3] > 0) { hits.push(`${z.name} at ${x},${y}`); break }
           }
+          if (hits.length > 20) break
         }
-        assert.deepEqual(hits, [])
-      })
-    }
+      }
+      assert.deepEqual(hits, [])
+    })
   }
 
-  it('the small watermark\'s drawing lies between the title and the dedication, under no text', async () => {
-    const { sceneContent, textWatermarkBox } = await import('../../scripts/voucherScene.js')
-    for (const occasion of GIFT_OCCASIONS) {
-      const f = textWatermarkBox(occasion, 1)
-      const c = sceneContent(occasion, 'named')
-      const s = f.w / 2760
-      const box = { x: f.x + c.x0 * s, y: f.y + c.y0 * s, w: (c.x1 - c.x0) * s, h: (c.y1 - c.y0) * s }
-      for (const z of ART_KEEP_OUT) {
-        const apart = box.x + box.w <= z.x || z.x + z.w <= box.x || box.y + box.h <= z.y || z.y + z.h <= box.y
-        assert.ok(apart, `${occasion}: ${JSON.stringify(box)} overlaps ${z.name}`)
-      }
-    }
-  })
-
-  it('the PDF takes the small watermark when the voucher has a dedication or „Od kogo”', async () => {
-    const { voucherBackground } = await import('../../src/lib/giftVoucherArt.js')
+  it('the PDF takes the plain background and the drawing when the voucher has a dedication or „Od kogo”', async () => {
+    const { voucherArt } = await import('../../src/lib/giftVoucherArt.js')
     const st = OCCASION_STYLES.swieta
-    assert.equal(voucherBackground(st, { dedication: '', from: '  ' }), st.bg)
-    assert.equal(voucherBackground(st, {}), st.bg)
-    assert.equal(voucherBackground(st, { dedication: 'Sto lat!' }), st.bgText)
-    assert.equal(voucherBackground(st, { from: 'Ania' }), st.bgText)
+    assert.deepEqual(voucherArt(st, { dedication: '', from: '  ' }), { bg: st.bg, scene: null })
+    assert.deepEqual(voucherArt(st, {}), { bg: st.bg, scene: null })
+    assert.deepEqual(voucherArt(st, { dedication: 'Sto lat!' }), { bg: st.bgPlain, scene: st.scene })
+    assert.deepEqual(voucherArt(st, { from: 'Ania' }), { bg: st.bgPlain, scene: st.scene })
     for (const o of Object.values(OCCASION_STYLES)) {
-      for (const path of [o.bg, o.bgText]) assert.ok(readFileSync(PUBLIC_DIR + path.slice(1)).length > 0, path)
+      assert.deepEqual(pngSize(o.bgPlain), [1190, 839])
+      assert.equal(pngSize(o.scene)[0], 1000)
     }
   })
 })

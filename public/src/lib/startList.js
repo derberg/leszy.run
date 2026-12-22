@@ -22,6 +22,11 @@
 // Klub hide it (ruling 8), and search reads its name and its members' names. `size` is the squad; the
 // names can be fewer, because a person who has not accepted yet is not named: `unnamed` counts them
 // („+2 czekają na potwierdzenie”).
+//
+// A paid gift voucher holds a place in its competition until it is redeemed (competitions.held,
+// served by /api/event, not by start_list()). It is no entry, so it is never in „N opłacone” or in
+// „N / limit”; the card and the header name it („1 miejsce z vouchera”) and the bar shows it, so a
+// smaller „wolne” on the event page is explained. Nothing about the buyer or the recipient.
 
 import { countPl, pluralPl } from './plural.js'
 
@@ -34,6 +39,8 @@ const registeredText = (n) => countPl(n, ['osoba zapisana', 'osoby zapisane', 'o
 const teamsText = (n) => countPl(n, ['drużyna zapisana', 'drużyny zapisane', 'drużyn zapisanych'])
 const sizeText = (n) => countPl(n, ['osoba', 'osoby', 'osób'])
 const unnamedText = (n) => `+${n} ${pluralPl(n, 'czeka', 'czekają', 'czeka')} na potwierdzenie`
+
+const heldText = (n) => `${countPl(n, ['miejsce', 'miejsca', 'miejsc'])} z ${n === 1 ? 'vouchera' : 'voucherów'}`
 
 const isTeam = (e) => e.kind === 'team'
 
@@ -100,18 +107,24 @@ function teamEntry(e, paidEvent) {
 
 /**
  * @param {object} snapshot the /api/startlist answer
- * @param {{ paidEvent: boolean }} opts paidEvent: the event's pricingMode is not 'free'
+ * @param {{ paidEvent: boolean, held?: Record<string, number> }} opts paidEvent: the event's
+ *   pricingMode is not 'free'; held: places paid gift vouchers hold, by categoryId (/api/event)
  */
-export function startListView(snapshot, { paidEvent }) {
+export function startListView(snapshot, { paidEvent, held = {} }) {
   const comps = snapshot?.competitions ?? []
   const entries = snapshot?.entries ?? []
   const teamComps = comps.filter((c) => c.kind === 'team')
   const peopleComps = comps.filter((c) => c.kind !== 'team')
   const teams = sum(teamComps, 'paid') + sum(teamComps, 'free')
   const people = sum(peopleComps, 'paid') + sum(peopleComps, 'free')
-  const header = paidEvent
-    ? paidHeader(peopleComps, teamComps)
-    : [people > 0 || teams === 0 ? registeredText(people) : null, teams > 0 ? teamsText(teams) : null].filter(Boolean).join(' · ')
+  const heldOf = (c) => (Number.isInteger(held[c.categoryId]) && held[c.categoryId] > 0 ? held[c.categoryId] : 0)
+  const heldAll = comps.reduce((n, c) => n + heldOf(c), 0)
+  const header = [
+    paidEvent
+      ? paidHeader(peopleComps, teamComps)
+      : [people > 0 || teams === 0 ? registeredText(people) : null, teams > 0 ? teamsText(teams) : null].filter(Boolean).join(' · '),
+    heldAll > 0 ? heldText(heldAll) : null,
+  ].filter(Boolean).join(' · ')
   return {
     header,
     paidEvent,
@@ -121,6 +134,8 @@ export function startListView(snapshot, { paidEvent }) {
       const cAwaiting = c.awaiting ?? 0
       const paidPct = Math.min(100, pct(cPaid, c.capacity))
       const freePct = Math.min(100 - paidPct, pct(cFree, c.capacity))
+      const cHeld = heldOf(c)
+      const heldPct = Math.min(100 - paidPct - freePct, pct(cHeld, c.capacity))
       return {
         categoryId: c.categoryId,
         name: c.name,
@@ -130,9 +145,11 @@ export function startListView(snapshot, { paidEvent }) {
         capacity: c.capacity,
         paidPct,
         freePct,
+        heldPct,
         paidLabel: paidEvent && cPaid > 0 ? paidText(cPaid) : null,
         freeLabel: paidEvent && cFree > 0 ? freeText(cFree) : null,
         awaitingLabel: cAwaiting > 0 ? awaitingText(cAwaiting) : null,
+        heldLabel: cHeld > 0 ? heldText(cHeld) : null,
       }
     }),
     entries: entries.map((e) => {

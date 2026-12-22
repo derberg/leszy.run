@@ -10,7 +10,7 @@
 // font has no glyph for (an emoji) is dropped, never drawn as a box or allowed to fail the build.
 import { encode } from 'uqr'
 import { giftValidUntilLabel, giftVoucherLink } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
-import { OCCASION_STYLES, voucherBackground } from './giftVoucherArt.js'
+import { OCCASION_STYLES, voucherArt } from './giftVoucherArt.js'
 import { SITE } from './eventShareMeta.js'
 
 const PAGE_W = 595.28
@@ -25,6 +25,10 @@ const PAD_X = 34
 const PAD_Y = 32
 const LEFT_BOX = STUB_LEFT - 2 * PAD_X
 const DEDICATION_BOX = 330
+// The drawing between the title and the dedication: this far from either, and never taller than the
+// large watermark of bg-<occasion>.png draws it (1515 viewBox units at 0.215 px each).
+const SCENE_GAP = 14
+const SCENE_MAX_H = 326
 
 // Ascent and descent per em of each font (fontkit, no line gap): place the baseline inside a CSS
 // line box, and the CSS `line-height: normal` of a font is their sum.
@@ -88,8 +92,10 @@ const plDate = (iso) => {
  * @param {{ voucher: object, event: object, url: string, measure: Function, glyphs?: object }} p
  *   glyphs: optional { [font]: Set<codePoint> }, the characters each font can draw.
  *   logoSize: the organizer logo's { width, height } in pixels, or null for the Leszy logo.
+ *   sceneSize: the drawing's { width, height } in pixels (scene-<occasion>.png): with a dedication or
+ *   „Od kogo” the drawing is placed between the title and those texts (`scene`), else null.
  */
-export function layoutGiftVoucher({ voucher, event, url, measure, glyphs = {}, logoSize = null }) {
+export function layoutGiftVoucher({ voucher, event, url, measure, glyphs = {}, logoSize = null, sceneSize = null }) {
   const style = OCCASION_STYLES[voucher.occasion] ?? OCCASION_STYLES.prezent
   const safe = (text, font) => fontSafeText(text, glyphs[font])
   const tracked = (text, font, size, tracking) =>
@@ -313,7 +319,23 @@ export function layoutGiftVoucher({ voucher, event, url, measure, glyphs = {}, l
     text: site.text, font: 'body', size: site.size, x: STUB_LEFT + 18, top: textTop + (i + 1) * textLH, lineHeight: textLH, box: stubInner, color: style.stubFg, align: 'center',
   }))
 
-  return { width: ART_W, height: ART_H, stubLeft: STUB_LEFT, style, lines, dedication, logo, qr, chip: chipBox }
+  // ---------------------------------------------------------------- the drawing between the texts
+  // With a dedication or „Od kogo” the background has no drawing (bgPlain): the Leszy with the
+  // occasion's ornaments is drawn here, as large as fits between the title block and those texts.
+  const below = lines.filter((l) => l.role === 'dedication' || l.role === 'from')
+  let scene = null
+  if (sceneSize && below.length) {
+    const top = Math.max(...lines.filter((l) => ['kicker', 'title', 'competition'].includes(l.role)).map((l) => l.top + l.lineHeight)) + SCENE_GAP
+    const bottomEdge = Math.min(...below.map((l) => l.top)) - SCENE_GAP
+    const aspect = sceneSize.width / sceneSize.height
+    const h = Math.min(bottomEdge - top, LEFT_BOX / aspect, SCENE_MAX_H)
+    if (h > 40) {
+      const w = h * aspect
+      scene = { x: PAD_X + (LEFT_BOX - w) / 2, y: top + (bottomEdge - top - h) / 2, w, h }
+    }
+  }
+
+  return { width: ART_W, height: ART_H, stubLeft: STUB_LEFT, style, lines, dedication, logo, qr, chip: chipBox, scene }
 }
 
 /** The organizer's logo as a pdf-lib image, or null (none, not a PNG or JPEG, or unreadable). */
@@ -339,7 +361,8 @@ const roundedRect = (w, h, r) =>
  * @param {{ voucher: { code: string, competition?: string|null, validUntil: string, occasion: string,
  *   dedication?: string|null, from?: string|null }, event: { name: string, slug?: string, eventDate?: string|null,
  *   place?: string|null }, url: string, fonts: Record<'display'|'condensed'|'label'|'body'|'italic', Uint8Array>,
- *   art: { bg: Uint8Array, stubLogo: Uint8Array, organizerLogo?: Uint8Array|null } }} p
+ *   art: { bg: Uint8Array, stubLogo: Uint8Array, organizerLogo?: Uint8Array|null, scene?: Uint8Array|null } }} p
+ *   bg is bgPlain (no drawing) with `scene`, the drawing to place between the texts (voucherArt).
  *   event.organizer: { name, websiteUrl, logoUrl } | null. organizerLogo: its logo's bytes; the
  *   Leszy logo stands in when there is none.
  * @returns {Promise<Uint8Array>}
@@ -358,7 +381,9 @@ export async function buildGiftVoucherPdf({ voucher, event, url, fonts, art }) {
   doc.setTitle(`Voucher — ${fontSafeText(event.name)}`)
 
   const clubLogo = await embedLogo(doc, art.organizerLogo)
+  const sceneImage = art.scene ? await doc.embedPng(art.scene) : null
   const layout = layoutGiftVoucher({
+    sceneSize: sceneImage ? { width: sceneImage.width, height: sceneImage.height } : null,
     voucher, event, url, glyphs, measure: (text, font, size) => embedded[font].widthOfTextAtSize(text, size),
     logoSize: clubLogo ? { width: clubLogo.width, height: clubLogo.height } : null,
   })
@@ -368,6 +393,8 @@ export async function buildGiftVoucherPdf({ voucher, event, url, fonts, art }) {
 
   const bg = await doc.embedPng(art.bg)
   page.drawImage(bg, { x: 0, y: 0, width: PAGE_W, height: PAGE_H })
+  const { scene } = layout
+  if (sceneImage && scene) page.drawImage(sceneImage, { x: X(scene.x), y: Y(scene.y + scene.h), width: X(scene.w), height: X(scene.h) })
   const box = layout.logo
   if (clubLogo && box.tile) {
     // The organizer's logo, whole, on a white tile (as ClubLogoTile shows it on the site).
@@ -437,14 +464,15 @@ export async function downloadGiftVoucherPdf(view) {
   const urls = await Promise.all(keys.map(k => FONT_FILES[k]().then(m => m.default)))
   // The organizer's logo is optional: a failed download leaves the Leszy logo, never fails the PDF.
   const logoUrl = view.event?.organizer?.logoUrl
-  const [fontBytes, bg, stubLogo, organizerLogo] = await Promise.all([
-    Promise.all(urls.map((u) => load(u))), load(voucherBackground(style, view)), load(style.stubLogo),
+  const art = voucherArt(style, view)
+  const [fontBytes, bg, scene, stubLogo, organizerLogo] = await Promise.all([
+    Promise.all(urls.map((u) => load(u))), load(art.bg), art.scene ? load(art.scene) : null, load(style.stubLogo),
     /^https:\/\//.test(logoUrl ?? '') ? load(logoUrl, { signal: AbortSignal.timeout(8000) }).catch(() => null) : null,
   ])
   const fonts = Object.fromEntries(keys.map((k, i) => [k, fontBytes[i]]))
   const { event, ...voucher } = view
   const bytes = await buildGiftVoucherPdf({
-    voucher, event, url: giftVoucherUrl(event.slug, view.code, view.categoryId), fonts, art: { bg, stubLogo, organizerLogo },
+    voucher, event, url: giftVoucherUrl(event.slug, view.code, view.categoryId), fonts, art: { bg, scene, stubLogo, organizerLogo },
   })
   const href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
   const link = document.createElement('a')

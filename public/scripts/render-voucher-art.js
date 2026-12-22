@@ -4,20 +4,24 @@
 // 72 dpi, ×1.4875): the occasion's background, the Leszy watermark (logo-z-napisem.svg, with „LESZY.RUN”, as an alpha
 // mask in the occasion's colour) with the occasion's overlay (voucher-art/*.svgfrag, in the logo's
 // 2760×1504 viewBox) on top, then the stub panel with its dashed left border. bg-<occasion>.png has
-// the large watermark, bg-<occasion>-tekst.png the small one for a voucher with a dedication or „Od kogo”. The PDF draws the text,
+// the large watermark. A voucher with a dedication or „Od kogo” gets bg-<occasion>-tlo.png (no drawing)
+// and scene-<occasion>.png (the drawing alone, transparent), which the PDF places between the title
+// and those texts as large as fits (giftVoucherPdf.js layoutGiftVoucher). The PDF draws the text,
 // the QR code and the stub logo (stub-logo-light/dark.png, logo-z-napisem.svg in one colour).
 // The layers are drawn by voucherScene.js, which the share images (generate-voucher-og.js) use too.
 import { readFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { OCCASIONS, watermarkBox } from './voucherArtLayers.js'
-import { renderScene, textWatermarkBox, tinted } from './voucherScene.js'
+import { renderDrawing, renderScene, tinted } from './voucherScene.js'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 const OUT = here('../public/voucher/')
 const W = 1190
 const H = 839
 const K = W / 800 // mockup px → image px
+// The drawing's width: about 2× the widest it is drawn in the PDF (500 pt of a 595 pt page, 1190 px).
+const SCENE_W = 1000
 
 const png = (img) => img.png({ compressionLevel: 9, effort: 10 })
 
@@ -28,8 +32,9 @@ async function renderBackground(name, o) {
   const stub = `<rect x="${stubX}" y="0" width="${W - stubX}" height="${H}" fill="${fill(o.stub)}"/>`
     + `<line x1="${stubX + bw / 2}" y1="0" x2="${stubX + bw / 2}" y2="${H}" stroke="${o.stubBorder[0]}" stroke-opacity="${o.stubBorder[1]}" stroke-width="${bw}" stroke-dasharray="${3 * bw} ${3 * bw}"/>`
   await png(await renderScene(name, W, H, watermarkBox(K), { logo: 'named', extra: stub })).toFile(`${OUT}bg-${name}.png`)
-  // With a dedication or „Od kogo”: the drawing smaller, between the title and those texts.
-  await png(await renderScene(name, W, H, textWatermarkBox(name, K), { logo: 'named', extra: stub })).toFile(`${OUT}bg-${name}-tekst.png`)
+  // With a dedication or „Od kogo”: the background without the drawing, and the drawing on its own.
+  await png(await renderScene(name, W, H, watermarkBox(K), { logo: 'named', extra: stub, drawing: false })).toFile(`${OUT}bg-${name}-tlo.png`)
+  await png(await renderDrawing(name, SCENE_W)).toFile(`${OUT}scene-${name}.png`)
 }
 
 async function renderStubLogo(name, color) {
