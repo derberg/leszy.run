@@ -9,6 +9,7 @@ test('a backup log without the closing line is not a completed backup', () => {
   assert.equal(backupCompleted(DONE), true)
   assert.equal(backupCompleted(DONE.split('\n')[0]), false)
   assert.equal(backupCompleted(''), false)
+  assert.equal(backupCompleted('SUPABASE_DB_URL not set in .env — skipping remote backup\n' + DONE), false)
 })
 
 test('without a completed backup nothing is purged and the alert is sent', async () => {

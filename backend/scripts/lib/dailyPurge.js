@@ -8,8 +8,12 @@ export const PURGES = [
   { name: 'purge-auth-tables', args: ['scripts/purge-auth-tables.js', '--apply'], timeoutMs: 5 * 60_000 },
 ]
 
-/** daily-backup.sh writes this line only when every dump succeeded (`set -e`). */
+/**
+ * daily-backup.sh writes the closing line only when no dump failed (`set -e`), but it
+ * also writes it after skipping Supabase, whose rows purge-auth-tables deletes.
+ */
 export function backupCompleted(logText) {
+  if (/skipping remote backup/.test(logText || '')) return false
   return /^==== .* daily backup complete ====$/m.test(logText || '')
 }
 

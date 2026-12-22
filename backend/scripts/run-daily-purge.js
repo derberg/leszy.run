@@ -13,7 +13,10 @@ function run({ args, timeoutMs }) {
   return new Promise((resolve) => {
     execFile(process.execPath, args, { cwd: backendDir, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 },
       (err, stdout, stderr) => {
-        const output = stdout + stderr + (err?.killed ? `\nkilled (${err.code ?? `timeout after ${timeoutMs} ms`})` : '')
+        let output = stdout + stderr
+        if (err?.killed) output += `\nkilled: timeout after ${timeoutMs} ms or too much output`
+        else if (err?.signal) output += `\nkilled by ${err.signal}`
+        else if (err && !Number.isInteger(err.code)) output += `\n${err.message}`
         resolve({ exitCode: err ? (Number.isInteger(err.code) ? err.code : 1) : 0, output })
       })
   })
