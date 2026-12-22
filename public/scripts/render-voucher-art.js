@@ -1,7 +1,7 @@
 // Draws the gift voucher artwork into public/voucher/ (committed; run once after changing a design):
 //   cd public && node scripts/render-voucher-art.js
 // Each background is the owner-approved mockup (800×566 CSS px, 2026-12-20) at 1190×839 (2× A5 at
-// 72 dpi, ×1.4875): the occasion's background, the Leszy watermark (logo-bez-napisu.svg as an alpha
+// 72 dpi, ×1.4875): the occasion's background, the Leszy watermark (logo-z-napisem.svg, with „LESZY.RUN”, as an alpha
 // mask in the occasion's colour) with the occasion's overlay (voucher-art/*.svgfrag, in the logo's
 // 2760×1504 viewBox) on top, then the stub panel with its dashed left border. The PDF draws the text,
 // the QR code and the stub logo (stub-logo-light/dark.png, logo-z-napisem.svg in one colour).
@@ -26,7 +26,7 @@ async function renderBackground(name, o) {
   const fill = (c) => (c === 'none' ? 'none' : `${c[0]}" fill-opacity="${c[1]}`)
   const stub = `<rect x="${stubX}" y="0" width="${W - stubX}" height="${H}" fill="${fill(o.stub)}"/>`
     + `<line x1="${stubX + bw / 2}" y1="0" x2="${stubX + bw / 2}" y2="${H}" stroke="${o.stubBorder[0]}" stroke-opacity="${o.stubBorder[1]}" stroke-width="${bw}" stroke-dasharray="${3 * bw} ${3 * bw}"/>`
-  await png(await renderScene(name, W, H, watermarkBox(K), { extra: stub })).toFile(`${OUT}bg-${name}.png`)
+  await png(await renderScene(name, W, H, watermarkBox(K), { logo: 'named', extra: stub })).toFile(`${OUT}bg-${name}.png`)
 }
 
 async function renderStubLogo(name, color) {
