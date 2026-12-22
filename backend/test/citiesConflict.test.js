@@ -33,3 +33,14 @@ test('a missing location is not a conflict', () => {
   assert.equal(citiesConflict(null, 'Radom'), false)
   assert.equal(citiesConflict('Radom', ''), false)
 })
+
+// 9. Bieg WOŚP „Policz się z cukrzycą” in Koźmin Wielkopolski (maratonczykpomiarczasu)
+// matched "15 Opolski Bieg Policz się z cukrzycą" in Opole, same day (2026-12-22
+// merge dry run): "opole" sits inside "wielk-opol-ski". A town is matched from
+// the start of a word, never from the middle of one.
+test('a town found only inside another word does not count', () => {
+  assert.equal(citiesConflict('Opole', 'Koźmin Wielkopolski'), true)
+  assert.equal(citiesConflict('Koźmin Wielkopolski', 'Opole'), true)
+  assert.equal(citiesConflict('Koło', 'Sokołów Podlaski'), true)
+  assert.equal(citiesConflict('Opole', 'Opole Lubelskie'), false)
+})
