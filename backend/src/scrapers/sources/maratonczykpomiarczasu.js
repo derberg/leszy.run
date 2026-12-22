@@ -2,25 +2,37 @@ import * as cheerio from 'cheerio'
 import { verifyPdf } from '../../lib/verifyPdf.js'
 import { pickRegulaminFromDom } from '../../lib/pickRegulaminUrl.js'
 
+// The organizer moved its site off Drupal in December 2026. The old listing
+// (/wydarzenia-biegowe, a paged Views table) answers 404 since then, and the
+// scraper read nothing from 2026-11-29 until this rewrite (found 2026-12-22,
+// when 3. Bieg Niezłomnych reached the review queue with no link while the
+// organizer's page had its price, deadline and sign-up).
+//
+// The new site lists every event on one page, /kalendarz/, as li.kal-wiersz
+// cards (52 on 2026-12-22): name, day, data-miesiac="YYYY-MM", data-miasto,
+// data-woj, data-rodzaj (bieg / nordic / rower / inne), one pill per distance,
+// and links labelled "Zapisz się", "Regulamin" and "Strona". Most events still
+// sell entries on the old panel (panel.maratonczykpomiarczasu.pl/<slug>), read
+// by parseTournamentPage below. Newer ones have a page on the new site,
+// /<slug>/, read by parseEventPage. robots.txt (checked 2026-12-22) disallows
+// /panel/, /konto/, /api/, /*/zapis/ and /*/lista-startowa/, so the event page
+// itself is the registration_url, never its /zapis/ form; /kalendarz/ and
+// /<slug>/ are allowed. Verified with curl -sIL: /bieg-niezlomnych-lubon/
+// answers 200 directly and names the race, the date and Luboń.
 const BASE_URL = 'https://www.maratonczykpomiarczasu.pl'
-const LIST_URL = `${BASE_URL}/wydarzenia-biegowe`
+const CALENDAR_URL = `${BASE_URL}/kalendarz/`
 const UA = 'leszy.run/1.0 (lukasz@leszy.run)'
 
 // cyclo anywhere in a word, as in the merge's SKIP_KEYWORDS (#222): the listing
 // files the PROTOUR CYCLOCROSS CUP SEZON 2026/27 rounds as running events.
 const SKIP = /\w*cyclo\w*|\btenis|roller\s+cup|kolarstw|kryterium\s+uliczne|klasyk\s+szosow|gravelow|maraton\s+rowerow|\browerow(?:y|a|e|ej|ego)\b|\bMTB\b|p[lł]ywa[nń]|open\s+water|\btriathlon\b|\bduathlon\b|trimotion|duo\s+cykl|\betap\s+\d/i
 
-// Drupal taxonomy values → standard Polish voivodeship names
-const VOIVODESHIP_MAP = {
-  'kujawsko pomorskie': 'Kujawsko-Pomorskie',
-  'podlaskie': 'Podlaskie',
-  'warmińsko-mazurskie': 'Warmińsko-Mazurskie',
-}
-
+// data-woj is lower case ("kujawsko-pomorskie"); calendar rows store
+// "Kujawsko-Pomorskie".
 function normalizeVoivodeship(raw) {
-  if (!raw) return null
-  const key = raw.trim().toLowerCase()
-  return VOIVODESHIP_MAP[key] || raw.trim()
+  const v = (raw || '').trim().toLowerCase()
+  if (!v) return null
+  return v.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('-')
 }
 
 // Non-letter boundary — JS \b doesn't recognize Polish letters
@@ -228,82 +240,188 @@ function parseDeadline(raw) {
   return `${yyyy}-${mm}-${dd}`
 }
 
-function parseRows($) {
+// The id a Drupal-era row got from its title ("50. Bieg/NW Sylwestrowy w
+// Miałach" → "50-biegnw-sylwestrowy-w-miałach"): punctuation dropped, runs of
+// spaces and hyphens joined into one hyphen, dashes – and — kept.
+function slugId(name) {
+  return name.toLowerCase().replace(/[^\p{L}\p{N}\s\-–—]/gu, '').trim().replace(/[\s-]+/g, '-')
+}
+
+// A pill reads "5 km", "NW 6,5 km", "półmaraton", "dzieci 100–800 m". A range is
+// several kids' races in one pill; it names no single distance, so it is left
+// to the event page.
+function pillDistance(text) {
+  const t = text.trim()
+  if (/\d\s*[–-]\s*\d/.test(t)) return null
+  if (/półmaraton/i.test(t)) return '21.1 km'
+  if (/maraton/i.test(t)) return '42.2 km'
+  const m = t.match(/(\d+(?:[.,]\d+)?)\s*(km|m)\b/i)
+  return m ? `${m[1]} ${m[2].toLowerCase()}` : null
+}
+
+function absolute(href) {
+  if (!href) return null
+  try { return new URL(href, BASE_URL).toString() } catch { return null }
+}
+
+// A page of the new site (/<slug>/), as opposed to the old panel.
+function isEventPage(url) {
+  try { return new URL(url).hostname === 'www.maratonczykpomiarczasu.pl' } catch { return false }
+}
+
+function parseCalendar($) {
   const results = []
-  $('table tr').each((_, tr) => {
-    const nameEl = $(tr).find('td.views-field-title a')
-    const name = nameEl.text().trim()
-    if (!name) return
-    if (SKIP.test(name)) return
+  $('li.kal-wiersz').each((_, el) => {
+    const card = $(el)
+    const name = card.find('.kal-opis b').first().text().replace(/\s+/g, ' ').trim()
+    if (!name || SKIP.test(name)) return
 
-    const href = nameEl.attr('href') || ''
-    const slugRaw = href.replace(/^\/content\//, '')
-    if (!slugRaw) return
-    const sourceId = decodeURIComponent(slugRaw)
+    // Cycling and "inne" (open water, triathlon, Harpagan's orienteering walk)
+    // carry neither discipline; a running or nordic walking event carries one.
+    const kinds = (card.attr('data-rodzaj') || '').split(/\s+/)
+    if (!kinds.includes('bieg') && !kinds.includes('nordic')) return
 
-    const dateAttr = $(tr).find('td.views-field-field-event-date span[content]').attr('content') || ''
-    const dateMatch = dateAttr.match(/^(\d{4}-\d{2}-\d{2})/)
-    if (!dateMatch) return
-    const date = dateMatch[1]
+    const month = (card.attr('data-miesiac') || '').match(/^(\d{4})-(\d{2})$/)
+    const day = card.find('.kartka strong').first().text().trim()
+    if (!month || !/^\d{1,2}$/.test(day)) return
+    const date = `${month[1]}-${month[2]}-${day.padStart(2, '0')}`
 
-    const city = $(tr).find('td.views-field-field-event-city').text().trim() || null
-    const voivodeship = normalizeVoivodeship($(tr).find('td.views-field-field-event-province').text().trim())
-    const distancesRaw = $(tr).find('td.views-field-field-dystans-biegu').text().trim()
-    const distances = cleanDistances(distancesRaw)
-    const regUrl = $(tr).find('td.views-field-field-link-do-zapisow a').attr('href') || null
-    const websiteRaw = $(tr).find('td.views-field-field-link-do-strony-biegu a').attr('href') || null
-    const website = websiteRaw && websiteRaw !== regUrl ? websiteRaw : null
+    const pills = card.find('.pigulka').map((_, p) => {
+      const q = $(p).clone()
+      q.find('.ukryte').remove()
+      return q.text().replace(/\s+/g, ' ').trim()
+    }).get()
+    const distances = cleanDistances([...new Set(pills.map(pillDistance).filter(Boolean))].join(', '))
 
-    const blob = `${name} ${distancesRaw}`
+    const link = label => card.find('a').filter((_, a) => $(a).text().trim() === label).first().attr('href')
+    const registrationUrl = absolute(link('Zapisz się'))
+    const website = absolute(link('Strona'))
+    const regulamin = absolute(link('Regulamin'))
+
+    const tags = new Set(detectEventTypes(`${name} ${pills.join(' ')}`))
+    if (kinds.includes('nordic')) tags.add('nordic walking')
+
     results.push({
       name,
       date,
-      location: city,
-      voivodeship,
+      location: (card.attr('data-miasto') || '').replace(/\s+/g, ' ').trim() || null,
+      voivodeship: normalizeVoivodeship(card.attr('data-woj')),
       distances,
-      registration_url: regUrl,
-      website,
+      registration_url: registrationUrl,
+      website: website && website !== registrationUrl ? website : null,
+      regulamin_candidate: regulamin,
       is_kids: hasKidsSignal(name),
-      event_types: detectEventTypes(blob),
+      event_types: [...tags],
       source: 'maratonczykpomiarczasu',
-      source_id: sourceId,
-      source_url: `${BASE_URL}/content/${slugRaw}`,
+      source_url: registrationUrl && isEventPage(registrationUrl) ? registrationUrl : CALENDAR_URL,
     })
   })
   return results
 }
 
-async function scrape({ knownIds = new Set() } = {}) {
-  const results = []
+// Ids are kept across the move. A stored row is the same event when it has the
+// card's sign-up link and date; a kids' card and an adults' card that share a
+// link and a date (X Charytatywny Bieg z Misiem) are told apart by the kids
+// signal in the name. Anything else gets an id made the Drupal way from its name.
+function assignIds(rows, knownRows = new Map()) {
+  const byLink = new Map()
+  for (const k of knownRows.values()) {
+    if (!k.registration_url || !k.date) continue
+    const key = `${k.registration_url}|${String(k.date).slice(0, 10)}`
+    if (!byLink.has(key)) byLink.set(key, [])
+    byLink.get(key).push(k)
+  }
+  const used = new Set()
+  for (const r of rows) {
+    let candidates = byLink.get(`${r.registration_url}|${r.date}`) || []
+    if (candidates.length > 1) candidates = candidates.filter(k => hasKidsSignal(k.name) === r.is_kids)
+    let id = candidates.length === 1 ? candidates[0].source_id : slugId(r.name)
+    // A slug is not unique the way a Drupal path was: next year's "Bieg dla
+    // WOŚP – Czarnków" has last year's name, and taking last year's id would
+    // make it look known and skip it. Another date means another event.
+    const stored = knownRows.get(id)
+    if (candidates.length !== 1 && stored && String(stored.date).slice(0, 10) !== r.date) id = `${id}-${r.date}`
+    const base = id
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+    used.add(id)
+    r.source_id = id
+  }
+  return rows
+}
 
-  let lastPage = 0
+// A page of the new site. Distances are the ticket names ("Bieg główny - 10km",
+// "700m x 40min"); the fee ladder is the "Opłaty" section, one ol.ev-progi per
+// group of tickets, headed by their names. Kids' tickets sit under an
+// h3.ev-pod "Biegi dzieci" in the distance list, and their fee group does not
+// set an adults' event's price. Add-ons ("Koszulka techniczna +50 zł") are in a
+// section of their own and never read.
+function parseEventPage($$, { isKids = false } = {}) {
+  const kidsTickets = new Set()
+  const found = []
+  $$('#dystanse ul.ev-bilety').each((_, ul) => {
+    const kids = /dzieci|młodzie/i.test($$(ul).prevAll('h3.ev-pod').first().text())
+    $$(ul).find('.ev-b-nazwa h3').each((_, h) => {
+      const label = $$(h).text().replace(/\s+/g, ' ').trim()
+      if (kids) kidsTickets.add(label)
+      const m = label.match(/(\d+(?:[.,]\d+)?)\s*(km|m)\b/i)
+      if (m) found.push(`${m[1]} ${m[2].toLowerCase()}`)
+    })
+  })
+
+  const fees = []
+  const ticketFees = []
+  $$('#dystanse ul.ev-bilety').each((_, ul) => {
+    const kids = /dzieci|młodzie/i.test($$(ul).prevAll('h3.ev-pod').first().text())
+    if (kids && !isKids) return
+    $$(ul).find('.ev-b-cena').each((_, c) => {
+      const m = $$(c).text().match(/(\d+(?:[.,]\d{1,2})?)\s*zł/)
+      if (m) ticketFees.push(Number(m[1].replace(',', '.')))
+    })
+  })
+  $$('section.ev-sekcja').filter((_, sec) => $$(sec).children('h2').first().text().trim() === 'Opłaty').find('ol.ev-progi').each((_, ol) => {
+    const head = $$(ol).prev('h3.ev-pod')
+    const label = head.length ? head.text().replace(/\s+/g, ' ').trim() : ''
+    if (/w biurze zawodów/i.test(label)) return
+    const parts = label.split('·').map(x => x.trim()).filter(Boolean)
+    const kids = parts.length > 0 && parts.every(x => kidsTickets.has(x) || KIDS_TIER.test(x))
+    if (kids && !isKids) return
+    $$(ol).find('li b').each((_, b) => {
+      const m = $$(b).text().match(/(\d+(?:[.,]\d{1,2})?)\s*zł/)
+      if (m) fees.push(Number(m[1].replace(',', '.')))
+    })
+  })
+  // A page without an "Opłaty" section (I Wałecki Bieg, 85 zł) states the fee
+  // only on its tickets.
+  if (fees.length === 0) fees.push(...ticketFees)
+  const free = fees.length === 0 && /bezpłatn/i.test($$('.ev-opis').text()) && /udział/i.test($$('.ev-opis').text())
+
+  const okres = $$('.ev-k-okres').first().text()
+  const close = okres.match(/do\s+(\d{1,2}\.\d{1,2}\.\d{4})/)
+  const regulamin = $$('a.ev-k-regulamin').first().attr('href')
+
+  return {
+    distances: cleanDistances([...new Set(found)].join(', ')),
+    price_from: fees.length > 0 ? Math.min(...fees) : free ? 0 : null,
+    price_to: fees.length > 0 ? Math.max(...fees) : free ? 0 : null,
+    registration_deadline: close ? parseDeadline(close[1]) : null,
+    regulamin_url: regulamin ? absolute(regulamin) : null,
+  }
+}
+
+async function scrape({ knownIds = new Set(), knownRows = new Map() } = {}) {
+  let results
   try {
-    const res = await fetch(LIST_URL, { headers: { 'User-Agent': UA } })
-    const html = await res.text()
-    const $ = cheerio.load(html)
-    const lastHref = $('li.pager-last a').attr('href') || ''
-    const m = lastHref.match(/page=(\d+)/)
-    if (m) lastPage = parseInt(m[1], 10)
-    results.push(...parseRows($))
+    const res = await fetch(CALENDAR_URL, { headers: { 'User-Agent': UA } })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    results = assignIds(parseCalendar(cheerio.load(await res.text())), knownRows)
   } catch (err) {
-    console.error('[maratonczykpomiarczasu] Page 0 failed:', err.message)
-    return results
+    console.error('[maratonczykpomiarczasu] Calendar failed:', err.message)
+    return []
   }
-
-  for (let page = 1; page <= lastPage; page++) {
-    try {
-      await new Promise(r => setTimeout(r, 1100))
-      const res = await fetch(`${LIST_URL}?page=${page}`, { headers: { 'User-Agent': UA } })
-      const html = await res.text()
-      const $ = cheerio.load(html)
-      results.push(...parseRows($))
-    } catch (err) {
-      console.error(`[maratonczykpomiarczasu] Page ${page} failed:`, err.message)
-    }
-  }
+  if (results.length === 0) console.error('[maratonczykpomiarczasu] ❌ Calendar parsed to 0 events: the page layout changed')
 
   const newResults = results.filter(r => !knownIds.has(r.source_id))
-  console.log(`[maratonczykpomiarczasu] Listing: ${results.length} events, ${newResults.length} new`)
+  console.log(`[maratonczykpomiarczasu] Calendar: ${results.length} events, ${newResults.length} new`)
 
   // The listing carries no regulamin. Each event's registration page
   // (panel.maratonczykpomiarczasu.pl/<slug>) links the regulamin PDF directly.
@@ -322,7 +440,38 @@ async function scrape({ knownIds = new Set() } = {}) {
   let dropped = 0
   let ambiguous = 0
   for (const ev of newResults) {
+    const candidate = ev.regulamin_candidate
+    delete ev.regulamin_candidate
+    // The card's own "Regulamin" link is this event's, even where the sign-up
+    // link is shared. A PDF must be live; a page the organizer labels
+    // Regulamin (bieg-trzech-kroli.pl/regulamin) is taken as it is.
+    if (candidate && (!/\.pdf(?:$|\?)/i.test(candidate) || await verifyPdf(candidate))) {
+      ev.regulamin_url = candidate
+      withRegulamin++
+    }
     if (!ev.registration_url) continue
+    if (isEventPage(ev.registration_url)) {
+      try {
+        await new Promise(r => setTimeout(r, 600))
+        const res = await fetch(ev.registration_url, { headers: { 'User-Agent': UA } })
+        if (!res.ok) continue
+        const page = parseEventPage(cheerio.load(await res.text()), { isKids: ev.is_kids })
+        if (page.distances) ev.distances = page.distances
+        if (page.price_from !== null) {
+          ev.price_from = page.price_from
+          ev.price_to = page.price_to
+          withPrice++
+        }
+        if (page.registration_deadline) ev.registration_deadline = page.registration_deadline
+        if (!ev.regulamin_url && page.regulamin_url && await verifyPdf(page.regulamin_url)) {
+          ev.regulamin_url = page.regulamin_url
+          withRegulamin++
+        }
+      } catch (err) {
+        console.error(`[maratonczykpomiarczasu] event page failed for ${ev.source_id}:`, err.message?.slice(0, 80))
+      }
+      continue
+    }
     try {
       await new Promise(r => setTimeout(r, 600))
       const res = await fetch(ev.registration_url, { headers: { 'User-Agent': UA } })
@@ -354,13 +503,15 @@ async function scrape({ knownIds = new Set() } = {}) {
         }
       }
 
-      const candidate = pickRegulaminFromDom($$, {
-        selector: 'a[href*=".pdf"]',
-        baseUrl: pageUrl,
-      })
-      if (candidate && await verifyPdf(candidate)) {
-        ev.regulamin_url = candidate
-        withRegulamin++
+      if (!ev.regulamin_url) {
+        const picked = pickRegulaminFromDom($$, {
+          selector: 'a[href*=".pdf"]',
+          baseUrl: pageUrl,
+        })
+        if (picked && await verifyPdf(picked)) {
+          ev.regulamin_url = picked
+          withRegulamin++
+        }
       }
 
       const { price_from, price_to, registration_deadline } = parseTournamentPage($$, { isKids: ev.is_kids })
@@ -392,4 +543,4 @@ function parsePanelDistances($$) {
   return cleanDistances(found.join(', '))
 }
 
-export { scrape, parseRows, sharedLinks, titleNamesCity, parseTournamentPage, parsePanelDistances }
+export { scrape, parseCalendar, assignIds, parseEventPage, slugId, sharedLinks, titleNamesCity, parseTournamentPage, parsePanelDistances }

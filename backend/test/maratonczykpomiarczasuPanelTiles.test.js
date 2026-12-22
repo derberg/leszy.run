@@ -31,15 +31,14 @@ const PANEL_HTML = `<html><head><title>8. Mikołajkowy Bieg Rodzinny – Słubic
 <div class="grid actions"><a href="/rodzinny-bieg-mikolajkowy/lista"><strong>≡ LISTA STARTOWA</strong></a><a href="/sites/default/files/regulamin/Regulamin_8_Mikolajkowy_Bieg_Rodzinny_Slubice_2026.pdf"><strong>↓ REGULAMIN PDF</strong>Zasady udziału w biegu</a></div>
 </div></body></html>`
 
-const LISTING = `<html><body><table><tr>
-  <td class="views-field views-field-title"><a href="/content/8-miko%C5%82ajkowy-bieg-rodzinny-%E2%80%93-s%C5%82ubice-2026">8. Mikołajkowy Bieg Rodzinny – Słubice 2026</a></td>
-  <td class="views-field views-field-field-event-date"><span content="2026-12-05T15:00:00+01:00">5 gru 2026 - 15:00</span></td>
-  <td class="views-field views-field-field-event-city">Słubice</td>
-  <td class="views-field views-field-field-event-province">Lubuskie</td>
-  <td class="views-field views-field-field-dystans-biegu"></td>
-  <td class="views-field views-field-field-link-do-zapisow"><a href="${PANEL_URL}">Odnośnik</a></td>
-  <td class="views-field views-field-field-link-do-strony-biegu"></td>
-</tr></table></body></html>`
+// Its card on https://www.maratonczykpomiarczasu.pl/kalendarz/ (the listing the
+// site has used since it moved off Drupal in December 2026) has no distance pill.
+const LISTING = `<html><body><ul><li class="kal-wiersz" data-rodzaj="bieg" data-miasto="Słubice" data-woj="lubuskie" data-miesiac="2026-12">
+  <span class="kartka"><small>So</small><strong>5</strong><span>gru</span></span>
+  <span class="kal-opis"><b>8. Mikołajkowy Bieg Rodzinny – Słubice 2026</b><small>Słubice, lubuskie · start 15:00</small><span class="kal-pigulki"></span></span>
+  <span class="kal-akcje"><a class="przycisk przycisk-maly" href="${PANEL_URL}">Zapisz się</a></span>
+  <span class="kal-kafle"></span>
+</li></ul></body></html>`
 
 function stubFetch() {
   const original = globalThis.fetch
@@ -49,7 +48,7 @@ function stubFetch() {
       return { ok: true, status: 200, headers: { get: () => (u.endsWith('.pdf') ? 'application/pdf' : 'text/html') } }
     }
     if (u === PANEL_URL) return { ok: true, status: 200, text: async () => PANEL_HTML }
-    if (u.includes('wydarzenia-biegowe')) return { ok: true, status: 200, text: async () => LISTING }
+    if (u.includes('/kalendarz/')) return { ok: true, status: 200, text: async () => LISTING }
     return { ok: false, status: 404, text: async () => '' }
   }
   return () => { globalThis.fetch = original }
