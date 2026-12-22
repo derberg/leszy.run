@@ -23,6 +23,17 @@ const IGNORED_NAMES = ['ITMBWieczorem', 'WtorkiBiegowe']
 // word (XI Memoriał Stanisława Michonia, code 91455, the 15 km of Bieg Piastów).
 const NON_RUNNING_ICONS = new Set(['ik_19.gif'])
 
+// Discipline icons that name a type, as the detail page labels them:
+// ik_63 "Biegi przełajowe", ik_61 "Biegi górskie", ik_70 "Ultra". ik_01 is the
+// plain running icon, used on road 5 km and forest cross runs alike, so it gives
+// no type; neither do ik_62 (Wings for Life) and ik_103 (rogaining). Checked on
+// the January–May 2027 listing, 2026-12-22.
+const ICON_TYPES = {
+  'ik_61.gif': ['trail'],
+  'ik_63.gif': ['trail'],
+  'ik_70.gif': ['ultra'],
+}
+
 function disciplineIcon($, cell) {
   const src = $(cell).find('img').attr('src') || ''
   return src.split('/').pop()
@@ -55,7 +66,8 @@ function parseSearchResults(html, today) {
 
     const date = `${dateMatch[3]}-${dateMatch[2].padStart(2, '0')}-${dateMatch[1].padStart(2, '0')}`
     if (date < today) continue
-    if (i > 0 && NON_RUNNING_ICONS.has(disciplineIcon($, allCells[i - 1]))) continue
+    const icon = i > 0 ? disciplineIcon($, allCells[i - 1]) : ''
+    if (NON_RUNNING_ICONS.has(icon)) continue
 
     i++
     if (i >= allCells.length) break
@@ -102,6 +114,7 @@ function parseSearchResults(html, today) {
       date,
       location: location.length > 1 && location.length < 40 ? location : '',
       distances: distance,
+      event_types: [...(ICON_TYPES[icon] || [])],
       registration_url: null,
       source: 'maratonypolskie',
       source_url: SEARCH_URL,
@@ -127,9 +140,13 @@ function isTruncatedName(name) {
 // image kept "XX Integracyjny Biegu Świąteczno–S..." from 2026-12-07 on). It is
 // listed again so the detail page is read again; once the full name is stored,
 // the row is skipped like any other, so this stays at a few reads a month.
+// A known row whose icon gives a type it has not stored yet is listed again too,
+// once: the listing is already read, so this costs no request.
 function wantsEvent(event, knownIds, knownRows) {
   if (!knownIds.has(event.source_id)) return true
-  return isTruncatedName(knownRows.get(event.source_id)?.name)
+  const known = knownRows.get(event.source_id)
+  if (isTruncatedName(known?.name)) return true
+  return (event.event_types?.length || 0) > 0 && !(known?.event_types?.length)
 }
 
 function parseDetailName(html) {

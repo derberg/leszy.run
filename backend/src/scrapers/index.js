@@ -72,12 +72,14 @@ const sources = [
     scrape: scrapeMaratonypolskie,
     table: 'scraper_maratonypolskie',
     // name: a recovered full name (wantsEvent in the source) must re-queue the merge.
-    knownColumns: 'source_id, name',
+    // event_types: so must a type read from the discipline icon of a known row.
+    knownColumns: 'source_id, name, event_types',
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
       location: raw.location || null,
       distances: raw.distances || null,
+      event_types: raw.event_types && raw.event_types.length > 0 ? raw.event_types : null,
       source_id: raw.source_id || null,
       source_url: raw.source_url || null,
     }),
@@ -1202,8 +1204,9 @@ export function changedKnownFields(row, known, knownColumns) {
   const columns = String(knownColumns).split(',').map((c) => c.trim()).filter(Boolean)
   // null and undefined are the same absence here: a scraper omits a field it did
   // not find, and the column holds NULL. Treating those as different would clear
-  // merged_at on every run for every row.
-  const same = (a, b) => (a ?? null) === (b ?? null)
+  // merged_at on every run for every row. An array column (event_types) is
+  // compared by value: two equal arrays are never the same object.
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
   return columns.filter((c) => c !== 'source_id' && !same(row[c], known[c]))
 }
 
