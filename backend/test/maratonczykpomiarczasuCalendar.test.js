@@ -189,3 +189,22 @@ test('a page that says taking part is free is price 0; a WOŚP collection box is
   assert.equal(box.distances, '700 m')
   assert.equal(box.regulamin_url, null)
 })
+
+test('next year\'s edition with last year\'s name gets its own id, not the stored one', () => {
+  const card = `<li class="kal-wiersz" data-rodzaj="bieg" data-miasto="Czarnków" data-woj="" data-miesiac="2028-01">
+    <span class="kartka"><strong>30</strong></span><span class="kal-opis"><b>Bieg dla WOŚP – Czarnków</b></span>
+    <span class="kal-akcje"><a href="/bieg-dla-wosp-czarnkow-28/">Zapisz się</a></span></li>`
+  const knownRows = new Map([['bieg-dla-wośp-–-czarnków', { source_id: 'bieg-dla-wośp-–-czarnków', name: 'Bieg dla WOŚP – Czarnków', date: '2027-01-31', registration_url: 'https://www.maratonczykpomiarczasu.pl/bieg-dla-wosp-czarnkow/' }]])
+  const [row] = assignIds(parseCalendar(calendar([card])), knownRows)
+  assert.equal(row.source_id, 'bieg-dla-wośp-–-czarnków-2028-01-30')
+})
+
+test('a page with no Opłaty section takes the fee from its adult tickets', () => {
+  const page = parseEventPage(cheerio.load(eventPage({
+    adults: [['Bieg 6,25 km', '85 zł'], ['Nordic walking 6,25 km', '85 zł']],
+    kids: [['Dzieci', '20 zł']],
+    ladders: [],
+  })))
+  assert.equal(page.price_from, 85)
+  assert.equal(page.price_to, 85)
+})

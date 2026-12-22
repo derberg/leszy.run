@@ -336,7 +336,13 @@ function assignIds(rows, knownRows = new Map()) {
     let candidates = byLink.get(`${r.registration_url}|${r.date}`) || []
     if (candidates.length > 1) candidates = candidates.filter(k => hasKidsSignal(k.name) === r.is_kids)
     let id = candidates.length === 1 ? candidates[0].source_id : slugId(r.name)
-    if (used.has(id)) id = `${id}-${r.date}`
+    // A slug is not unique the way a Drupal path was: next year's "Bieg dla
+    // WOŚP – Czarnków" has last year's name, and taking last year's id would
+    // make it look known and skip it. Another date means another event.
+    const stored = knownRows.get(id)
+    if (candidates.length !== 1 && stored && String(stored.date).slice(0, 10) !== r.date) id = `${id}-${r.date}`
+    const base = id
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`
     used.add(id)
     r.source_id = id
   }
@@ -363,6 +369,15 @@ function parseEventPage($$, { isKids = false } = {}) {
   })
 
   const fees = []
+  const ticketFees = []
+  $$('#dystanse ul.ev-bilety').each((_, ul) => {
+    const kids = /dzieci|młodzie/i.test($$(ul).prevAll('h3.ev-pod').first().text())
+    if (kids && !isKids) return
+    $$(ul).find('.ev-b-cena').each((_, c) => {
+      const m = $$(c).text().match(/(\d+(?:[.,]\d{1,2})?)\s*zł/)
+      if (m) ticketFees.push(Number(m[1].replace(',', '.')))
+    })
+  })
   $$('section.ev-sekcja').filter((_, sec) => $$(sec).children('h2').first().text().trim() === 'Opłaty').find('ol.ev-progi').each((_, ol) => {
     const head = $$(ol).prev('h3.ev-pod')
     const label = head.length ? head.text().replace(/\s+/g, ' ').trim() : ''
@@ -375,6 +390,9 @@ function parseEventPage($$, { isKids = false } = {}) {
       if (m) fees.push(Number(m[1].replace(',', '.')))
     })
   })
+  // A page without an "Opłaty" section (I Wałecki Bieg, 85 zł) states the fee
+  // only on its tickets.
+  if (fees.length === 0) fees.push(...ticketFees)
   const free = fees.length === 0 && /bezpłatn/i.test($$('.ev-opis').text()) && /udział/i.test($$('.ev-opis').text())
 
   const okres = $$('.ev-k-okres').first().text()
