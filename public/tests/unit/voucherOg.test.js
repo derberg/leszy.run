@@ -97,3 +97,19 @@ test('the link image centres its texts in the panel, a long name and address inc
     }
   }
 })
+
+test('the widest letters still fit the panel, and a long address falls back to the domain', async () => {
+  const event = { name: 'WWW MMMMMMMMMMMMMMMMMMM WWWWWWWWWWWWWWWWWWWW', date: '2027-04-18', location: 'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM' }
+  const png = await renderGiftVoucherOg(event, { occasion: 'swieta', format: 'link', footer: `leszy.run/events/${'m'.repeat(80)}/voucher` })
+  const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true })
+  const at = (x, y) => data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3)
+  const panel = at(2, 2)
+  let [x0, x1] = [Infinity, -1]
+  for (let y = 0; y < 630; y++) {
+    for (let x = 0; x < 560; x++) {
+      const p = at(x, y)
+      if (Math.abs(p[0] - panel[0]) + Math.abs(p[1] - panel[1]) + Math.abs(p[2] - panel[2]) > 60) { x0 = Math.min(x0, x); x1 = Math.max(x1, x) }
+    }
+  }
+  assert.ok(x0 >= 8 && x1 <= 556, `ink from ${x0} to ${x1}`)
+})

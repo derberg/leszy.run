@@ -43,12 +43,18 @@ function wrap(text, max, lines) {
   return kept
 }
 
-// The size that fits the longest of `lines` into `width` px, at most `size`: a glyph is about `k` of
-// the font size wide (0.44 in Barlow Condensed upper case, 0.44 in Rajdhani), plus `spacing` px each.
-const fitSize = (lines, size, width, { k = 0.44, spacing = 0 } = {}) => {
-  const n = Math.max(1, ...lines.map((l) => l.length))
-  return Math.min(size, Math.floor((width - spacing * n) / (k * n)))
-}
+// The size that fits the longest of `lines` into `width` px, at most `size`. A glyph is about `k` of
+// the font size wide (0.44 in Barlow Condensed upper case and in Rajdhani), M and W about 0.64 and
+// I, J, 1, dots and spaces about 0.24, plus `spacing` px each.
+const em = (ch, k) => (/[MWmw]/.test(ch) ? 0.64 : /[IJ1il.,·:'\s]/.test(ch) ? 0.24 : k)
+const fitSize = (lines, size, width, { k = 0.44, spacing = 0 } = {}) => Math.min(size, ...lines.map((l) => {
+  const n = Math.max(1, l.length)
+  const ems = [...l].reduce((sum, ch) => sum + em(ch, k), 0) || k
+  return Math.floor((width - spacing * n) / ems)
+}))
+
+// The footer address, or the bare domain when the address would need a font under 18 px (a long slug).
+const fit = (footer, size, width) => (fitSize([footer], size, width, { spacing: 2 }) >= 18 ? footer : footer.split('/')[0])
 
 const text = (x, y, size, fill, body, { font = 'Barlow Condensed', weight = 800, anchor = 'start', spacing = 0 } = {}) =>
   `<text x="${x}" y="${y}" font-family="'${font}', Arial, sans-serif" font-weight="${weight}" font-size="${size}"`
@@ -96,7 +102,7 @@ export async function renderGiftVoucherOg(event, { occasion = 'prezent', format 
       <rect x="0" y="${H - BAND}" width="${W}" height="${BAND}" fill="${look.panel}"/>
       <line x1="0" y1="${H - BAND}" x2="${W}" y2="${H - BAND}" stroke="${look.border}" stroke-opacity="0.5" stroke-width="3" stroke-dasharray="9 9"/>
       ${facts ? text(W / 2, H - BAND + 62, fitSize([facts], 40, W - 2 * M, { spacing: 3 }), look.fg, facts, { weight: 700, anchor: 'middle', spacing: 3 }) : ''}
-      ${text(W / 2, H - BAND + (facts ? 112 : 88), fitSize([footer], 30, W - 2 * M, { spacing: 2 }), look.accent, footer, { font: 'Rajdhani', weight: 600, anchor: 'middle', spacing: 2 })}
+      ${text(W / 2, H - BAND + (facts ? 112 : 88), fitSize([fit(footer, 30, W - 2 * M)], 30, W - 2 * M, { spacing: 2 }), look.accent, fit(footer, 30, W - 2 * M), { font: 'Rajdhani', weight: 600, anchor: 'middle', spacing: 2 })}
     </svg>`
     return sharp(bg).composite([{ input: Buffer.from(svg) }]).png().toBuffer()
   }
@@ -123,7 +129,7 @@ export async function renderGiftVoucherOg(event, { occasion = 'prezent', format 
   const svg = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">
     <rect width="${PANEL}" height="${H}" fill="${look.panel}"/>
     ${parts.join('\n')}
-    ${text(cx, H - 40, fitSize([footer], 24, PANEL - 48, { spacing: 2 }), look.fg, footer, { font: 'Rajdhani', weight: 600, spacing: 2, anchor: 'middle' })}
+    ${text(cx, H - 40, fitSize([fit(footer, 24, PANEL - 48)], 24, PANEL - 48, { spacing: 2 }), look.fg, fit(footer, 24, PANEL - 48), { font: 'Rajdhani', weight: 600, spacing: 2, anchor: 'middle' })}
     <line x1="${PANEL - 1.5}" y1="0" x2="${PANEL - 1.5}" y2="${H}" stroke="${look.border}" stroke-opacity="0.5" stroke-width="3" stroke-dasharray="9 9"/>
   </svg>`
   return sharp({ create: { width: W, height: H, channels: 4, background: look.panel } })
