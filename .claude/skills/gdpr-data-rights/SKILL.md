@@ -97,6 +97,8 @@ Every accept or reject choice on the cookie banner is stored in the browser (`lo
 
 ### Scheduler container (cron jobs)
 
+The Orca automation "LeszyRun: daily backup" (11:00, on the Mac) also runs these three purges natively, through `scripts/daily-purge.sh` (`backend/scripts/lib/dailyPurge.js`), after the backup. It deletes nothing when today's backup did not complete, runs the remaining purges after one fails, and e-mails a failure to `PIPELINE_ALERT_EMAIL`. It is replacing the scheduler container; until that is removed both run, which is harmless because every purge is idempotent.
+
 The scheduler container runs these crons in Europe/Warsaw time, on the host that runs it through `docker compose`. The Pi deployment in `deploy/pi/` has no scheduler. The 03:00 and 03:20 jobs act on that host's local database. The 03:40 job acts on Supabase.
 
 - 03:00: `backend/scripts/purge-rfid-logs.js` deletes the `gate_events` and `gate_crossings` of race runs finished or cancelled more than 90 days ago, in the local database only. The sync worker also pushes `gate_crossings` to Supabase; the pg_cron job `purge-gate-crossings` below deletes that copy.
