@@ -427,8 +427,8 @@ const FONT_FILES = {
  * event: { name, slug, eventDate, place, organizer: { name, websiteUrl, logoUrl } | null } }.
  */
 export async function downloadGiftVoucherPdf(view) {
-  const load = async (url) => {
-    const res = await fetch(url)
+  const load = async (url, opts) => {
+    const res = await fetch(url, opts)
     if (!res.ok) throw new Error('Nie udało się przygotować pliku PDF.')
     return new Uint8Array(await res.arrayBuffer())
   }
@@ -439,7 +439,7 @@ export async function downloadGiftVoucherPdf(view) {
   const logoUrl = view.event?.organizer?.logoUrl
   const [fontBytes, bg, stubLogo, organizerLogo] = await Promise.all([
     Promise.all(urls.map(load)), load(style.bg), load(style.stubLogo),
-    /^https:\/\//.test(logoUrl ?? '') ? load(logoUrl).catch(() => null) : null,
+    /^https:\/\//.test(logoUrl ?? '') ? load(logoUrl, { signal: AbortSignal.timeout(8000) }).catch(() => null) : null,
   ])
   const fonts = Object.fromEntries(keys.map((k, i) => [k, fontBytes[i]]))
   const { event, ...voucher } = view

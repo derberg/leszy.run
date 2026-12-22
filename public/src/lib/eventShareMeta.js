@@ -144,7 +144,21 @@ export function injectShareMeta(shell, fields, slug, { signedUp = false, voucher
 export const voucherShareTitle = (name) => `Voucher w prezencie — ${name}`
 export const voucherShareDescription = (name) =>
   `Kup voucher na start w zawodach ${name} w prezencie: wybierz konkurencję i okazję, dodaj dedykację.`
-export const voucherShareImage = (slug) => `${SITE}/api/event-og?slug=${slug}&v=voucher`
+/** The occasion of the share image on `now` (Warsaw): 1–26 December Christmas, 1–14 February Valentine's. */
+export function voucherOgOccasion(now = new Date()) {
+  const [m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw', month: 'numeric', day: 'numeric' })
+    .formatToParts(now).filter((p) => p.type !== 'literal').map((p) => Number(p.value))
+  if (m === 12 && d <= 26) return 'swieta'
+  if (m === 2 && d <= 14) return 'walentynki'
+  return 'prezent'
+}
+
+/**
+ * The voucher page's share image. The occasion is in the address, so a crawler that cached the
+ * Christmas image (Facebook keeps its own copy for weeks) fetches a new one when the season changes.
+ */
+export const voucherShareImage = (slug, now = new Date()) =>
+  `${SITE}/api/event-og?slug=${slug}&v=voucher&o=${voucherOgOccasion(now)}`
 
 /**
  * The gift voucher page (/events/<slug>/voucher): its own title, canonical and

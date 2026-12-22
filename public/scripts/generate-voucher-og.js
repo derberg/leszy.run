@@ -13,6 +13,8 @@ import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { escapeXml, formatPolishDate, truncate } from './generate-event-og.js'
 
+export { voucherOgOccasion } from '../src/lib/eventShareMeta.js'
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 // The art is 1190×839 with the stub from x 845 (mockup 568 of 800); the scene is what lies left of it.
@@ -26,15 +28,6 @@ const LOOKS = {
   prezent: { panel: '#141b12', fg: '#E4E6D6', accent: '#C2DB55', muted: '#b8bdaa', border: '#E4E6D6', kicker: 'VOUCHER W PREZENCIE' },
   urodziny: { panel: '#ffd23f', fg: '#2b1d3a', accent: '#c8283f', muted: '#4a3a5c', border: '#2b1d3a', kicker: 'WSZYSTKIEGO NAJLEPSZEGO!' },
   walentynki: { panel: '#b0154f', fg: '#ffffff', accent: '#ffd1de', muted: '#ffe3ea', border: '#ffffff', kicker: 'DLA CIEBIE, Z MIŁOŚCIĄ' },
-}
-
-/** The occasion of the share image on `now` (Warsaw): 1–26 December Christmas, 1–14 February Valentine's. */
-export function voucherOgOccasion(now = new Date()) {
-  const [m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw', month: 'numeric', day: 'numeric' })
-    .formatToParts(now).filter((p) => p.type !== 'literal').map((p) => Number(p.value))
-  if (m === 12 && d <= 26) return 'swieta'
-  if (m === 2 && d <= 14) return 'walentynki'
-  return 'prezent'
 }
 
 /** `text` in lines of at most `max` characters, at most `lines` of them, the last one cut with „…”. */

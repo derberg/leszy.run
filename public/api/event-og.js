@@ -64,6 +64,7 @@ const VARIANTS = {
   story: { signedUp: true, format: 'story' },
   voucher: { voucher: true },
 }
+const VOUCHER_OCCASIONS = new Set(['swieta', 'prezent', 'walentynki', 'urodziny'])
 
 export default async function handler(req, res) {
   // One spelling of the query string, so the CDN keeps one entry per event.
@@ -71,16 +72,21 @@ export default async function handler(req, res) {
   const slug = params.get('slug')
   const v = params.get('v')
   const keys = [...params.keys()]
-  const spelled = keys.length === 1 || (keys.length === 2 && VARIANTS[v])
+  const o = params.get('o')
+  // &v=voucher carries the occasion (&o=…), so each season is its own address; anything else is
+  // slug alone or slug and v.
+  const spelled = keys.length === 1
+    || (keys.length === 2 && VARIANTS[v] && v !== 'voucher')
+    || (keys.length === 3 && v === 'voucher' && VOUCHER_OCCASIONS.has(o))
   if (!spelled || !isEventSlug(slug)) return fallback(res, CACHED)
   try {
     const fields = await readEventShareFields(client(), slug)
     if (!fields) return fallback(res, CACHED)
     if (v === 'voucher') {
-      const { renderGiftVoucherOg, voucherOgOccasion } = await voucherRenderer()
+      const { renderGiftVoucherOg } = await voucherRenderer()
       const png = await renderGiftVoucherOg(
         { name: fields.name, date: fields.date, location: fields.location },
-        { occasion: voucherOgOccasion(), footer: `leszy.run/events/${slug}/voucher` },
+        { occasion: o, footer: `leszy.run/events/${slug}/voucher` },
       )
       res.statusCode = 200
       res.setHeader('Content-Type', 'image/png')

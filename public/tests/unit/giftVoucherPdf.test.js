@@ -176,11 +176,28 @@ test('the PDF builds with an organizer logo (PNG and JPEG) and falls back to the
   const png = file('public/voucher/stub-logo-dark.png')
   const sharp = (await import('sharp')).default
   const jpg = new Uint8Array(await sharp(Buffer.from(png)).flatten({ background: '#ffffff' }).jpeg().toBuffer())
-  for (const organizerLogo of [png, jpg, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), null]) {
+  // A logo of a size no other image has (64×16), to tell it apart from the Leszy logo (300×300).
+  const club = new Uint8Array(await sharp({ create: { width: 64, height: 16, channels: 3, background: '#c00000' } }).png().toBuffer())
+  const clubJpg = new Uint8Array(await sharp(Buffer.from(club)).jpeg().toBuffer())
+  const imageSizes = async (bytes) => {
+    const doc = await PDFDocument.load(bytes)
+    const sizes = []
+    for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+      const dict = obj?.dict
+      if (dict?.get(PDFName.of('Subtype'))?.toString() === '/Image') {
+        sizes.push(`${dict.get(PDFName.of('Width'))}x${dict.get(PDFName.of('Height'))}`)
+      }
+    }
+    return sizes
+  }
+  for (const [organizerLogo, clubDrawn] of [[club, true], [clubJpg, true], [png, false], [new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), false], [null, false]]) {
     const bytes = await buildGiftVoucherPdf({
       voucher: { ...V, occasion: 'swieta' }, event: { ...E, organizer: ORG }, url: U, fonts, art: { ...artFor('swieta'), organizerLogo },
     })
-    assert.equal((await PDFDocument.load(bytes)).getPageCount(), 1)
+    const sizes = await imageSizes(bytes)
+    assert.equal(sizes.includes('64x16'), clubDrawn, `club logo drawn: ${sizes}`)
+    // The Leszy logo only when the club's is not drawn: one replaces the other.
+    assert.equal(sizes.includes('300x300'), !clubDrawn || organizerLogo === png, `Leszy logo: ${sizes}`)
   }
 })
 

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { voucherShareImage } from '../../src/lib/eventShareMeta.js'
 import { eventShareFields, injectShareMeta, isEventSlug, polishDate, readEventShareFields, shortBlurb, competitionTags } from '../../src/lib/eventShareMeta.js'
 
 const shell = readFileSync(new URL('../../index.html', import.meta.url), 'utf8')
@@ -134,13 +135,18 @@ describe('injectShareMeta: the gift voucher page (/events/<slug>/voucher)', () =
     assert.match(html, /<title>Voucher w prezencie — NieboCross 2027 — Leszy\.run<\/title>/)
     assert.equal(meta(html, 'property', 'og:url'), 'https://www.leszy.run/events/niebocross-2027/voucher')
     assert.match(html, /<link rel="canonical" href="https:\/\/www\.leszy\.run\/events\/niebocross-2027\/voucher"/)
-    assert.equal(meta(html, 'property', 'og:image'), 'https://www.leszy.run/api/event-og?slug=niebocross-2027&amp;v=voucher')
-    assert.equal(meta(html, 'name', 'twitter:image'), 'https://www.leszy.run/api/event-og?slug=niebocross-2027&amp;v=voucher')
+    assert.match(meta(html, 'property', 'og:image'), /^https:\/\/www\.leszy\.run\/api\/event-og\?slug=niebocross-2027&amp;v=voucher&amp;o=(swieta|prezent|walentynki)$/)
+    assert.equal(meta(html, 'name', 'twitter:image'), meta(html, 'property', 'og:image'))
     assert.match(meta(html, 'property', 'og:description'), /^Kup voucher na start w zawodach NieboCross 2027 w prezencie/)
   })
 
   it('keeps an unlisted event out of search', () => {
     assert.equal(meta(html, 'name', 'robots'), 'noindex, follow')
+  })
+
+  it('names the season in the image address, so a cached Christmas image is not reused in January', () => {
+    assert.equal(voucherShareImage('x-1', new Date('2026-12-22T10:00:00Z')), 'https://www.leszy.run/api/event-og?slug=x-1&v=voucher&o=swieta')
+    assert.equal(voucherShareImage('x-1', new Date('2027-01-05T10:00:00Z')), 'https://www.leszy.run/api/event-og?slug=x-1&v=voucher&o=prezent')
   })
 
   it('vercel.json sends /events/<slug>/voucher to event-page and gives event-og the voucher art', () => {
