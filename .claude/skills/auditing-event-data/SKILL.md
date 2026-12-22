@@ -158,6 +158,27 @@ something new.
 | A type the listing shows as an icon | maratonypolskie marks each row with a discipline icon (przełaj, górski, ultra); the scraper read it only to drop ski races, so 3 Bieg Niezłomnych and Wilcze Gronie had no event_type (2026-12-22) | `ICON_TYPES` in `sources/maratonypolskie.js` |
 | A timing site that moved and left a 404 behind | maratonczykpomiarczasu.pl left Drupal; `/wydarzenia-biegowe` answered 404 and the scraper logged one error a night and stored nothing from 2026-11-29. 3. Bieg Niezłomnych reached the queue from maratonypolskie with no link (2026-12-22); 13 events were missing | `/kalendarz/` cards in `sources/maratonczykpomiarczasu.js`; a 0-event calendar now logs ❌ |
 
+## Finding what the source left out, by hand
+
+A bare row (a directory such as maratonypolskie gives a name, date and town, with the
+details behind a login) is often published somewhere else. When the operator asks
+for a by-hand hunt in their browser, look in this order:
+
+1. Facebook **events**: `https://www.facebook.com/search/events?q=<name> <town>`. The
+   posts search (`/search/posts`) turns up almost nothing. On 2026-12-22 the events search
+   found 4. Bieg WOŚP Wola Chorzelowska as its first result after the posts search had
+   failed. Organizers create the event only a few weeks or months ahead, so a race
+   further off usually has none yet.
+2. A local news portal (web search for the name plus the town). hej.mielec.pl named
+   the organizer and its site.
+3. The organizer's own page, which carries the regulamin, fee and deadline
+   (studiowizualne.com/event/115).
+
+This is a by-hand method, never a scraper: Facebook needs a login and blocks bots.
+Write what you find to `calendar_events` only after the operator says yes, and still
+follow the URL checks in the root CLAUDE.md: a sign-up button that leads to a login
+page loses the race id, so link the event page instead.
+
 ## Traps
 
 A 200 OK does not mean the URL is right. Follow the redirects with
