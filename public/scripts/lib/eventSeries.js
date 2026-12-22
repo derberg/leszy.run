@@ -61,6 +61,11 @@ const isRoman = t => t !== 'i' && t !== '' && ROMAN.test(t)
 const isYear = t => /^(19|20)\d{2}r?$/.test(t)
 const isOrdinal = t => /^\d{1,3}$/.test(t)
 const EDITION_WORDS = new Set(['edycja', 'edycji', 'ed'])
+// A race run every month names its edition by the month at the end ("Panewnicki Bieg Dzika –
+// edycja XIV - maj", "MLB 5 km - Luty 2027"): there the month is the edition, not the name.
+// Only the last word, and only the nominative: "Poznański Czerwiec '56", "3 Maja" and
+// "Bieg Listopadowy" are names.
+const MONTHS = new Set(['styczen', 'luty', 'marzec', 'kwiecien', 'maj', 'czerwiec', 'lipiec', 'sierpien', 'wrzesien', 'pazdziernik', 'listopad', 'grudzien'])
 // A stage of a series run in stages ("Etap IV", "etap 2", "II runda", "etap finałowy") is
 // an edition of that series, not a series of its own. "runda" only with a roman numeral:
 // "Sokołowska RUNda" and "BIEG RUNda 29" are names.
@@ -103,6 +108,7 @@ export function seriesName(name) {
     if (isOrdinal(t) && (out.length === 0 || EDITION_WORDS.has(tokens[i + 1]) || EDITION_WORDS.has(tokens[i - 1]))) continue
     out.push(t)
   }
+  if (out.length > 1 && MONTHS.has(out[out.length - 1])) out.pop()
   return out.join(' ') || fold(name)
 }
 

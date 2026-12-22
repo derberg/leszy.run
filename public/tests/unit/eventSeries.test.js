@@ -424,3 +424,15 @@ test('isKidsRaceBeside: the kids race of a series, not a longer name of it', () 
   assert.equal(isKidsRaceBeside({ name: 'III Szczeciński Bieg Klimatyczny Nordic Walking', location: 'Szczecin', is_kids: true }, main), false)
   assert.equal(isKidsRaceBeside({ name: 'III Szczeciński Bieg Klimatyczny dzieci', location: 'Police' }, main), false)
 })
+
+test('seriesName: a month at the end names the edition of a monthly race', () => {
+  assert.equal(seriesName('Panewnicki Bieg Dzika – edycja XIV - maj'), 'panewnicki bieg dzika')
+  assert.equal(seriesName('Panewnicki Bieg Dzika – edycja XIV - październik'), 'panewnicki bieg dzika')
+  assert.equal(seriesName('XV Panewnicki Bieg Dzika'), 'panewnicki bieg dzika')
+  assert.equal(seriesName('MLB 5 km - Luty 2027'), 'mlb 5 km')
+  // Not at the end, not nominative, or the whole name: a name, kept.
+  assert.equal(seriesName('POZNAŃSKI CZERWIEC’56 – BIEG PAMIĘCI'), 'poznanski czerwiec 56 bieg pamieci')
+  assert.equal(seriesName('Bieg 3 Maja'), 'bieg 3 maja')
+  assert.equal(seriesName('Bieg Listopadowy'), 'bieg listopadowy')
+  assert.equal(seriesName('Maj'), 'maj')
+})
