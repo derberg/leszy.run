@@ -244,16 +244,19 @@ const heldByCompetition = (raw) => Object.fromEntries((raw.competitions ?? []).m
 
 function StartList({ raw }) {
   const [state, setState] = useState({ status: 'loading', view: null })
+  const held = useMemo(() => heldByCompetition(raw), [raw])
+  const heldKey = JSON.stringify(held)
   const [filters, setFilters] = useState(NO_FILTERS)
   const desktop = useDesktop()
 
   useEffect(() => {
     let active = true
     loadStartList(raw.eventId)
-      .then((snap) => { if (active) setState({ status: 'ok', view: startListView(snap, { paidEvent: raw.pricingMode !== 'free', held: heldByCompetition(raw) }) }) })
+      .then((snap) => { if (active) setState({ status: 'ok', view: startListView(snap, { paidEvent: raw.pricingMode !== 'free', held }) }) })
       .catch(() => { if (active) setState({ status: 'error', view: null }) })
     return () => { active = false }
-  }, [raw.eventId, raw.pricingMode])
+    // heldKey stands for held: a new /api/event copy with other counts re-renders the list.
+  }, [raw.eventId, raw.pricingMode, heldKey])
 
   const { view } = state
   const options = useMemo(() => (view ? startListFilterOptions(view, { categoryId: filters.categoryId }) : null), [view, filters.categoryId])

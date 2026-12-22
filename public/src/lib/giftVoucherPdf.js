@@ -322,11 +322,13 @@ export function layoutGiftVoucher({ voucher, event, url, measure, glyphs = {}, l
   // ---------------------------------------------------------------- the drawing between the texts
   // With a dedication or „Od kogo” the background has no drawing (bgPlain): the Leszy with the
   // occasion's ornaments is drawn here, as large as fits between the title block and those texts.
+  // A dedication made only of characters the fonts lack draws no line: then the drawing takes the
+  // space down to the bottom margin, so the plain background never goes out without it.
   const below = lines.filter((l) => l.role === 'dedication' || l.role === 'from')
   let scene = null
-  if (sceneSize && below.length) {
+  if (sceneSize) {
     const top = Math.max(...lines.filter((l) => ['kicker', 'title', 'competition'].includes(l.role)).map((l) => l.top + l.lineHeight)) + SCENE_GAP
-    const bottomEdge = Math.min(...below.map((l) => l.top)) - SCENE_GAP
+    const bottomEdge = below.length ? Math.min(...below.map((l) => l.top)) - SCENE_GAP : ART_H - PAD_Y
     const aspect = sceneSize.width / sceneSize.height
     const h = Math.min(bottomEdge - top, LEFT_BOX / aspect, SCENE_MAX_H)
     if (h > 40) {
