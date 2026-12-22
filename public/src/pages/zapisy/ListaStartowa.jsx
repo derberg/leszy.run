@@ -65,10 +65,12 @@ function CompetitionCount({ c }) {
       <div className="flex h-1 bg-apex-border my-1.5" aria-hidden="true">
         <div className="bg-apex-yellow" style={{ width: `${c.paidPct}%` }} />
         <div className="bg-apex-text" style={{ width: `${c.freePct}%` }} />
+        <div className="bg-apex-rose" style={{ width: `${c.heldPct}%` }} />
       </div>
       {c.paidLabel && <div className="font-mono text-xs text-apex-yellow">{c.paidLabel}</div>}
       {c.freeLabel && <div className="font-mono text-xs text-apex-text">{c.freeLabel}</div>}
       {c.awaitingLabel && <div className="font-mono text-xs text-apex-cyan">{c.awaitingLabel}</div>}
+      {c.heldLabel && <div className="font-mono text-xs text-apex-rose" data-testid="held-label">{c.heldLabel}</div>}
     </div>
   )
 }
@@ -237,18 +239,24 @@ function Section({ title, count, children }) {
   )
 }
 
+// Places paid gift vouchers hold, from the /api/event snapshot (start_list() has no vouchers).
+const heldByCompetition = (raw) => Object.fromEntries((raw.competitions ?? []).map((c) => [c.categoryId, c.held ?? 0]))
+
 function StartList({ raw }) {
   const [state, setState] = useState({ status: 'loading', view: null })
+  const held = useMemo(() => heldByCompetition(raw), [raw])
+  const heldKey = JSON.stringify(held)
   const [filters, setFilters] = useState(NO_FILTERS)
   const desktop = useDesktop()
 
   useEffect(() => {
     let active = true
     loadStartList(raw.eventId)
-      .then((snap) => { if (active) setState({ status: 'ok', view: startListView(snap, { paidEvent: raw.pricingMode !== 'free' }) }) })
+      .then((snap) => { if (active) setState({ status: 'ok', view: startListView(snap, { paidEvent: raw.pricingMode !== 'free', held }) }) })
       .catch(() => { if (active) setState({ status: 'error', view: null }) })
     return () => { active = false }
-  }, [raw.eventId, raw.pricingMode])
+    // heldKey stands for held: a new /api/event copy with other counts re-renders the list.
+  }, [raw.eventId, raw.pricingMode, heldKey])
 
   const { view } = state
   const options = useMemo(() => (view ? startListFilterOptions(view, { categoryId: filters.categoryId }) : null), [view, filters.categoryId])

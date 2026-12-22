@@ -28,9 +28,25 @@ describe('startListView (RA8 columns, ruling P3-R14)', () => {
     const v = startListView(SNAP, { paidEvent: true })
     assert.deepEqual(v.competitions[0], {
       categoryId: 'c1', name: 'Bieg 9 km', label: 'Bieg 9 km', isKids: false, taken: 32, capacity: 80, paidPct: 40, freePct: 0,
-      paidLabel: '32 opłacone', freeLabel: null, awaitingLabel: '+2 czekają na wpłatę',
+      heldPct: 0, paidLabel: '32 opłacone', freeLabel: null, awaitingLabel: '+2 czekają na wpłatę', heldLabel: null,
     })
     assert.equal(v.competitions[1].awaitingLabel, null)
+  })
+
+  it('places held by paid gift vouchers: named per competition and in the header, never counted as entries', () => {
+    const v = startListView(SNAP, { paidEvent: true, held: { c1: 1, c3: 0, nope: 4 } })
+    assert.equal(v.competitions[0].taken, 32)
+    assert.equal(v.competitions[0].paidLabel, '32 opłacone')
+    assert.equal(v.competitions[0].heldLabel, '1 z vouchera')
+    assert.equal(v.competitions[0].heldPct, 1.3)
+    assert.equal(v.competitions[1].heldLabel, null)
+    assert.equal(v.header, '53 opłacone · 5 bez opłaty · +2 czekają na wpłatę · 1 z vouchera')
+    const snap = { competitions: [{ categoryId: 'c', name: 'B', capacity: 10, paid: 9, free: 0, awaiting: 0 }], entries: [] }
+    const two = startListView(snap, { paidEvent: true, held: { c: 2 } })
+    assert.equal(two.competitions[0].heldLabel, '2 z voucherów')
+    assert.equal(two.competitions[0].heldPct, 10, 'the bar never passes 100%')
+    assert.equal(startListView(snap, { paidEvent: true, held: { c: 5 } }).header, '9 opłaconych · 5 z voucherów')
+    assert.equal(startListView(snap, { paidEvent: true }).header, '9 opłaconych', 'no held: unchanged')
   })
 
   it('a 0 zł competition of a paid event is never „opłacone”: its runners are counted as free', () => {

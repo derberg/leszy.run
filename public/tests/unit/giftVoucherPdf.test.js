@@ -201,6 +201,24 @@ test('the PDF builds with an organizer logo (PNG and JPEG) and falls back to the
   }
 })
 
+test('with a dedication the drawing (scene PNG) is embedded on the plain background, also when no text line remains', async () => {
+  const { voucherArt } = await import('../../src/lib/giftVoucherArt.js')
+  for (const occasion of Object.keys(OCCASION_STYLES)) {
+    const st = OCCASION_STYLES[occasion]
+    for (const voucher of [{ ...V, occasion }, { ...V, occasion, dedication: '🎉🎉', from: '' }]) {
+      const art = voucherArt(st, voucher)
+      assert.ok(art.scene)
+      const bytes = await buildGiftVoucherPdf({ voucher, event: E, url: U, fonts, art: { bg: file(`public${art.bg}`), scene: file(`public${art.scene}`), stubLogo: file(`public${st.stubLogo}`) } })
+      const doc = await PDFDocument.load(bytes)
+      assert.equal(doc.getPageCount(), 1)
+    }
+  }
+  const measure = await measurer()
+  const sceneSize = { width: 1000, height: 939 }
+  const emoji = layoutGiftVoucher({ voucher: { ...V, dedication: '🎉🎉', from: '' }, event: E, url: U, measure, sceneSize, glyphs: { italic: new Set(), body: new Set() } })
+  assert.ok(emoji.scene && emoji.scene.h > 200, 'the drawing still placed when the dedication draws no line')
+})
+
 test('websiteLabel: host and path without the scheme, www and a trailing slash; anything else is empty', () => {
   assert.equal(websiteLabel('https://www.zatyrani.pl/'), 'zatyrani.pl')
   assert.equal(websiteLabel('http://Klub.Example/biegi/'), 'klub.example/biegi')

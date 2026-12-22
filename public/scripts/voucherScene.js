@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
-import { OCCASIONS, ART_TEXT_GAP } from './voucherArtLayers.js'
+import { OCCASIONS } from './voucherArtLayers.js'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 
@@ -23,12 +23,12 @@ export const LOGO_FILES = {
 /**
  * What is drawn, in viewBox units: the logo (x 630–2243; y 23–1287, with the name down to 1443), and
  * where an overlay reaches past it: the mistletoe's ribbon and the hearts above it, the birthday
- * balloons beside it (the outer balloons' ellipses, cx ∓ rx, in urodziny.svgfrag). Scattered snow and
+ * balloons beside it (the outer balloons' ellipses, cx ∓ rx, in urodziny.svgfrag), the left heart. Scattered snow and
  * confetti are left out, so the drawing itself is what gets centred.
  * tests/unit/voucherOg.test.js measures the logo and the overlays' tops from the files.
  */
 export const LOGO_CONTENT = { plain: { x0: 630, y0: 23, x1: 2243, y1: 1287 }, named: { x0: 630, y0: 23, x1: 2243, y1: 1443 } }
-export const OVERLAY_EXTENT = { swieta: { y0: -72 }, urodziny: { x0: 240, x1: 2520, y0: -24 }, walentynki: { y0: 5 } }
+export const OVERLAY_EXTENT = { swieta: { y0: -72 }, urodziny: { x0: 240, x1: 2520, y0: -24 }, walentynki: { x0: 580, y0: 5 } }
 
 /** The content box of an occasion's scene in viewBox units. */
 export function sceneContent(name, logo = 'plain') {
@@ -101,27 +101,30 @@ export function frameFor(name, area, { logo = 'plain', fill = 0.86 } = {}) {
 
 /**
  * The scene as a W×H PNG with the logo frame at `frame` (from frameFor, or the voucher's fixed box).
- * `extra` is SVG drawn on top (the voucher's stub).
+ * `extra` is SVG drawn on top (the voucher's stub). `background: false` leaves it transparent;
+ * `drawing: false` draws no logo and no overlay (the voucher's bg-<occasion>-tlo.png).
  */
-export async function renderScene(name, W, H, frame, { logo = 'plain', extra = '' } = {}) {
+export async function renderScene(name, W, H, frame, { logo = 'plain', extra = '', background = true, drawing = true } = {}) {
   const o = OCCASIONS[name] ?? OCCASIONS.prezent
   // Rendered 2× and placed at its exact (fractional) frame, so it lines up with the overlay.
-  const mark = await tinted(logoSvg(logo), Math.round(frame.w * 2), Math.round(frame.h * 2), o.fg, o.opacity)
+  const mark = drawing ? await tinted(logoSvg(logo), Math.round(frame.w * 2), Math.round(frame.h * 2), o.fg, o.opacity) : null
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`
-    + backgroundSvg(o.bg, W, H)
-    + `<image x="${frame.x}" y="${frame.y}" width="${frame.w}" height="${frame.h}" preserveAspectRatio="none" xlink:href="data:image/png;base64,${mark.toString('base64')}"/>`
-    + overlayAt(name, frame)
+    + (background ? backgroundSvg(o.bg, W, H) : '')
+    + (mark ? `<image x="${frame.x}" y="${frame.y}" width="${frame.w}" height="${frame.h}" preserveAspectRatio="none" xlink:href="data:image/png;base64,${mark.toString('base64')}"/>` : '')
+    + (drawing ? overlayAt(name, frame) : '')
     + extra
     + '</svg>'
   return sharp(Buffer.from(svg))
 }
 
 /**
- * The watermark's frame (image px, `k` per mockup px) on a voucher with a dedication or „Od kogo”:
- * the whole drawing (logo, name, overlay) centred in the gap between the title and the dedication,
- * so no text lies on it. Without those texts the voucher keeps the large watermark (watermarkBox).
+ * The drawing alone (logo with „LESZY.RUN” and the occasion's overlay), transparent, cut to its
+ * content box and `width` px wide: the PDF places it between a voucher's title and its dedication.
  */
-export function textWatermarkBox(name, k = 1) {
-  const g = ART_TEXT_GAP
-  return frameFor(name, { x: g.x * k, y: g.y * k, w: g.w * k, h: g.h * k }, { logo: 'named', fill: 1 })
+export async function renderDrawing(name, width) {
+  const c = sceneContent(name, 'named')
+  const s = width / (c.x1 - c.x0)
+  const height = Math.round((c.y1 - c.y0) * s)
+  const frame = { x: -c.x0 * s, y: -c.y0 * s, w: 2760 * s, h: 1504 * s }
+  return renderScene(name, width, height, frame, { logo: 'named', background: false })
 }

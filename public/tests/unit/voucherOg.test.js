@@ -62,6 +62,9 @@ test('the scene constants match the logo files and the overlays', async () => {
     const m = await measure(framed(frag), { xRange: [LOGO_CONTENT.plain.x0, LOGO_CONTENT.plain.x1] })
     near(m.y0, e.y0, 6, `${name} top`)
   }
+  // The hearts have no scattered pieces, so their whole width counts (the left one reaches past the logo).
+  const hearts = await measure(framed(readFileSync(new URL('../../scripts/voucher-art/walentynki.svgfrag', import.meta.url), 'utf8')))
+  near(hearts.x0, OVERLAY_EXTENT.walentynki.x0, 6, 'walentynki left')
 })
 
 test('the scene is centred in the space it is given', async () => {
