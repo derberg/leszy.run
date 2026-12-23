@@ -28,7 +28,7 @@ import { looksMultisport } from '../../lib/multisportEvent.js'
 // highest stored source_id, the highest id on /imprezy/, or KNOWN_HIGH_ID)
 // upwards, stopping after MAX_MISSES consecutive 404s above that highest id,
 // and never fetching more than MAX_FETCHES pages. On 2026-11-08 that is ids
-// 702-777, about 76 pages at 1.1 s each. Nothing scans thousands of ids.
+// 702-777, about 76 pages. Nothing scans thousands of ids.
 //
 // Event page fields (server-rendered, "Informacje podstawowe" block):
 //   Miejsce: <strong>Grzybowski Młyn k. kościerzyny</strong>
@@ -61,7 +61,10 @@ import { looksMultisport } from '../../lib/multisportEvent.js'
 
 const BASE_URL = 'https://zapisy.info'
 const USER_AGENT = 'leszy.run/1.0 (lukasz@leszy.run)'
-const DETAIL_DELAY_MS = 1100
+// 5 s, not the usual 1.1 s: from 2026-12-16 to 12-23 every run that read the whole window was
+// followed by one that was refused (HTTP 403) or could not connect, and the site opened from
+// another network, so it most likely blocks our IP for the pace. A run takes about 6-7 minutes.
+const DETAIL_DELAY_MS = 5000
 export const KNOWN_HIGH_ID = 762
 export const LOOKBACK = 60
 export const MAX_MISSES = 15
