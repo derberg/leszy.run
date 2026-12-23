@@ -17,8 +17,14 @@ test('--include-unenriched publishes it anyway', () => {
   assert.equal(awaitsEnrichment({ enriched_at: null }, { includeUnenriched: true }), false)
 })
 
-test('a row the enricher keeps failing on is published after 36 hours', () => {
-  const now = Date.parse('2026-12-25T08:00:00Z')
-  assert.equal(awaitsEnrichment({ enriched_at: null, created_at: '2026-12-23T09:54:00Z' }, { now }), false)
-  assert.equal(awaitsEnrichment({ enriched_at: null, created_at: '2026-12-24T09:54:00Z' }, { now }), true)
+test('a row the enricher keeps failing on is published at the next daily pipeline', () => {
+  const now = Date.parse('2026-12-24T07:10:00Z')
+  assert.equal(awaitsEnrichment({ enriched_at: null, created_at: '2026-12-23T07:10:00Z' }, { now }), false)
+  assert.equal(awaitsEnrichment({ enriched_at: null, created_at: '2026-12-24T07:09:00Z' }, { now }), true)
+})
+
+test('a row step 8 cleared enriched_at on is not held', () => {
+  // ai-fillable.js nulls enriched_at when step 8 writes a URL; the row was enriched already.
+  assert.equal(awaitsEnrichment({ enriched_at: null, enriched_search_at: '2026-12-23T09:18:00Z', created_at: new Date().toISOString() }), false)
+  assert.equal(awaitsEnrichment({ enriched_at: null, enriched_regulamin_at: '2026-12-23T09:19:00Z', created_at: new Date().toISOString() }), false)
 })
