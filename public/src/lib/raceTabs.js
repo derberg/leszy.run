@@ -19,6 +19,27 @@ export function nameRest(name, primaryName) {
   return trimEdges(words.slice(i).join(' '))
 }
 
+const words = s => String(s).split(/\s+/).filter(Boolean)
+
+/**
+ * The main race's own label when its name says more than the part it shares with every other
+ * adults' race: 'Pobiegnij nad Bałtykiem - VII Krokowska 5' beside '… - XII Krokowska 10' →
+ * 'VII Krokowska 5'. Otherwise '' ('Bieg X' beside 'Bieg X - Sztafety', or no shared start).
+ */
+function primaryRest(primary, others) {
+  const own = words(primary.name)
+  let shared = own.length
+  for (const race of others) {
+    const w = words(race.name)
+    let i = 0
+    while (i < shared && i < w.length && fold(w[i]) === fold(own[i])) i++
+    shared = i
+  }
+  const rest = shared === 0 ? '' : trimEdges(own.slice(shared).join(' '))
+  // A year or an edition number alone ('2026', 'XII') names no race.
+  return /^[\divxlc.\s]+r?$/i.test(rest) ? '' : rest
+}
+
 function dayLabel(date) {
   const d = new Date(`${String(date).slice(0, 10)}T00:00:00`)
   return isNaN(d.getTime()) ? '' : `${WEEKDAYS[d.getDay()]} ${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}`
@@ -38,7 +59,10 @@ export function raceTabLabels(races) {
   const sameName = races.every(r => fold(r.name) === fold(primary.name))
   const labels = races.map((race, i) => {
     if (sameName) return capital(dayLabel(race.date)) || race.name
-    if (i === 0) return kids.slice(1).every(Boolean) && !kids[0] ? 'Dorośli' : 'Bieg główny'
+    if (i === 0) {
+      if (kids.slice(1).every(Boolean) && !kids[0]) return 'Dorośli'
+      return capital(primaryRest(primary, races.filter((_, j) => j > 0 && !kids[j]))) || 'Bieg główny'
+    }
     if (kids[i] && kidsCount === 1) return 'Dzieci'
     return capital(nameRest(race.name, primary.name)) || capital(dayLabel(race.date)) || race.name
   })
