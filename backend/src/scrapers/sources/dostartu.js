@@ -287,6 +287,20 @@ function absoluteStatute(value) {
   return `https://dostartu.pl/${v.replace(/^\/+/, '')}`
 }
 
+// dostartu drops a new competition's map pin in the middle of Poland, near
+// Łódź, and an organizer who never moves it publishes that point. Read as a
+// location it made races hundreds of km away Łódzkie (Sztafeta JYSK 2027
+// Gnatowo, 2026-12-23), so it counts as no pin and the geocoder reads the town.
+const DEFAULT_PIN = { lat: 52.142479791733, lng: 19.423828125 }
+
+export function eventCoords(ev = {}) {
+  const lat = ev.locationLat == null || ev.locationLat === '' ? null : Number(ev.locationLat)
+  const lng = ev.locationLng == null || ev.locationLng === '' ? null : Number(ev.locationLng)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || (!lat && !lng)) return { lat: null, lng: null }
+  if (Math.abs(lat - DEFAULT_PIN.lat) < 1e-6 && Math.abs(lng - DEFAULT_PIN.lng) < 1e-6) return { lat: null, lng: null }
+  return { lat, lng }
+}
+
 function makeUrl(permaLink, id) {
   if (permaLink) return `https://dostartu.pl${permaLink}`
   return `https://dostartu.pl/permalink-v${id}`
@@ -339,6 +353,7 @@ async function scrape({ knownIds = new Set() } = {}) {
     const distances = parsed.distances || (isKids ? distancesFromDescription(ev.descriptionPl) : '')
 
     const location = ev.location || null
+    const { lat, lng } = eventCoords(ev)
     const sourceUrl = makeUrl(ev.permaLink, ev.id)
     // dostartu permalink IS the canonical registration target. Even when
     // ev.websitePl is set, that's the organizer's info site (often static,
@@ -367,8 +382,8 @@ async function scrape({ knownIds = new Set() } = {}) {
       source: 'dostartu',
       source_url: sourceUrl,
       source_id: String(ev.id),
-      lat: ev.locationLat || null,
-      lng: ev.locationLng || null,
+      lat,
+      lng,
       event_type: eventType,
       is_kids: isKids,
       price_from: priceFrom,
