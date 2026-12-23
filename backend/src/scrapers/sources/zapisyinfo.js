@@ -62,8 +62,8 @@ import { looksMultisport } from '../../lib/multisportEvent.js'
 const BASE_URL = 'https://zapisy.info'
 const USER_AGENT = 'leszy.run/1.0 (lukasz@leszy.run)'
 // 5 s, not the usual 1.1 s: from 2026-12-16 to 12-23 every run that read the whole window was
-// followed by a run that could not connect at all, and the site opened from another network,
-// so it most likely blocks our IP for the pace. A run takes about 6-7 minutes.
+// followed by one that was refused (HTTP 403) or could not connect, and the site opened from
+// another network, so it most likely blocks our IP for the pace. A run takes about 6-7 minutes.
 const DETAIL_DELAY_MS = 5000
 export const KNOWN_HIGH_ID = 762
 export const LOOKBACK = 60
