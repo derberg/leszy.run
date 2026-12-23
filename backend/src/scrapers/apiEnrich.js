@@ -1,4 +1,4 @@
-import { fetchCompetition, fetchClassifications, parseClassifications, statuteUrl, WHITE_LABEL_HOSTS } from './sources/dostartu.js'
+import { fetchCompetition, fetchClassifications, parseClassifications, statuteUrl, eventCoords, WHITE_LABEL_HOSTS } from './sources/dostartu.js'
 
 // Domains that share the dostartu API (same -v{id} URL pattern, same api.dostartu.pl):
 // dostartu.pl itself and the operators' white-label hosts (WHITE_LABEL_HOSTS).
@@ -53,8 +53,8 @@ async function enrichFromUrl(event) {
   const regulamin_url = statuteUrl(comp || {})
   const website = comp?.websitePl || null
   const location = comp?.location || null
-  const lat = comp?.locationLat ?? null
-  const lng = comp?.locationLng ?? null
+  // The platform's unmoved default pin is no location (eventCoords).
+  const { lat, lng } = eventCoords(comp || {})
 
   return {
     ...event,

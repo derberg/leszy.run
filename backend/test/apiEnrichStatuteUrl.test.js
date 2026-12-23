@@ -48,3 +48,13 @@ test('a failed competition fetch leaves regulamin_url empty', async () => {
   const out = await enrichFromUrl({ name: 'X', registration_url: 'https://dostartu.pl/x-v1' })
   assert.equal(out.regulamin_url, null)
 })
+
+test("dostartu's default map pin does not reach a linked race as coordinates", async () => {
+  // A timesport or elektronicznezapisy race linking a dostartu competition with an
+  // unmoved pin would otherwise carry 52.1425, 19.4238 into the merge, which fills
+  // the empty coordinates of the dostartu row with it again (PR #670 review).
+  stubDostartu({ locationLat: 52.142479791733, locationLng: 19.423828125 })
+  const out = await enrichFromUrl({ name: 'X', registration_url: 'https://dostartu.pl/x-v17782' })
+  assert.equal(out.lat, null)
+  assert.equal(out.lng, null)
+})
