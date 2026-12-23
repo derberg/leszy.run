@@ -20,6 +20,7 @@ Read the file for the area you touch (same directory):
 `cancelled`: set when an admin accepts a user report that the race is cancelled (`backend/src/lib/reportUpdate.js`)
 
 - Scraped events go in as `pending` (`run-publish` sets it, and it is the column default)
+- `run-publish` creates a new event only once the enricher has read its `scraper_all` row (`enriched_at` set), or 36 h after the row arrived (`src/lib/awaitsEnrichment.js`); `--include-unenriched` overrides. On 2026-12-23 a by-hand scrape + merge ran a minute before the pipeline's publish and 14 rows reached the queue with no voivodeship or type
 - Manual events created through `POST /api/calendar-events` get `source: 'manual'` and `status: 'active'` immediately (the admin UI has no form for it)
 - Complete pending events dated today or later (`isReadyToAccept`, not snoozed, never a community submission, never a row a content filter such as `looksNonRunningSport` would drop, never a duplicate of a live event or of another row approved in the same run by the „Duplikaty” rule, `isDuplicatePair`) are approved automatically by `backend/scripts/run-auto-approve.js` after `run-publish` (rule in `backend/src/lib/autoApprove.js`, logged to `admin_actions` with `payload.auto`); incomplete ones stay for "Do przeglądu"
 - Public kalendarz shows `active` and `cancelled` events (`filterCalendarEvents` in `public/src/lib/calendarData.js`), never `pending` or `rejected`

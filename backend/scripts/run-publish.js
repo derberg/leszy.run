@@ -3,6 +3,8 @@ import { writeRunLog } from './lib/run-log.js'
 
 // Usage: cd backend && node --env-file=../.env scripts/run-publish.js [--apply] [--source a,b]
 //   --source limits the run to scraper_all rows of those sources.
+//   --include-unenriched also creates events the enricher has not read yet (by default they
+//   wait for the next pipeline, see src/lib/awaitsEnrichment.js).
 // Pushes scraper_all rows into calendar_events.
 //   - new event (no matching CE row) → INSERT as 'pending'
 //   - existing CE row, scraper_all has fresher data → UPDATE non-locked, fill-empty fields
@@ -28,6 +30,7 @@ const HR_LIGHT = '─'.repeat(80)
 
 const startedAt = new Date().toISOString()
 const dryRun = !process.argv.includes('--apply')
+const includeUnenriched = process.argv.includes('--include-unenriched')
 // Field-level "skip" details (already_populated, locked, terrain_conflict,
 // etc.) are rarely actionable in normal review — they describe "the
 // publisher dropped this incoming field on purpose". Hide all of them by
@@ -74,8 +77,8 @@ function fmtVal(v) {
   return String(v)
 }
 
-publishToCalendar({ dryRun, sources })
-  .then(async ({ created, updated, unchanged, rejectedSkipped, fuzzySkipped, errors, createdLog, updatedLog, fuzzyLog, dateMoveLog, editionCopyLog }) => {
+publishToCalendar({ dryRun, sources, includeUnenriched })
+  .then(async ({ created, updated, unchanged, rejectedSkipped, fuzzySkipped, awaitingEnrichment, errors, createdLog, updatedLog, fuzzyLog, dateMoveLog, editionCopyLog }) => {
     // ─── Created ─────────────────────────────────────────────────
     if (createdLog && createdLog.length > 0) {
       console.log(c.bold + HR_HEAVY + c.reset)
@@ -350,6 +353,7 @@ publishToCalendar({ dryRun, sources })
         updated,
         unchanged,
         rejected_skipped: rejectedSkipped,
+        awaiting_enrichment: awaitingEnrichment || 0,
         fuzzy_skipped: fuzzySkipped || 0,
         errors: errors.map(e => ({ name: e.name || null, message: String(e.message || e) })),
         created_events: (createdLog || []).map(ce => ({

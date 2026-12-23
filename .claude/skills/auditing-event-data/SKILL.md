@@ -105,6 +105,8 @@ cd backend && node --env-file=../.env scripts/run-normalize.js --apply
 cd backend && node --env-file=../.env scripts/run-publish.js --source <source>   # dry run, then --apply
 ```
 
+A row that is new to `calendar_events` waits for the enricher (step 7) before publish creates it; add `--include-unenriched` to `run-publish.js` to create it now.
+
 `--force` is required. Without it most scrapers skip the ids they already know,
 and a re-emitted row keeps its `merged_at` unless one of the source's
 `knownColumns` changed, so the rows you are trying to repair never reach the merge.

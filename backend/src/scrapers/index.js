@@ -1,3 +1,4 @@
+import { awaitsEnrichment } from '../lib/awaitsEnrichment.js'
 import { plausibleDeadline } from '../lib/registrationDeadline.js'
 import { previousEditionFill, sourceDistancesUpdate } from '../lib/previousEditionDistances.js'
 import { scrape as scrapeMaratonypolskie } from './sources/maratonypolskie.js'
@@ -1791,7 +1792,7 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
 // `sources`: publish only scraper_all rows whose primary source is in the list
 // (run-publish.js --source a,b). Every other row is left alone, so one fixed
 // scraper can be published without the rest of the calendar riding along.
-async function publishToCalendar({ dryRun = false, sources = null } = {}) {
+async function publishToCalendar({ dryRun = false, sources = null, includeUnenriched = false } = {}) {
   if (!supabase) return { created: 0, skipped: 0, errors: [{ message: 'Supabase not configured' }] }
 
   console.log('[publish] Reading scraper_all...')
@@ -2050,7 +2051,7 @@ async function publishToCalendar({ dryRun = false, sources = null } = {}) {
     }
   }
 
-  let created = 0, updated = 0, unchanged = 0, rejectedSkipped = 0, fuzzySkipped = 0, rajdSkipped = 0
+  let created = 0, updated = 0, unchanged = 0, rejectedSkipped = 0, fuzzySkipped = 0, rajdSkipped = 0, awaitingEnrichment = 0
   const errors = []
   const fuzzyLog = []
   const createdLog = []
@@ -2250,6 +2251,12 @@ let existingCE = null
       continue
     }
 
+    // A new event waits until the enricher has read it (see awaitsEnrichment).
+    if (awaitsEnrichment(raw, { includeUnenriched })) {
+      awaitingEnrichment++
+      continue
+    }
+
     // Normalize event_type to array and represent kids as an explicit type.
     // calendar_events has no is_kids column in current schema.
     let eventType = raw.event_types || raw.event_type || []
@@ -2346,7 +2353,7 @@ let existingCE = null
     }
   }
 
-  console.log(`[publish] Done: created=${created} updated=${updated} unchanged=${unchanged} rejectedSkipped=${rejectedSkipped} rajdSkipped=${rajdSkipped} fuzzySkipped=${fuzzySkipped} errors=${errors.length}`)
+  console.log(`[publish] Done: created=${created} updated=${updated} unchanged=${unchanged} rejectedSkipped=${rejectedSkipped} rajdSkipped=${rajdSkipped} fuzzySkipped=${fuzzySkipped} awaitingEnrichment=${awaitingEnrichment} errors=${errors.length}`)
 
   if (fuzzyLog.length > 0) {
     console.log(`\n--- Fuzzy-skipped events (${fuzzyLog.length}) ---`)
@@ -2358,7 +2365,7 @@ let existingCE = null
     }
   }
 
-  return { created, updated, unchanged, rejectedSkipped, rajdSkipped, fuzzySkipped, errors, fuzzyLog, createdLog, updatedLog, dateMoveLog, editionCopyLog }
+  return { created, updated, unchanged, rejectedSkipped, rajdSkipped, fuzzySkipped, awaitingEnrichment, errors, fuzzyLog, createdLog, updatedLog, dateMoveLog, editionCopyLog }
 }
 
 export { runPipeline, mergeIntoScraperAll, publishToCalendar, toIntPrice, sources }
