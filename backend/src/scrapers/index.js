@@ -102,11 +102,20 @@ const sources = [
     // anchor keeps the stored PDF instead of deleting it (see
     // keepStoredRegulamin in sources/datasport.js).
     knownColumns: 'source_id, date, distances, regulamin_url',
-    // No registration_deadline key on purpose: scraper_datasport has no such
-    // column ("42703 column scraper_datasport.registration_deadline does not
-    // exist", checked 2026-10-01), and listing it here would fail every insert.
-    // Reading the per-distance price tiers has to land with the migration that
-    // adds the column.
+    // scrape() emits price_from, price_to and registration_deadline off the fee
+    // tables, but scraper_datasport has none of these columns ("42703 column
+    // scraper_datasport.registration_deadline does not exist", checked
+    // 2026-10-01), so they are dropped here and no published row changes yet.
+    // Mapping them before the columns exist fails every insert. One migration
+    // opens it:
+    //
+    //   ALTER TABLE scraper_datasport ADD COLUMN IF NOT EXISTS price_from numeric;
+    //   ALTER TABLE scraper_datasport ADD COLUMN IF NOT EXISTS price_to numeric;
+    //   ALTER TABLE scraper_datasport ADD COLUMN IF NOT EXISTS registration_deadline date;
+    //
+    // then map the three below (?? null for the prices, 0 is a free race), add
+    // them to knownColumns, make needsDetail re-read a future row that lacks
+    // them, and keep the stored value when a later read finds no table.
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,

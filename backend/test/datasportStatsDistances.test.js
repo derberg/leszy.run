@@ -21,11 +21,9 @@ const SPARSE_PAGE = `<html><body>
   <section><div class="container"></div></section>
 </body></html>`
 
-// The per-distance price tier tables are part of the real page and no code here
-// reads them: scraper_datasport has no registration_deadline column ("42703
-// column scraper_datasport.registration_deadline does not exist", checked
-// 2026-10-01), so a parsed deadline would have nowhere to go. They stay in the
-// fixture because the headings have to be found with them in the way.
+// The per-distance price tier tables are part of the real page. They stay in the
+// fixture because the headings have to be found with them in the way. Reading
+// them is covered in datasportPriceTiers.test.js.
 const HEADING_PAGE = `<html><body>
   <section id="features"><div class="container"></div></section>
   <section><div class="container">
