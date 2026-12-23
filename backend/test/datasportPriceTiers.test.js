@@ -88,10 +88,25 @@ test('a free start beside a paid one does not make the race free', async () => {
   assert.equal((await read(page(`<h4>Bieg 5 km</h4>${table(free)}`))).priceFrom, 0)
 })
 
-test('a tier that ends after the race is not the deadline', async () => {
+test('a tier that ends after the race leaves the deadline blank', async () => {
+  // Signup is still open on 05-01, so 04-30 would be too early.
   const detail = await read(page(`<h4>Bieg 5 km</h4>
     ${table(['2027-01-01', '2027-04-30', '50.00 PLN'], ['2027-05-01', '2027-05-31', '70.00 PLN'])}`))
-  assert.equal(detail.registrationDeadline, '2027-04-30')
+  assert.equal(detail.registrationDeadline, null)
+})
+
+test('a resident-card table is not the lowest fee of the race', async () => {
+  const detail = await read(page(`<h4>Bieg 10 km</h4>
+    ${table(['2027-01-01', '2027-05-02', '80.00 PLN'])}${RESIDENT}${table(['2027-01-01', '2027-05-02', '40.00 PLN'])}`))
+  assert.equal(detail.priceFrom, 80)
+  assert.equal(detail.priceTo, 80)
+})
+
+test('birth years of adults do not make a category a children\'s one', async () => {
+  const detail = await read(page(`<h4>Bieg 5 km (roczniki 2008 i starsi)</h4>
+    ${table(['2027-01-01', '2027-05-02', '70.00 PLN'])}
+    <h4>Bieg 10 km</h4>${table(['2027-01-01', '2027-05-02', '90.00 PLN'])}`))
+  assert.equal(detail.priceFrom, 70)
 })
 
 test('a page with no fee table gives no fee and no deadline', async () => {

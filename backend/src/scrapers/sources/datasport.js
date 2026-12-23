@@ -69,38 +69,57 @@ async function fetchStatsDistances(eventId) {
   }
 }
 
-// A children's category: "bieg małego patrioty", "5 - 7 lat (roczniki 2020 - 2022)".
+// A children's category: "bieg małego patrioty", "młodzież", "dzieci".
 // Not a bare "mał": "Mała Pętla Izerska" is a 10 km race.
-const KIDS_CATEGORY = /dzieci|małego|małych|młod|roczniki|\bkids?\b|junior/i
+const KIDS_CATEGORY = /dzieci|małego|małych|młodego|młodych|młodzie|\bkids?\b|junior/i
+
+// "5 - 7 lat (roczniki 2020 - 2022)" is a children's category, "Bieg 5 km
+// (roczniki 2008 i starsi)" is not: the oldest year named is at most 15 years
+// before the race.
+function isKidsHeading(text, raceDate) {
+  if (KIDS_CATEGORY.test(text)) return true
+  const years = /roczni/i.test(text) ? (text.match(/\b(?:19|20)\d\d\b/g) || []).map(Number) : []
+  return Boolean(raceDate && years.length) && Math.min(...years) >= Number(raceDate.slice(0, 4)) - 15
+}
 
 // Entry fees and the registration deadline from the tables under the headings.
 //
 // A row is "od dnia | do dnia | 90.00 PLN", or "100 | 89.00 PLN" when the tiers
-// are sold by number of entries. One category can have several tables, the later
-// ones for a resident card, and all of them count. A cell that says more than
-// the amount ("60.00 PLN (Dla roczników: 2009 - 2018)") is a fee for some birth
-// years only and is not read. A children's fee counts only when the event has no
-// other, and a free start beside a paid one does not make the race free.
+// are sold by number of entries. Only the first table under a heading is read:
+// the later ones are for some entrants only (a resident card, "65 lat"), as is a
+// cell that says more than the amount ("60.00 PLN (Dla roczników: 2009 - 2018)").
+// A children's fee counts only when the event has no other, and a free start
+// beside a paid one does not make the race free.
 //
-// The deadline is the last tier end that is not after the race.
+// The deadline is the last tier end, and none when a tier ends after the race:
+// then the page does not say when signup closes.
 function readPriceTiers($, section, raceDate) {
   const adult = []
   const kids = []
   let deadline = null
+  let afterRace = false
   let isKids = false
+  let tableRead = false
 
-  section.find('h4, table tr').each((_, el) => {
+  section.find('h4, table').each((_, el) => {
     if (el.tagName === 'h4') {
-      isKids = KIDS_CATEGORY.test($(el).text())
+      isKids = isKidsHeading($(el).text(), raceDate)
+      tableRead = false
       return
     }
-    const cells = $(el).find('td').map((_, td) => $(td).text().trim()).get()
-    const fee = (cells[cells.length - 1] || '').match(/^(\d+(?:[.,]\d+)?)\s*PLN$/i)
-    if (fee) (isKids ? kids : adult).push(parseFloat(fee[1].replace(',', '.')))
+    if (tableRead) return
+    tableRead = true
+    $(el).find('tr').each((_, tr) => {
+      const cells = $(tr).find('td').map((_, td) => $(td).text().trim()).get()
+      const fee = (cells[cells.length - 1] || '').match(/^(\d+(?:[.,]\d+)?)\s*PLN$/i)
+      if (fee) (isKids ? kids : adult).push(parseFloat(fee[1].replace(',', '.')))
 
-    const end = cells.length === 3 && /^\d{4}-\d{2}-\d{2}$/.test(cells[1]) ? cells[1] : null
-    if (end && (!raceDate || end <= raceDate) && (!deadline || end > deadline)) deadline = end
+      const end = cells.length === 3 && /^\d{4}-\d{2}-\d{2}$/.test(cells[1]) ? cells[1] : null
+      if (end && raceDate && end > raceDate) afterRace = true
+      if (end && (!deadline || end > deadline)) deadline = end
+    })
   })
+  if (afterRace) deadline = null
 
   const all = adult.length ? adult : kids
   const paid = all.filter(fee => fee > 0)
