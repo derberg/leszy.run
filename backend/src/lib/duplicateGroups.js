@@ -1,4 +1,4 @@
-import { jaccardSimilarity, citiesMatch, citiesConflict } from '../scrapers/dedup.js'
+import { jaccardSimilarity, citiesMatch, citiesConflict, nameDistancesConflict } from '../scrapers/dedup.js'
 import { isKidsRaceBeside } from '../../../public/scripts/lib/eventSeries.js'
 
 /** Both rows sign up at one address: one signup listed twice, whatever the names say. */
@@ -22,11 +22,12 @@ const sameRegistration = (a, b) => {
  *
  * A kids' race beside the main one ("… - Bieg dla dzieci") is not a duplicate:
  * since #626 the race page shows the two as tabs of one series, each with its
- * own signup. It still is one when both rows sign up at the same address.
+ * own signup. It still is one when both rows sign up at the same address. The same holds for
+ * two races whose names state different distances ("… na 5 km" and "… na 10 km").
  */
 export function isDuplicatePair(a, b) {
   if (citiesConflict(a.location, b.location)) return false
-  if (!sameRegistration(a, b) && (isKidsRaceBeside(a, b) || isKidsRaceBeside(b, a))) return false
+  if (!sameRegistration(a, b) && (isKidsRaceBeside(a, b) || isKidsRaceBeside(b, a) || nameDistancesConflict(a.name, b.name))) return false
   const sim = jaccardSimilarity(a.name, b.name)
   if (sim > 0.6) return true
   return citiesMatch(a.location, b.location) && sim > 0.15

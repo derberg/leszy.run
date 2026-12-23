@@ -195,12 +195,56 @@ function editionNumber(name) {
   return null
 }
 
+// Number words that Polish races use as a name for the distance: "Botaniczna Piątka",
+// "Lisia Dycha", "8 Dyszka Jurandówny", "Policka Piętnastka".
+const DISTANCE_WORDS = [
+  [/^pi[ąa]tk[aięeąo]$/, 5],
+  [/^(?:dych[aęyi]|dyszk[aęi]|dziesi[ąa]tk[aięe])$/, 10],
+  [/^pi[ęe]tnastk[aięe]$/, 15],
+]
+
+/**
+ * The distances a race's NAME states, in km: "Bieg Stolemów na 10 km" → [10], "XII Krokowska
+ * 10" → [10], "Cicha Piątka / Cicha Dycha" → [5, 10]. A bare number counts only as 5, 10 or 15
+ * at the very end after a word that does not number an edition, a stage or a day.
+ */
+function nameDistances(name) {
+  const n = (name || '').toLowerCase().trim()
+  const out = new Set()
+  for (const m of n.matchAll(/(\d+(?:[.,]\d+)?)\s*(?:km|k)(?![\p{L}\d])/gu)) out.add(parseFloat(m[1].replace(',', '.')))
+  for (const w of n.split(/[^\p{L}\d]+/u)) {
+    for (const [re, km] of DISTANCE_WORDS) if (re.test(w)) out.add(km)
+  }
+  if (out.size === 0) {
+    const m = n.match(/(\p{L}+)["”']?\s+(5|10|15)$/u)
+    if (m && !/^(?:edycja|edycji|nr|numer|etap|cz|część|runda|vol|dzień|dnia|kategoria|bieg)$/.test(m[1])) out.add(Number(m[2]))
+  }
+  return [...out].filter(km => km > 0)
+}
+
+/**
+ * Both names state a distance and share none: two races, each with its own signup ("VII
+ * Krokowska 5" and "XII Krokowska 10"). Within 15% is one distance (21 and 21.0975 km). A name
+ * without a distance conflicts with nothing. Tokenizing drops numbers, so to the name
+ * similarity such a pair is one race: on 2026-12-23 there were 19 rows in scraper_all holding
+ * two or more races this rule tells apart, and none it split wrongly.
+ */
+function nameDistancesConflict(a, b) {
+  const kmA = nameDistances(a)
+  const kmB = nameDistances(b)
+  if (kmA.length === 0 || kmB.length === 0) return false
+  return !kmA.some(x => kmB.some(y => Math.abs(x - y) <= 0.15 * Math.max(x, y)))
+}
+
+const kmOf = tags => [...tags].filter(t => t.startsWith('km:')).map(t => `${t.slice(3)} km`).join(' ')
+
 /**
  * Extract semantic "distinguishing tags" from an event — categories of
  * meaning where a difference between two events SHOULD prevent merging
- * even when their tokenized names overlap. Four categories:
+ * even when their tokenized names overlap. Five categories:
  *   - audience: kids vs adult
  *   - distance: Maraton vs Półmaraton vs Ćwierćmaraton
+ *   - km:       the distance the name states (nameDistances); see nameDistancesConflict
  *   - style:    trail / nordic walking / ocr / ultra
  *   - edition:  Nth occurrence (different editions = different events)
  *
@@ -279,6 +323,8 @@ function distinguishingTags(event) {
   const ed = editionNumber(n)
   if (ed != null) tags.add(`edition:${ed}`)
 
+  for (const km of nameDistances(n)) tags.add(`km:${km}`)
+
   return tags
 }
 
@@ -316,6 +362,9 @@ function hasDistinguishingConflict(tagsA, tagsB) {
   for (const t of tagsB) categories.add(t.split(':')[0])
   // `named:` only qualifies `style:`; it is never compared on its own.
   categories.delete('named')
+  // One shared distance is enough: "Piątka i Dycha" and "Dycha" can be one event.
+  categories.delete('km')
+  if (nameDistancesConflict(kmOf(tagsA), kmOf(tagsB))) return true
   for (const cat of categories) {
     const inA = [...tagsA].filter(t => t.startsWith(cat + ':'))
     const inB = [...tagsB].filter(t => t.startsWith(cat + ':'))
@@ -354,6 +403,8 @@ function hasHardConflict(tagsA, tagsB) {
   const categories = new Set()
   for (const t of [...tagsA, ...tagsB]) categories.add(t.split(':')[0])
   categories.delete('named') // qualifies style: only, see hasDistinguishingConflict
+  categories.delete('km')
+  if (nameDistancesConflict(kmOf(tagsA), kmOf(tagsB))) return true
   for (const cat of categories) {
     const inA = [...tagsA].filter((t) => t.startsWith(cat + ':'))
     const inB = [...tagsB].filter((t) => t.startsWith(cat + ':'))
@@ -428,4 +479,4 @@ async function findExistingMatch(event) {
   return null
 }
 
-export { findExistingMatch, jaccardSimilarity, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict }
+export { findExistingMatch, jaccardSimilarity, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict, nameDistances, nameDistancesConflict }

@@ -244,3 +244,9 @@ person decides, in the admin „Duplikaty” tab once both rows are published. T
 auto-merge threshold must NOT be lowered to absorb them. The Krajenka pair sits at
 jaccard 0.250 against a `> 0.25` bar, and dropping the bar starts merging separate
 races that share a town and a date.
+
+Names that state different distances are different races and never merge ("VII Krokowska 5" /
+"XII Krokowska 10", "… na 5 km" / "… na 10 km"): `nameDistancesConflict` in `dedup.js`, used by
+the merge, `run-dedup`, `run-publish` and the „Duplikaty” tab. A record already attached to such
+a row leaves it the next time it is merged (`staleLink`; clear its `merged_at` first). Its link
+in `calendar_events.source_links` has to be removed by hand, or publish keeps matching it.

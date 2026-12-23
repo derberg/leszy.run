@@ -43,7 +43,7 @@ import { scrape as scrapeUltimasport } from './sources/ultimasport.js'
 import { scrape as scrapeCatchtime } from './sources/catchtime.js'
 import { scrape as scrapeZapisyinfo } from './sources/zapisyinfo.js'
 import { scrape as scrapeEtiming } from './sources/etiming.js'
-import { SOURCE_PRIORITY, jaccardSimilarity, citiesMatch, citiesConflict, tokenize, distinguishingTags, hasDistinguishingConflict } from './dedup.js'
+import { SOURCE_PRIORITY, jaccardSimilarity, citiesMatch, citiesConflict, tokenize, distinguishingTags, hasDistinguishingConflict, nameDistancesConflict } from './dedup.js'
 import { supabase } from '../lib/supabaseClient.js'
 import { enrichFromUrl, isDostartuLikeUrl } from './apiEnrich.js'
 import { TRACKED_FIELDS, missingTrackedFields, missingRequiredFields, isReadyToAccept } from '@leszyrun/ui/eventCompleteness'
@@ -1335,6 +1335,13 @@ function getPriority(source) {
   return SOURCE_PRIORITY[source] ?? 99
 }
 
+/** Does `row` hold this record's source link by mistake (another town, or another distance)? */
+export function staleLink(row, event) {
+  if (citiesConflict(row.location, event.location)) return true
+  const own = row.source === event.source && String(row.source_id) === String(event.source_id)
+  return !own && nameDistancesConflict(row.name, event.name)
+}
+
 /**
  * Find a match in scraper_all for the given raw event.
  * Returns { row, reason } or null. The reason string is for diagnostics —
@@ -1355,9 +1362,10 @@ async function findScraperAllMatch(event) {
 
     // A link held by a row in another town was attached by a name-only match
     // before citiesConflict existed. Detach it and match afresh, or the event
-    // stays inside the wrong row forever.
+    // stays inside the wrong row forever. The same goes for a race of another distance
+    // (nameDistancesConflict), unless the row is this record's own: then the source renamed it.
     if (data && data.length > 0) {
-      if (!citiesConflict(data[0].location, event.location)) return { row: data[0], reason: 'source_link' }
+      if (!staleLink(data[0], event)) return { row: data[0], reason: 'source_link' }
       detachFrom = data[0]
     }
 
