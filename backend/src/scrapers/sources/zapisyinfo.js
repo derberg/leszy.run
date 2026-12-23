@@ -69,6 +69,9 @@ export const KNOWN_HIGH_ID = 762
 export const LOOKBACK = 60
 export const MAX_MISSES = 15
 export const MAX_FETCHES = 250
+// This many failed requests in a row mean the site is blocking us: the run ends and keeps what
+// it has read. Knocking on (175 more requests on 2026-12-21) can only prolong the block.
+export const MAX_FAILURES = 3
 
 const NB = '[^a-ząćęłńóśźż]'
 
@@ -258,7 +261,7 @@ function warsawToday(now = new Date()) {
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 
-async function scrape({ knownIds = new Set() } = {}) {
+async function scrape({ knownIds = new Set(), delayMs = DETAIL_DELAY_MS } = {}) {
   const results = []
   try {
     const listing = await fetchPage(`${BASE_URL}/imprezy/`)
@@ -267,11 +270,20 @@ async function scrape({ knownIds = new Set() } = {}) {
     const today = warsawToday()
     const events = new Map()
     let fetches = 0
+    let failures = 0
 
+    const blocked = () => failures >= MAX_FAILURES
     const visit = async (id) => {
       fetches++
-      await sleep(DETAIL_DELAY_MS)
-      const page = await fetchPage(`${BASE_URL}/imprezy/${id}/`)
+      await sleep(delayMs)
+      let page
+      try {
+        page = await fetchPage(`${BASE_URL}/imprezy/${id}/`)
+        failures = 0
+      } catch (err) {
+        failures++
+        throw err
+      }
       if (page.status === 404) return false
       const ev = parseEventPage(page.text, id)
       if (ev) events.set(ev.id, ev)
@@ -279,24 +291,27 @@ async function scrape({ knownIds = new Set() } = {}) {
     }
 
     for (const id of listingIds) {
+      if (blocked()) break
       if (id >= start) continue
       try { await visit(id) } catch (err) { console.log(`[zapisyinfo] ${id}: ${err.message}`) }
     }
 
     let misses = 0
-    for (let id = start; fetches < MAX_FETCHES; id++) {
+    for (let id = start; fetches < MAX_FETCHES && !blocked(); id++) {
       let found
       try {
         found = await visit(id)
       } catch (err) {
         // A 5xx or a network error is not a missing id: it neither ends the
-        // walk nor counts as a miss.
+        // walk nor counts as a miss (MAX_FAILURES of them in a row do end it).
         console.log(`[zapisyinfo] ${id}: ${err.message}`)
         continue
       }
       misses = found ? 0 : misses + 1
       if (id > highest && misses >= MAX_MISSES) break
     }
+
+    if (blocked()) console.error(`[zapisyinfo] ${MAX_FAILURES} failed requests in a row, stopping: the site is most likely blocking us`)
 
     const upcoming = [...events.values()].filter(e => e.date >= today)
     const running = upcoming.filter(isRunningEvent)

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   parseEventPage, parseListingIds, buildRow, isRunningEvent, hasKidsSignal, detectEventTypes,
-  distancesFromLabel, formatDistances, parsePolishDate, walkPlan, KNOWN_HIGH_ID, LOOKBACK,
+  distancesFromLabel, formatDistances, parsePolishDate, walkPlan, KNOWN_HIGH_ID, LOOKBACK, scrape, MAX_FAILURES,
 } from '../src/scrapers/sources/zapisyinfo.js'
 
 // Trimmed from https://zapisy.info/imprezy/<id>/ on 2026-11-08.
@@ -165,4 +165,41 @@ test('walk window starts LOOKBACK below the highest known id', () => {
   assert.deepEqual(walkPlan({}), { start: KNOWN_HIGH_ID - LOOKBACK, highest: KNOWN_HIGH_ID })
   const plan = walkPlan({ knownIds: new Set(['720', '790', 'junk']), listingIds: [800] })
   assert.deepEqual(plan, { start: 800 - LOOKBACK, highest: 800 })
+})
+
+// On 2026-12-21 the site blocked us in the middle of a run and the walk went on for 175 more
+// requests (44 minutes).
+async function scrapeWith(respond) {
+  const urls = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async (url) => { urls.push(String(url)); return respond(String(url), urls.length) }
+  try {
+    return { rows: await scrape({ knownIds: new Set(), delayMs: 0 }), urls }
+  } finally {
+    globalThis.fetch = realFetch
+  }
+}
+const reply = (status, text = '') => ({ status, ok: status < 400, text: async () => text })
+
+test('a block in the middle of the walk ends the run', async () => {
+  const { urls } = await scrapeWith((url, n) => {
+    if (n > 10) throw new TypeError('fetch failed')
+    return url.endsWith('/imprezy/') ? reply(200) : reply(200, '<title>x</title>')
+  })
+  assert.equal(urls.length, 10 + MAX_FAILURES)
+})
+
+test('HTTP 403 counts as a block', async () => {
+  const { urls } = await scrapeWith((url) => (url.endsWith('/imprezy/') ? reply(200) : reply(403)))
+  assert.equal(urls.length, 1 + MAX_FAILURES)
+})
+
+test('failures with an answer between them do not end the run; a 404 is an answer', async () => {
+  // Every third page answers 404, the others fail: never MAX_FAILURES in a row.
+  const { urls } = await scrapeWith((url, n) => {
+    if (url.endsWith('/imprezy/')) return reply(200)
+    if (n % 3 === 0) return reply(404)
+    return reply(500)
+  })
+  assert.ok(urls.length > LOOKBACK, `stopped after ${urls.length}`)
 })
