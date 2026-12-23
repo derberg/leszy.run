@@ -69,7 +69,50 @@ async function fetchStatsDistances(eventId) {
   }
 }
 
-async function fetchDetailPage(eventId) {
+// A children's category: "bieg małego patrioty", "5 - 7 lat (roczniki 2020 - 2022)".
+// Not a bare "mał": "Mała Pętla Izerska" is a 10 km race.
+const KIDS_CATEGORY = /dzieci|małego|małych|młod|roczniki|\bkids?\b|junior/i
+
+// Entry fees and the registration deadline from the tables under the headings.
+//
+// A row is "od dnia | do dnia | 90.00 PLN", or "100 | 89.00 PLN" when the tiers
+// are sold by number of entries. One category can have several tables, the later
+// ones for a resident card, and all of them count. A cell that says more than
+// the amount ("60.00 PLN (Dla roczników: 2009 - 2018)") is a fee for some birth
+// years only and is not read. A children's fee counts only when the event has no
+// other, and a free start beside a paid one does not make the race free.
+//
+// The deadline is the last tier end that is not after the race.
+function readPriceTiers($, section, raceDate) {
+  const adult = []
+  const kids = []
+  let deadline = null
+  let isKids = false
+
+  section.find('h4, table tr').each((_, el) => {
+    if (el.tagName === 'h4') {
+      isKids = KIDS_CATEGORY.test($(el).text())
+      return
+    }
+    const cells = $(el).find('td').map((_, td) => $(td).text().trim()).get()
+    const fee = (cells[cells.length - 1] || '').match(/^(\d+(?:[.,]\d+)?)\s*PLN$/i)
+    if (fee) (isKids ? kids : adult).push(parseFloat(fee[1].replace(',', '.')))
+
+    const end = cells.length === 3 && /^\d{4}-\d{2}-\d{2}$/.test(cells[1]) ? cells[1] : null
+    if (end && (!raceDate || end <= raceDate) && (!deadline || end > deadline)) deadline = end
+  })
+
+  const all = adult.length ? adult : kids
+  const paid = all.filter(fee => fee > 0)
+  const fees = paid.length ? paid : all
+  return {
+    priceFrom: fees.length ? Math.min(...fees) : null,
+    priceTo: fees.length ? Math.max(...fees) : null,
+    registrationDeadline: deadline,
+  }
+}
+
+async function fetchDetailPage(eventId, raceDate = null) {
   try {
     const url = `${BASE_URL}/zawody_files/zawody${eventId}.html`
     const res = await fetch(url, {
@@ -113,6 +156,7 @@ async function fetchDetailPage(eventId) {
     return {
       distances: distances.join(', '),
       regulaminUrl: regulaminLink,
+      ...readPriceTiers($, categorySection, raceDate),
     }
   } catch (err) {
     return null
@@ -216,7 +260,7 @@ async function scrape({ knownIds = new Set(), knownRows = new Map(), today } = {
       let distances = ''
 
       let regulaminUrl = null
-      const detail = await fetchDetailPage(entry.sourceId)
+      const detail = await fetchDetailPage(entry.sourceId, entry.date)
       if (!shouldEmitRow(detail, knownIds.has(entry.sourceId))) {
         console.log(`[datasport] ${entry.sourceId}: detail page unreadable, keeping stored values`)
         await new Promise(r => setTimeout(r, 1100))
@@ -252,6 +296,9 @@ async function scrape({ knownIds = new Set(), knownRows = new Map(), today } = {
         distances,
         registration_url: registrationUrl,
         regulamin_url: keepStoredRegulamin(regulaminUrl, known),
+        price_from: detail?.priceFrom ?? null,
+        price_to: detail?.priceTo ?? null,
+        registration_deadline: detail?.registrationDeadline ?? null,
         source: 'datasport',
         source_url: `${BASE_URL}/zawody_files/zawody${entry.sourceId}.html`,
         source_id: entry.sourceId,
