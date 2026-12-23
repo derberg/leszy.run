@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { fetchRejectedOnlyKeys, isRejectedRow } from './lib/rejectedEvents.js'
 import { execSync } from 'child_process'
 import { writeFileSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os'
@@ -263,10 +264,13 @@ async function main() {
     // Process rows missing a registration_url or regulamin_url.
     // Skip already-searched rows.
   const today = new Date().toISOString().split('T')[0]
+  const rejectedKeys = await fetchRejectedOnlyKeys(supabase)
+  let rejectedSkipped = 0
   const needsWork = allRows.filter(r => {
     if (sourceArg && r.source !== sourceArg) return false
     if (r.enriched_search_at) return false
     if (r.date && r.date < today) return false
+    if (isRejectedRow(r, rejectedKeys)) { rejectedSkipped++; return false }
 
     // Pending-only scope: skip unless this scraper_all row maps to a
     // pending calendar_events row (by primary source+id or via source_links).
@@ -280,7 +284,7 @@ async function main() {
 
   const toProcess = limitArg ? needsWork.slice(0, limitArg) : needsWork
   console.log(`Source: ${sourceArg || 'all'}`)
-  console.log(`Found ${allRows.length} total, ${needsWork.length} need enrichment, processing ${toProcess.length}\n`)
+  console.log(`Found ${allRows.length} total, ${needsWork.length} need enrichment (${rejectedSkipped} of a rejected event skipped), processing ${toProcess.length}\n`)
 
   let enriched = 0, skipped = 0, failed = 0, rejected = 0
   const rejections = []

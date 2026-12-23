@@ -11,6 +11,7 @@ import { resolveRegulaminScope } from './lib/enrichScope.js'
 import { acquireRegulamin, fetchDoc, htmlToText } from './lib/regulaminDocument.js'
 import { huntRegulamin, statesDate } from './lib/regulaminHunt.js'
 import { dateMentions } from './lib/dateMentions.js'
+import { fetchRejectedOnlyKeys, isRejectedRow } from './lib/rejectedEvents.js'
 
 // Subset of AI_FILLABLE that's plausibly extractable from a regulamin PDF.
 // Excludes URLs (PDF doesn't contain its own URL or external pages reliably)
@@ -321,7 +322,7 @@ async function main() {
   while (true) {
     let query = supabase
       .from('scraper_all')
-      .select('id, source, source_id, name, date, location, voivodeship, distances, event_type, event_types, regulamin_url, regulamin_urls, price_from, price_to, registration_deadline, is_kids, atest_claim, enriched_regulamin_at')
+      .select('id, source, source_id, source_links, name, date, location, voivodeship, distances, event_type, event_types, regulamin_url, regulamin_urls, price_from, price_to, registration_deadline, is_kids, atest_claim, enriched_regulamin_at')
       .not('regulamin_url', 'is', null)
       // Soonest race first, so a run cut short by --limit or by a person has
       // done the most urgent rows.
@@ -345,10 +346,12 @@ async function main() {
   }
   if (scope.limit) allRows.length = Math.min(allRows.length, scope.limit)
 
-  // Process all rows — even with types set, PDF is authoritative for verification/correction.
-  const needsEnrichment = allRows
+  // Process all rows — even with types set, PDF is authoritative for verification/correction —
+  // except those of an event an admin rejected (see lib/rejectedEvents.js).
+  const rejectedKeys = await fetchRejectedOnlyKeys(supabase)
+  const needsEnrichment = allRows.filter(r => !isRejectedRow(r, rejectedKeys))
 
-  console.log(`Found ${allRows.length} rows with regulamin URLs, ${needsEnrichment.length} need PDF verification`)
+  console.log(`Found ${allRows.length} rows with regulamin URLs, ${needsEnrichment.length} need PDF verification (${allRows.length - needsEnrichment.length} of a rejected event skipped)`)
   let enriched = 0, skipped = 0, failed = 0, rejected = 0
   const rejectedRows = []
   const editionMismatchRows = []
