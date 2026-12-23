@@ -16,6 +16,19 @@ test('distances a name states', () => {
   assert.deepEqual(nameDistances('Cicha Piątka / Cicha Dycha 2026').sort(), [10, 5])
 })
 
+test('a name that lists several distances states all of them', () => {
+  const km = name => nameDistances(name).sort((a, b) => a - b)
+  assert.deepEqual(km('Piastowski Festiwal Biegowy - 5 i 10 km'), [5, 10])
+  assert.deepEqual(km('SZLAKIEM KASZUBSKIEGO BORU – 5, 10 i 21 km'), [5, 10, 21])
+  assert.deepEqual(km('XIX Półmaraton Ełcki i IV Ełcka Piątka'), [5, 21.1])
+  assert.deepEqual(km('Sztafeta 4x1km'), [1, 4])
+  assert.deepEqual(km('7. Szczeciński Bieg Nocny 2026 - 5km'), [5])
+  assert.deepEqual(km('Bieg 2026, 10 km'), [10])
+  assert.deepEqual(km('X Świdnicki Bieg Noworoczny ZUPBADURA półmaraton 21,0975 km'), [21.0975, 21.1])
+  assert.equal(nameDistancesConflict('Piastowski Festiwal Biegowy - 5 i 10 km', 'Piastowski Festiwal Biegowy - 5 km'), false)
+  assert.equal(nameDistancesConflict('XIX Półmaraton Ełcki i IV Ełcka Piątka', 'XIX Półmaraton Ełcki 21 km'), false)
+})
+
 test('numbers that are not a distance', () => {
   for (const name of ['Sztafeta JYSK 2027 Miłków - Iłowa Dzień 15', '12 Bieg Elegant', 'Bieg Zimowy Jarocin 2027', 'Lisia Liga edycja 5', 'Grand Prix etap 10', 'Bieg Piątkowy', 'Bieg 100-lecia', '']) {
     assert.deepEqual(nameDistances(name), [], name)

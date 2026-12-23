@@ -211,13 +211,26 @@ const DISTANCE_WORDS = [
 function nameDistances(name) {
   const n = (name || '').toLowerCase().trim()
   const out = new Set()
-  for (const m of n.matchAll(/(\d+(?:[.,]\d+)?)\s*(?:km|k)(?![\p{L}\d])/gu)) out.add(parseFloat(m[1].replace(',', '.')))
+  const num = s => parseFloat(s.replace(',', '.'))
+  // One unit can close a list: "5 i 10 km", "5, 10 i 21 km", "5/10 km". No dash and no
+  // year: "Bieg Nocny 2026 - 5km" is 5 km.
+  for (const m of n.matchAll(/(?<![\p{L}\d.,])((?:\d+(?:[.,]\d+)?(?:\s*(?:,|\/|\+|&|i|oraz)\s*))*\d+(?:[.,]\d+)?)\s*(?:km|k)(?![\p{L}\d])/gu)) {
+    for (const d of m[1].match(/\d+(?:[.,]\d+)?/g)) if (!/^(?:19|20)\d\d$/.test(d)) out.add(num(d))
+  }
+  // A relay leg states the leg and the whole: "4x1km" is 1 and 4.
+  for (const m of n.matchAll(/(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(?:km|k)(?![\p{L}\d])/gu)) out.add(num(m[2])).add(Number(m[1]) * num(m[2]))
   for (const w of n.split(/[^\p{L}\d]+/u)) {
     for (const [re, km] of DISTANCE_WORDS) if (re.test(w)) out.add(km)
   }
   if (out.size === 0) {
     const m = n.match(/(\p{L}+)["”']?\s+(5|10|15)$/u)
     if (m && !/^(?:edycja|edycji|nr|numer|etap|cz|część|runda|vol|dzień|dnia|kategoria|bieg)$/.test(m[1])) out.add(Number(m[2]))
+  }
+  // Beside another distance a half or full marathon is one of the list ("Półmaraton Ełcki i Ełcka
+  // Piątka"). On its own it is the distance: category's business.
+  if (out.size > 0) {
+    if (/p[óo][łl]maraton/.test(n)) out.add(21.1)
+    if (/(?:^|[^\p{L}])maraton/u.test(n)) out.add(42.2)
   }
   return [...out].filter(km => km > 0)
 }
