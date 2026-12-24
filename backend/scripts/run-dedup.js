@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { jaccardSimilarity, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict } from '../src/scrapers/dedup.js'
+import { jaccardSimilarity, nameContainsName, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict } from '../src/scrapers/dedup.js'
 import { writeRunLog } from './lib/run-log.js'
 
 // Usage: cd backend && node --env-file=../.env scripts/run-dedup.js
@@ -140,6 +140,8 @@ function isDuplicate(a, b) {
   if (jaccard > 0.6) return true
   if (locMatch && jaccard > 0.35) return true
   if (locMatch && tokenize(a.name).length <= 3 && tokenize(b.name).length <= 3 && jaccard > 0.25) return true
+
+  if (locMatch && nameContainsName(a.name, b.name)) return true
 
   // Short-vs-long name with same city: if ≥75% of the short side's tokens
   // appear in the long side (exact or prefix), it's likely a truncated duplicate.
