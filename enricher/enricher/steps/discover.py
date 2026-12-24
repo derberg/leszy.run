@@ -14,7 +14,8 @@ town and the event's year. From such a page it takes:
 
   - a registration link: an online form or registration platform, or a link
     labelled zapisy / rejestracja / zgłoszenia / formularz;
-  - a regulamin link: a document that says it is the regulamin;
+  - a regulamin link: a document that says it is the regulamin, or else the
+    /regulamin/ page of the race's own website;
   - the website: the page itself when the regulamin it links is on its own
     host, which is what an organizer's page does and a news portal does not.
 
@@ -331,6 +332,23 @@ def _address_names_event(event: dict, url: str) -> bool:
     return any(t[:5] in hay for t in toks)
 
 
+def is_own_site_rules(event: dict, href: str) -> bool:
+    """The /regulamin/ page of the race's own declared website. Survival Race
+    KIDS (survivalrace.pl, 2026-12-24) keeps one HTML page of rules for every
+    town, so its address names no race. The website's host must name the race
+    by a word that is not its town: a portal or a town's site that the row
+    declares as website links its own terms the same way."""
+    from enricher.steps.navigate import _distinctive_tokens
+    site = _host(event.get("website") or "")
+    if not site or _host(href) != site or _host_in(href, PLATFORM_HOSTS + AGGREGATOR_HOSTS):
+        return False
+    if urlparse(href).path.rstrip("/").rsplit("/", 1)[-1].lower() != "regulamin":
+        return False
+    town = _fold(event.get("location") or "")
+    toks = _distinctive_tokens(_fold(event.get("name") or ""))
+    return any(len(t) >= 5 and t[:5] in site and t[:5] not in town for t in toks)
+
+
 def _fetch(url: str, timeout: int) -> Optional[tuple[str, str]]:
     try:
         with httpx.Client(
@@ -359,7 +377,7 @@ def discover_from_pages(event: dict, seeds: list[str], fetch=None, timeout: int 
     queue = [(u, 0) for u in seeds[:MAX_SEEDS]]
     seen: set[str] = set()
     visited: list[str] = []
-    registration = regulamin = website = None
+    registration = regulamin = website = site_rules = None
     source_pages: list[str] = []
 
     while queue and len(visited) < MAX_PAGES:
@@ -379,6 +397,13 @@ def discover_from_pages(event: dict, seeds: list[str], fetch=None, timeout: int 
             page_reg = next((h for h, l in links if is_registration_link(h, l, event, final)), None)
             page_regs = [h for h, l in links if is_regulamin_link(h, l, event)]
             page_regulamin = next((h for h in page_regs if _DOC_EXT.search(h)), page_regs[0] if page_regs else None)
+            # Used only when no page links a document or a link naming the race.
+            if site_rules is None and _host(final) == _host(event.get("website") or ""):
+                site_rules = next(
+                    (h for h, l in links if l.strip().lower() == "regulamin" and is_own_site_rules(event, h)), None
+                )
+                if site_rules and not (page_reg or page_regulamin):
+                    source_pages.append(final)
             organizer_page = bool(
                 page_regulamin and _host(page_regulamin) == _host(final)
                 and not _host_in(final, PLATFORM_HOSTS + AGGREGATOR_HOSTS)
@@ -428,7 +453,7 @@ def discover_from_pages(event: dict, seeds: list[str], fetch=None, timeout: int 
 
     return {
         "registration_url": registration,
-        "regulamin_url": regulamin,
+        "regulamin_url": regulamin or site_rules,
         "website": website,
         "source_pages": source_pages,
         "visited": visited,
