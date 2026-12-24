@@ -177,3 +177,52 @@ def test_spelled_out_regulamin_is_not_an_edition():
     # "R-E-G-U-L-A-M-I-N-Dwumaraton": the letters i and n are no edition and word.
     ev = {"name": "11 Dwumaraton Olęderski", "date": "2027-01-24", "location": "Chyże"}
     assert is_regulamin_link("https://nkbchyzy.com/wp-content/uploads/2026/06/R-E-G-U-L-A-M-I-N-Dwumaraton-2026-27-1.1.pdf", "Regulamin", ev)
+
+
+# Mini Melts Survival Race KIDS (elektronicznezapisy 16435, 16438, 16439, 16441):
+# the race's own website links its only rules document as a plain "Regulamin" to
+# /regulamin/, one HTML page for every town of the series.
+SURVIVAL = {
+    "name": "Mini Melts Survival Race KIDS Katowice 2027", "date": "2027-05-30", "location": "Katowice",
+    "website": "https://survivalrace.pl/kalendarz-biegow-dla-dzieci/katowice/30-maja-2027/",
+}
+RULES = "https://survivalrace.pl/regulamin/"
+SURVIVAL_TEXT = "<h1>Mini Melts Survival Race Kids Katowice</h1><p>30 maja 2027</p>"
+VOUCHER = '<a href="/regulamin-vouchera/">Regulamin vouchera</a>'
+
+
+def _discover_one(ev, page, html):
+    return discover_from_pages(ev, [page], fetch=lambda u: (u, html) if u == page else None)
+
+
+def test_the_races_own_site_rules_page_is_the_regulamin():
+    html = SURVIVAL_TEXT + VOUCHER + '<a href="/regulamin/">Regulamin</a>'
+    assert _discover_one(SURVIVAL, SURVIVAL["website"], html)["regulamin_url"] == RULES
+    assert _discover_one(SURVIVAL, SURVIVAL["website"], SURVIVAL_TEXT + VOUCHER)["regulamin_url"] is None
+
+
+def test_a_document_of_the_race_beats_the_site_rules_page():
+    pdf = "https://survivalrace.pl/pliki/regulamin-katowice.pdf"
+    html = SURVIVAL_TEXT + f'<a href="/regulamin/">Regulamin</a><a href="{pdf}">Regulamin</a>'
+    assert _discover_one(SURVIVAL, SURVIVAL["website"], html)["regulamin_url"] == pdf
+
+
+def test_a_footer_regulamin_of_another_site_stays_refused():
+    html = SURVIVAL_TEXT + '<a href="/regulamin/">Regulamin</a>'
+    # A news article about the race: its path names the race, its host does not.
+    news = "https://news.pl/survival-race-kids-katowice/"
+    # A town portal and a platform, even when the row declares them as website.
+    town = "https://katowice24.info/survival-race/"
+    platform = "https://elektronicznezapisy.pl/event/16435/strona.html"
+    assert _discover_one(SURVIVAL, news, html)["regulamin_url"] is None
+    for page in (news, town, platform):
+        assert _discover_one({**SURVIVAL, "website": page}, page, html)["regulamin_url"] is None
+
+
+def test_the_gate_is_told_that_series_rules_cover_the_race():
+    from enricher.steps.audit_prompt import build_full_prompt
+    def prompt(ev, url):
+        return build_full_prompt(ev, "regulamin_url", url, crawled_content="Regulamin", max_content_chars=100)
+    assert "every race of its series" in prompt(SURVIVAL, RULES)
+    assert "every race of its series" not in prompt(SURVIVAL, "https://survivalrace.pl/regulamin-vouchera/")
+    assert "every race of its series" not in prompt({**SURVIVAL, "website": None}, RULES)

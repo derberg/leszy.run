@@ -43,11 +43,24 @@ _FIELD_RULES = {
 }
 
 
-def _field_rules(event: dict, field: str) -> str:
+# Survival Race KIDS (2026-12-24): one rules page for every town, which the model
+# refused at 0.95 as "the general regulations for the entire brand".
+_SITE_RULES = (
+    "This address is the rules page of the race's own website. An organizer may keep "
+    "one rules document for every race of its series: when the page is that document, "
+    "it is a \"match\" even though it does not name this race's city, date or distances. "
+    "Rules of a shop, a voucher or the website itself are a \"mismatch\"."
+)
+
+
+def _field_rules(event: dict, field: str, url: str) -> str:
+    from enricher.steps.discover import is_own_site_rules
     year = str(event.get("date") or "")[:4]
     lines = []
     if _FIELD_RULES.get(field):
         lines.append(_FIELD_RULES[field])
+    if field == "regulamin_url" and is_own_site_rules(event, url):
+        lines.append(_SITE_RULES)
     if year:
         lines.append(
             f"The event is in {year}. A page that shows another year or another edition "
@@ -121,4 +134,4 @@ URL: {url}
 PAGE CONTENT (rendered with JavaScript, up to {max_content_chars} chars):
 {content}
 
-{_field_rules(event, field)}{JSON_INSTRUCTIONS}"""
+{_field_rules(event, field, url)}{JSON_INSTRUCTIONS}"""
