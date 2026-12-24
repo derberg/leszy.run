@@ -44,7 +44,7 @@ import { scrape as scrapeUltimasport } from './sources/ultimasport.js'
 import { scrape as scrapeCatchtime } from './sources/catchtime.js'
 import { scrape as scrapeZapisyinfo } from './sources/zapisyinfo.js'
 import { scrape as scrapeEtiming } from './sources/etiming.js'
-import { SOURCE_PRIORITY, jaccardSimilarity, citiesMatch, citiesConflict, tokenize, distinguishingTags, hasDistinguishingConflict, nameDistancesConflict } from './dedup.js'
+import { SOURCE_PRIORITY, jaccardSimilarity, nameContainsName, citiesMatch, citiesConflict, tokenize, distinguishingTags, hasDistinguishingConflict, nameDistancesConflict } from './dedup.js'
 import { supabase } from '../lib/supabaseClient.js'
 import { enrichFromUrl, isDostartuLikeUrl } from './apiEnrich.js'
 import { TRACKED_FIELDS, missingTrackedFields, missingRequiredFields, isReadyToAccept } from '@leszyrun/ui/eventCompleteness'
@@ -1353,6 +1353,60 @@ export function staleLink(row, event) {
 }
 
 /**
+ * The name step of findScraperAllMatch, on `candidates` of the event's own date.
+ * Returns { row, reason, score } or null.
+ */
+export function bestNameMatch(candidates, event) {
+  let best = null  // { row, reason, score }
+  const considerCandidate = (c, reason, score) => {
+    if (!best || score > best.score) best = { row: c, reason, score }
+  }
+
+  // Pre-compute distinguishing tags for the incoming event (audience, distance,
+  // style). Candidates with a tag conflict in any of these categories are
+  // semantically distinct and must not merge regardless of name similarity.
+  const eventTags = distinguishingTags(event)
+
+  for (const c of candidates) {
+    // Distinguishing-tag guard — kids vs adult, Półmaraton vs Maraton,
+    // Bieg vs NW, etc. all rejected here even if jaccard is high.
+    const candidateTags = distinguishingTags(c)
+    if (hasDistinguishingConflict(eventTags, candidateTags)) continue
+    // Same date, similar name, different town: two races. Every town runs a
+    // "Bieg Niepodległości" on 11 November.
+    if (citiesConflict(c.location, event.location)) continue
+
+    const jaccard = jaccardSimilarity(c.name, event.name)
+    const locMatch = citiesMatch(c.location, event.location)
+
+    if (jaccard > 0.6) considerCandidate(c, `jaccard=${jaccard.toFixed(2)}`, jaccard)
+    else if (locMatch && jaccard > 0.35) considerCandidate(c, `city+jaccard=${jaccard.toFixed(2)}`, jaccard)
+    else if (locMatch && tokenize(c.name).length <= 3 && tokenize(event.name).length <= 3 && jaccard > 0.25) considerCandidate(c, `short+city+jaccard=${jaccard.toFixed(2)}`, jaccard)
+    else if (locMatch && nameContainsName(c.name, event.name)) considerCandidate(c, 'city+name-inside-name', jaccard)
+    else if (locMatch) {
+      // Short-vs-long name with same city: ≥75% of shorter tokens in longer (exact or prefix)
+      const tokC = tokenize(c.name)
+      const tokE = tokenize(event.name)
+      if (tokC.length >= 2 && tokE.length >= 2) {
+        const containment = (shorter, longer) => {
+          const setL = new Set(longer)
+          let hits = 0
+          for (const t of shorter) {
+            if (setL.has(t)) { hits++; continue }
+            if (longer.some(l => l.startsWith(t) || t.startsWith(l))) hits++
+          }
+          return hits / shorter.length
+        }
+        if (tokC.length <= tokE.length && tokC.length <= 5 && containment(tokC, tokE) >= 0.75) considerCandidate(c, `containment(c→e)=${containment(tokC, tokE).toFixed(2)}`, jaccard)
+        else if (tokE.length <= tokC.length && tokE.length <= 5 && containment(tokE, tokC) >= 0.75) considerCandidate(c, `containment(e→c)=${containment(tokE, tokC).toFixed(2)}`, jaccard)
+      }
+    }
+  }
+
+  return best
+}
+
+/**
  * Find a match in scraper_all for the given raw event.
  * Returns { row, reason } or null. The reason string is for diagnostics —
  * "source_link" / "legacy_source" for exact matches, fuzzy matches expose
@@ -1402,52 +1456,7 @@ async function findScraperAllMatch(event) {
 
   if (!candidates) return detachFrom ? { row: null, detachFrom } : null
 
-  let best = null  // { row, reason, score }
-  const considerCandidate = (c, reason, score) => {
-    if (!best || score > best.score) best = { row: c, reason, score }
-  }
-
-  // Pre-compute distinguishing tags for the incoming event (audience, distance,
-  // style). Candidates with a tag conflict in any of these categories are
-  // semantically distinct and must not merge regardless of name similarity.
-  const eventTags = distinguishingTags(event)
-
-  for (const c of candidates) {
-    // Distinguishing-tag guard — kids vs adult, Półmaraton vs Maraton,
-    // Bieg vs NW, etc. all rejected here even if jaccard is high.
-    const candidateTags = distinguishingTags(c)
-    if (hasDistinguishingConflict(eventTags, candidateTags)) continue
-    if (detachFrom && c.id === detachFrom.id) continue
-    // Same date, similar name, different town: two races. Every town runs a
-    // "Bieg Niepodległości" on 11 November.
-    if (citiesConflict(c.location, event.location)) continue
-
-    const jaccard = jaccardSimilarity(c.name, event.name)
-    const locMatch = citiesMatch(c.location, event.location)
-
-    if (jaccard > 0.6) considerCandidate(c, `jaccard=${jaccard.toFixed(2)}`, jaccard)
-    else if (locMatch && jaccard > 0.35) considerCandidate(c, `city+jaccard=${jaccard.toFixed(2)}`, jaccard)
-    else if (locMatch && tokenize(c.name).length <= 3 && tokenize(event.name).length <= 3 && jaccard > 0.25) considerCandidate(c, `short+city+jaccard=${jaccard.toFixed(2)}`, jaccard)
-    else if (locMatch) {
-      // Short-vs-long name with same city: ≥75% of shorter tokens in longer (exact or prefix)
-      const tokC = tokenize(c.name)
-      const tokE = tokenize(event.name)
-      if (tokC.length >= 2 && tokE.length >= 2) {
-        const containment = (shorter, longer) => {
-          const setL = new Set(longer)
-          let hits = 0
-          for (const t of shorter) {
-            if (setL.has(t)) { hits++; continue }
-            if (longer.some(l => l.startsWith(t) || t.startsWith(l))) hits++
-          }
-          return hits / shorter.length
-        }
-        if (tokC.length <= tokE.length && tokC.length <= 5 && containment(tokC, tokE) >= 0.75) considerCandidate(c, `containment(c→e)=${containment(tokC, tokE).toFixed(2)}`, jaccard)
-        else if (tokE.length <= tokC.length && tokE.length <= 5 && containment(tokE, tokC) >= 0.75) considerCandidate(c, `containment(e→c)=${containment(tokE, tokC).toFixed(2)}`, jaccard)
-      }
-    }
-  }
-
+  const best = bestNameMatch(candidates.filter(c => c.id !== detachFrom?.id), event)
   if (!best) return detachFrom ? { row: null, detachFrom } : null
   return { row: best.row, reason: best.reason, detachFrom }
 }

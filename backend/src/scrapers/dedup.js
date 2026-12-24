@@ -80,6 +80,20 @@ function jaccardSimilarity(a, b) {
   return union === 0 ? 0 : intersection / union
 }
 
+/**
+ * The whole shorter name, two words or more, stands word for word inside the longer one:
+ * "X Chwaszczyńska 10" in "Rozbiegaj się w Chwaszczynie - X Chwaszczyńska 10". Numerals and
+ * numbers count here; tokenize drops them, which left that name one token and jaccard 0.25.
+ * Use only for the same date and town, behind the distinguishing-tag guard. On 2026-12-24 it
+ * added two pairs in scraper_all, both one race. Not used at publish: there it would take
+ * "Bieg na 10km podczas Imprezy pod nazwą DOZ Maraton Łódź 2027" for "DOZ Maraton Łódź".
+ */
+function nameContainsName(a, b) {
+  const words = name => (name || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim()
+  const [shorter, longer] = [words(a), words(b)].sort((x, y) => x.length - y.length)
+  return shorter.includes(' ') && ` ${longer} `.includes(` ${shorter} `)
+}
+
 function distinctTokenSimilarity(a, b) {
   const tokA = tokenize(a).filter(t => !STOP_WORDS.has(t))
   const tokB = tokenize(b).filter(t => !STOP_WORDS.has(t))
@@ -492,4 +506,4 @@ async function findExistingMatch(event) {
   return null
 }
 
-export { findExistingMatch, jaccardSimilarity, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict, nameDistances, nameDistancesConflict }
+export { findExistingMatch, jaccardSimilarity, nameContainsName, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict, nameDistances, nameDistancesConflict }
