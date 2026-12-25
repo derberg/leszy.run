@@ -10,7 +10,10 @@ from supabase import create_client
 from enricher.config import Config
 from enricher.run_logger import RunLogger
 from enricher.steps.validate_urls import validate_urls, UrlStatus
-from enricher.steps.discover import discover_from_pages
+from enricher.steps.date_mentions import date_mentions
+from enricher.steps.discover import (
+    discover_from_pages, _host_in, PLATFORM_HOSTS, AGGREGATOR_HOSTS,
+)
 from enricher.steps.search import search_missing_urls, search_seed_urls
 from enricher.steps.crawl import crawl_pages, crawl_url_list, check_browser
 from enricher.steps.pdf import download_pdf, extract_pdf_text, cleanup_pdf
@@ -109,6 +112,38 @@ def _page_names_event(text: str, event: dict) -> bool:
         if len(t) >= 4 and t not in _URL_SLUG_STOPWORDS
     }
     return sum(1 for s in stems if s in page) >= 2
+
+
+def _own_race_pages(event: dict, doc_url: str) -> list[str]:
+    """The row's declared pages on the regulamin's own host, e.g. the organizer's
+    page for this town and date. The site root is left out (it sells every race
+    of a series), and so are platforms, whose pages are not the organizer's."""
+    if _host_in(doc_url, PLATFORM_HOSTS + AGGREGATOR_HOSTS):
+        return []
+    doc_host = _url_key(doc_url).split("/")[0]
+    pages = []
+    for url in (event.get("website"), event.get("registration_url")):
+        if not url or not urlparse(url).path.strip("/") or url.lower().endswith(".pdf"):
+            continue
+        if _url_key(url).split("/")[0] != doc_host or _url_key(url) == _url_key(doc_url):
+            continue
+        if _url_key(url) not in {_url_key(p) for p in pages}:
+            pages.append(url)
+    return pages
+
+
+def _page_is_for_event_date(text: str, event: dict) -> bool:
+    """The page states the event's full date and no later one. A calendar or a
+    price list of a series names the later races too."""
+    days = {
+        (m["year"], m["month"], d)
+        for m in date_mentions(text) if m["year"] for d in (m["from"], m["to"])
+    }
+    try:
+        own = datetime.fromisoformat(str(event.get("date")))
+    except ValueError:
+        return False
+    return bool(days) and max(days) == (own.year, own.month, own.day)
 
 
 async def _read_regulamin(
@@ -573,9 +608,11 @@ async def process_event(event: dict, config: Config) -> dict:
     # regulamin and on the regulamin's own host. Read such an organizer page
     # with the regex pre-pass, for the price only. Registration pages and
     # websites stay out (they list ticket variants and sibling races, see
-    # above); a regulamin on a timing/registration platform links platform
-    # pages, not the organizer's; a page that does not name this event is not
-    # its page; and "bezpłatny" only counts when the page names no amount at
+    # above), except the race's own dated page on the regulamin's host: the
+    # Survival Race KIDS regulamin (survivalrace.pl, Toruń 2027-08-22) links no
+    # page, and the row's website says "bilety od 69,95 zł". A regulamin on a
+    # timing/registration platform links platform pages, not the organizer's; a
+    # page that does not name this event is not its page; and "bezpłatny" only counts when the page names no amount at
     # all, so a free kids' race cannot zero out a paid main race.
     reg_doc_url = discovered_pdf_url or working_urls.get("regulamin_url")
     if (
@@ -589,21 +626,25 @@ async def process_event(event: dict, config: Config) -> dict:
         organizer_pages = _same_host_links(
             "\n".join([*regulamin_content.values(), pdf_text or ""]), reg_doc_url
         )
+        linked = {_url_key(u) for u in organizer_pages}
+        own_pages = [u for u in _own_race_pages(event, reg_doc_url) if _url_key(u) not in linked]
         price_texts = []
-        if organizer_pages:
-            pages = await crawl_url_list(organizer_pages, max_chars=config.max_page_chars)
+        if organizer_pages or own_pages:
+            pages = await crawl_url_list(organizer_pages + own_pages, max_chars=config.max_page_chars)
             price_texts = [
-                text for text in (
-                    strip_foreign_event_lines(cr.content, self_urls)
-                    for cr in pages.values() if cr and cr.content
+                text for url, text in (
+                    (u, strip_foreign_event_lines(cr.content, self_urls))
+                    for u, cr in pages.items() if cr and cr.content
                 )
                 if _page_names_event(text, event)
+                and (url not in own_pages or _page_is_for_event_date(text, event))
             ]
         price_hints = extract_hints(price_texts, event_date=event.get("date"))
         if price_hints["price_from"] == 0 and any(_CURRENCY_RE.search(t) for t in price_texts):
             price_hints["price_from"] = price_hints["price_to"] = None
         result["steps"]["price_fallback"] = {
             "organizer_pages": organizer_pages,
+            "own_pages": own_pages,
             "price_from": price_hints["price_from"],
         }
         if price_hints["price_from"] is not None:
