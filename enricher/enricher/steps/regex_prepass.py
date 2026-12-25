@@ -182,6 +182,9 @@ _PRICE_ANCHORS = [
     "płatne online", "platne online",
     "przy wpłacie na konto",
     "pakiet startowy",
+    # Ticket-pool wording (survivalrace.pl: "bilety od 69,95 zł",
+    # "NAJNIŻSZA CENA: 69,95 zł (I pula)")
+    "bilety od", "najniższa cena", "najnizsza cena",
 ]
 
 # Phrases whose nearby `\d+ zł` is NOT an entry fee — name-transfer fees,

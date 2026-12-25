@@ -103,7 +103,12 @@ async def _crawl_url(url: str, max_chars: int) -> Optional[CrawlResult]:
         # reach network-idle, so "networkidle" times out at 60s and returns nothing
         # even though the HTML is fully delivered in ~1.5s. domcontentloaded fires
         # once the document is parsed — enough for our text/link extraction.
-        config = CrawlerRunConfig(wait_until="domcontentloaded", page_timeout=45000)
+        # The Cookiebot dialog is left out: on survivalrace.pl (2026-12-25) it came
+        # before the page and filled all of max_chars, so the price was cut off.
+        config = CrawlerRunConfig(
+            wait_until="domcontentloaded", page_timeout=45000,
+            excluded_selector="#CybotCookiebotDialog",
+        )
         async with AsyncWebCrawler() as crawler:
             result = await crawler.arun(url=url, config=config)
 
