@@ -38,6 +38,16 @@ const SKIP_KEYWORDS = /\b(mtb|rowerow[a-z]*|kolarsk[a-z]*|triathlon|duathlon|bik
 // a "bike_team" club, which is why the cycling words still never read it.
 const ORGANIZER_NOT_A_RACE = /rajd\w*_piesz|wolontar/i
 
+// The header of an organizer's page, when it says the events are cycling.
+// "XII Kórnicki Maraton Turystyczny" and "Pyra Trail" (organizer Bractwo) are
+// bike marathons with no cycling word in the name or either slug. Only the
+// header says it: "Imprezy rowerowe KBR Kórnik" (2026-12-27). The phrase has to
+// describe the events. A club name ("Klub Kolarski") is not enough, and a
+// header that also names running keeps its events.
+function isCyclingHeader(text) {
+  return /imprezy\s+(?:rowerowe|kolarskie)/i.test(text) && !/bieg/i.test(text)
+}
+
 function organizerSegment(url) {
   try {
     return new URL(url).pathname.split('/').filter(Boolean)[0] || ''
@@ -450,13 +460,16 @@ async function pickRegulamin(candidates, city, eventName, deps = {}) {
  *   index page, the dedicated /<slug>/regulamin route (which lists per-city
  *   PDFs for series) AND the organizer's own per-race content pages. Per-event
  *   selection and verification happen later in pickRegulamin().
+ * - cycling: true when the index page header says the events are bike events.
+ *   Nothing else is fetched for such an organizer, scrape() drops its events.
  */
 async function fetchOrganizerDetails(orgSlugs) {
-  const details = new Map() // orgSlug → { website, regulaminCandidates }
+  const details = new Map() // orgSlug → { website, regulaminCandidates, cycling }
   const cleanUrl = (u) => u ? u.replace(/^https?:\/\/https?:\/\//, 'https://') : u
 
   for (const slug of orgSlugs) {
     let website = null
+    let cycling = false
     let contentPages = new Map()
     const candidates = []
 
@@ -467,6 +480,7 @@ async function fetchOrganizerDetails(orgSlugs) {
         redirect: 'follow',
       })
       const $ = cheerio.load(await res.text())
+      cycling = isCyclingHeader($('.header-title').text())
 
       const logoLink = $('a:has(img.navbar-logo)').first()
       if (logoLink.length) {
@@ -484,6 +498,13 @@ async function fetchOrganizerDetails(orgSlugs) {
       contentPages = collectContentPages($, slug)
     } catch (err) {
       console.error(`[b4sport] Index fetch failed for ${slug}:`, err.message?.slice(0, 100))
+    }
+
+    if (cycling) {
+      details.set(slug, { website, regulaminCandidates: [], cycling })
+      console.log(`[b4sport] Detail ${slug}: cycling organizer, events dropped`)
+      await new Promise(r => setTimeout(r, 500))
+      continue
     }
 
     // 2. Dedicated regulamin route — lists per-city regulamin PDFs
@@ -542,7 +563,7 @@ async function fetchOrganizerDetails(orgSlugs) {
       return true
     })
 
-    details.set(slug, { website, regulaminCandidates })
+    details.set(slug, { website, regulaminCandidates, cycling })
     console.log(`[b4sport] Detail ${slug}: website=${website || '-'} regulaminCandidates=${regulaminCandidates.length}`)
 
     // Rate limit
@@ -828,7 +849,7 @@ async function scrape({ knownIds = new Set(), knownRows = new Map() } = {}) {
   // (matched on the event's own name, then city) and verified before writing.
   for (const [slug, events] of orgMap) {
     const detail = orgDetails.get(slug)
-    if (!detail) continue
+    if (!detail || detail.cycling) continue
     for (const ev of events) {
       if (detail.website) ev.website = detail.website
       const regulamin = await pickRegulamin(detail.regulaminCandidates, ev.location, ev.name)
@@ -843,11 +864,13 @@ async function scrape({ knownIds = new Set(), knownRows = new Map() } = {}) {
     }
   }
 
-  const withWebsite = fresh.filter(e => e.website).length
-  const withRegulamin = fresh.filter(e => e.regulamin_url).length
-  console.log(`[b4sport] Detail enrichment: ${withWebsite}/${fresh.length} with website, ${withRegulamin}/${fresh.length} with regulamin`)
+  const running = fresh.filter(e => !orgDetails.get(extractOrgSlug(e.registration_url))?.cycling)
 
-  return fresh
+  const withWebsite = running.filter(e => e.website).length
+  const withRegulamin = running.filter(e => e.regulamin_url).length
+  console.log(`[b4sport] Detail enrichment: ${withWebsite}/${running.length} with website, ${withRegulamin}/${running.length} with regulamin`)
+
+  return running
 }
 
 export { scrape, editionKey, paginateListing, fetchOrganizerDetails, pickRegulamin, collectRegulaminLinks, collectContentPages, rankContentPages, verifyRegulaminPage, nameTokens, citySlug, registrationSlugWords, isNonRunningEvent }
