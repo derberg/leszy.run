@@ -217,6 +217,8 @@ function Gone({ message, cancelled = false, own = false }) {
 }
 
 function Done({ info }) {
+  // The button that got here is at the end of a long form: show the confirmation, not the footer.
+  useEffect(() => { window.scrollTo(0, 0) }, [])
   const { user } = useAuth()
   const slug = info.event.slug
   return (

@@ -68,6 +68,7 @@ for (const width of [390, 1440]) {
     for (const box of await page.getByTestId('consent-form').getByRole('checkbox').all()) await box.check()
     await page.getByRole('button', { name: 'Akceptuję regulamin' }).click()
     await expect(page.getByTestId('consent-done')).toBeVisible()
+    await expect(page.getByText('Dziękujemy — regulamin zaakceptowany.')).toBeInViewport()
     await page.goto(`/events/${slug}`)
     await expect(page.getByTestId('event-chips')).toBeVisible()
     await page.waitForLoadState('networkidle')
