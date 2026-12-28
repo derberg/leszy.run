@@ -8,6 +8,7 @@ import {
 import { changeTargetsByEvent } from '../_shared/registration/selfService.js'
 import { acceptedRefundTotals } from '../_shared/registration/refundedTotals.js'
 import { transferViews } from '../_shared/registration/transfers.js'
+import { awaitingMyConsent } from '../_shared/registration/ownConsent.js'
 import { clubsWithAgreement } from '../_shared/organizer.js'
 
 function json(body, status, req) {
@@ -25,11 +26,12 @@ const chunks = (ids) => {
   return out
 }
 
-const REG_COLUMNS = 'id, event_id, category_id, order_id, status, first_name, last_name, profile_id, email, guardian_profile_id, team_id, birth_date, created_at'
+const REG_COLUMNS = 'id, event_id, category_id, order_id, status, first_name, last_name, profile_id, email, guardian_profile_id, team_id, birth_date, created_at, consent_state'
 
 // POST {} → 200 { data: [{ eventId, slug, eventName, eventDate, firstStartTime,
 //   orders: [{ id, status, total, refunded, cancelled, expiresAt, paidAt, createdAt }],
 //   people: [{ id, firstName, lastName, competition, status, mine,
+//     needsMyConsent (waits for this session's acceptance: /zgoda?zapis=<id>), asGuardian,
 //     surcharge: { orderId, toCompetition, grosze, expiresAt } | null,
 //     actions: { change, edit },
 //     transfer: { allowed, until, pending: { transferId, toEmail, createdAt, expiresAt } | null, refundPending } | null }] }],
@@ -113,7 +115,14 @@ Deno.serve(async (req) => {
       inOrders.push(...await allRows(() => admin.from('registrations').select(REG_COLUMNS)
         .in('status', LISTED_REGISTRATION_STATUSES).in('order_id', ids).order('id')))
     }
-    const candidates = [...new Map([...own, ...inOrders].map((r) => [r.id, r])).values()]
+    // Entries somebody else made that wait for this person's acceptance: no profile id leads to them yet.
+    const awaitingMe = await awaitingMyConsent(admin, session)
+    const waiting = []
+    for (const ids of chunks([...awaitingMe])) {
+      waiting.push(...await allRows(() => admin.from('registrations').select(REG_COLUMNS)
+        .eq('status', 'confirmed').in('id', ids).order('id')))
+    }
+    const candidates = [...new Map([...own, ...inOrders, ...waiting].map((r) => [r.id, r])).values()]
     // Before the N-1 filter: a package the organizer moved on still holds its order's place.
     const liveOrderIds = new Set(inOrders.map((r) => r.order_id))
     const refunded = await acceptedRefundTotals(admin, orders.map((o) => o.id))
@@ -132,7 +141,7 @@ Deno.serve(async (req) => {
         .eq('kind', 'organizer').in('new_registration_id', ids).order('id'))
       for (const t of moved) byOrganizer.add(t.new_registration_id)
     }
-    const registrations = candidates.filter((r) => !byOrganizer.has(r.id))
+    const registrations = candidates.filter((r) => !byOrganizer.has(r.id) || awaitingMe.has(r.id))
 
     const eventIds = [...new Set([...orders.map((o) => o.event_id), ...registrations.map((r) => r.event_id)])]
     const settings = []
@@ -186,7 +195,7 @@ Deno.serve(async (req) => {
       .map((regs) => transferViews(admin, regs, settings.find((s) => s.event_id === regs[0].event_id), me)))
     for (const map of views) for (const [id, view] of map) transfers.set(id, view)
 
-    return json({ data: shapeMyRegistrations({ userId: me, email: session.email, settings, orders, registrations, competitions, refunded, liveOrderIds, captains, openSurcharges, enabledClubs, agreementClubs, changeTargets, transfers }), vouchers }, 200, req)
+    return json({ data: shapeMyRegistrations({ awaitingMe, userId: me, email: session.email, settings, orders, registrations, competitions, refunded, liveOrderIds, captains, openSurcharges, enabledClubs, agreementClubs, changeTargets, transfers }), vouchers }, 200, req)
   } catch (err) {
     console.error('my-registrations error:', err?.message, err?.code)
     return json({ error: 'Internal server error' }, 500, req)

@@ -5,8 +5,9 @@
 // login link (/login?email=&code=). `u` and `t` also carry the weekly digest's unsubscribe link
 // (/wypisz-podsumowanie?u=<profile id>&t=<token>). `kod` is a gift voucher's code (its QR link,
 // /events/<slug>?kod=), which pays a whole entry. `popraw` is the registration id of a person whose
-// address the confirmation e-mail's link corrects.
-export const PRIVATE_PARAMS = ['nr', 'p', 't', 'pin', 'email', 'code', 'u', 'kod', 'popraw']
+// address the confirmation e-mail's link corrects; `zapis` the one a signed-in person accepts
+// (/zgoda?zapis=).
+export const PRIVATE_PARAMS = ['nr', 'p', 't', 'pin', 'email', 'code', 'u', 'kod', 'popraw', 'zapis']
 const PRIVATE = PRIVATE_PARAMS
 
 export function trackedPath(pathname, search) {

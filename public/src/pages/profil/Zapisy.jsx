@@ -5,6 +5,7 @@ import { formatPln } from '@registration/money.js'
 import { giftValidUntilLabel } from '@registration/giftVouchers.js'
 import { sectionTitle } from './fields.jsx'
 import EntryActions from '../../components/registration/EntryActions.jsx'
+import AcceptPrompt from '../../components/registration/AcceptPrompt.jsx'
 import ActionMenu from '../../components/ActionMenu.jsx'
 import { cardLinks, linksInHeader } from '../../lib/zapisyCard.js'
 
@@ -17,6 +18,9 @@ import { cardLinks, linksInHeader } from '../../lib/zapisyCard.js'
 // confirmed), close every person's „⋯”, after that person's actions behind a divider (the links
 // alone for a person with no action), so each person has exactly one „⋯”. Only a card with no person
 // line (an order only) puts them in a „⋯” at the end of the header line.
+//
+// An entry somebody else made that waits for the viewer (`needsMyConsent`) comes first in its card, with
+// „Zaakceptuj regulamin” (AcceptPrompt): the e-mailed link is never the only way.
 //
 // „Kupione vouchery” (my-registrations' `vouchers`): the gift vouchers the session paid for, in any
 // status, active first; each with its code, „ważny do” and a link to its order page (PDF, texts).
@@ -90,12 +94,22 @@ function EventCard({ ev, today, onChanged }) {
                         {p.firstName} {p.lastName}
                         {p.competition && <span className="text-apex-muted" data-testid="zapisy-competition"> · {p.competition}</span>}
                       </span>
+                      {p.needsMyConsent && (
+                        <span className="whitespace-nowrap flex-shrink-0 px-1.5 py-0.5 text-[9px] font-mono border border-apex-cyan text-apex-cyan-text" data-testid="zapisy-awaiting">
+                          CZEKA NA AKCEPTACJĘ
+                        </span>
+                      )}
                       {p.status === 'pending_payment' && (
                         <span className="whitespace-nowrap flex-shrink-0 font-mono text-[9px] text-apex-muted">czeka na wpłatę</span>
                       )}
                     </div>
                     {menu}
                   </div>
+                  {p.needsMyConsent && (
+                    <div className="mt-1.5 mb-2 border border-apex-cyan bg-apex-surface p-3">
+                      <AcceptPrompt registrationId={p.id} minor={p.asGuardian} name={`${p.firstName} ${p.lastName}`} />
+                    </div>
+                  )}
                   {details}
                 </>)}
               </EntryActions>

@@ -43,6 +43,10 @@ function personLines(lines) {
   })
 }
 
+/** Under the consent e-mail's link: the way that needs no link (a later e-mail kills this one). */
+const noLinkText = (url) => `Link nie działa? Zaloguj się na LESZY.RUN adresem, na który przyszedł ten e-mail, i zaakceptuj regulamin w „Moje zapisy”: ${url}`
+const noLinkHtml = (url) => `<p>Link nie działa? Zaloguj się na LESZY.RUN adresem, na który przyszedł ten e-mail, i zaakceptuj regulamin w <a href="${escapeHtml(url)}">„Moje zapisy”</a>.</p>`
+
 /**
  * The „PS” of a confirmation: who is not on the start list yet, because they (or a child's named
  * parent) have not accepted the regulamin, and how to correct the address their link went to.
@@ -66,8 +70,10 @@ export function awaitingConsentNote(people, contactEmail = null) {
     : 'Tych osób nie widać jeszcze na liście startowej:'
   const needs = (p) => `${fullName(p)}: ${child(p) ? `zgodę musi dać ${parent(p)}` : 'musi zaakceptować regulamin'}`
   const where = one
-    ? 'Link do akceptacji jest w osobnym e-mailu, wysyłanym na adres podany w zgłoszeniu.'
-    : 'Linki do akceptacji są w osobnych e-mailach, wysyłanych na adresy podane w zgłoszeniu.'
+    ? `Link do akceptacji jest w osobnym e-mailu, wysyłanym na adres podany w zgłoszeniu. ${child(who)
+      ? 'Rodzic lub opiekun może to też zrobić bez e-maila: wystarczy zalogować się tym adresem na LESZY.RUN i wejść w „Moje zapisy”.'
+      : 'Może to też zrobić bez e-maila: wystarczy zalogować się tym adresem na LESZY.RUN i wejść w „Moje zapisy”.'}`
+    : 'Linki do akceptacji są w osobnych e-mailach, wysyłanych na adresy podane w zgłoszeniu. Można to też zrobić bez e-maila: wystarczy zalogować się swoim adresem na LESZY.RUN i wejść w „Moje zapisy”.'
   const missing = 'E-mail nie dotarł, także do spamu? Adres mógł zostać podany z błędem.'
   const editable = waiting.some((p) => p.editEmailUrl)
   const after = editable ? ' Po poprawieniu adresu od razu wyślemy nowy link.' : ''
@@ -526,7 +532,7 @@ export function freeConfirmationEmail({ event, people, payerFirstName, officeHou
  * The consent request to an adult somebody else registered (ruling 10: the Art. 14 notice,
  * the data did not come from them). event { name, eventDate, place? }, person { firstName },
  * registeredBy (who provided the data), competition { name, startTime }, link (the consent
- * page, `/zgoda#<token>`), dataInfoUrl (the runner data information). `reminder: true` prefixes
+ * page, `/zgoda#<token>`), entriesUrl („Moje zapisy”), dataInfoUrl (the runner data information). `reminder: true` prefixes
  * the subject with „Przypomnienie: ”. team { name } (optional) adds „w drużynie <nazwa>”.
  * `detailsOwed` (a team member, memberDetails.js): the captain left out a field the event requires,
  * so the data note says what the captain gave and the link asks for the rest. `guardian` (a child
@@ -534,9 +540,9 @@ export function freeConfirmationEmail({ event, people, payerFirstName, officeHou
  * the child's participation instead (guardianConsentEmail). The link is the only place the token appears.
  */
 export function consentRequestEmail({
-  event, person, registeredBy, competition, link: url, dataInfoUrl, reminder = false, team = null, detailsOwed = false, guardian = null,
+  event, person, registeredBy, competition, link: url, entriesUrl, dataInfoUrl, reminder = false, team = null, detailsOwed = false, guardian = null,
 }) {
-  if (guardian) return guardianConsentEmail({ event, person, registeredBy, competition, link: url, dataInfoUrl, reminder, team })
+  if (guardian) return guardianConsentEmail({ event, person, registeredBy, competition, link: url, entriesUrl, dataInfoUrl, reminder, team })
   const day = isoDay(event.eventDate)
   const start = [day, competition?.startTime ? `godz. ${competition.startTime}` : null].filter(Boolean).join(', ')
   const facts = [
@@ -563,6 +569,8 @@ export function consentRequestEmail({
     '',
     `${action}: ${url}`,
     '',
+    noLinkText(entriesUrl),
+    '',
     office,
     '',
     dataNote,
@@ -575,6 +583,7 @@ export function consentRequestEmail({
     `<p>${escapeHtml(who)} zapisał(a) Cię na zawody <strong>${escapeHtml(event.name)}</strong>${escapeHtml(inTeam)}.</p>`,
     htmlBlock(facts),
     link(url, action),
+    noLinkHtml(entriesUrl),
     `<p>${escapeHtml(office)}</p>`,
     `<p>${escapeHtml(dataNote)} <a href="${escapeHtml(dataInfoUrl)}">${escapeHtml(dataInfoUrl)}</a></p>`,
     '<p>LESZY.RUN</p>',
@@ -590,7 +599,7 @@ export function consentRequestEmail({
  * the Art. 14 notice for both the child's data and the parent's own name and address, which the
  * captain gave. `person` is the child (first name only).
  */
-function guardianConsentEmail({ event, person, registeredBy, competition, link: url, dataInfoUrl, reminder, team }) {
+function guardianConsentEmail({ event, person, registeredBy, competition, link: url, entriesUrl, dataInfoUrl, reminder, team }) {
   const day = isoDay(event.eventDate)
   const start = [day, competition?.startTime ? `godz. ${competition.startTime}` : null].filter(Boolean).join(', ')
   const facts = [
@@ -616,6 +625,8 @@ function guardianConsentEmail({ event, person, registeredBy, competition, link: 
     '',
     `${action}: ${url}`,
     '',
+    noLinkText(entriesUrl),
+    '',
     office,
     '',
     dataNote,
@@ -629,6 +640,7 @@ function guardianConsentEmail({ event, person, registeredBy, competition, link: 
     htmlBlock(facts),
     `<p>${escapeHtml(ask)}</p>`,
     link(url, action),
+    noLinkHtml(entriesUrl),
     `<p>${escapeHtml(office)}</p>`,
     `<p>${escapeHtml(dataNote)} <a href="${escapeHtml(dataInfoUrl)}">${escapeHtml(dataInfoUrl)}</a></p>`,
     '<p>LESZY.RUN</p>',

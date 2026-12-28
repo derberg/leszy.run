@@ -28,6 +28,7 @@ export const TRANSFER_REFUSALS = {
   not_found: [404, 'Not found'],
   not_owner: [404, 'Not found'],
   not_transferable: [409, 'Tego pakietu nie można przekazać.'],
+  consent_awaiting: [409, 'Najpierw zaakceptuj regulamin w „Moje zapisy”.'],
   transfer_off: [409, 'Przekazanie pakietu nie jest już możliwe.'],
   same_person: [409, 'To jest adres osoby, która ma ten pakiet.'],
   pending_exists: [409, 'Zaproszenie już wysłane. Cofnij je, aby wysłać nowe.'],
@@ -300,7 +301,7 @@ export async function resendTransferEmails(admin, { limit = 50, now = Date.now()
  */
 export function transferAllowed(reg, settings, userId, { team = null, now = new Date() } = {}) {
   if (!reg || !settings || !userId) return false
-  if (reg.profile_id !== userId || reg.status !== 'confirmed') return false
+  if (reg.profile_id !== userId || reg.status !== 'confirmed' || reg.consent_state === 'awaiting') return false
   if (!reg.email || reg.guardian_profile_id || !reg.birth_date) return false
   if (ageOn(reg.birth_date, settings.event_date, 'race_day') < ADULT_AGE) return false
   if (reg.team_id && team?.captain_registration_id !== reg.id) return false

@@ -1,3 +1,4 @@
+import MyConsentBanner from '../../components/registration/MyConsentBanner.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import useSeo from '../../hooks/useSeo.js'
@@ -361,6 +362,8 @@ export function EventFrame({ raw, now, preview = false, tab = 'event', links, ch
           {charity && <Chip><span className="text-apex-rose flex items-center gap-1.5"><HeartIcon size={13} />Charytatywny</span></Chip>}
         </div>
       </header>
+
+      {live && <div className={`${WRAP} pb-5 empty:hidden`}><MyConsentBanner slug={raw.slug} /></div>}
 
       {tabs && <Tabs tab={tab} slug={raw.slug} startList={startList} m={m} />}
 

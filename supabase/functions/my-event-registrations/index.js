@@ -9,6 +9,7 @@ import { kidsGroupLabels } from '../_shared/registration/kidsGroupLabels.js'
 import { transferViews } from '../_shared/registration/transfers.js'
 import { changeTargetsByEvent, selfServiceActions } from '../_shared/registration/selfService.js'
 import { pendingSurcharge } from '../_shared/registration/entries.js'
+import { awaitingMyConsent } from '../_shared/registration/ownConsent.js'
 import { clubRegistrationEnabled, clubsWithAgreement } from '../_shared/organizer.js'
 
 function json(body, status, req) {
@@ -20,15 +21,18 @@ function json(body, status, req) {
 
 
 
+const REG_COLUMNS = 'id, category_id, first_name, last_name, age_group_label, kids_group_id, status, created_at, consent_state, team_id, profile_id, registered_by_profile_id, guardian_name, guardian_email, guardian_profile_id, guardian_removed_at, guardian_named, email, birth_date'
+
 // POST { slug } → 200 { data: [{ id, competition, ageGroupLabel, startTime,
 // firstName, lastName, status, createdAt, role: self|adult|minor, consentState,
-// canFixAddress („Popraw adres e-mail”, edit-consent-email; never the address),
+// needsMyConsent (somebody else made it and it waits for this session's acceptance:
+// /zgoda?zapis=<id>, ownConsent.js), canFixAddress („Popraw adres e-mail”, edit-consent-email; never the address),
 // kidsGroupLabel (a child's kids' group, else null), mine (the session's own entry),
 // teamId, teamName, isCaptain, transfer: { allowed, until, pending: { transferId, toEmail,
 // createdAt, expiresAt } | null } }] }:
 // the confirmed registrations of that published (or closed) event that are the
 // session's own or that the session registered (a group's payer sees every person
-// of it, Plan 4). 401 without a session, 404 for an unknown slug or a draft.
+// of it, Plan 4), a child whose guardian it is, or that wait for its acceptance. 401 without a session, 404 for an unknown slug or a draft.
 // transfer (Plan 7): whether the session may hand this entry on now (its own adult entry, a
 // team's only as captain, transfers on and today ≤ until), the organizer's last day (`until`,
 // null when transfers are off) and the session's own open invite (an invite past expires_at is
@@ -57,11 +61,17 @@ Deno.serve(async (req) => {
     if (error) throw error
     if (!settings || settings.state === 'draft') return json({ error: 'Not found' }, 404, req)
 
-    const listed = await allRows(() => admin.from('registrations')
-      .select('id, category_id, first_name, last_name, age_group_label, kids_group_id, status, created_at, consent_state, team_id, profile_id, registered_by_profile_id, guardian_name, guardian_email, guardian_profile_id, guardian_removed_at, guardian_named, email, birth_date')
+    const known = await allRows(() => admin.from('registrations')
+      .select(REG_COLUMNS)
       .eq('event_id', settings.event_id).eq('status', 'confirmed')
-      .or(`profile_id.eq.${session.userId},registered_by_profile_id.eq.${session.userId}`)
+      .or(`profile_id.eq.${session.userId},registered_by_profile_id.eq.${session.userId},guardian_profile_id.eq.${session.userId}`)
       .order('created_at').order('id'))
+    const awaitingMe = await awaitingMyConsent(admin, session)
+    const waiting = awaitingMe.size
+      ? await allRows(() => admin.from('registrations').select(REG_COLUMNS)
+        .eq('event_id', settings.event_id).eq('status', 'confirmed').in('id', [...awaitingMe]).order('id'))
+      : []
+    const listed = [...new Map([...waiting, ...known].map((r) => [r.id, r])).values()]
     // M-4: organizer_transfer stores the organizer as registered_by_profile_id. Such an entry is
     // the organizer's panel data, not somebody the organizer signed up on this page: left out
     // unless it is the session's own start.
@@ -70,7 +80,7 @@ Deno.serve(async (req) => {
       ? new Set((await allRows(() => admin.from('transfers').select('id, new_registration_id')
         .eq('kind', 'organizer').in('new_registration_id', others).order('id'))).map((t) => t.new_registration_id))
       : new Set()
-    const regs = listed.filter((r) => !byOrganizer.has(r.id))
+    const regs = listed.filter((r) => !byOrganizer.has(r.id) || awaitingMe.has(r.id))
     const categoryIds = [...new Set(regs.map((r) => r.category_id))]
     const comps = categoryIds.length
       ? await allRows(() => admin.from('competitions').select('category_id, name, start_time').in('category_id', categoryIds).order('category_id'))
@@ -119,6 +129,7 @@ Deno.serve(async (req) => {
           createdAt: r.created_at,
           role: registrationRole(r),
           consentState: r.consent_state,
+          needsMyConsent: awaitingMe.has(r.id),
           canFixAddress: canEditConsentEmail(r, { profileId: session.userId, eventDate: settings.event_date }),
           mine: r.profile_id != null && r.profile_id === session.userId,
           teamId: team?.id ?? null,
