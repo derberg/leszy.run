@@ -4,6 +4,7 @@ import Navbar from '../../components/Navbar.jsx'
 import useAuth, { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
+import useOpensAtTop from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import usePublicRegistrationEvent from '../../hooks/usePublicRegistrationEvent.js'
 import { callFunction } from '../../lib/auth.js'
@@ -217,8 +218,6 @@ function Gone({ message, cancelled = false, own = false }) {
 }
 
 function Done({ info }) {
-  // The button that got here is at the end of a long form: show the confirmation, not the footer.
-  useEffect(() => { window.scrollTo(0, 0) }, [])
   const { user } = useAuth()
   const slug = info.event.slug
   return (
@@ -484,6 +483,7 @@ function useConsentPage() {
 export default function Zgoda() {
   useSeo({ title: 'Akceptacja regulaminu', path: '/zgoda', noindex: true })
   const { source, own, state, setState, read, show, refuse, load } = useConsentPage()
+  useOpensAtTop(state.step)
   const [code, setCode] = useState('')
   const [codeError, setCodeError] = useState(null)
   const [stale, setStale] = useState(false)

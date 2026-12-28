@@ -4,6 +4,7 @@ import Navbar from '../../components/Navbar.jsx'
 import useAuth, { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
+import useOpensAtTop, { showOnScreen } from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import usePublicRegistrationEvent from '../../hooks/usePublicRegistrationEvent.js'
 import { callFunction } from '../../lib/auth.js'
@@ -71,6 +72,7 @@ function EventStrip({ event }) {
 }
 
 function Gone({ message }) {
+  useOpensAtTop()
   return (
     <div className="flex flex-col gap-4" data-testid="transfer-gone">
       <PageTop right={TITLE} />
@@ -82,6 +84,7 @@ function Gone({ message }) {
 }
 
 function Done({ done }) {
+  useOpensAtTop()
   const { user } = useAuth()
   const slug = done.event.slug
   return (
@@ -119,7 +122,7 @@ function contextFor(snapshot, preview, categoryId) {
   }
 }
 
-function TransferForm({ preview, snapshot, draft, setDraft, errors, setErrors, consentError, setConsentError, message, busy, onSubmit, focus }) {
+function TransferForm({ preview, snapshot, draft, setDraft, errors, setErrors, consentError, clearConsentError, message, busy, onSubmit, focus }) {
   const { user } = useAuth()
   const model = useMemo(() => (snapshot ? eventPageModel(snapshot) : null), [snapshot])
   const fields = fieldModes(preview.formFields)
@@ -178,11 +181,11 @@ function TransferForm({ preview, snapshot, draft, setDraft, errors, setErrors, c
         raceDate={ctx.raceDate} reckoning={ctx.reckoning} ageGroups={ctx.ageGroups} prefill={user ? profilePrefill(user) : null}
         loginHref={`/login?from=${encodeURIComponent(TRANSFER_PATH)}`} disabled={busy} variant="self" idPrefix="p" />
       <ConsentList consents={preview.consents} accepted={draft.accepted}
-        onToggle={(id, v) => { setDraft((d) => ({ ...d, accepted: { ...d.accepted, [id]: v } })); setConsentError(null) }}
-        serviceAccepted={draft.serviceAccepted} onService={(v) => { setDraft((d) => ({ ...d, serviceAccepted: v })); setConsentError(null) }}
+        onToggle={(id, v) => { setDraft((d) => ({ ...d, accepted: { ...d.accepted, [id]: v } })); clearConsentError() }}
+        serviceAccepted={draft.serviceAccepted} onService={(v) => { setDraft((d) => ({ ...d, serviceAccepted: v })); clearConsentError() }}
         regulaminUrl={model?.regulaminUrl ?? preview.regulaminUrl ?? null} dataInfo={snapshot ? dataInfoOf(snapshot, model) : null} error={consentError} />
       <p className="text-lg font-bold text-apex-text-bright" data-testid="transfer-due">{DUE_LABEL}</p>
-      {message && <p className="text-apex-red text-base" role="alert" data-testid="transfer-error">{message}</p>}
+      {message && <p ref={showOnScreen} className="scroll-my-24 text-apex-red text-base" role="alert" data-testid="transfer-error">{message}</p>}
       <button type="submit" disabled={busy || !ready} className={primaryBtn}>{busy ? 'Chwileczkę…' : 'Przyjmij pakiet'}</button>
     </form>
   )
@@ -264,7 +267,7 @@ export default function Przekazanie() {
     if (err.code === 'recipient_minor') return onField('birthDate', 'p-birth')
     if (ON_CATEGORY.has(err.code)) return onField('categoryId', CATEGORY)
     if (err.code === 'invalid_person') { back(); setErrors(err.fields ?? {}); return setMessage(text) }
-    if (err.code === 'consents_required' || err.code === 'consents_changed') { back(); return setConsentError(text) }
+    if (err.code === 'consents_required' || err.code === 'consents_changed') { back(); setConsentError(text); return setMessage(text) }
     return onCodeStep ? setCodeError(text) : setMessage(text)
   }
 
@@ -389,7 +392,7 @@ export default function Przekazanie() {
   } else {
     body = (
       <TransferForm preview={preview} snapshot={snapshot} draft={draft} setDraft={setDraft} errors={errors} setErrors={setErrors}
-        consentError={consentError} setConsentError={setConsentError} message={message} busy={busy} onSubmit={submitForm} focus={focus} />
+        consentError={consentError} clearConsentError={() => { if (consentError) { setConsentError(null); setMessage(null) } }} message={message} busy={busy} onSubmit={submitForm} focus={focus} />
     )
   }
   return <Shell authKey={authKey}>{body}</Shell>

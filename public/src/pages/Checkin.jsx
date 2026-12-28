@@ -3,6 +3,7 @@ import { useEvent } from '../hooks/useEvent.js'
 import { supabase } from '../lib/supabase.js'
 import { FUNCTIONS_BASE } from '../lib/auth.js'
 import { QRCodeCanvas } from 'qrcode.react'
+import useOpensAtTop from '../hooks/useOpensAtTop.js'
 import useSeo from '../hooks/useSeo.js'
 import { cardContent, cardFileName, renderCheckinCard, shareMode, downloadFile } from '../lib/checkinCard.js'
 
@@ -29,6 +30,7 @@ export default function Checkin() {
   const [participant, setParticipant] = useState(null)
   const [documents, setDocuments] = useState([])
   const [checkedIn, setCheckedIn] = useState(false)
+  useOpensAtTop(checkedIn)
   const [acknowledged, setAcknowledged] = useState({})
   const [submitting, setSubmitting] = useState(false)
   const [confirmError, setConfirmError] = useState(null)

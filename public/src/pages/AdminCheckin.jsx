@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useEvent } from '../hooks/useEvent.js'
+import useOpensAtTop from '../hooks/useOpensAtTop.js'
 import { supabase } from '../lib/supabase.js'
 import { participantIdFromQr, isRepeatScan } from '../lib/qrScan.js'
 import { getQrDetector } from '../lib/qrDetector.js'
@@ -96,6 +97,8 @@ export default function AdminCheckin() {
 function AdminPanel({ event, pin, preselectedParticipantId }) {
   const [mode, setMode] = useState('search') // 'scan' | 'search'
   const [selectedParticipant, setSelectedParticipant] = useState(null)
+  // A participant's card and the panel replace each other: each opens at its top.
+  useOpensAtTop(selectedParticipant?.id ?? 'panel')
   const [flash, setFlash] = useState(null) // { type: 'success' | 'error', message }
 
   // Load preselected participant from QR link
@@ -136,7 +139,6 @@ function AdminPanel({ event, pin, preselectedParticipantId }) {
         participant={selectedParticipant}
         pin={pin}
         onComplete={handleCheckinComplete}
-        onError={handleError}
         onBack={() => setSelectedParticipant(null)}
       />
     )}
@@ -475,7 +477,7 @@ function ManualSearch({ event, pin, onFound }) {
   )
 }
 
-function ParticipantCheckin({ event, participant, pin, onComplete, onError, onBack }) {
+function ParticipantCheckin({ event, participant, pin, onComplete, onBack }) {
   const [documents, setDocuments] = useState([])
   const [checkinDocs, setCheckinDocs] = useState({}) // { docId: status }
   const [alreadyCheckedIn, setAlreadyCheckedIn] = useState(false)
@@ -483,6 +485,8 @@ function ParticipantCheckin({ event, participant, pin, onComplete, onError, onBa
   const [submitting, setSubmitting] = useState(false)
   const [minorPaperConfirmed, setMinorPaperConfirmed] = useState(false)
   const [tshirtConfirmed, setTshirtConfirmed] = useState(false)
+  // Shown by the button: the panel's own message is hidden under this card.
+  const [error, setError] = useState(null)
 
   useEffect(() => {
     loadDocuments()
@@ -541,13 +545,14 @@ function ParticipantCheckin({ event, participant, pin, onComplete, onError, onBa
   const handleConfirm = async () => {
     if (submitting) return
     setSubmitting(true)
+    setError(null)
 
     const docPayload = Object.entries(checkinDocs).map(([docId, status]) => ({
       document_id: docId,
       status,
     }))
 
-    const { data, error } = await supabase.rpc('checkin_confirm', {
+    const { data, error: rpcError } = await supabase.rpc('checkin_confirm', {
       p_participant_id: participant.id,
       p_pin: pin,
       p_documents: docPayload,
@@ -555,8 +560,8 @@ function ParticipantCheckin({ event, participant, pin, onComplete, onError, onBa
 
     // A wrong PIN comes back as data.error, not as an RPC error, so the
     // attempt is recorded for the lockout. It used to read as a success.
-    if (error || data?.error) {
-      onError(`Błąd: ${error?.message ?? data.error}`)
+    if (rpcError || data?.error) {
+      setError(`Błąd: ${rpcError?.message ?? data.error}`)
       setSubmitting(false)
       return
     }
@@ -673,6 +678,7 @@ function ParticipantCheckin({ event, participant, pin, onComplete, onError, onBa
               </label>
             )}
 
+            {error && <div className="border border-apex-red bg-apex-red-dim/30 text-apex-red p-3 text-center text-sm mb-4" role="alert">{error}</div>}
             <button
               onClick={handleConfirm}
               disabled={submitting || (minor && !minorPaperConfirmed) || (participant?.tshirt_size && !tshirtConfirmed)}

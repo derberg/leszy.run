@@ -4,6 +4,7 @@ import { callFunction } from '../lib/auth.js'
 import Navbar from '../components/Navbar.jsx'
 import useTheme from '../hooks/useTheme.js'
 import useSeo from '../hooks/useSeo.js'
+import useOpensAtTop from '../hooks/useOpensAtTop.js'
 import useAuth from '../hooks/useAuth.js'
 
 const DraggableMap = lazy(() => import('../components/DraggableMap.jsx'))
@@ -57,6 +58,7 @@ export default function DodajWydarzenie() {
   const [mapLng, setMapLng] = useState(null)
   const [mapMoved, setMapMoved] = useState(false)
   const [submitted, setSubmitted] = useState(false)
+  useOpensAtTop(submitted)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const { isDark } = useTheme()

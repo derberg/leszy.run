@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
+import useOpensAtTop from '../../hooks/useOpensAtTop.js'
 import { forgetPublicRegistrationEvent } from '../../hooks/usePublicRegistrationEvent.js'
 import { callFunction } from '../../lib/auth.js'
 import { releaseLeaveGuard } from '../../lib/leaveGuard.js'
@@ -89,8 +90,7 @@ export default function Podsumowanie({
   const shownDonationError = donationError ?? (chip === 'other' && other.trim() !== '' && !given.ok ? given.error : null)
   const itemized = cart.extrasTotal > 0 || cart.donation > 0
 
-  // The form above it was scrolled to its end: the summary starts at its top.
-  useEffect(() => { window.scrollTo(0, 0) }, [])
+  useOpensAtTop()
 
   // A page left open into the last hour turns „Zapłać” off when it starts.
   useEffect(() => {

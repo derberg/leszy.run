@@ -1,9 +1,11 @@
+import useOpensAtTop from '../../hooks/useOpensAtTop.js'
 import { inputCls, labelCls, primaryBtn } from './ui.js'
 
 // The e-mail code, as RA2 and RB1 ask for it. `submitLabel` is 'Dalej' where the code only opens
 // the session, the action's own name where it also registers.
 
 export default function CodeStep({ email, code, onCode, error, busy, onSubmit, onResend, onChangeAddress, resent, submitLabel }) {
+  useOpensAtTop()
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5" data-testid="code-step">
       <h1 className="font-display font-extrabold text-[38px] leading-none uppercase text-apex-text-bright">Sprawdź skrzynkę</h1>
