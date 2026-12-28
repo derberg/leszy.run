@@ -47,6 +47,7 @@ for (const width of [390, 1440]) {
 
     await page.goto(`/events/${slug}`)
     await expect(page.getByTestId('my-consent-banner').getByTestId('accept-link')).toHaveAttribute('href', href)
+    await expect(page.getByTestId('my-consent-banner').getByTestId('accept-link')).toBeInViewport()
     await expect(page.getByTestId('my-consent-banner')).toContainText('Zapis czeka na akceptację regulaminu.')
     expect(await noOverflow(page)).toBe(true)
 
@@ -61,10 +62,15 @@ for (const width of [390, 1440]) {
     await page.goto('/profil/zapisy')
     const row = page.getByTestId('zapisy-event').filter({ has: page.locator(`a[href="/events/${slug}"]`) })
     await expect(row.getByTestId('zapisy-awaiting')).toBeVisible()
+    await expect(row.getByTestId('accept-link')).toBeInViewport()
     expect(await noOverflow(page)).toBe(true)
     await row.getByRole('link', { name: 'Zaakceptuj regulamin: Anna Testowa' }).click()
 
     await expect(page.getByTestId('consent-form')).toBeVisible()
+    // On the screen, not only in the document: toBeVisible passes for what is scrolled away.
+    await expect(page.getByRole('heading', { name: 'Sprawdź dane' })).toBeInViewport()
+    await expect(page.getByTestId('consent-form').getByRole('link', { name: 'regulamin', exact: true })).toHaveAttribute('target', '_blank')
+    expect(await noOverflow(page)).toBe(true)
     for (const box of await page.getByTestId('consent-form').getByRole('checkbox').all()) await box.check()
     await page.getByRole('button', { name: 'Akceptuję regulamin' }).click()
     await expect(page.getByTestId('consent-done')).toBeVisible()

@@ -18,7 +18,7 @@ import AcceptPrompt from '../../components/registration/AcceptPrompt.jsx'
 import PersonForm from '../../components/registration/PersonForm.jsx'
 import ConsentList from '../../components/registration/ConsentList.jsx'
 import PageTop from '../../components/registration/PageTop.jsx'
-import { inputCls, labelCls, primaryBtn, secondaryBtn } from '../../components/registration/ui.js'
+import { inputCls, labelCls, outlineBtn, secondaryBtn } from '../../components/registration/ui.js'
 import { eventPath } from './RegistrationEventPage.jsx'
 
 // /zgoda#<token>: an adult somebody else registered accepts the regulamin (Plan 4, task 6).
@@ -109,7 +109,7 @@ function CodeStep({ info, sent, code, onCode, error, busy, stale, onSend, onSubm
             Wyślemy kod na <strong className="text-apex-text-bright break-all">{info.emailHint}</strong>.
           </p>
           {error && <p className="text-apex-red text-sm" role="alert" data-testid="consent-code-error">{error}</p>}
-          <button type="button" onClick={onSend} disabled={busy} className={primaryBtn}>{busy ? 'Wysyłamy…' : 'Wyślij kod'}</button>
+          <button type="button" onClick={onSend} disabled={busy} className={outlineBtn}>{busy ? 'Wysyłamy…' : 'Wyślij kod'}</button>
         </>
       )}
       {sent && (
@@ -129,7 +129,7 @@ function CodeStep({ info, sent, code, onCode, error, busy, stale, onSend, onSubm
               className={`${inputCls} font-mono text-2xl tracking-[0.5em] h-14 ${error ? 'border-apex-red' : ''}`} />
             {error && <p id="consent-code-error" className="text-apex-red text-sm" role="alert" data-testid="consent-code-error">{error}</p>}
           </div>
-          <button type="submit" disabled={busy || code.length !== 6} className={primaryBtn}>{busy ? 'Sprawdzamy…' : 'Dalej'}</button>
+          <button type="submit" disabled={busy || code.length !== 6} className={outlineBtn}>{busy ? 'Sprawdzamy…' : 'Dalej'}</button>
           <button type="button" onClick={onSend} disabled={busy}
             className={`min-h-11 self-start text-base whitespace-nowrap disabled:opacity-40 ${stale ? 'text-apex-yellow font-bold' : 'text-apex-yellow'}`}>
             Wyślij nowy kod
@@ -190,7 +190,7 @@ function LoginStep({ from }) {
     <div className="flex flex-col gap-4" data-testid="consent-login">
       <PageTop right="Akceptacja regulaminu" />
       <p className="text-lg text-apex-text-bright">Zaloguj się, żeby zaakceptować regulamin.</p>
-      <Link to={`/login?from=${encodeURIComponent(from)}`} className={`${primaryBtn} flex items-center justify-center`}>Zaloguj się</Link>
+      <Link to={`/login?from=${encodeURIComponent(from)}`} className={outlineBtn}>Zaloguj się</Link>
     </div>
   )
 }
@@ -208,7 +208,7 @@ function Gone({ message, cancelled = false, own = false }) {
           <p className="text-base" data-testid="consent-gone-login">
             Link mógł zastąpić nowszy e-mail. Zaloguj się adresem, na który przyszedł, i zaakceptuj regulamin bez linku.
           </p>
-          <Link to={LOGIN} className={`${primaryBtn} flex items-center justify-center`}>Zaloguj się</Link>
+          <Link to={LOGIN} className={outlineBtn}>Zaloguj się</Link>
         </>
       ))}
       <Link to="/" className={`${secondaryBtn} flex items-center justify-center`}>Strona główna</Link>
@@ -238,7 +238,7 @@ function Done({ info }) {
         </span>
       </div>
       {/* Spec 14.17 / P2-R22: the code was the login; onboarding waits for an ordinary one. */}
-      <Link to={postAuthPath({ from: eventPath(slug), hasUsername: !!user?.username, skipOnboarding: true })} className={primaryBtn + ' flex items-center justify-center'}>
+      <Link to={postAuthPath({ from: eventPath(slug), hasUsername: !!user?.username, skipOnboarding: true })} className={outlineBtn}>
         Strona zawodów
       </Link>
       <Link to={`${eventPath(slug)}/lista`} className={secondaryBtn}>Lista startowa</Link>
@@ -425,7 +425,7 @@ function ConsentForm({ source, answer, snapshot, onAccepted, onRefused, onSessio
         serviceAccepted={serviceAccepted} onService={(v) => { setServiceAccepted(v); setConsentError(null) }}
         regulaminUrl={model.regulaminUrl ?? answer.regulaminUrl ?? null} dataInfo={dataInfo} error={consentError} />
       {message && <p className="text-apex-red text-base" role="alert" data-testid="consent-error">{message}</p>}
-      <button type="submit" disabled={busy || !ready} className={primaryBtn}>{busy ? 'Zapisujemy…' : asGuardian ? 'Potwierdzam udział dziecka' : 'Akceptuję regulamin'}</button>
+      <button type="submit" disabled={busy || !ready} className={outlineBtn}>{busy ? 'Zapisujemy…' : asGuardian ? 'Potwierdzam udział dziecka' : 'Akceptuję regulamin'}</button>
     </form>
   )
 }
