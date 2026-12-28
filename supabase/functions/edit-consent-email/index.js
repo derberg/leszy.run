@@ -24,7 +24,7 @@ import { isEmailRetired, RETIRED_EMAIL_MESSAGE } from '../_shared/deletedEmails.
 import { isUuid } from '../_shared/registration/organizerEvent.js'
 import { json, NOT_FOUND } from '../_shared/registration/registrationRequest.js'
 import { EMAIL_INVALID_MESSAGE, isValidEmail } from '../_shared/registration/emailAddress.js'
-import { CONSENT_EDIT_COLUMNS, consentEmailField } from '../_shared/registration/consentEmailEdit.js'
+import { canEditConsentEmail, CONSENT_EDIT_COLUMNS, consentEmailField } from '../_shared/registration/consentEmailEdit.js'
 import { rotateAndSend } from '../_shared/registration/consentRequests.js'
 import { releaseSlot } from '../_shared/registration/organizerMail.js'
 import { transferredRegistrationIds } from '../_shared/registration/transfers.js'
@@ -69,7 +69,7 @@ Deno.serve(async (req) => {
     if (!isUuid(registrationId)) return json(NOT_FOUND, 404, req)
     if (action !== 'get' && action !== 'save') return json({ error: 'Invalid action' }, 400, req)
 
-    const { data: reg, error } = await admin.from('registrations').select(CONSENT_EDIT_COLUMNS).eq('id', registrationId).maybeSingle()
+    const { data: reg, error } = await admin.from('registrations').select(`${CONSENT_EDIT_COLUMNS}, event_id`).eq('id', registrationId).maybeSingle()
     if (error) throw error
     if (!reg || reg.registered_by_profile_id !== session.userId) return json(NOT_FOUND, 404, req)
     // An entry an organizer transfer created names its organizer here (M-4): never their sign-up.
@@ -77,6 +77,10 @@ Deno.serve(async (req) => {
     if (reg.status !== 'confirmed' || reg.consent_state !== 'awaiting') return refuse('not_awaiting')
     const field = consentEmailField(reg)
     if (!field) return refuse('not_editable')
+    const { data: settings, error: sErr } = await admin.from('registration_settings').select('event_date').eq('event_id', reg.event_id).single()
+    if (sErr) throw sErr
+    // The address is neither shown nor changed from race day on (the RPC checks again under its locks).
+    if (!canEditConsentEmail(reg, { profileId: session.userId, eventDate: settings.event_date })) return refuse('race_day')
 
     if (action === 'get') {
       const reads = await checkAndIncrement(admin, `consent-email-read:${session.userId}`, READS_PER_ACCOUNT, { windowSeconds: 3600 })

@@ -127,6 +127,8 @@ test('G-86 refused: accepted, the payer\'s own address, the same or a broken one
   const date = (await one('registration_settings', { event_id: ctx.event.eventId })).event_date
   await setSettings(ctx.event.eventId, { event_date: warsawToday() })
   assert.deepEqual(await code(runnerEmail('late')), [409, 'race_day'])
+  const shown = await callFn('edit-consent-email', ctx.payer, { registrationId: ctx.addedId, action: 'get' })
+  assert.deepEqual([shown.status, shown.body.code, shown.body.data], [409, 'race_day', undefined])
   await setSettings(ctx.event.eventId, { event_date: date })
 
   // An address with an account: linked, as registration links it, and closed to a further edit.
