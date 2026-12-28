@@ -4,6 +4,7 @@ import Navbar from '../../components/Navbar.jsx'
 import useAuth, { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
+import useOpensAtTop from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import usePublicRegistrationEvent from '../../hooks/usePublicRegistrationEvent.js'
 import { callFunction } from '../../lib/auth.js'
@@ -71,6 +72,7 @@ function EventStrip({ event }) {
 }
 
 function Gone({ message }) {
+  useOpensAtTop()
   return (
     <div className="flex flex-col gap-4" data-testid="transfer-gone">
       <PageTop right={TITLE} />
@@ -82,6 +84,7 @@ function Gone({ message }) {
 }
 
 function Done({ done }) {
+  useOpensAtTop()
   const { user } = useAuth()
   const slug = done.event.slug
   return (

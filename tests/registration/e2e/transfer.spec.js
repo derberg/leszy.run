@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { test, expect } from './fixtures.js'
+import { opensAtTop } from './screen.js'
 import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
 import { lastCodeFor, messagesTo } from '../helpers/emailCapture.js'
 import { callFn, createPublishedFreeEvent, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
@@ -226,6 +227,7 @@ test('V-63, V-64, V-66 RA6 → RA7 at 390 px: invite, take back, invite again; t
   await a.getByRole('button', { name: 'Przyjmij pakiet' }).click()
   const code = await codeFor(recipient)
   expect(code).toMatch(/^\d{6}$/)
+  await opensAtTop(a, 'Sprawdź skrzynkę')
   await a.locator('#reg-code').fill(code)
   await a.getByRole('button', { name: 'Przyjmij pakiet' }).click()
   await expect(a.getByTestId('transfer-done')).toBeVisible()
@@ -239,6 +241,7 @@ test('V-63, V-64, V-66 RA6 → RA7 at 390 px: invite, take back, invite again; t
   await fillRecipient(b, other)
   await b.getByRole('button', { name: 'Przyjmij pakiet' }).click()
   await expect(b.getByTestId('transfer-gone')).toContainText(GONE)
+  await opensAtTop(b, 'Link nieaktywny')
   // And the link opened again later is gone straight away.
   const again = await offline(await ctxB.newPage())
   await again.goto(`/przekazanie#${token}`)
@@ -274,6 +277,7 @@ test('V-66 RA7 after registration closed shows the closed badge, and a session o
   await fillRecipient(page, recipient)
   await page.getByRole('button', { name: 'Przyjmij pakiet' }).click()
   await expect(page.getByTestId('transfer-done')).toBeVisible()
+  await opensAtTop(page, 'Jesteś na liście')
   await expect(page.locator('#reg-code')).toHaveCount(0)
   await Promise.all([hctx.close(), rctx.close()])
 })

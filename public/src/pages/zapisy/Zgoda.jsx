@@ -4,6 +4,7 @@ import Navbar from '../../components/Navbar.jsx'
 import useAuth, { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
+import useOpensAtTop from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import usePublicRegistrationEvent from '../../hooks/usePublicRegistrationEvent.js'
 import { callFunction } from '../../lib/auth.js'
@@ -196,6 +197,7 @@ function LoginStep({ from }) {
 }
 
 function Gone({ message, cancelled = false, own = false }) {
+  useOpensAtTop()
   const { user, loading } = useAuth()
   return (
     <div className="flex flex-col gap-4" data-testid="consent-gone">
@@ -217,8 +219,7 @@ function Gone({ message, cancelled = false, own = false }) {
 }
 
 function Done({ info }) {
-  // The button that got here is at the end of a long form: show the confirmation, not the footer.
-  useEffect(() => { window.scrollTo(0, 0) }, [])
+  useOpensAtTop()
   const { user } = useAuth()
   const slug = info.event.slug
   return (

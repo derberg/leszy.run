@@ -43,3 +43,5 @@ when the pull request changes a file outside the paths they cannot reach. The `c
 `.claude/`, `backend/src/scrapers/`, `backend/scripts/` and any `.md` file. A new directory runs them until it is added to that list. A new push to a pull request cancels its previous run. Every scenario and the test that covers it is listed in
 [docs/registration/scenario-matrix.md](../../../docs/registration/scenario-matrix.md): add a row for each new one.
 Never run the backend from a worktree against the Mac's real database or a production `SUPABASE_URL`.
+
+`toBeVisible` and `toContainText` pass for what is scrolled off the screen. On 2026-12-28 five screens that replace a long form at the same address (consent accepted, „Link nieaktywny”, the package taken over, the code step, „Wydarzenie zgłoszone”) opened at the footer on a phone while every test was green. A screen like that calls `useOpensAtTop()` (`public/src/hooks/useOpensAtTop.js`), and its test calls `opensAtTop(page, '<its heading>')` (`tests/registration/e2e/screen.js`) at 390 px.

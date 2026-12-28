@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
+import { opensAtTop } from './screen.js'
 import { admin, sessionFor } from '../helpers/stack.js'
 import { lastCodeFor, messagesTo } from '../helpers/emailCapture.js'
 import { callFn, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
@@ -136,7 +137,7 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     await page.getByRole('checkbox', { name: `Voucher ważny do ${shown}. Niewykorzystany wygasa bez zwrotu.` }).check()
     await page.getByTestId('gv-pay').click()
 
-    await expect(page.getByTestId('code-step')).toBeVisible()
+    await opensAtTop(page, 'Sprawdź skrzynkę')
     await page.getByLabel('Kod (6 cyfr)').fill(await codeFor(buyer.email))
     await page.getByRole('button', { name: 'Zapłać' }).click()
     await expect(page).toHaveURL(PAY_PAGE)

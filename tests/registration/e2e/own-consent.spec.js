@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
+import { opensAtTop } from './screen.js'
 import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
 import { callFn, createPublishedFreeEvent } from '../helpers/registrationFixtures.js'
 import { profileFor } from '../helpers/orders.js'
@@ -74,7 +75,7 @@ for (const width of [390, 1440]) {
     for (const box of await page.getByTestId('consent-form').getByRole('checkbox').all()) await box.check()
     await page.getByRole('button', { name: 'Akceptuję regulamin' }).click()
     await expect(page.getByTestId('consent-done')).toBeVisible()
-    await expect(page.getByText('Dziękujemy — regulamin zaakceptowany.')).toBeInViewport()
+    await opensAtTop(page, 'Dziękujemy — regulamin zaakceptowany.')
     await page.goto(`/events/${slug}`)
     await expect(page.getByTestId('event-chips')).toBeVisible()
     await page.waitForLoadState('networkidle')
@@ -106,5 +107,21 @@ test('G-93 a replaced link: signed in it offers the entry and the same page open
   await anon.goto(`/zgoda?zapis=${id}`)
   await expect(anon.getByTestId('consent-login').getByRole('link', { name: 'Zaloguj się' })).toHaveAttribute('href', `/login?from=${encodeURIComponent(`/zgoda?zapis=${id}`)}`)
   await anon.context().close()
+  await context.close()
+})
+
+test('G-94 390 px: the entry is accepted elsewhere while the form is open → „Nic do akceptacji” is on the screen, not above it', async ({ browser }) => {
+  const { id, email } = await seed()
+  const context = await signedIn(browser, email, 390)
+  const page = await context.newPage()
+  await page.goto(`/zgoda?zapis=${id}`)
+  const boxes = page.getByTestId('consent-form').getByRole('checkbox')
+  await expect(boxes.first()).toBeVisible()
+  for (const box of await boxes.all()) await box.check()
+  const { error } = await admin().from('registrations').update({ consent_state: 'office' }).eq('id', id)
+  expect(error).toBeNull()
+  await page.getByRole('button', { name: 'Akceptuję regulamin' }).click()
+  await expect(page.getByTestId('consent-gone')).toBeVisible()
+  await opensAtTop(page, 'Nic do akceptacji')
   await context.close()
 })
