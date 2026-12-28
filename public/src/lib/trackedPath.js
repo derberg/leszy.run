@@ -4,13 +4,20 @@
 // is the volunteer link's checkpoint PIN; `email` and `code` arrive on a magic
 // login link (/login?email=&code=). `u` and `t` also carry the weekly digest's unsubscribe link
 // (/wypisz-podsumowanie?u=<profile id>&t=<token>). `kod` is a gift voucher's code (its QR link,
-// /events/<slug>?kod=), which pays a whole entry.
-export const PRIVATE_PARAMS = ['nr', 'p', 't', 'pin', 'email', 'code', 'u', 'kod']
+// /events/<slug>?kod=), which pays a whole entry. `popraw` is the registration id of a person whose
+// address the confirmation e-mail's link corrects.
+export const PRIVATE_PARAMS = ['nr', 'p', 't', 'pin', 'email', 'code', 'u', 'kod', 'popraw']
 const PRIVATE = PRIVATE_PARAMS
 
 export function trackedPath(pathname, search) {
   const params = new URLSearchParams(search)
   for (const k of PRIVATE) params.delete(k)
+  // /login?from=<path with its own query>: the same parameters inside it.
+  const from = params.get('from')
+  if (from?.includes('?')) {
+    const i = from.indexOf('?')
+    params.set('from', trackedPath(from.slice(0, i), from.slice(i + 1)))
+  }
   const s = params.toString()
   return s ? `${pathname}?${s}` : pathname
 }

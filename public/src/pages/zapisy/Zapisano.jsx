@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import useSeo from '../../hooks/useSeo.js'
 import { callFunction } from '../../lib/auth.js'
 import { eventPageModel } from '../../lib/eventPageModel.js'
 import PageTop from '../../components/registration/PageTop.jsx'
 import DoneActions from '../../components/registration/DoneActions.jsx'
 import RegisteredPerson from '../../components/registration/RegisteredPerson.jsx'
-import { orderPeople, personGroupLabel, showsConsentTags } from '../../lib/consentTag.js'
+import { doneHeadline, orderPeople, personGroupLabel, showsConsentTags } from '../../lib/consentTag.js'
 import { captainTeamPath } from '../../lib/teamPage.js'
 import { linkCls } from '../../components/registration/ui.js'
 import EntryActions from '../../components/registration/EntryActions.jsx'
@@ -29,6 +29,7 @@ import { eventPath } from './RegistrationEventPage.jsx'
 
 function Done({ raw }) {
   const model = eventPageModel(raw)
+  const { search } = useLocation()
   const [state, setState] = useState({ status: 'loading', rows: [] })
   // Bumped when a reminder answers 409 (the person accepted meanwhile): the rows are read again.
   const [reads, setReads] = useState(0)
@@ -41,7 +42,7 @@ function Done({ raw }) {
     return () => { active = false }
   }, [raw.slug, reads])
 
-  const loginHref = `/login?from=${encodeURIComponent(`/events/${raw.slug}/zapisano`)}`
+  const loginHref = `/login?from=${encodeURIComponent(`/events/${raw.slug}/zapisano${search}`)}`
 
   if (state.status === 'loading') {
     return <div className="flex flex-col gap-4" aria-busy="true"><div className="h-28 bg-apex-surface" /><div className="h-16 bg-apex-surface" /></div>
@@ -70,7 +71,7 @@ function Done({ raw }) {
       <PageTop right="KROK 3/3" />
       <div className="bg-apex-yellow text-apex-ink p-[18px] flex flex-col gap-1">
         <span className="font-mono text-xs uppercase">Zapis potwierdzony</span>
-        <span className="font-display font-extrabold text-4xl leading-none uppercase">Jesteście na liście</span>
+        <span className="font-display font-extrabold text-4xl leading-none uppercase">{doneHeadline(rows)}</span>
         <span className="text-base font-semibold">{[model.title, model.dateLabel?.split(' · ')[0]].filter(Boolean).join(' · ')}</span>
       </div>
       {teamName && <p className="text-lg text-apex-text-bright" data-testid="done-team">Drużyna: <strong className="[overflow-wrap:anywhere]">{teamName}</strong></p>}

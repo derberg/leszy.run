@@ -7,6 +7,7 @@ import { mailTags } from '../emailTags.js'
 import { eventPageUrl } from './slug.js'
 import { freeConfirmationEmail } from './emails.js'
 import { registrationRole } from './group.js'
+import { CONSENT_EDIT_COLUMNS, canEditConsentEmail, editConsentEmailUrl } from './consentEmailEdit.js'
 import { registeredByNames } from './registeredBy.js'
 
 async function rows(query) {
@@ -16,14 +17,25 @@ async function rows(query) {
 }
 
 // The registration_settings columns the e-mail reads.
-export const FREE_CONFIRMATION_SETTINGS = 'event_id, name, slug, event_date, first_start_time, town_label, place_details, office_same_as_event, office_address'
+export const FREE_CONFIRMATION_SETTINGS = 'event_id, name, slug, event_date, first_start_time, town_label, place_details, office_same_as_event, office_address, contact_email'
 
 /**
  * The e-mail. `settings` carries FREE_CONFIRMATION_SETTINGS, `competitions` is a Map(category id →
- * { name, start_time }), `people` [{ role, firstName, lastName, categoryId, ageGroupLabel }] in the
- * order the e-mail lists them. The office hours are read here; a failed read lists none.
+ * { name, start_time }), `people` [{ registrationId, role, firstName, lastName, categoryId,
+ * ageGroupLabel }] in the order the e-mail lists them. The office hours are read here; a failed read
+ * lists none. So is each person's consent state as it is now, so a re-send names only who still waits.
  */
 export async function freeConfirmationMail(admin, settings, { competitions, people, payerFirstName }) {
+  const regs = new Map((await rows(admin.from('registrations').select(CONSENT_EDIT_COLUMNS)
+    .in('id', people.map((p) => p.registrationId)))).map((r) => [r.id, r]))
+  const page = `${eventPageUrl(settings.slug)}/zapisano`
+  // The e-mail goes to whoever submitted, the registered_by of every entry of the request.
+  const consentOf = (id) => {
+    const r = regs.get(id)
+    if (!r) return {}
+    const mayEdit = canEditConsentEmail(r, { profileId: r.registered_by_profile_id, eventDate: settings.event_date })
+    return { consentState: r.consent_state, editEmailUrl: mayEdit ? editConsentEmailUrl(page, id) : null }
+  }
   const hours = await rows(admin.from('office_hours').select('starts_at, ends_at, note')
     .eq('event_id', settings.event_id).order('starts_at')).catch(() => [])
   const place = [settings.town_label, settings.place_details].filter(Boolean).join(', ')
@@ -35,11 +47,13 @@ export async function freeConfirmationMail(admin, settings, { competitions, peop
     event: {
       name: settings.name, eventDate: settings.event_date, place,
       officePlace: settings.office_same_as_event ? place : settings.office_address, url: eventPageUrl(settings.slug),
+      contactEmail: settings.contact_email ?? null,
     },
     people: people.map((p) => ({
       role: p.role, firstName: p.firstName, lastName: p.lastName,
       competition: competitions.get(p.categoryId)?.name, ageGroupLabel: p.ageGroupLabel,
       startTime: startOf(p.categoryId),
+      ...consentOf(p.registrationId),
     })),
     payerFirstName,
     officeHours: hours,
@@ -100,7 +114,7 @@ export async function freeConfirmationResend(admin, registrationId) {
     send: () => sendFreeConfirmation(admin, settingsRow.data, {
       competitions: new Map(comps.map((c) => [c.category_id, c])),
       people: group.map(({ r, role }) => ({
-        role, firstName: r.first_name, lastName: r.last_name, categoryId: r.category_id, ageGroupLabel: r.age_group_label,
+        registrationId: r.id, role, firstName: r.first_name, lastName: r.last_name, categoryId: r.category_id, ageGroupLabel: r.age_group_label,
       })),
       payerFirstName,
       to: buyer.email,

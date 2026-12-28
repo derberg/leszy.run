@@ -24,8 +24,8 @@ const SQUAD_URL = 'https://www.leszy.run/druzyna/00000000-0000-4000-8000-0000000
 const TEAM = { name: 'Leśne Sarenki', competition: 'Sztafeta 4 x 5 km' }
 const MEMBERS = [
   { firstName: 'Anna', lastName: 'Testowa', role: 'self', ageGroupLabel: 'K30' },
-  { firstName: 'Jan', lastName: 'Przykładowy', role: 'adult', ageGroupLabel: 'M40' },
-  { firstName: 'Ola', lastName: 'Testowa', role: 'minor', ageGroupLabel: 'D12', parentName: 'Ewa Rodzicowa', consentState: 'awaiting' },
+  { firstName: 'Jan', lastName: 'Przykładowy', role: 'adult', ageGroupLabel: 'M40', consentState: 'awaiting', editEmailUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie/druzyna/t1?popraw=r2' },
+  { firstName: 'Ola', lastName: 'Testowa', role: 'minor', ageGroupLabel: 'D12', parentName: 'Ewa Rodzicowa', consentState: 'awaiting', editEmailUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie/druzyna/t1?popraw=r3' },
 ]
 const NOW = Date.parse('2027-04-02T10:00:00Z')
 
@@ -37,6 +37,30 @@ export default [
     module: 'registration/emails.js',
     export: 'orderConfirmationEmail',
     args: [{ event: EVENT, order: PAID_ORDER, lines: [LINE_ANNA, LINE_JAN], organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'orderConfirmationEmail/awaiting-one',
+    title: 'Order confirmation — one added adult has not accepted the regulamin',
+    module: 'registration/emails.js',
+    export: 'orderConfirmationEmail',
+    args: [{ event: EVENT, order: PAID_ORDER, lines: [LINE_ANNA, { ...LINE_JAN, role: 'adult', consentState: 'awaiting', editEmailUrl: `${ORDER_URL}?popraw=r2` }], organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'orderConfirmationEmail/awaiting-several',
+    title: 'Order confirmation — two people have not accepted, one address belongs to an account',
+    module: 'registration/emails.js',
+    export: 'orderConfirmationEmail',
+    args: [{
+      event: { ...EVENT, contactEmail: 'biuro@klub-testowy.example' },
+      order: PAID_ORDER,
+      lines: [
+        LINE_ANNA,
+        { ...LINE_JAN, role: 'adult', consentState: 'awaiting', editEmailUrl: `${ORDER_URL}?popraw=r2` },
+        { ...LINE_JAN, firstName: 'Ewa', lastName: 'Próbna', role: 'adult', consentState: 'awaiting' },
+      ],
+      organizer: ORGANIZER,
+      orderUrl: ORDER_URL,
+    }],
   },
   {
     id: 'orderConfirmationEmail/free',
@@ -168,7 +192,7 @@ export default [
       event: { ...EVENT, url: 'https://www.leszy.run/events/bieg-testowy-po-lesie' },
       people: [
         { role: 'self', ...LINE_ANNA },
-        { role: 'adult', ...LINE_JAN },
+        { role: 'adult', ...LINE_JAN, consentState: 'awaiting', editEmailUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie/zapisano?popraw=r2' },
         { role: 'minor', firstName: 'Ola', lastName: 'Testowa', competition: 'Bieg dzieci 400 m', ageGroupLabel: 'D8', startTime: '09:00' },
       ],
       payerFirstName: 'Anna',
@@ -181,7 +205,7 @@ export default [
     export: 'freeConfirmationEmail',
     args: [{
       event: { ...EVENT, url: 'https://www.leszy.run/events/bieg-testowy-po-lesie' },
-      people: [{ role: 'adult', ...LINE_JAN }],
+      people: [{ role: 'adult', ...LINE_JAN, consentState: 'awaiting', editEmailUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie/zapisano?popraw=r2' }],
       payerFirstName: 'Anna',
     }],
   },
@@ -599,5 +623,6 @@ export const NOT_BUILDERS = [
   { name: 'claimTransferEmail', reason: 'database claim' },
   { name: 'sendTransferEmail', reason: 'sends mail' },
   { name: 'sendAcceptedTransferEmail', reason: 'sends mail' },
+  { name: 'canEditConsentEmail', reason: 'decides whether an address may be corrected' },
   { name: 'sendSurchargeEmail', reason: 'reads the database and sends surchargeEmail' },
 ]

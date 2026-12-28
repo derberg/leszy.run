@@ -236,19 +236,23 @@ test('G-33 freeConfirmationEmail for one runner registering themself: Plan 2\'s 
   assert.doesNotMatch(m.text, /numer startowy|\bnr\b/i)
 })
 
-test('G-28 freeConfirmationEmail for a family: „Jesteście na liście”, every person with their competition, the adult awaiting consent', () => {
+test('G-28 freeConfirmationEmail for a family: every person with their competition; „Jesteście na liście” only once nobody awaits consent', () => {
   const people = [
     self,
-    { role: 'adult', firstName: 'Piotr', lastName: 'Leśny', competition: 'Bieg 9 km', ageGroupLabel: 'M open', startTime: '10:00' },
+    { role: 'adult', firstName: 'Piotr', lastName: 'Leśny', competition: 'Bieg 9 km', ageGroupLabel: 'M open', startTime: '10:00', consentState: 'awaiting' },
     { role: 'minor', firstName: 'Zosia', lastName: 'Leśna', competition: 'Bieg dzieci 1 km', ageGroupLabel: null, startTime: '09:00' },
   ]
   const m = freeConfirmationEmail({ event: freeEvent, people, payerFirstName: 'Ola', officeHours: hours })
-  assert.equal(m.subject, 'Jesteście na liście — Bieg Leszego <2026>')
+  assert.equal(m.subject, 'Zapis potwierdzony — Bieg Leszego <2026>')
+  assert.doesNotMatch(m.text, /są na liście startowej/)
+  const accepted = freeConfirmationEmail({ event: freeEvent, people: people.map((p) => ({ ...p, consentState: 'accepted' })), payerFirstName: 'Ola' })
+  assert.equal(accepted.subject, 'Jesteście na liście — Bieg Leszego <2026>')
+  assert.ok(!accepted.text.includes('PS '))
   for (const part of [m.text, m.html]) {
     for (const s of ['Ola Leśna', 'Piotr Leśny', 'Zosia Leśna', 'Bieg 9 km', 'Bieg dzieci 1 km', 'M open', '09:00', '28.11.2026']) {
       assert.ok(part.includes(s), s)
     }
-    assert.match(part, /Piotr Leśny[^\n<]*regulamin/, 'the added adult is told to accept the regulamin')
+    assert.match(part, /Piotr Leśny: tej osoby nie widać jeszcze na liście startowej[^\n<]*regulamin/)
     assert.doesNotMatch(part, /\bbib\b|numer startowy/i)
   }
   assert.ok(m.html.includes('Bieg Leszego &lt;2026&gt;'))
@@ -456,7 +460,7 @@ test('TP-14 team e-mails name a child\'s parent who is not the captain, and say 
   const m = teamConfirmationEmail({ ...teamArgs, members })
   assert.ok(m.text.includes('Zosia Leśna — opiekun: Marta Leśna (czeka na zgodę)'), m.text)
   assert.ok(m.text.includes('Kuba Las — opiekun: kapitan'))
-  assert.ok(m.text.includes('Rodzic lub opiekun, którego dane podano przy dziecku, dostanie e-mail z prośbą o zgodę na udział dziecka.'))
+  assert.ok(m.text.includes('PS Zosia Leśna: tego dziecka nie widać jeszcze na liście startowej. Najpierw zgodę musi dać rodzic lub opiekun: Marta Leśna.'), m.text)
   const s = squadChangedEmail({ ...teamArgs, members, addedName: 'Zosia Leśna', parentAsked: 'Marta Leśna' })
   assert.ok(s.text.includes('Marta Leśna dostanie e-mail z prośbą o zgodę na udział dziecka.'), s.text)
 })
@@ -533,4 +537,51 @@ test('PA-10 one unreadable payload never holds back the group; a look-alike acco
   assert.match(r.text, /nieczytelny wpis/)
   assert.ok(r.text.includes('o-2'))
   assert.equal(r.subject, `Zwroty: 3, razem ${formatPln(6000)}`)
+})
+
+// ---------------------------------------------------------------- the PS about a missing consent (G-84)
+
+const FIX = 'https://www.leszy.run/zamowienie/o1?popraw='
+const waitingAdult = { ...lines[0], firstName: 'Jan', lastName: 'Testowy <x>', role: 'adult', consentState: 'awaiting', editEmailUrl: `${FIX}r2` }
+const psEvent = { ...event, contactEmail: 'biuro@klub.test' }
+
+test('G-84 orderConfirmationEmail: one person awaiting → a PS with their name, why, and the link to their address field', () => {
+  const m = orderConfirmationEmail({ event: psEvent, order, lines: [{ ...lines[0], role: 'self', consentState: 'accepted' }, waitingAdult], organizer })
+  const ps = m.text.slice(m.text.indexOf('PS '))
+  assert.equal(ps, [
+    'PS Jan Testowy <x>: tej osoby nie widać jeszcze na liście startowej. Najpierw musi zaakceptować regulamin.',
+    'Link do akceptacji jest w osobnym e-mailu, wysyłanym na adres podany w zgłoszeniu.',
+    'E-mail nie dotarł, także do spamu? Adres mógł zostać podany z błędem. Po poprawieniu adresu od razu wyślemy nowy link.',
+    `Popraw adres e-mail (Jan Testowy <x>): ${FIX}r2`,
+  ].join('\n'))
+  assert.ok(m.html.includes(`href="${FIX}r2"`))
+  assert.ok(m.html.includes('Jan Testowy &lt;x&gt;') && !m.html.includes('<x>'))
+  assert.ok(!m.text.includes('biuro@klub.test'))
+})
+
+test('G-84 several awaiting: each with their own link; an address behind an account names the organizer', () => {
+  const eva = { ...waitingAdult, firstName: 'Ewa', lastName: 'Próbna', editEmailUrl: null }
+  const m = orderConfirmationEmail({ event: psEvent, order, lines: [waitingAdult, eva], organizer })
+  assert.ok(m.text.includes('PS Tych osób nie widać jeszcze na liście startowej:\n- Jan Testowy <x>: musi zaakceptować regulamin\n- Ewa Próbna: musi zaakceptować regulamin'))
+  assert.equal(m.text.match(/popraw=/g).length, 1)
+  assert.ok(m.text.includes('Ewa Próbna: w sprawie adresu napisz do organizatora: biuro@klub.test'))
+  const only = orderConfirmationEmail({ event: psEvent, order, lines: [eva], organizer })
+  assert.ok(only.text.endsWith('Napisz do organizatora: biuro@klub.test'))
+  assert.ok(!only.text.includes('Po poprawieniu adresu'))
+})
+
+test('G-84 no PS once everybody accepted or signed at the office, nor for a cancelled or handed-on line', () => {
+  for (const over of [{ consentState: 'accepted' }, { consentState: 'office' }, { cancelled: true }, { transferred: true, transferredBy: 'organizer' }]) {
+    const m = orderConfirmationEmail({ event: psEvent, order, lines: [{ ...waitingAdult, ...over }], organizer })
+    assert.ok(!m.text.includes('PS ') && !m.html.includes('PS<'), JSON.stringify(over))
+  }
+  const team = teamConfirmationEmail({ ...teamArgs, members: teamArgs.members.map((p) => ({ ...p, consentState: 'accepted' })) })
+  assert.ok(!team.text.includes('PS '))
+})
+
+test('G-84 a team child waits for the named parent: the PS names the parent and links the parent\'s address', () => {
+  const child = { firstName: 'Ola', lastName: 'Testowa', role: 'minor', parentName: 'Marta Testowa', consentState: 'awaiting', editEmailUrl: `${FIX}c1` }
+  const m = teamConfirmationEmail({ ...teamArgs, members: [teamArgs.members[0], child] })
+  assert.ok(m.text.includes('Najpierw zgodę musi dać rodzic lub opiekun: Marta Testowa.'))
+  assert.ok(m.text.includes(`Popraw adres e-mail opiekuna (Ola Testowa): ${FIX}c1`))
 })

@@ -16,6 +16,7 @@ import { orderConfirmationEmail, paymentRefundedEmail, teamConfirmationEmail } f
 import { issueOrderConsentRequests, publicSite } from './consentRequests.js'
 import { transferredRegistrationIds } from './transfers.js'
 import { registrationRole } from './group.js'
+import { canEditConsentEmail, editConsentEmailUrl } from './consentEmailEdit.js'
 import { kidsGroupLabels } from './kidsGroupLabels.js'
 import { deliverSurchargeChange, sendSurchargeRefunded } from './competitionChangeMail.js'
 import { giftVoucherIssuedEmail, giftVoucherRefundedEmail } from './giftVoucherMail.js'
@@ -192,7 +193,7 @@ export async function loadOrderView(admin, orderId) {
   const [lineRows, settingsRow] = await Promise.all([
     rows(admin.from('order_lines').select('id, kind, amount, registration_id').eq('order_id', orderId).order('id')),
     admin.from('registration_settings')
-      .select('event_id, name, slug, event_date, first_start_time, town_label, place_details, club_id, closes_at')
+      .select('event_id, name, slug, event_date, first_start_time, town_label, place_details, club_id, closes_at, contact_email')
       .eq('event_id', order.event_id).maybeSingle(),
   ])
   if (settingsRow.error) throw settingsRow.error
@@ -202,7 +203,7 @@ export async function loadOrderView(admin, orderId) {
   const regIds = lineRows.filter((l) => l.registration_id).map((l) => l.registration_id)
   const regs = regIds.length
     ? await rows(admin.from('registrations')
-      .select('id, status, first_name, last_name, email, category_id, age_group_label, kids_group_id, consent_state, profile_id, registered_by_profile_id, guardian_name, guardian_profile_id, guardian_removed_at, guardian_named, team_id')
+      .select('id, status, first_name, last_name, email, category_id, age_group_label, kids_group_id, consent_state, profile_id, registered_by_profile_id, guardian_name, guardian_email, guardian_profile_id, guardian_removed_at, guardian_named, team_id')
       .in('id', regIds))
     : []
   const teamIds = [...new Set(regs.map((r) => r.team_id).filter(Boolean))]
@@ -268,6 +269,9 @@ export async function loadOrderView(admin, orderId) {
       amount: l.amount,
       role: l.registration_id ? registrationRole(r) : null,
       consentState: r.consent_state ?? null,
+      parentName: r.guardian_named === true ? r.guardian_name ?? null : null,
+      // „Popraw adres e-mail”: the buyer may correct where this person's consent request goes.
+      canFixAddress: canEditConsentEmail(r, { profileId: order.buyer_profile_id, eventDate: settings?.event_date }),
       teamId: r.team_id ?? null,
       teamName: teamById.get(r.team_id)?.name ?? null,
       isCaptain: teamById.get(r.team_id)?.captain_registration_id === l.registration_id,
@@ -412,6 +416,7 @@ export function orderEmailArgs(view) {
       slug: settings?.slug ?? null,
       eventDate: settings?.event_date ?? null,
       place: [settings?.town_label, settings?.place_details].filter(Boolean).join(', ') || null,
+      contactEmail: settings?.contact_email ?? null,
     },
     order: {
       id: order.id,
@@ -423,7 +428,7 @@ export function orderEmailArgs(view) {
       paidOffline: order.paid_offline_at != null,
       expiresAt: order.expires_at,
     },
-    lines,
+    lines: lines.map((l) => ({ ...l, editEmailUrl: l.canFixAddress ? editConsentEmailUrl(orderPageUrl(order.id), l.registrationId) : null })),
     organizer: { name: club?.name ?? 'Organizator' },
     orderUrl: orderPageUrl(order.id),
   }
@@ -439,14 +444,17 @@ export async function teamEmailArgs(admin, teamId) {
   if (error) throw error
   const [regs, settingsRow, compRow] = await Promise.all([
     rows(admin.from('registrations')
-      .select('id, first_name, last_name, age_group_label, team_leg, team_position, consent_state, profile_id, registered_by_profile_id, guardian_name, guardian_profile_id, guardian_removed_at, guardian_named')
+      .select('id, first_name, last_name, age_group_label, team_leg, team_position, status, consent_state, email, profile_id, registered_by_profile_id, guardian_name, guardian_email, guardian_profile_id, guardian_removed_at, guardian_named')
       .eq('team_id', teamId).in('status', ['confirmed', 'pending_payment'])),
-    admin.from('registration_settings').select('name, slug, event_date, town_label, place_details').eq('event_id', team.event_id).single(),
+    admin.from('registration_settings').select('name, slug, event_date, town_label, place_details, contact_email').eq('event_id', team.event_id).single(),
     admin.from('competitions').select('name').eq('category_id', team.category_id).single(),
   ])
   if (settingsRow.error) throw settingsRow.error
   if (compRow.error) throw compRow.error
   const settings = settingsRow.data
+  const link = `${publicSite()}/events/${encodeURIComponent(settings.slug)}/druzyna/${encodeURIComponent(team.id)}`
+  // The e-mail is the captain's: „Popraw adres e-mail” only for a member the captain signed up.
+  const captainProfile = regs.find((r) => r.id === team.captain_registration_id)?.profile_id ?? null
   const rank = (r) => (r.id === team.captain_registration_id ? -1 : r.team_leg ?? Number.MAX_SAFE_INTEGER)
   // A captain's package handed on (Plan 7) keeps the captain role on the new row: the line says so.
   const transferred = await transferredRegistrationIds(admin, regs.map((r) => r.id))
@@ -463,6 +471,8 @@ export async function teamEmailArgs(admin, teamId) {
         // A child whose parent the captain named (guardian_named), not the captain.
         parentName: !byOrganizer && r.guardian_named === true ? r.guardian_name : null,
         consentState: r.consent_state,
+        editEmailUrl: !transferred.has(r.id) && canEditConsentEmail(r, { profileId: captainProfile, eventDate: settings.event_date })
+          ? editConsentEmailUrl(link, r.id) : null,
         transferred: transferred.has(r.id),
         transferredBy: transferred.get(r.id) ?? null,
       }
@@ -473,10 +483,11 @@ export async function teamEmailArgs(admin, teamId) {
       slug: settings.slug,
       eventDate: settings.event_date,
       place: [settings.town_label, settings.place_details].filter(Boolean).join(', ') || null,
+      contactEmail: settings.contact_email ?? null,
     },
     team: { name: team.name, competition: compRow.data.name },
     members,
-    link: `${publicSite()}/events/${encodeURIComponent(settings.slug)}/druzyna/${encodeURIComponent(team.id)}`,
+    link,
   }
 }
 

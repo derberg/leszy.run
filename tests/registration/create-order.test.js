@@ -359,7 +359,7 @@ test('P-24 order-status: buyer only, with the event\'s closesAt; a fresh pending
   // Plan 4 task 5a (G-45): each line also names its registration, role and consent state;
   // task 5b fix round 1 (G-46): the kids' group label and whether the line is the buyer's own.
   assert.deepEqual(d.lines, [{
-    registrationId: reg.id, name: 'Ola Leśna', firstName: 'Ola', role: 'self', consentState: 'accepted',
+    registrationId: reg.id, name: 'Ola Leśna', firstName: 'Ola', role: 'self', consentState: 'accepted', canFixAddress: false,
     competition: 'Bieg 9 km', ageGroupLabel: 'K open', kidsGroupLabel: null, mine: true, startTime: '10:00', amount: 6000,
     // Plan 5 task 5b (T-43).
     teamId: null, teamName: null, isCaptain: false,

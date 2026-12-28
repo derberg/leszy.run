@@ -635,7 +635,7 @@ test('T-42 get: the captain sees the team, its limits and the live squad, and no
   assert.deepEqual(members.map((m) => m.firstName), body.members.map((m) => m.person.firstName))
   const adult = rest.find((m) => m.role === 'adult')
   assert.equal(adult.consentState, 'awaiting')
-  assert.deepEqual(Object.keys(adult).sort(), ['age', 'ageGroupLabel', 'consentState', 'firstName', 'isCaptain', 'lastName', 'leg', 'registrationId', 'role'])
+  assert.deepEqual(Object.keys(adult).sort(), ['age', 'ageGroupLabel', 'canFixAddress', 'consentState', 'firstName', 'isCaptain', 'lastName', 'leg', 'registrationId', 'role'])
   assert.equal(adult.leg, null)
 
   const keys = walk(r.body).join(' ')

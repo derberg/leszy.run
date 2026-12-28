@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth.js'
 import useSeo from '../../hooks/useSeo.js'
 import { callFunction } from '../../lib/auth.js'
@@ -68,7 +68,8 @@ function Team({ raw: shellRaw, teamId, notice, setNotice }) {
   }, [focusError, busy])
   const inFlight = useRef(false)
   const moves = useMoveFocus()
-  const path = teamPath(raw.slug, teamId)
+  // With ?popraw=…: the login comes back to the address field the e-mail linked.
+  const path = `${teamPath(raw.slug, teamId)}${useLocation().search}`
 
   const toLogin = useCallback(() => navigate(`/login?from=${encodeURIComponent(path)}`, { replace: true }), [navigate, path])
 

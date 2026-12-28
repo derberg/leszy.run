@@ -15,7 +15,7 @@ import RegisteredPerson from '../../components/registration/RegisteredPerson.jsx
 import TransferLink from '../../components/registration/TransferLink.jsx'
 import GiftVoucherView, { GiftVoucherEnded } from '../../components/registration/GiftVoucherView.jsx'
 import { giftSaleFrom, sessionStore, voucherSaleOpen } from '../../lib/giftVoucherPage.js'
-import { orderPeople, personGroupLabel, showsConsentTags } from '../../lib/consentTag.js'
+import { doneHeadline, orderPeople, personGroupLabel, showsConsentTags } from '../../lib/consentTag.js'
 import { labelCls, linkCls, primaryBtn, secondaryBtn } from '../../components/registration/ui.js'
 import { formatPln } from '@registration/money.js'
 import { eventPath, voucherPath } from './RegistrationEventPage.jsx'
@@ -158,7 +158,7 @@ function Paid({ order, raw, model, onAgain }) {
             ? `${order.paidOffline ? 'Opłacone u organizatora' : 'Opłacone'} · ${formatPln(order.amounts.total)}`
             : 'Zapis potwierdzony'}
         </span>
-        <span className="font-display font-extrabold text-4xl leading-none uppercase">Jesteście na liście</span>
+        <span className="font-display font-extrabold text-4xl leading-none uppercase">{doneHeadline(people)}</span>
         <span className="text-base font-semibold">{[title, day].filter(Boolean).join(' · ')}</span>
       </div>
       {order.amounts.refunded > 0 && (
@@ -483,6 +483,7 @@ function Message({ children, action }) {
 
 export default function Zamowienie() {
   const { orderId } = useParams()
+  const { search } = useLocation()
   const order = useOrderStatus(orderId)
   const event = usePublicRegistrationEvent(order.order?.event?.slug ?? null)
   const raw = event.status === 'ok' ? event.raw : null
@@ -499,7 +500,7 @@ export default function Zamowienie() {
     )
   } else if (order.status === 'anon') {
     body = (
-      <Message action={<Link to={`/login?from=${encodeURIComponent(`/zamowienie/${orderId}`)}`} className={linkCls}>Zaloguj się</Link>}>
+      <Message action={<Link to={`/login?from=${encodeURIComponent(`/zamowienie/${orderId}${search}`)}`} className={linkCls}>Zaloguj się</Link>}>
         Zaloguj się adresem, na który przyszło potwierdzenie, żeby zobaczyć zgłoszenie.
       </Message>
     )

@@ -183,6 +183,24 @@ test('T-64 „Wyślij przypomnienie →”: one consent e-mail; once sent the co
   expect((await callFn('consent-request', null, { token: third })).status).toBe(200)
 })
 
+test('G-88 the captain\'s e-mail links the member\'s address field on the team page; saving mails the new link', async ({ actors }) => {
+  const typo = address('typo')
+  const event = await freeEvent()
+  const { teamId } = await team(event, [{ person: person({ firstName: 'Piotr', email: typo }) }])
+  const { data: member } = await admin().from('registrations').select('id').eq('team_id', teamId).eq('email', typo).single()
+  const page = await actors.runner.newPage()
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto(`/events/${event.slug}/druzyna/${teamId}?popraw=${member.id}`)
+  const field = page.getByTestId('edit-consent-email-input')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue(typo)
+  const good = address('good')
+  await field.fill(good)
+  await page.getByRole('button', { name: 'Zapisz i wyślij link' }).click()
+  await expect(page.getByTestId('edit-consent-email-saved')).toContainText('Nowy link wysłany')
+  expect(TOKEN.test((await mails(good, 1))[0].text)).toBe(true)
+})
+
 test('T-64 a child added: the form asks for the guardian\'s box and the event\'s consents, and they reach the server', async ({ actors }) => {
   const event = await freeEvent()
   const { teamId } = await team(event, [{ person: person({ firstName: 'Piotr', email: address('piotr') }) }])

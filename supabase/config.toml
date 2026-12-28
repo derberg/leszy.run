@@ -250,6 +250,10 @@ entrypoint = "./functions/transfer-accept/index.js"
 verify_jwt = false
 entrypoint = "./functions/remind-consent/index.js"
 
+[functions.edit-consent-email]
+verify_jwt = false
+entrypoint = "./functions/edit-consent-email/index.js"
+
 [functions.mark-consent-office]
 verify_jwt = false
 entrypoint = "./functions/mark-consent-office/index.js"

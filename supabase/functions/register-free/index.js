@@ -90,7 +90,7 @@ Deno.serve(async (req) => {
       await sendFreeConfirmation(admin, settings, {
         competitions,
         people: created.map((r) => ({
-          role: r.person.role, firstName: r.person.firstName, lastName: r.person.lastName,
+          registrationId: r.id, role: r.person.role, firstName: r.person.firstName, lastName: r.person.lastName,
           categoryId: r.person.categoryId, ageGroupLabel: r.person.ageGroupLabel,
         })),
         payerFirstName: buyerFirstName,

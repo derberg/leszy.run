@@ -27,6 +27,22 @@ export const canRemind = (p) => (p?.role === 'adult' || p?.role === 'minor') && 
 export const remindLabel = () => 'Wyślij przypomnienie →'
 export const remindAriaLabel = (name) => `Wyślij przypomnienie do: ${name}`
 
+// Under a person still awaiting: what the tag means for the start list.
+export const hiddenNote = (p) => (p?.role === 'minor'
+  ? 'Tego dziecka nie widać jeszcze na liście startowej. Rodzic lub opiekun musi dać zgodę z linku w e-mailu.'
+  : 'Tej osoby nie widać jeszcze na liście startowej. Musi zaakceptować regulamin z linku w e-mailu.')
+/** ?popraw=<registration id>: the confirmation e-mail's link to one person's address field. */
+export const editEmailTarget = (search) => new URLSearchParams(search ?? '').get('popraw')
+export const editEmailLabel = (p) => (p?.role === 'minor' ? 'Popraw adres e-mail opiekuna' : 'Popraw adres e-mail')
+export const EDIT_EMAIL_LOCKED = 'Tego adresu nie można tu zmienić. Napisz do organizatora zawodów.'
+export const editEmailSaved = ({ sent }) => (sent
+  ? 'Adres zapisany. Nowy link wysłany, poprzedni już nie działa.'
+  : 'Adres zapisany, ale e-mail z linkiem jeszcze nie wyszedł. Spróbujemy ponownie w ciągu pół godziny.')
+
+/** RA5's headline: nobody is told they are on the list while one of them is not. */
+export const doneHeadline = (people) => ((people ?? []).some((p) => !p.cancelled && !p.transferred && p.consentState === 'awaiting')
+  ? 'Zgłoszenie przyjęte' : 'Jesteście na liście')
+
 const OFFLINE = 'Nie udało się połączyć. Spróbuj ponownie.'
 const SEND_FAILED = 'Nie udało się wysłać przypomnienia. Spróbuj ponownie później.'
 
@@ -42,6 +58,15 @@ export function remindError(err) {
   if (err.status >= 500) return SEND_FAILED
   if (err.status === 409 || err.status === 429) return err.message
   return SEND_FAILED
+}
+
+/** edit-consent-email's refusal as the field shows it: 409 / 422 / 429 carry the server's Polish text. */
+export function editEmailError(err) {
+  if (!err || err.status == null) return OFFLINE
+  if (err.status === 401) return 'Zaloguj się ponownie, żeby poprawić adres.'
+  if (err.status === 404) return 'Nie znaleźliśmy tego zgłoszenia.'
+  if ([409, 422, 429].includes(err.status)) return err.message
+  return 'Nie udało się zapisać adresu. Spróbuj ponownie później.'
 }
 
 /**
