@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import useAuth, { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
-import { showOnScreen } from '../../hooks/useOpensAtTop.js'
+import useOpensAtTop, { showOnScreen } from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import { voucherShareDescription, voucherShareImage, voucherShareTitle } from '../../lib/eventShareMeta.js'
 import { callFunction, requestCode } from '../../lib/auth.js'
@@ -32,6 +32,7 @@ import { eventPath, voucherPath } from './RegistrationEventPage.jsx'
 const AFTER_CODE = new Set([...Object.keys(VOUCHER_ORDER_REFUSALS), 'dpay_unavailable'].filter((c) => c !== 'session_required'))
 
 function Closed({ raw, message }) {
+  useOpensAtTop()
   return (
     <div className="flex flex-col gap-4" data-testid="voucher-closed">
       <p className="text-lg text-apex-text-bright" role="status">{message}</p>

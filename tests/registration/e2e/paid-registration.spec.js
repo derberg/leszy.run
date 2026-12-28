@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
+import { opensAtTop } from './screen.js'
 import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
 import { clearMessages, lastCodeFor, messagesTo } from '../helpers/emailCapture.js'
 import { callFn, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
@@ -327,9 +328,11 @@ test('P-61 „Anuluj zgłoszenie”: offered while pending, prominent once full;
   await expect(confirm).toHaveCount(0)
   expect((await db.from('orders').select('status').eq('id', order.id).single()).data.status).toBe('pending')
 
+  await page.setViewportSize({ width: 390, height: 700 })
   await page.getByTestId('order-cancel').click()
   await page.getByTestId('order-cancel-confirm').getByRole('button', { name: 'Tak, anuluj' }).click()
   await expect(page.getByTestId('order-ended')).toBeVisible()
+  await opensAtTop(page, 'Zgłoszenie anulowane')
   await expect(page.getByTestId('order-ended')).toContainText('Anulowano zgłoszenie na Twoją prośbę.')
   await expect(page.getByTestId('order-again')).toHaveText('Zapisz się ponownie')
   const after = (await db.from('orders').select('status, cancelled_reason').eq('id', order.id).single()).data

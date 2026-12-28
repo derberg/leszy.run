@@ -122,7 +122,7 @@ function contextFor(snapshot, preview, categoryId) {
   }
 }
 
-function TransferForm({ preview, snapshot, draft, setDraft, errors, setErrors, consentError, setConsentError, message, busy, onSubmit, focus }) {
+function TransferForm({ preview, snapshot, draft, setDraft, errors, setErrors, consentError, clearConsentError, message, busy, onSubmit, focus }) {
   const { user } = useAuth()
   const model = useMemo(() => (snapshot ? eventPageModel(snapshot) : null), [snapshot])
   const fields = fieldModes(preview.formFields)
@@ -181,8 +181,8 @@ function TransferForm({ preview, snapshot, draft, setDraft, errors, setErrors, c
         raceDate={ctx.raceDate} reckoning={ctx.reckoning} ageGroups={ctx.ageGroups} prefill={user ? profilePrefill(user) : null}
         loginHref={`/login?from=${encodeURIComponent(TRANSFER_PATH)}`} disabled={busy} variant="self" idPrefix="p" />
       <ConsentList consents={preview.consents} accepted={draft.accepted}
-        onToggle={(id, v) => { setDraft((d) => ({ ...d, accepted: { ...d.accepted, [id]: v } })); setConsentError(null) }}
-        serviceAccepted={draft.serviceAccepted} onService={(v) => { setDraft((d) => ({ ...d, serviceAccepted: v })); setConsentError(null) }}
+        onToggle={(id, v) => { setDraft((d) => ({ ...d, accepted: { ...d.accepted, [id]: v } })); clearConsentError() }}
+        serviceAccepted={draft.serviceAccepted} onService={(v) => { setDraft((d) => ({ ...d, serviceAccepted: v })); clearConsentError() }}
         regulaminUrl={model?.regulaminUrl ?? preview.regulaminUrl ?? null} dataInfo={snapshot ? dataInfoOf(snapshot, model) : null} error={consentError} />
       <p className="text-lg font-bold text-apex-text-bright" data-testid="transfer-due">{DUE_LABEL}</p>
       {message && <p ref={showOnScreen} className="scroll-my-24 text-apex-red text-base" role="alert" data-testid="transfer-error">{message}</p>}
@@ -392,7 +392,7 @@ export default function Przekazanie() {
   } else {
     body = (
       <TransferForm preview={preview} snapshot={snapshot} draft={draft} setDraft={setDraft} errors={errors} setErrors={setErrors}
-        consentError={consentError} setConsentError={setConsentError} message={message} busy={busy} onSubmit={submitForm} focus={focus} />
+        consentError={consentError} clearConsentError={() => { if (consentError) { setConsentError(null); setMessage(null) } }} message={message} busy={busy} onSubmit={submitForm} focus={focus} />
     )
   }
   return <Shell authKey={authKey}>{body}</Shell>

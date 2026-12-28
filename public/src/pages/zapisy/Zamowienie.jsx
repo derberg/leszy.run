@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import Navbar from '../../components/Navbar.jsx'
+import useOpensAtTop from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import usePublicRegistrationEvent from '../../hooks/usePublicRegistrationEvent.js'
 import { callFunction } from '../../lib/auth.js'
@@ -485,6 +486,8 @@ export default function Zamowienie() {
   const { orderId } = useParams()
   const { search } = useLocation()
   const order = useOrderStatus(orderId)
+  // Cancelled, expired or paid: another screen. A poll with the same status moves nothing.
+  useOpensAtTop(order.order?.status)
   const event = usePublicRegistrationEvent(order.order?.event?.slug ?? null)
   const raw = event.status === 'ok' ? event.raw : null
   const model = raw ? eventPageModel(raw) : null

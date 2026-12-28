@@ -12,6 +12,6 @@ export default function useOpensAtTop(screen = true) {
 
 /**
  * `ref` of a message at the end of a long form. After the code step the form comes back at its top
- * with the refusal below the screen; a message already on the screen moves nothing.
+ * with the refusal below the screen; one already on the screen moves the page by its scroll margin at most.
  */
 export const showOnScreen = (el) => { el?.scrollIntoView({ block: 'nearest', behavior: 'instant' }) }
