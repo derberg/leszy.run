@@ -109,6 +109,26 @@ test.describe('GV-P1 „Kup voucher w prezencie” on RA1', () => {
   })
 })
 
+test('G-98 390 px: the price changes between the code and the order → the form comes back with the refusal on the screen', async ({ actors }) => {
+  const event = await giftEvent()
+  const page = await actors.runner.newPage()
+  await page.setViewportSize({ width: 390, height: 700 })
+  await page.route('**/auth-request-code', (r) => r.fulfill({ json: { data: { sent: true } } }))
+  await page.route('**/create-voucher-order', (r) => r.fulfill({ status: 409, json: { error: 'Cena się zmieniła.', code: 'price_changed', total: 10900 } }))
+  await page.goto(`/events/${event.slug}/voucher`)
+  await page.locator('#gv-first').fill('Ola')
+  await page.locator('#gv-last').fill('Leśna')
+  await page.locator('#gv-email').fill(buyerEmail('refused'))
+  await page.getByRole('checkbox', { name: /regulamin serwisu LESZY\.RUN/ }).check()
+  await page.getByRole('checkbox', { name: /wygasa bez zwrotu/ }).check()
+  await page.getByTestId('gv-pay').click()
+  await opensAtTop(page, 'Sprawdź skrzynkę')
+  await page.getByLabel('Kod (6 cyfr)').fill('123456')
+  await page.getByRole('button', { name: 'Zapłać' }).click()
+  await expect(page.getByTestId('gv-message')).toHaveText('Cena się zmieniła.')
+  await expect(page.getByTestId('gv-message')).toBeInViewport({ ratio: 1 })
+})
+
 test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', () => {
   let event, code, orderId
   const buyer = { first: 'Ola', last: 'Leśna', email: buyerEmail('buy') }
@@ -116,6 +136,7 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
   test('GV-P2 the purchase page → the e-mail code → the dpay mock; after the IPN a voucher code is issued', async ({ actors }) => {
     event = await giftEvent()
     const page = await actors.runner.newPage()
+    await page.setViewportSize({ width: 390, height: 700 })
     await page.goto(`/events/${event.slug}/voucher`)
     await expect(page.getByTestId('gv-price')).toHaveText('99,00 zł')
     const shown = (await page.getByTestId('gv-valid-until').textContent()).replace('Ważny do ', '')

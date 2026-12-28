@@ -4,7 +4,7 @@ import Navbar from '../../components/Navbar.jsx'
 import useAuth, { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
-import useOpensAtTop from '../../hooks/useOpensAtTop.js'
+import useOpensAtTop, { showOnScreen } from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import usePublicRegistrationEvent from '../../hooks/usePublicRegistrationEvent.js'
 import { callFunction } from '../../lib/auth.js'
@@ -185,7 +185,7 @@ function TransferForm({ preview, snapshot, draft, setDraft, errors, setErrors, c
         serviceAccepted={draft.serviceAccepted} onService={(v) => { setDraft((d) => ({ ...d, serviceAccepted: v })); setConsentError(null) }}
         regulaminUrl={model?.regulaminUrl ?? preview.regulaminUrl ?? null} dataInfo={snapshot ? dataInfoOf(snapshot, model) : null} error={consentError} />
       <p className="text-lg font-bold text-apex-text-bright" data-testid="transfer-due">{DUE_LABEL}</p>
-      {message && <p className="text-apex-red text-base" role="alert" data-testid="transfer-error">{message}</p>}
+      {message && <p ref={showOnScreen} className="scroll-my-24 text-apex-red text-base" role="alert" data-testid="transfer-error">{message}</p>}
       <button type="submit" disabled={busy || !ready} className={primaryBtn}>{busy ? 'Chwileczkę…' : 'Przyjmij pakiet'}</button>
     </form>
   )
@@ -267,7 +267,7 @@ export default function Przekazanie() {
     if (err.code === 'recipient_minor') return onField('birthDate', 'p-birth')
     if (ON_CATEGORY.has(err.code)) return onField('categoryId', CATEGORY)
     if (err.code === 'invalid_person') { back(); setErrors(err.fields ?? {}); return setMessage(text) }
-    if (err.code === 'consents_required' || err.code === 'consents_changed') { back(); return setConsentError(text) }
+    if (err.code === 'consents_required' || err.code === 'consents_changed') { back(); setConsentError(text); return setMessage(text) }
     return onCodeStep ? setCodeError(text) : setMessage(text)
   }
 

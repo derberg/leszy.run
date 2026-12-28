@@ -3,8 +3,15 @@ import { useLayoutEffect } from 'react'
 /**
  * For a screen that replaces another at the same address (a confirmation, a dead link, the code step):
  * it opens at its top. App's ScrollToTop runs on a change of path only, so after a long form a phone
- * stayed at the footer. `active` false waits: a page that swaps the screen in its own body passes its flag.
+ * stayed at the footer. A screen with a component of its own calls it bare; a page that swaps screens
+ * in its own body passes what names the screen: it scrolls when that changes, never while it is falsy.
  */
-export default function useOpensAtTop(active = true) {
-  useLayoutEffect(() => { if (active) window.scrollTo({ top: 0, behavior: 'instant' }) }, [active])
+export default function useOpensAtTop(screen = true) {
+  useLayoutEffect(() => { if (screen) window.scrollTo({ top: 0, behavior: 'instant' }) }, [screen])
 }
+
+/**
+ * `ref` of a message at the end of a long form. After the code step the form comes back at its top
+ * with the refusal below the screen; a message already on the screen moves nothing.
+ */
+export const showOnScreen = (el) => { el?.scrollIntoView({ block: 'nearest', behavior: 'instant' }) }

@@ -125,3 +125,17 @@ test('G-94 390 px: the entry is accepted elsewhere while the form is open → �
   await opensAtTop(page, 'Nic do akceptacji')
   await context.close()
 })
+
+test('G-97 390 px: the session ends while the form is open → the login step is on the screen', async ({ browser }) => {
+  const { id, email } = await seed()
+  const context = await signedIn(browser, email, 390)
+  const page = await context.newPage()
+  await page.goto(`/zgoda?zapis=${id}`)
+  const boxes = page.getByTestId('consent-form').getByRole('checkbox')
+  await expect(boxes.first()).toBeVisible()
+  for (const box of await boxes.all()) await box.check()
+  await context.clearCookies()
+  await page.getByRole('button', { name: 'Akceptuję regulamin' }).click()
+  await opensAtTop(page, 'Zaloguj się, żeby zaakceptować regulamin.')
+  await context.close()
+})

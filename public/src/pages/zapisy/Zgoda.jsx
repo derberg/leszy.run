@@ -197,7 +197,6 @@ function LoginStep({ from }) {
 }
 
 function Gone({ message, cancelled = false, own = false }) {
-  useOpensAtTop()
   const { user, loading } = useAuth()
   return (
     <div className="flex flex-col gap-4" data-testid="consent-gone">
@@ -219,7 +218,6 @@ function Gone({ message, cancelled = false, own = false }) {
 }
 
 function Done({ info }) {
-  useOpensAtTop()
   const { user } = useAuth()
   const slug = info.event.slug
   return (
@@ -485,6 +483,7 @@ function useConsentPage() {
 export default function Zgoda() {
   useSeo({ title: 'Akceptacja regulaminu', path: '/zgoda', noindex: true })
   const { source, own, state, setState, read, show, refuse, load } = useConsentPage()
+  useOpensAtTop(state.step)
   const [code, setCode] = useState('')
   const [codeError, setCodeError] = useState(null)
   const [stale, setStale] = useState(false)

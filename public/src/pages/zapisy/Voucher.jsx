@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import useAuth, { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
+import { showOnScreen } from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import { voucherShareDescription, voucherShareImage, voucherShareTitle } from '../../lib/eventShareMeta.js'
 import { callFunction, requestCode } from '../../lib/auth.js'
@@ -246,7 +247,7 @@ function VoucherForm({ raw }) {
         {err('acceptances') && <p className="text-apex-red-text text-sm">{err('acceptances')}</p>}
       </fieldset>
 
-      {message && <p className="text-apex-red-text text-base" role="alert" data-testid="gv-message">{message}</p>}
+      {message && <p ref={showOnScreen} className="scroll-my-24 text-apex-red-text text-base" role="alert" data-testid="gv-message">{message}</p>}
       <button type="submit" disabled={busy} className={primaryBtn} data-testid="gv-pay">
         {busy ? 'Chwileczkę…' : 'Zapłać'}
       </button>
