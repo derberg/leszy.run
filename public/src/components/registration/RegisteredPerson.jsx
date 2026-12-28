@@ -1,6 +1,10 @@
 import { useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { callFunction } from '../../lib/auth.js'
-import { canRemind, consentTag, remindAriaLabel, remindError, remindLabel } from '../../lib/consentTag.js'
+import {
+  canRemind, consentTag, EDIT_EMAIL_LOCKED, editEmailLabel, editEmailSaved, editEmailTarget, hiddenNote, remindAriaLabel, remindError, remindLabel,
+} from '../../lib/consentTag.js'
+import EditConsentEmail from './EditConsentEmail.jsx'
 import MetaLine from './MetaLine.jsx'
 
 // One registered person on RA5 (Zamowienie for a paid order, Zapisano for a free one) and RB4: the
@@ -11,7 +15,9 @@ import MetaLine from './MetaLine.jsx'
 // send the control stays off for the page's life: a second click would spend another of the 3 and
 // kill the link just sent. A page that unmounts this row and comes back (RB4's steps) holds that
 // itself: `sent` and `onSent`. A 409 means the person accepted (or the link ended) meanwhile, so
-// the page reads the people again.
+// the page reads the people again. Above it a line says the person is not on the start list yet, and
+// „Popraw adres e-mail” (where the server allows it, `canFixAddress`) opens the address field, which
+// the confirmation e-mail's link (?popraw=<registration id>) opens at once.
 
 const TAG_CLS = {
   accepted: 'border-apex-yellow-dim text-apex-yellow',
@@ -46,7 +52,7 @@ function RemindConsent({ registrationId, name, onStale, sent: sentBefore = false
   }
 
   return (
-    <div className="flex flex-col gap-1 pt-2.5 mt-2.5 border-t border-apex-border">
+    <div className="flex flex-col gap-1">
       <button type="button" onClick={send} disabled={busy || sent} data-testid="remind-consent" aria-label={remindAriaLabel(name)}
         className="self-start whitespace-nowrap text-left text-base font-bold text-apex-yellow hover:text-apex-yellow-bright underline-offset-2 hover:underline disabled:opacity-50 disabled:no-underline disabled:cursor-default">
         {remindLabel()}
@@ -60,8 +66,37 @@ function RemindConsent({ registrationId, name, onStale, sent: sentBefore = false
   )
 }
 
+function AwaitingConsent({ person, registrationId, name, onStale, reminded, onReminded }) {
+  const targeted = editEmailTarget(useLocation().search) === registrationId
+  const [open, setOpen] = useState(targeted && person.canFixAddress === true)
+  // Kept here, not in the field: after the save the server may no longer offer the edit.
+  const [saved, setSaved] = useState(null)
+  return (
+    <div className="flex flex-col gap-2 pt-2.5 mt-2.5 border-t border-apex-border">
+      <p className="text-base text-apex-text" data-testid="hidden-note">{hiddenNote(person)}</p>
+      {open && person.canFixAddress && (
+        <EditConsentEmail registrationId={registrationId} name={name} onStale={onStale} onClose={() => setOpen(false)}
+          onSaved={(r) => { setSaved(r); setOpen(false); onStale?.() }} />
+      )}
+      {!open && person.canFixAddress && (
+        <button type="button" onClick={() => { setSaved(null); setOpen(true) }} data-testid="edit-consent-email-open"
+          aria-label={`${editEmailLabel(person)}: ${name}`}
+          className="self-start whitespace-nowrap text-left text-base font-bold text-apex-yellow hover:text-apex-yellow-bright underline-offset-2 hover:underline">
+          {editEmailLabel(person)} →
+        </button>
+      )}
+      {targeted && !person.canFixAddress && !saved && <p className="text-sm text-apex-text-bright" data-testid="edit-consent-email-locked">{EDIT_EMAIL_LOCKED}</p>}
+      {/* Always in the tree, so its text is announced when it changes. */}
+      <span className="text-sm text-apex-text-bright" role="status" aria-live="polite" data-testid="edit-consent-email-saved">
+        {saved ? editEmailSaved(saved) : ''}
+      </span>
+      <RemindConsent registrationId={registrationId} name={name} onStale={onStale} sent={reminded} onSent={onReminded} />
+    </div>
+  )
+}
+
 /**
- * @param {{ person: { role?, consentState?, mine? }, registrationId?: string, name: string,
+ * @param {{ person: { role?, consentState?, mine?, canFixAddress? }, registrationId?: string, name: string,
  *   meta: Array<string|null>, showTag: boolean, testId: string, onStale?: () => void,
  *   reminded?: boolean, onReminded?: (registrationId: string) => void, menu?: import('react').ReactNode,
  *   footer?: import('react').ReactNode }} p
@@ -89,7 +124,7 @@ export default function RegisteredPerson({ person, registrationId, name, meta, s
       </div>
       <MetaLine parts={meta} />
       {tag && canRemind(person) && registrationId && (
-        <RemindConsent registrationId={registrationId} name={name} onStale={onStale} sent={reminded} onSent={onReminded} />
+        <AwaitingConsent person={person} registrationId={registrationId} name={name} onStale={onStale} reminded={reminded} onReminded={onReminded} />
       )}
       {footer}
     </div>

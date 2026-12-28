@@ -248,7 +248,7 @@ test('a free group\'s blocked confirmation goes again to the person who register
   assert.equal(sent.length, before + 1)
   const mail = sent.at(-1)
   assert.deepEqual(tagsFor(mail, buyer).registration_ids.split(',').sort(), [selfId, addedId].sort())
-  assert.match(mail.subject, /^Jesteście na liście — /)
+  assert.match(mail.subject, /^Zapis potwierdzony — /, 'the added adult has not accepted yet')
 })
 
 test('a pending order\'s blocked payment reminder is sent again and spends its own allowance too', async () => {

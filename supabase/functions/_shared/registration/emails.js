@@ -43,6 +43,55 @@ function personLines(lines) {
   })
 }
 
+/**
+ * The „PS” of a confirmation: who is not on the start list yet, because they (or a child's named
+ * parent) have not accepted the regulamin, and how to correct the address their link went to.
+ * people [{ firstName, lastName, consentState, role, parentName?, transferred?, cancelled?,
+ * editEmailUrl? }]: only the ones 'awaiting' now are named, so a re-send after the acceptance has no
+ * PS. editEmailUrl opens the field at that person; without it (an account is behind the address) the
+ * PS names the organizer's contactEmail. → { text: [lines], html }, both empty when nobody waits.
+ */
+export function awaitingConsentNote(people, contactEmail = null) {
+  const waiting = people.filter((p) => p.consentState === 'awaiting' && !p.transferred && !p.cancelled && fullName(p))
+  if (!waiting.length) return { text: [], html: '' }
+  const child = (p) => p.role === 'minor'
+  const parent = (p) => (p.parentName ? `rodzic lub opiekun: ${p.parentName}` : 'rodzic lub opiekun')
+  const one = waiting.length === 1
+  const who = waiting[0]
+  const fixLabel = (p) => (child(p) ? 'Popraw adres e-mail opiekuna' : 'Popraw adres e-mail')
+  const intro = one
+    ? child(who)
+      ? `${fullName(who)}: tego dziecka nie widać jeszcze na liście startowej. Najpierw zgodę musi dać ${parent(who)}.`
+      : `${fullName(who)}: tej osoby nie widać jeszcze na liście startowej. Najpierw musi zaakceptować regulamin.`
+    : 'Tych osób nie widać jeszcze na liście startowej:'
+  const needs = (p) => `${fullName(p)}: ${child(p) ? `zgodę musi dać ${parent(p)}` : 'musi zaakceptować regulamin'}`
+  const where = one
+    ? 'Link do akceptacji jest w osobnym e-mailu, wysyłanym na adres podany w zgłoszeniu.'
+    : 'Linki do akceptacji są w osobnych e-mailach, wysyłanych na adresy podane w zgłoszeniu.'
+  const missing = 'E-mail nie dotarł, także do spamu? Adres mógł zostać podany z błędem.'
+  const editable = waiting.some((p) => p.editEmailUrl)
+  const after = editable ? ' Po poprawieniu adresu od razu wyślemy nowy link.' : ''
+  const locked = waiting.filter((p) => !p.editEmailUrl)
+  const contact = locked.length && contactEmail
+    ? `${editable ? `${locked.map(fullName).join(', ')}: w sprawie adresu napisz` : 'Napisz'} do organizatora: ${contactEmail}`
+    : null
+
+  const text = ['', `PS ${intro}`]
+  if (!one) text.push(...waiting.map((p) => `- ${needs(p)}`))
+  text.push(where, `${missing}${after}`)
+  for (const p of waiting) if (p.editEmailUrl) text.push(`${fixLabel(p)} (${fullName(p)}): ${p.editEmailUrl}`)
+  if (contact) text.push(contact)
+
+  const html = [
+    `<p><strong>PS</strong> ${escapeHtml(intro)}${one ? ` ${escapeHtml(where)}` : ''}</p>`,
+    one ? '' : `<ul>${waiting.map((p) => `<li>${escapeHtml(needs(p))}</li>`).join('')}</ul><p>${escapeHtml(where)}</p>`,
+    `<p>${escapeHtml(`${missing}${after}`)}</p>`,
+    ...waiting.map((p) => (p.editEmailUrl ? link(p.editEmailUrl, `${fixLabel(p)} (${fullName(p)})`) : '')),
+    contact ? `<p>${escapeHtml(contact)}</p>` : '',
+  ].join('')
+  return { text, html }
+}
+
 // What every paid confirmation states about the money, an order's and a team's alike. An order the
 // organizer marked „opłacone poza systemem” passed through no dpay transaction and no LESZY.RUN
 // account: it says only the amount and that it is settled with the organizer.
@@ -74,7 +123,8 @@ function paymentFacts(order, organizer) {
  * A 0 zł order paid nothing, so it is a registration confirmation (P3-R9): „Zapis potwierdzony”,
  * no payment wording and no amount lines. An order marked „opłacone poza systemem” (paidOffline) is
  * a registration confirmation too, „potwierdzone przez organizatora”, with its total and „Płatność: u
- * organizatora”: no dpay transaction, never a claim that LESZY.RUN collected the money.
+ * organizatora”: no dpay transaction, never a claim that LESZY.RUN collected the money. Anybody who has not
+ * accepted the regulamin yet is named in a PS (awaitingConsentNote; event.contactEmail).
  */
 export function orderConfirmationEmail({ event, order, lines, organizer, orderUrl = null }) {
   const people = personLines(lines)
@@ -82,6 +132,7 @@ export function orderConfirmationEmail({ event, order, lines, organizer, orderUr
   const whenText = when ? ` (${when})` : ''
   const free = order.total === 0
   const { amounts, payment, note } = free ? { amounts: [], payment: [], note: null } : paymentFacts(order, organizer)
+  const ps = awaitingConsentNote(lines, event.contactEmail)
   // Paid outside the system: the organizer confirmed the entry, no online payment is claimed.
   const offline = !free && order.paidOffline === true
   const lead = (name) => (free || offline
@@ -104,6 +155,7 @@ export function orderConfirmationEmail({ event, order, lines, organizer, orderUr
     ...(orderUrl ? ['', `Twoje zgłoszenie: ${orderUrl}`] : []),
     '',
     'LESZY.RUN',
+    ...ps.text,
   ].join('\n')
 
   const html = [
@@ -116,6 +168,7 @@ export function orderConfirmationEmail({ event, order, lines, organizer, orderUr
     note ? `<p>${escapeHtml(note)}</p>` : '',
     orderUrl ? link(orderUrl, 'Twoje zgłoszenie') : '',
     '<p>LESZY.RUN</p>',
+    ps.html,
   ].join('')
 
   return { subject: `${free || offline ? 'Zapis potwierdzony' : 'Opłacone'} — ${event.name}`, text, html }
@@ -394,7 +447,9 @@ function officeLines(officeHours = []) {
  *   one person who is the payer      → „Jesteś na liście — <nazwa>”, Plan 2's text unchanged
  *   more than one person             → „Jesteście na liście — <nazwa>”, every person listed
  *   one other person (payer does not run) → „<Imię Nazwisko> jest na liście — <nazwa>”
- * An added adult is told they will get the regulamin to accept. No bib is ever mentioned.
+ * While an added adult has not accepted (consentState 'awaiting') they are not on the start list, so the
+ * e-mail says „Zapis potwierdzony” / „zgłoszenie zostało przyjęte” instead, with a PS (awaitingConsentNote).
+ * No bib is ever mentioned.
  */
 export function freeConfirmationEmail({ event, people, payerFirstName, officeHours = [] }) {
   const office = officeLines(officeHours)
@@ -436,13 +491,13 @@ export function freeConfirmationEmail({ event, people, payerFirstName, officeHou
   }
 
   const lines = personLines(people)
-  const awaiting = people.filter((p) => p.role === 'adult').map(fullName)
-  const awaitingNote = awaiting.map((n) => `${n} dostanie osobny e-mail z prośbą o akceptację regulaminu.`)
+  const ps = awaitingConsentNote(people, event.contactEmail)
+  const waiting = ps.text.length > 0
   const facts = [['Data', day], ['Miejsce', event.place]].filter(([, v]) => v)
-  const subject = people.length > 1
+  const subject = waiting ? `Zapis potwierdzony — ${event.name}` : people.length > 1
     ? `Jesteście na liście — ${event.name}`
     : `${fullName(people[0])} jest na liście — ${event.name}`
-  const lead = people.length > 1 ? 'zgłoszone osoby są na liście startowej zawodów' : 'zgłoszona osoba jest na liście startowej zawodów'
+  const lead = waiting ? 'przyjęliśmy Twoje zgłoszenie na zawody' : people.length > 1 ? 'zgłoszone osoby są na liście startowej zawodów' : 'zgłoszona osoba jest na liście startowej zawodów'
   const greeting = payerFirstName ? `Cześć ${payerFirstName},` : 'Cześć,'
   const text = [
     greeting,
@@ -451,18 +506,18 @@ export function freeConfirmationEmail({ event, people, payerFirstName, officeHou
     '',
     ...lines.map((l) => `- ${l}`),
     ...(facts.length ? ['', ...textBlock(facts)] : []),
-    ...(awaitingNote.length ? ['', ...awaitingNote] : []),
     ...officeText,
     ...footerText,
+    ...ps.text,
   ].join('\n')
   const html = [
     `<p>${escapeHtml(greeting)}</p>`,
     `<p>${escapeHtml(lead)} <strong>${escapeHtml(event.name)}</strong>.</p>`,
     `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`,
     facts.length ? htmlBlock(facts) : '',
-    awaitingNote.length ? `<p>${awaitingNote.map(escapeHtml).join('<br>')}</p>` : '',
     officeHtml,
     ...footerHtml,
+    ps.html,
   ].join('')
   return { subject, text, html }
 }
@@ -585,8 +640,6 @@ function guardianConsentEmail({ event, person, registeredBy, competition, link: 
 
 // ---------------------------------------------------------------- teams (Plan 5)
 
-const PARENT_ASKED = 'Rodzic lub opiekun, którego dane podano przy dziecku, dostanie e-mail z prośbą o zgodę na udział dziecka.'
-
 function memberLine(m) {
   const facts = [
     m.ageGroupLabel ? `kategoria ${m.ageGroupLabel}` : null,
@@ -611,10 +664,8 @@ export function teamConfirmationEmail({ event, team, members, link: url, paid = 
   const facts = [['Konkurencja', team.competition], ['Data', isoDay(event.eventDate)], ['Miejsce', event.place]].filter(([, v]) => v)
   const { amounts, payment, note } = paid ? paymentFacts(paid.order, paid.organizer) : { amounts: [], payment: [], note: null }
   const orderUrl = paid?.orderUrl ?? null
-  const awaiting = [
-    members.some((m) => m.role === 'adult') ? 'Każdy dorosły członek drużyny dostanie osobny e-mail z prośbą o akceptację regulaminu.' : null,
-    members.some((m) => m.role === 'minor' && m.parentName && m.consentState === 'awaiting') ? PARENT_ASKED : null,
-  ].filter(Boolean).join(' ') || null
+  // The team is on the list; a member who has not accepted yet is not named there.
+  const ps = awaitingConsentNote(members, event.contactEmail)
   const lead = 'jest na liście startowej zawodów'
   const text = [
     'Cześć,',
@@ -625,7 +676,6 @@ export function teamConfirmationEmail({ event, team, members, link: url, paid = 
     '',
     'Skład:',
     ...lines.map((l) => `- ${l}`),
-    ...(awaiting ? ['', awaiting] : []),
     ...(amounts.length ? ['', ...textBlock(amounts)] : []),
     ...(payment.length ? ['', ...textBlock(payment)] : []),
     ...(note ? ['', note] : []),
@@ -634,6 +684,7 @@ export function teamConfirmationEmail({ event, team, members, link: url, paid = 
     ...(orderUrl ? [`Twoje zgłoszenie: ${orderUrl}`] : []),
     '',
     'LESZY.RUN',
+    ...ps.text,
   ].join('\n')
   const html = [
     '<p>Cześć,</p>',
@@ -641,13 +692,13 @@ export function teamConfirmationEmail({ event, team, members, link: url, paid = 
     htmlBlock(facts),
     '<p>Skład:</p>',
     `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`,
-    awaiting ? `<p>${escapeHtml(awaiting)}</p>` : '',
     amounts.length ? htmlBlock(amounts) : '',
     payment.length ? htmlBlock(payment) : '',
     note ? `<p>${escapeHtml(note)}</p>` : '',
     link(url, 'Zarządzaj składem'),
     orderUrl ? link(orderUrl, 'Twoje zgłoszenie') : '',
     '<p>LESZY.RUN</p>',
+    ps.html,
   ].join('')
   return { subject: `Drużyna ${team.name} jest na liście — ${event.name}`, text, html }
 }

@@ -4,6 +4,7 @@ import { getSession } from '../_shared/session.js'
 import { allRows } from '../_shared/registration/allRows.js'
 import { isValidSlug } from '../_shared/registration/slug.js'
 import { registrationRole } from '../_shared/registration/group.js'
+import { canEditConsentEmail } from '../_shared/registration/consentEmailEdit.js'
 import { kidsGroupLabels } from '../_shared/registration/kidsGroupLabels.js'
 import { transferViews } from '../_shared/registration/transfers.js'
 import { changeTargetsByEvent, selfServiceActions } from '../_shared/registration/selfService.js'
@@ -21,6 +22,7 @@ function json(body, status, req) {
 
 // POST { slug } → 200 { data: [{ id, competition, ageGroupLabel, startTime,
 // firstName, lastName, status, createdAt, role: self|adult|minor, consentState,
+// canFixAddress („Popraw adres e-mail”, edit-consent-email; never the address),
 // kidsGroupLabel (a child's kids' group, else null), mine (the session's own entry),
 // teamId, teamName, isCaptain, transfer: { allowed, until, pending: { transferId, toEmail,
 // createdAt, expiresAt } | null } }] }:
@@ -56,7 +58,7 @@ Deno.serve(async (req) => {
     if (!settings || settings.state === 'draft') return json({ error: 'Not found' }, 404, req)
 
     const listed = await allRows(() => admin.from('registrations')
-      .select('id, category_id, first_name, last_name, age_group_label, kids_group_id, status, created_at, consent_state, team_id, profile_id, registered_by_profile_id, guardian_name, guardian_profile_id, guardian_removed_at, guardian_named, email, birth_date')
+      .select('id, category_id, first_name, last_name, age_group_label, kids_group_id, status, created_at, consent_state, team_id, profile_id, registered_by_profile_id, guardian_name, guardian_email, guardian_profile_id, guardian_removed_at, guardian_named, email, birth_date')
       .eq('event_id', settings.event_id).eq('status', 'confirmed')
       .or(`profile_id.eq.${session.userId},registered_by_profile_id.eq.${session.userId}`)
       .order('created_at').order('id'))
@@ -117,6 +119,7 @@ Deno.serve(async (req) => {
           createdAt: r.created_at,
           role: registrationRole(r),
           consentState: r.consent_state,
+          canFixAddress: canEditConsentEmail(r, { profileId: session.userId, eventDate: settings.event_date }),
           mine: r.profile_id != null && r.profile_id === session.userId,
           teamId: team?.id ?? null,
           teamName: team?.name ?? null,

@@ -9,6 +9,8 @@ import { mailTags } from '../_shared/emailTags.js'
 import { isUuid, loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { ageOn } from '../_shared/registration/ageGroups.js'
 import { paymentStatusOf, registrationRole } from '../_shared/registration/group.js'
+import { canEditConsentEmail } from '../_shared/registration/consentEmailEdit.js'
+import { transferredRegistrationIds } from '../_shared/registration/transfers.js'
 import { validateSquadMember } from '../_shared/registration/team.js'
 import { squadChangedEmail, squadRemovedEmail } from '../_shared/registration/emails.js'
 import { issueConsentRequests } from '../_shared/registration/consentRequests.js'
@@ -47,8 +49,8 @@ async function single(query) {
   return data
 }
 
-const memberColumns = 'id, first_name, last_name, birth_date, age_group_label, team_leg, team_position, consent_state, created_at, ' +
-  'profile_id, registered_by_profile_id, guardian_name, guardian_profile_id, guardian_removed_at, guardian_named'
+const memberColumns = 'id, first_name, last_name, birth_date, age_group_label, team_leg, team_position, consent_state, status, email, created_at, ' +
+  'profile_id, registered_by_profile_id, guardian_name, guardian_email, guardian_profile_id, guardian_removed_at, guardian_named'
 
 /** Whether „Zapłać” can still lead anywhere: an open, unexpired order that still fits the limit (P3-R15). */
 async function orderPayable(admin, order, captain, open) {
@@ -60,7 +62,7 @@ async function orderPayable(admin, order, captain, open) {
 }
 
 /** What the captain's page shows: the live squad, with no address, phone or birth date. */
-async function squadView(admin, team, settings, competition) {
+async function squadView(admin, team, settings, competition, userId) {
   const captain = await single(admin.from('registrations')
     .select('status, order_id, price').eq('id', team.captain_registration_id).single())
   const [regs, order] = await Promise.all([
@@ -70,6 +72,7 @@ async function squadView(admin, team, settings, competition) {
   ])
   const editsOpen = settings.state === 'published' && !!settings.closes_at && Date.now() < Date.parse(settings.closes_at)
   const isCaptain = (r) => r.id === team.captain_registration_id
+  const transferred = await transferredRegistrationIds(admin, regs.map((r) => r.id))
   // Leg order on: the legs. Off: team_position, the order the captain gave (final review M-2).
   // Never created_at alone: one sign-up shares it, and the next key would be a random uuid.
   const last = Number.MAX_SAFE_INTEGER
@@ -82,6 +85,8 @@ async function squadView(admin, team, settings, competition) {
     age: r.birth_date ? ageOn(r.birth_date, settings.event_date, settings.age_reckoning) : null,
     role: isCaptain(r) ? 'self' : registrationRole(r),
     consentState: r.consent_state,
+    // „Popraw adres e-mail” (edit-consent-email), for whoever signed this member up; never the address.
+    canFixAddress: !transferred.has(r.id) && canEditConsentEmail(r, { profileId: userId, eventDate: settings.event_date }),
     leg: r.team_leg,
     isCaptain: isCaptain(r),
   }))
@@ -154,7 +159,7 @@ async function tellPeople(admin, { teamId, eventId, captainRegistrationId, confi
 
 // POST { teamId, action, … } → 200 { data: { team: { name, status, paymentStatus, orderId, closesAt,
 //   editsOpen, payable, legOrderEnabled, teamMin, teamMax }, members: [{ registrationId, firstName, lastName,
-//   ageGroupLabel, age, role, consentState, leg, isCaptain }], competition: { categoryId, name },
+//   ageGroupLabel, age, role, consentState, canFixAddress, leg, isCaptain }], competition: { categoryId, name },
 //   event: { id, slug, name, eventDate }, asOrganizer } }, the same answer for a read and an edit.
 //   asOrganizer: the session is the club's, not the captain's (the form then asks for every field).
 //   get
@@ -226,7 +231,7 @@ Deno.serve(async (req) => {
       read ? SQUAD_READ_LIMIT : SQUAD_LIMIT, { windowSeconds: HOUR })
     if (!throttle.allowed) return throttled(req, throttle.retryAfterSec)
 
-    if (read) return json({ data: { ...await squadView(admin, team, settings, competition), asOrganizer } }, 200, req)
+    if (read) return json({ data: { ...await squadView(admin, team, settings, competition, session.userId), asOrganizer } }, 200, req)
 
     const email = session.email.toLowerCase()
     const meta = { ip: await clientIp(req), userAgent: req.headers.get('user-agent') || null }
@@ -287,7 +292,7 @@ Deno.serve(async (req) => {
         payload: { op: action, added: (result?.added ?? []).map((a) => a.id), removed: (result?.removed ?? []).map((r) => r.id) },
       })
     }
-    const view = await squadView(admin, team, settings, competition)
+    const view = await squadView(admin, team, settings, competition, session.userId)
     if (person) {
       const clubName = asOrganizer
         ? (await single(admin.from('clubs').select('name').eq('id', settings.club_id).single())).name

@@ -155,7 +155,7 @@ test('G-28 a free family via register-free: one confirmation to the payer listin
 
   const name = await eventName(event.eventId)
   const mine = await waitForMail(me)
-  assert.deepEqual(mine.map((m) => m.subject), [`Jesteście na liście — ${name}`])
+  assert.deepEqual(mine.map((m) => m.subject), [`Zapis potwierdzony — ${name}`])
   for (const s of ['Ola Leśna', 'Piotr Leśny', 'Zosia Leśna', 'Bieg dzieci 1 km']) assert.ok(mine[0].text.includes(s), s)
 
   const asked = await waitForMail(partner)
@@ -206,7 +206,7 @@ test('G-28 „Nie startuję”: the buyer verifies their own address by code, re
 
   const name = await eventName(event.eventId)
   const toBuyer = (await waitForMail(buyerEmail, 2)).filter((m) => !/^\d{6}/.test(m.subject))
-  assert.deepEqual(toBuyer.map((m) => m.subject), [`Jesteście na liście — ${name}`])
+  assert.deepEqual(toBuyer.map((m) => m.subject), [`Zapis potwierdzony — ${name}`])
   assert.ok(toBuyer[0].text.startsWith('Cześć Ewa,'))
   const asked = await waitForMail(partner)
   assert.equal(asked.length, 1)

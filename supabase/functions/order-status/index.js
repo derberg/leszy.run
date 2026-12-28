@@ -132,7 +132,7 @@ async function voucherBlock(admin, view) {
 }
 
 // POST { orderId } → 200 { data: { kind: 'registration' | 'surcharge' | 'voucher', status, expiresAt, lines: [{ registrationId, name, firstName,
-//   role: self|adult|minor, consentState: accepted|awaiting|office, competition, ageGroupLabel,
+//   role: self|adult|minor, consentState: accepted|awaiting|office, canFixAddress, competition, ageGroupLabel,
 //   kidsGroupLabel (a child's kids' group, else null), mine (the line is the buyer's own entry),
 //   startTime, amount, teamId, teamName, isCaptain, transferred (Plan 7: the package was handed on;
 //   then role, consentState and ageGroupLabel are null and mine false), transfer (Plan 7, RA5: the
@@ -237,6 +237,8 @@ Deno.serve(async (req) => {
           firstName: l.firstName,
           role: l.role,
           consentState: l.consentState,
+          // „Popraw adres e-mail” (edit-consent-email): the address itself is never here.
+          canFixAddress: l.canFixAddress === true,
           competition: l.competition,
           ageGroupLabel: l.ageGroupLabel,
           kidsGroupLabel: l.kidsGroupLabel,

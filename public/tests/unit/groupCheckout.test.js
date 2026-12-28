@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { backToForm, checkoutModel, repricedByCategory, repriceLines } from '../../src/lib/checkout.js'
-import { canRemind, consentTag, orderPeople, personGroupLabel, remindAriaLabel, remindError, remindLabel, showsConsentTags } from '../../src/lib/consentTag.js'
+import { canRemind, consentTag, doneHeadline, editEmailError, editEmailTarget, hiddenNote, orderPeople, personGroupLabel, remindAriaLabel, remindError, remindLabel, showsConsentTags } from '../../src/lib/consentTag.js'
 
 // G-46 (Plan 4 task 5b): RA4 for a group and the RA5 consent tags.
 // RA4: one line per person at that person's competition price, the amounts over every
@@ -207,5 +207,22 @@ describe('TP-41 a child whose parent is not the captain: the tag waits for that 
     assert.equal(canRemind(line), true)
     assert.deepEqual(consentTag({ role: 'minor', consentState: 'office' }), { kind: 'office', label: 'ZGODA W BIURZE', srLabel: 'zgoda opiekuna podpisana w biurze zawodów' })
     assert.equal(canRemind({ role: 'minor', consentState: 'accepted' }), false)
+  })
+})
+
+describe('G-84 a person who has not accepted yet, on RA5', () => {
+  it('the headline says „Jesteście na liście” only when nobody awaits', () => {
+    assert.equal(doneHeadline([{ consentState: 'accepted' }, { consentState: 'office' }]), 'Jesteście na liście')
+    assert.equal(doneHeadline([{ consentState: 'accepted' }, { consentState: 'awaiting' }]), 'Zgłoszenie przyjęte')
+    assert.equal(doneHeadline([{ consentState: 'awaiting', cancelled: true }]), 'Jesteście na liście')
+  })
+  it('the note, the link target and the refusals', () => {
+    assert.match(hiddenNote({ role: 'adult' }), /^Tej osoby nie widać/)
+    assert.match(hiddenNote({ role: 'minor' }), /^Tego dziecka nie widać/)
+    assert.equal(editEmailTarget('?popraw=abc'), 'abc')
+    assert.equal(editEmailTarget(''), null)
+    assert.equal(editEmailError({ status: 409, message: 'X' }), 'X')
+    assert.match(editEmailError({ status: 500, message: 'Internal server error' }), /^Nie udało się zapisać/)
+    assert.match(editEmailError({}), /połączyć/)
   })
 })
