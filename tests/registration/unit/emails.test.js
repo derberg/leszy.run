@@ -551,7 +551,7 @@ test('G-84 orderConfirmationEmail: one person awaiting → a PS with their name,
   const ps = m.text.slice(m.text.indexOf('PS '))
   assert.equal(ps, [
     'PS Jan Testowy <x>: tej osoby nie widać jeszcze na liście startowej. Najpierw musi zaakceptować regulamin.',
-    'Link do akceptacji jest w osobnym e-mailu, wysyłanym na adres podany w zgłoszeniu. Może to też zrobić bez e-maila: wystarczy zalogować się tym adresem na LESZY.RUN i wejść w „Moje zapisy”.',
+    'Link do akceptacji jest w osobnym e-mailu, wysyłanym na adres podany w zgłoszeniu. Może to też zrobić bez tego linku: wystarczy zalogować się tym adresem na LESZY.RUN i wejść w „Moje zapisy”.',
     'E-mail nie dotarł, także do spamu? Adres mógł zostać podany z błędem. Po poprawieniu adresu od razu wyślemy nowy link.',
     `Popraw adres e-mail (Jan Testowy <x>): ${FIX}r2`,
   ].join('\n'))

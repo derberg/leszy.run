@@ -71,9 +71,9 @@ export function awaitingConsentNote(people, contactEmail = null) {
   const needs = (p) => `${fullName(p)}: ${child(p) ? `zgodę musi dać ${parent(p)}` : 'musi zaakceptować regulamin'}`
   const where = one
     ? `Link do akceptacji jest w osobnym e-mailu, wysyłanym na adres podany w zgłoszeniu. ${child(who)
-      ? 'Rodzic lub opiekun może to też zrobić bez e-maila: wystarczy zalogować się tym adresem na LESZY.RUN i wejść w „Moje zapisy”.'
-      : 'Może to też zrobić bez e-maila: wystarczy zalogować się tym adresem na LESZY.RUN i wejść w „Moje zapisy”.'}`
-    : 'Linki do akceptacji są w osobnych e-mailach, wysyłanych na adresy podane w zgłoszeniu. Można to też zrobić bez e-maila: wystarczy zalogować się swoim adresem na LESZY.RUN i wejść w „Moje zapisy”.'
+      ? 'Rodzic lub opiekun może to też zrobić bez tego linku: wystarczy zalogować się tym adresem na LESZY.RUN i wejść w „Moje zapisy”.'
+      : 'Może to też zrobić bez tego linku: wystarczy zalogować się tym adresem na LESZY.RUN i wejść w „Moje zapisy”.'}`
+    : 'Linki do akceptacji są w osobnych e-mailach, wysyłanych na adresy podane w zgłoszeniu. Można to też zrobić bez tych linków: wystarczy zalogować się swoim adresem na LESZY.RUN i wejść w „Moje zapisy”.'
   const missing = 'E-mail nie dotarł, także do spamu? Adres mógł zostać podany z błędem.'
   const editable = waiting.some((p) => p.editEmailUrl)
   const after = editable ? ' Po poprawieniu adresu od razu wyślemy nowy link.' : ''
