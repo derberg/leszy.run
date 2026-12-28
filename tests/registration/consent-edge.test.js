@@ -612,6 +612,8 @@ test('G-36 m6 remind-consent spends no slot on an expired link (409); an e-mail 
   assert.equal(failed.status, 502, JSON.stringify(failed.body))
   assert.equal(failed.body.code, 'email_failed')
   assert.equal(await throttleAttempts(`consent-remind:${bounce.regId}`), 1, 'a 502 spends its slot')
+  // Nothing went out, so the 15 minutes (G-92) do not start.
+  assert.deepEqual(await rows('otp_throttle', { key: `consent-remind-gap:${bounce.regId}` }), [])
 })
 
 test('G-36 m7 a missing request that keeps failing: one operator alert after the 3rd run, and newer rows are swept before it', async () => {

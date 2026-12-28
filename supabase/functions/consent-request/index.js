@@ -35,6 +35,7 @@ import { getSession } from '../_shared/session.js'
 import { clientIp } from '../_shared/clientIp.js'
 import { verifyCodeAndOpenSession } from '../_shared/verifyCode.js'
 import { requestLoginCode } from '../_shared/requestCode.js'
+import { isUuid } from '../_shared/registration/organizerEvent.js'
 import { loadOwn, OWN_LIMIT, ownKey } from '../_shared/registration/ownConsent.js'
 import { isEmailRetired, RETIRED_EMAIL_MESSAGE } from '../_shared/deletedEmails.js'
 import { json } from '../_shared/registration/registrationRequest.js'
@@ -124,7 +125,7 @@ Deno.serve(async (req) => {
   let registrationId = null
   try {
     if (body?.registrationId != null) {
-      registrationId = typeof body.registrationId === 'string' ? body.registrationId.slice(0, 36) : null
+      registrationId = isUuid(body.registrationId) ? body.registrationId : null
       return await ownAnswer(admin, req, body.registrationId)
     }
     const hash = await tokenHash(body?.token)

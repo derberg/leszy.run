@@ -93,6 +93,9 @@ test('G-93 a replaced link: signed in it offers the entry and the same page open
   await anon.goto(`/zgoda#${token}`)
   await expect(anon.getByTestId('consent-gone-login')).toHaveText('Link mógł zastąpić nowszy e-mail. Zaloguj się adresem, na który przyszedł, i zaakceptuj regulamin bez linku.')
   await expect(anon.getByTestId('consent-gone').getByRole('link', { name: 'Zaloguj się' })).toHaveAttribute('href', '/login?from=%2Fprofil%2Fzapisy')
+  // „Moje zapisy” from the e-mail: the login comes back to it.
+  await anon.goto('/profil/zapisy')
+  await expect(anon).toHaveURL(/\/login\?from=%2Fprofil%2Fzapisy$/)
   await anon.goto(`/zgoda?zapis=${id}`)
   await expect(anon.getByTestId('consent-login').getByRole('link', { name: 'Zaloguj się' })).toHaveAttribute('href', `/login?from=${encodeURIComponent(`/zgoda?zapis=${id}`)}`)
   await anon.context().close()

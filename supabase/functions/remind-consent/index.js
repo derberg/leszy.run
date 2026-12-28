@@ -95,24 +95,25 @@ Deno.serve(async (req) => {
     const gapSlot = `consent-remind-gap:${reg.id}`
     const gap = await checkAndIncrement(admin, gapSlot, 1, { windowSeconds: GAP })
     if (!gap.allowed) return tooSoon(gap.retryAfterSec)
-    const release = async (key) => {
-      const { error: rErr } = await admin.rpc('release_throttle_slot', { p_key: key })
+    const released = ({ error: rErr }) => {
       if (rErr) console.error(`remind-consent ${reg.id}: slot not released:`, rErr.message)
     }
+    // The whole row: a click refused meanwhile counted too, so giving back one would keep the gap.
+    const endGap = async () => released(await admin.from('otp_throttle').delete().eq('key', gapSlot))
 
     // Fail closed: this sends e-mail to a third party.
     const slot = `consent-remind:${reg.id}`
     const throttle = await checkAndIncrement(admin, slot, REMIND_LIMIT, { windowSeconds: DAY })
     if (!throttle.allowed) {
-      await release(gapSlot)
+      await endGap()
       return json({ error: 'Przypomnienie zostało już wysłane. Spróbuj jutro.', code: 'throttled' }, 429, req,
         { 'retry-after': String(throttle.retryAfterSec) })
     }
 
     const outcome = await rotateAndSend(admin, reg.id, { reminder: true })
     // No e-mail went out: the gap is given back (a refused e-mail still keeps its daily slot).
-    if (outcome !== 'sent') await release(gapSlot)
-    if (outcome === 'not_awaiting') await release(slot)
+    if (outcome !== 'sent') await endGap()
+    if (outcome === 'not_awaiting') released(await admin.rpc('release_throttle_slot', { p_key: slot }))
     if (outcome === 'not_awaiting') return json(NOT_AWAITING, 409, req)
     if (organizer) {
       await logOrganizerAction(admin, req, {

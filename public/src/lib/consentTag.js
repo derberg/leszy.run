@@ -38,8 +38,8 @@ export const acceptNote = ({ minor }) => (minor
 
 // Under a person still awaiting: what the tag means for the start list.
 export const hiddenNote = (p) => (p?.role === 'minor'
-  ? 'Tego dziecka nie widać jeszcze na liście startowej. Rodzic lub opiekun musi dać zgodę z linku w e-mailu.'
-  : 'Tej osoby nie widać jeszcze na liście startowej. Musi zaakceptować regulamin z linku w e-mailu.')
+  ? 'Tego dziecka nie widać jeszcze na liście startowej. Rodzic lub opiekun musi dać zgodę: z linku w e-mailu albo po zalogowaniu.'
+  : 'Tej osoby nie widać jeszcze na liście startowej. Musi zaakceptować regulamin: z linku w e-mailu albo po zalogowaniu.')
 /** ?popraw=<registration id>: the confirmation e-mail's link to one person's address field. */
 export const editEmailTarget = (search) => new URLSearchParams(search ?? '').get('popraw')
 export const editEmailLabel = (p) => (p?.role === 'minor' ? 'Popraw adres e-mail opiekuna' : 'Popraw adres e-mail')

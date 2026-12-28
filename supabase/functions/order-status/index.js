@@ -86,7 +86,7 @@ async function ownTransferViews(admin, view, userId) {
   const ids = view.lines.filter((l) => !l.transferred && l.profileId && l.profileId === userId).map((l) => l.registrationId)
   if (!ids.length) return new Map()
   const [{ data: regs, error }, { data: settings, error: sErr }] = await Promise.all([
-    admin.from('registrations').select('id, profile_id, status, email, guardian_profile_id, birth_date, team_id').in('id', ids),
+    admin.from('registrations').select('id, profile_id, status, email, guardian_profile_id, birth_date, team_id, consent_state').in('id', ids),
     admin.from('registration_settings').select('event_date, transfer_enabled, transfer_until').eq('event_id', view.settings.event_id).single(),
   ])
   if (error) throw error

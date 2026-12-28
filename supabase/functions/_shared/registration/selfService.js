@@ -24,8 +24,8 @@ export function actsOnEntry(reg, session) {
  * changes competition; only its captain edits (their own data). A change needs a confirmed entry
  * with no surcharge waiting (the list links the surcharge instead); an edit also takes an entry
  * awaiting payment, as runner_edit_registration does.
- * @param {object} p
  * None either while the entry awaits its person's acceptance (`consent_state`; my-entry-action answers 409).
+ * @param {object} p
  * @param {object} p.reg registrations row: status, consent_state, profile_id, email, guardian_profile_id, team_id
  * @param {object} p.settings registration_settings row: runner_competition_change, runner_data_edit, closes_at
  * @param {{ userId: string, email?: string|null }} p.session
