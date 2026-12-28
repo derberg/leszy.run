@@ -12,7 +12,7 @@ export default function AcceptPrompt({ registrationId, minor = false, name }) {
     <div className="flex flex-col gap-2.5" data-testid="accept-prompt">
       <p className="text-base leading-snug text-apex-text">{acceptNote({ minor })}</p>
       <Link to={acceptPath(registrationId)} aria-label={`${acceptLabel({ minor })}: ${name}`} data-testid="accept-link"
-        className={`${primaryBtn} flex items-center justify-center text-center whitespace-nowrap no-underline sm:self-start sm:px-6`}>
+        className={`${primaryBtn} flex items-center justify-center text-center whitespace-nowrap no-underline sm:w-auto sm:self-start sm:px-8`}>
         {acceptLabel({ minor })}
       </Link>
     </div>
