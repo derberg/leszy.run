@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
+import { opensAtTop } from './screen.js'
 import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
 import { endRemindGap } from '../helpers/groups.js'
 import { callFn, createPublishedFreeEvent, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
@@ -408,3 +409,21 @@ for (const width of WIDTHS) {
     await expect(page.getByRole('button', { name: 'Wymień zawodnika' })).toHaveCount(0)
   })
 }
+
+test('G-101 390 px: „Skład zmieniony.” is on the screen after an edit, and so is „Nie znaleźliśmy tej drużyny.” once the team is gone', async ({ actors }) => {
+  const event = await freeEvent()
+  const { teamId } = await team(event, [{ person: person({ firstName: 'Piotr', email: address('piotr') }) }])
+  const page = await open(actors.runner, event, teamId, 390)
+  await page.setViewportSize({ width: 390, height: 600 })
+  await page.getByRole('button', { name: 'Dodaj 3. osobę' }).click()
+  await fillMember(page, { first: 'Anna', email: address('anna') })
+  await page.getByRole('button', { name: 'Dodaj 3. osobę' }).click()
+  await expect(rows(page)).toHaveCount(3)
+  await expect(page.getByTestId('team-notice')).toBeInViewport({ ratio: 1 })
+
+  await page.getByRole('button', { name: 'Dodaj 4. osobę' }).click()
+  await fillMember(page, { first: 'Ewa', email: address('ewa') })
+  await page.route('**/team-squad', (r) => r.fulfill({ status: 404, json: { error: 'Nie znaleziono.' } }))
+  await page.getByRole('button', { name: 'Dodaj 4. osobę' }).click()
+  await opensAtTop(page, 'Nie znaleźliśmy tej drużyny.')
+})

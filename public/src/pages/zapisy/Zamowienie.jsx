@@ -486,8 +486,8 @@ export default function Zamowienie() {
   const { orderId } = useParams()
   const { search } = useLocation()
   const order = useOrderStatus(orderId)
-  // Cancelled, expired or paid: another screen. A poll with the same status moves nothing.
-  useOpensAtTop(order.order?.status)
+  // Cancelled, expired, paid or signed out: another screen. A poll with the same status moves nothing.
+  useOpensAtTop(order.order?.status ?? order.status)
   const event = usePublicRegistrationEvent(order.order?.event?.slug ?? null)
   const raw = event.status === 'ok' ? event.raw : null
   const model = raw ? eventPageModel(raw) : null

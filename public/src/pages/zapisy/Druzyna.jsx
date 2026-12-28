@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth.js'
+import useOpensAtTop from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import { callFunction } from '../../lib/auth.js'
 import { reloadPublicRegistrationEvent } from '../../hooks/usePublicRegistrationEvent.js'
@@ -87,6 +88,8 @@ function Team({ raw: shellRaw, teamId, notice, setNotice }) {
   }, [teamId, raw.slug, toLogin])
 
   useEffect(() => { read() }, [read])
+  // The team is gone while a form is open: „Nie znaleźliśmy tej drużyny.” replaces it.
+  useOpensAtTop(state.status)
 
   const data = state.data
   const today = warsawToday()
@@ -361,6 +364,10 @@ function Team({ raw: shellRaw, teamId, notice, setNotice }) {
         <span className="text-base font-semibold text-apex-text">{[comp.name, day].filter(Boolean).join(' · ')}</span>
       </div>
 
+      {/* Above the squad: the page opens at its top after an edit. */}
+      {notice && <p className="text-base text-apex-text-bright" aria-hidden="true" data-testid="team-notice">{notice}</p>}
+      {message && <p className="text-apex-red text-base" role="alert" data-testid="form-error">{message}</p>}
+
       {team.status === 'pending_payment' && team.orderId && (
         <div className="flex flex-col gap-2">
           {team.payable && <Link to={orderPath(team.orderId)} data-action className={`${primaryBtn} flex items-center justify-center`}>Zapłać</Link>}
@@ -375,9 +382,6 @@ function Team({ raw: shellRaw, teamId, notice, setNotice }) {
           reminded={reminded.has(m.registrationId)}
           onReminded={(id) => setReminded((ids) => new Set(ids).add(id))} />
       ))}
-
-      {notice && <p className="text-base text-apex-text-bright" aria-hidden="true" data-testid="team-notice">{notice}</p>}
-      {message && <p className="text-apex-red text-base" role="alert" data-testid="form-error">{message}</p>}
 
       {closed
         ? <p className="text-lg text-apex-text-bright" role="status" data-testid="team-closed">{CLOSED}</p>

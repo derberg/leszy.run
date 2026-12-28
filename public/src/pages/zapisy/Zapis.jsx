@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import useAuth, { clearAuthCache, resolveUser } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
+import { showOnScreen } from '../../hooks/useOpensAtTop.js'
 import useSeo from '../../hooks/useSeo.js'
 import { forgetPublicRegistrationEvent, reloadPublicRegistrationEvent } from '../../hooks/usePublicRegistrationEvent.js'
 import { callFunction, requestCode, verifyCode } from '../../lib/auth.js'
@@ -122,6 +123,8 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
   const touched = useRef(new Set())
   // The card whose first invalid field takes the focus once the errors are on screen (I-1).
   const errorFocus = useRef(null)
+  // The form's error line: a refusal that names no field comes back from the summary with it below the screen.
+  const errorRef = useRef(null)
   // The card asking „Usunąć tę osobę?” (M-6).
   const [removing, setRemoving] = useState(null)
 
@@ -151,6 +154,7 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
     onEnter: () => {
       if (step !== 'form' || errorFocus.current) return
       window.scrollTo({ top: 0, behavior: 'instant' })
+      showOnScreen(errorRef.current)
       const target = view.kind === 'list' ? 'group-list-heading' : `${view.index ? `p${view.index + 1}` : 'p'}-first`
       document.getElementById(target)?.focus({ preventScroll: true })
     },
@@ -675,7 +679,7 @@ function PersonSignup({ raw: rawProp, categoryId, preview = false, backTo, vouch
   const bannerRows = onPerson && view.index > 0 ? []
     : onPerson && !draft.notRunning ? [rowOf(draft.cards[0].categoryId)].filter(Boolean)
       : groupRows.length ? groupRows : [row]
-  const errorLine = message && <p className="text-apex-red text-base" role="alert" data-testid="form-error">{message}</p>
+  const errorLine = message && <p ref={errorRef} className="scroll-my-24 text-apex-red text-base" role="alert" data-testid="form-error">{message}</p>
   // A person's step is taller than a screen: the line stays under the navbar while the field is in view.
   const stepError = message && <div className="sticky top-14 z-10 bg-apex-bg py-2">{errorLine}</div>
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { showOnScreen } from '../../hooks/useOpensAtTop.js'
 import useAuth, { clearAuthCache, resolveUser } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
 import { clearNotificationsCache } from '../../hooks/useNotifications.js'
@@ -113,6 +114,8 @@ export default function TeamSignup({ raw: rawProp, categoryId, preview = false, 
   const touched = useRef(new Set())
   // The card whose first invalid field takes the focus once the errors are on screen.
   const errorFocus = useRef(null)
+  // The form's error line: a refusal that names no field comes back from the summary with it below the screen.
+  const errorRef = useRef(null)
   const moves = useMoveFocus()
 
   const prefill = useMemo(() => (user ? profilePrefill(user) : null), [user])
@@ -138,6 +141,7 @@ export default function TeamSignup({ raw: rawProp, categoryId, preview = false, 
     onEnter: () => {
       if (errorFocus.current) return
       window.scrollTo({ top: 0, behavior: 'instant' })
+      showOnScreen(errorRef.current)
       const target = step === 'captain' ? 'team-name' : onMember ? `p${view.index + 1}-first` : step === 'squad' ? 'squad-heading' : null
       if (target) document.getElementById(target)?.focus({ preventScroll: true })
     },
@@ -530,7 +534,7 @@ export default function TeamSignup({ raw: rawProp, categoryId, preview = false, 
     )
   }
 
-  const errorLine = message && <p className="text-apex-red text-base" role="alert" data-testid="form-error">{message}</p>
+  const errorLine = message && <p ref={errorRef} className="scroll-my-24 text-apex-red text-base" role="alert" data-testid="form-error">{message}</p>
   const priceLine = row?.priceLabel && (feePaid ? `${row.priceLabel} / drużyna` : row.priceLabel)
   // Plan 7: the team line's code on RB1 (a priced fee, or a code still held), and a member's extras.
   const offered = orderableExtras(raw.extras, categoryId)

@@ -534,3 +534,14 @@ test('M1 the last hour before closing: RA4 refuses to start an online payment; a
   await expect(page.getByTestId('order-closed')).toHaveText('Zapisy są zamknięte.')
   await expect(page.getByTestId('order-pay')).toHaveCount(0)
 })
+
+test('G-100 390 px: „Zapłać” is refused with no field to blame → back on the form the reason is on the screen', async ({ actors }) => {
+  const event = await createPublishedPaidEvent(owner, { competitions: [BIEG], prices: { 'Bieg 9 km': 6000 } })
+  const page = await offline(await actors.runner.newPage())
+  await page.setViewportSize({ width: 390, height: 700 })
+  await toCheckout(page, event, { first: 'Ola', last: 'Testowa', email: runnerEmail('refused') })
+  await page.route('**/create-order', (r) => r.fulfill({ status: 409, json: { error: 'Zgody się zmieniły.', code: 'consents_changed' } }))
+  await page.getByTestId('pay').click()
+  await expect(page.getByTestId('form-error')).toHaveText('Zgody się zmieniły.')
+  await expect(page.getByTestId('form-error')).toBeInViewport({ ratio: 1 })
+})
