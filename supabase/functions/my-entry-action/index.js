@@ -76,7 +76,7 @@ async function single(query) {
 async function entryFor(admin, session, registrationId) {
   if (!isUuid(registrationId)) return null
   const reg = await single(admin.from('registrations')
-    .select('id, event_id, category_id, order_id, profile_id, email, guardian_profile_id, team_id, first_name, last_name')
+    .select('id, event_id, category_id, order_id, profile_id, email, guardian_profile_id, team_id, first_name, last_name, consent_state')
     .eq('id', registrationId).maybeSingle())
   if (!reg || !actsOnEntry(reg, session)) return null
   const settings = await single(admin.from('registration_settings')
@@ -161,7 +161,7 @@ function editRefusal(req, code, keys) {
 // guardian; anybody else, a draft and a disabled club 404. A team member who is not the captain:
 // 404; a captain may edit their own data, but a team entry never changes competition (404).
 // Throttle: 10 changes and edits per entry per 24 h (`runner-change:<registrationId>`, fail closed),
-// 429. Audit: registration_changes, written by the RPCs; never organizer_actions. The club gets
+// 429. An entry whose regulamin nobody accepted yet: 409 consent_awaiting. Audit: registration_changes, written by the RPCs; never organizer_actions. The club gets
 // „Zawodnik zmienił zgłoszenie — <wydarzenie>” at the event's contact address after each change.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
@@ -183,6 +183,10 @@ Deno.serve(async (req) => {
     if (!found) return json(NOT_FOUND, 404, req)
     const { reg, settings, team } = found
     if (team && (!team.captain || (action !== 'edit' && action !== 'details'))) return json(NOT_FOUND, 404, req)
+    // Nothing before the regulamin is accepted; the state never goes back to awaiting, so no lock is needed.
+    if (reg.consent_state === 'awaiting') {
+      return json({ error: 'Najpierw zaakceptuj regulamin w „Moje zapisy”.', code: 'consent_awaiting' }, 409, req)
+    }
     // The club's switch, and its organizer agreement (any version, §13 ust. 6), which is what lets
     // a runner move the club's money (L-2; change_competition checks the same).
     const competitionChange = settings.runner_competition_change === true

@@ -4,6 +4,7 @@ import { callFunction } from '../../lib/auth.js'
 import {
   canRemind, consentTag, EDIT_EMAIL_LOCKED, editEmailLabel, editEmailSaved, editEmailTarget, hiddenNote, remindAriaLabel, remindError, remindLabel,
 } from '../../lib/consentTag.js'
+import AcceptPrompt from './AcceptPrompt.jsx'
 import EditConsentEmail from './EditConsentEmail.jsx'
 import MetaLine from './MetaLine.jsx'
 
@@ -104,7 +105,8 @@ function AwaitingConsent({ person, registrationId, name, onStale, reminded, onRe
  * page adds under the person (RA5: an open surcharge, a pending transfer, the last change's result).
  */
 export default function RegisteredPerson({ person, registrationId, name, meta, showTag, testId, onStale, reminded, onReminded, menu, footer }) {
-  const tag = showTag ? consentTag(person) : null
+  // The viewer's own entry waiting for them (`needsMyConsent`, AcceptPrompt) is theirs to accept, not to remind.
+  const tag = showTag || person.needsMyConsent ? consentTag(person) : null
   return (
     <div className="border border-apex-border-mid bg-apex-surface p-3.5" data-testid={testId}>
       <div className="flex justify-between items-start gap-3">
@@ -123,7 +125,12 @@ export default function RegisteredPerson({ person, registrationId, name, meta, s
         )}
       </div>
       <MetaLine parts={meta} />
-      {tag && canRemind(person) && registrationId && (
+      {person.needsMyConsent && registrationId && (
+        <div className="pt-2.5 mt-2.5 border-t border-apex-border">
+          <AcceptPrompt registrationId={registrationId} minor={person.role === 'minor'} name={name} />
+        </div>
+      )}
+      {tag && !person.needsMyConsent && canRemind(person) && registrationId && (
         <AwaitingConsent person={person} registrationId={registrationId} name={name} onStale={onStale} reminded={reminded} onReminded={onReminded} />
       )}
       {footer}

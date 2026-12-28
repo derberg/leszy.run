@@ -7,6 +7,10 @@
 // child a child: an adult accepts for themself. consent-ip:<ip> 30/h and
 // consent-token:<hash> 30/h, both shared with consent-request.
 //
+// { registrationId } instead of the token (ownConsent.js): the same acceptance from „Moje zapisy”, for a
+// session whose address the request went to; 401 without one, 404 for anything else. The live
+// request is spent, so the e-mailed link dies with it.
+//
 // The boxes (review I1): acceptedConsentIds are the ticked ones, shownConsentIds the ones the page
 // displayed (optional; without it the ticked set stands for it). A shown set that is not the
 // event's current set means the page went stale (an organizer published a consent meanwhile):
@@ -48,6 +52,7 @@ import { ADULT_AGE, validatePerson } from '../_shared/registration/person.js'
 import { ageOn } from '../_shared/registration/ageGroups.js'
 import { warsawToday } from '../_shared/registration/dates.js'
 import { ownsDetails, missingDetails } from '../_shared/registration/memberDetails.js'
+import { liveTokenHash, loadOwn, OWN_LIMIT, ownKey } from '../_shared/registration/ownConsent.js'
 import {
   EDITS_CLOSED, GONE_ENTRY, GONE_LINK, IP_LIMIT, ipKey, loadByToken, personContext, personOf, sessionMatches, throttled,
   TOKEN_LIMIT, tokenHash, WRONG_SESSION,
@@ -121,20 +126,23 @@ Deno.serve(async (req) => {
 
   let registrationId = null
   try {
-    const hash = await tokenHash(body?.token)
+    const own = body?.registrationId != null
+    const session = await getSession(req, admin)
+    if (own && !session) return json({ error: 'Authorization required' }, 401, req)
+    const hash = own ? null : await tokenHash(body?.token)
     // consent-ip:<ip> is consent-request's counter too (final review M-5): one per-IP budget for the page.
-    const limited = await throttled(admin, req, [
+    const limited = await throttled(admin, req, own ? [{ key: ownKey(session), limit: OWN_LIMIT }] : [
       { key: await ipKey(req), limit: IP_LIMIT },
       { key: `consent-token:${hash}`, limit: TOKEN_LIMIT },
     ])
     if (limited) return limited
 
-    const found = await loadByToken(admin, req, body?.token, hash, { strict: false })
+    const found = own ? await loadOwn(admin, req, session, body.registrationId)
+      : await loadByToken(admin, req, body?.token, hash, { strict: false })
     if (found.response) return found.response
     const { registration } = found
     registrationId = registration.id
 
-    const session = await getSession(req, admin)
     if (!sessionMatches(session, registration)) {
       return json({ error: WRONG_SESSION, code: 'session_required' }, 403, req)
     }
@@ -191,12 +199,16 @@ Deno.serve(async (req) => {
       if (Object.keys(owed).length) return json({ error: OWED, code: 'details_required', fields: owed }, 422, req)
     }
 
-    const { data: outcome, error } = await admin.rpc('accept_consent_request', {
-      p_token_hash: hash,
+    const ip = await clientIp(req)
+    const accept = (tokenHashNow) => admin.rpc('accept_consent_request', {
+      p_token_hash: tokenHashNow,
       p_profile_id: session.userId,
       p_edits: hasEdits ? changed : null,
-      p_meta: { consentIds: acceptedConsentIds, ip: await clientIp(req), userAgent: req.headers.get('user-agent') || null },
+      p_meta: { consentIds: acceptedConsentIds, ip, userAgent: req.headers.get('user-agent') || null },
     })
+    let { data: outcome, error } = await accept(own ? await liveTokenHash(admin, registration.id) : hash)
+    // A reminder rotated the link between our read and the RPC: the new hash is this person's too.
+    if (own && !error && outcome?.status === 'invalid') ({ data: outcome, error } = await accept(await liveTokenHash(admin, registration.id)))
     if (error) {
       const known = RPC_ERRORS[error.message]
       if (!known) throw error

@@ -44,6 +44,7 @@ export function compareEvents(a, b, today) {
  * @param {Map<string, number>} [p.refunded] order id → grosze dpay has paid back (accepted refunds)
  * @param {Set<string>} [p.liveOrderIds] orders that still hold a live entry; a paid order outside it
  *   had every entry cancelled (`cancelled: true`). Omitted, no order is marked.
+ * @param {Set<string>} [p.awaitingMe] registration ids waiting for the session's acceptance (ownConsent.js)
  * @param {string|null} [p.email] the session's address (an adult entry at it is the session's to change)
  * @param {Set<string>} [p.captains] registration ids that captain their team
  * @param {object[]} [p.openSurcharges] pending surcharge orders of the listed entries, whoever pays them
@@ -60,7 +61,7 @@ export function compareEvents(a, b, today) {
  * need email, guardian_profile_id, team_id and settings closes_at, runner_competition_change,
  * runner_data_edit; without them both are false.
  */
-export function shapeMyRegistrations({ userId, email = null, settings, orders, registrations, competitions, refunded = new Map(), liveOrderIds = null, captains = new Set(), openSurcharges = [], enabledClubs = new Set(), agreementClubs = new Set(), changeTargets = new Map(), transfers = new Map(), now = new Date() }) {
+export function shapeMyRegistrations({ userId, email = null, awaitingMe = new Set(), settings, orders, registrations, competitions, refunded = new Map(), liveOrderIds = null, captains = new Set(), openSurcharges = [], enabledClubs = new Set(), agreementClubs = new Set(), changeTargets = new Map(), transfers = new Map(), now = new Date() }) {
   const settingsOf = new Map(settings.filter((s) => s.state !== 'draft').map((s) => [s.event_id, s]))
   const compName = new Map(competitions.map((c) => [c.category_id, c.name]))
   const events = new Map()
@@ -117,6 +118,9 @@ export function shapeMyRegistrations({ userId, email = null, settings, orders, r
       competition: compName.get(r.category_id) ?? null,
       status: r.status,
       mine: r.profile_id != null && r.profile_id === userId,
+      needsMyConsent: awaitingMe.has(r.id),
+      // The person has their own address; a child's entry is accepted by the parent it waits for.
+      asGuardian: awaitingMe.has(r.id) && r.email == null,
       surcharge,
       actions: selfServiceActions({
         reg: r, settings: s, session: { userId, email }, clubEnabled: enabledClubs.has(s.club_id),
@@ -128,8 +132,8 @@ export function shapeMyRegistrations({ userId, email = null, settings, orders, r
   }
 
   for (const ev of events.values()) {
-    // The session's own entry first, the rest in the order they were made.
-    ev.people.sort((a, b) => Number(b.mine) - Number(a.mine))
+    // What waits for the session's acceptance, then its own entry, the rest in the order they were made.
+    ev.people.sort((a, b) => Number(b.needsMyConsent) - Number(a.needsMyConsent) || Number(b.mine) - Number(a.mine))
   }
   const today = warsawToday(now)
   return [...events.values()]

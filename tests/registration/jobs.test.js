@@ -1108,7 +1108,8 @@ test('P-24c a group order with a cancelled entry: the confirmation re-send and o
   await jobsOk()
   const [mail] = await waitForMail(buyer)
   assert.ok(mail, 'the confirmation went out')
-  const listed = mail.text.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).split(' ')[0])
+  // Without the PS, which names those who still await (two of them when the random first line is Adam's).
+  const listed = mail.text.split('\nPS ')[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).split(' ')[0])
   assert.deepEqual(listed, expected, 'live entries first, the cancelled one last')
 
   const status = await callStatus(await sessionFor(buyer), out.orderId)

@@ -13,7 +13,8 @@
 // → 200 { data: { status: 'sent' } }
 //   401 no session; 404 unknown, not yours, or a member; 409 not_awaiting (accepted, signed in
 //   the office, cancelled, or the link expired); 429 „Przypomnienie zostało już wysłane. Spróbuj
-//   jutro.”; 502 the e-mail was not accepted (the old link is dead all the same).
+//   jutro.”, or code too_soon „E-mail wysłaliśmy przed chwilą. …” within 15 minutes of the last e-mail
+//   (emailed_at, and consent-remind-gap:<id> against two clicks at once); 502 the e-mail was not accepted (the old link is dead all the same).
 // An organizer's reminder is logged (organizer_actions 'consent_reminded').
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { guardRequest } from '../_shared/cors.js'
@@ -24,8 +25,11 @@ import { isUuid, loadOrganizerEvent } from '../_shared/registration/organizerEve
 import { json, NOT_FOUND } from '../_shared/registration/registrationRequest.js'
 import { rotateAndSend } from '../_shared/registration/consentRequests.js'
 import { consentRecipient } from '../_shared/registration/group.js'
+import { pluralPl } from '../_shared/registration/plural.js'
 
 const REMIND_LIMIT = 3
+// Every e-mail kills the link before it, so the next one waits: 15 minutes after the last e-mail.
+const GAP = 15 * 60
 const DAY = 24 * 3600
 const NOT_AWAITING = { error: 'To zgłoszenie nie czeka na akceptację regulaminu.', code: 'not_awaiting' }
 
@@ -73,23 +77,43 @@ Deno.serve(async (req) => {
     // A spent or expired link cannot be rotated (rotate_consent_request); no request at all is the
     // crash window, which rotateAndSend issues.
     const { data: request, error: qErr } = await admin.from('consent_requests')
-      .select('used_at, expires_at').eq('registration_id', reg.id).maybeSingle()
+      .select('used_at, expires_at, emailed_at').eq('registration_id', reg.id).maybeSingle()
     if (qErr) throw qErr
     if (request && (request.used_at || Date.parse(request.expires_at) <= Date.now())) return json(NOT_AWAITING, 409, req)
+
+    // The last e-mail of any kind (the first request, an edited address, the automatic reminder) starts
+    // the gap; the slot below is the check two clicks at once cannot both pass. Fail closed.
+    const tooSoon = (seconds) => {
+      const minutes = Math.max(1, Math.ceil(seconds / 60))
+      return json({
+        error: `E-mail wysłaliśmy przed chwilą. Następny możesz wysłać za ${minutes} ${pluralPl(minutes, 'minutę', 'minuty', 'minut')}.`,
+        code: 'too_soon',
+      }, 429, req, { 'retry-after': String(Math.ceil(seconds)) })
+    }
+    const since = request?.emailed_at ? (Date.now() - Date.parse(request.emailed_at)) / 1000 : Infinity
+    if (since < GAP) return tooSoon(GAP - since)
+    const gapSlot = `consent-remind-gap:${reg.id}`
+    const gap = await checkAndIncrement(admin, gapSlot, 1, { windowSeconds: GAP })
+    if (!gap.allowed) return tooSoon(gap.retryAfterSec)
+    const released = ({ error: rErr }) => {
+      if (rErr) console.error(`remind-consent ${reg.id}: slot not released:`, rErr.message)
+    }
+    // The whole row: a click refused meanwhile counted too, so giving back one would keep the gap.
+    const endGap = async () => released(await admin.from('otp_throttle').delete().eq('key', gapSlot))
 
     // Fail closed: this sends e-mail to a third party.
     const slot = `consent-remind:${reg.id}`
     const throttle = await checkAndIncrement(admin, slot, REMIND_LIMIT, { windowSeconds: DAY })
     if (!throttle.allowed) {
+      await endGap()
       return json({ error: 'Przypomnienie zostało już wysłane. Spróbuj jutro.', code: 'throttled' }, 429, req,
         { 'retry-after': String(throttle.retryAfterSec) })
     }
 
     const outcome = await rotateAndSend(admin, reg.id, { reminder: true })
-    if (outcome === 'not_awaiting') {
-      const { error: rErr } = await admin.rpc('release_throttle_slot', { p_key: slot })
-      if (rErr) console.error(`remind-consent ${reg.id}: slot not released:`, rErr.message)
-    }
+    // No e-mail went out: the gap is given back (a refused e-mail still keeps its daily slot).
+    if (outcome !== 'sent') await endGap()
+    if (outcome === 'not_awaiting') released(await admin.rpc('release_throttle_slot', { p_key: slot }))
     if (outcome === 'not_awaiting') return json(NOT_AWAITING, 409, req)
     if (organizer) {
       await logOrganizerAction(admin, req, {

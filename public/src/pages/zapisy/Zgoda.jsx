@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import Navbar from '../../components/Navbar.jsx'
 import useAuth, { clearAuthCache } from '../../hooks/useAuth.js'
 import { clearFavoritesCache } from '../../hooks/useFavorites.js'
@@ -8,15 +8,17 @@ import useSeo from '../../hooks/useSeo.js'
 import usePublicRegistrationEvent from '../../hooks/usePublicRegistrationEvent.js'
 import { callFunction } from '../../lib/auth.js'
 import { consentToken, forgetConsentToken } from '../../lib/consentToken.js'
+import { acceptPath } from '../../lib/consentTag.js'
 import { dataInfoOf } from '../../lib/dataInfo.js'
 import { eventPageModel } from '../../lib/eventPageModel.js'
 import { postAuthPath } from '../../lib/inviteLink.js'
 import { fieldModes, personContext } from '../../lib/personFormModel.js'
 import { missingDetailsText, stillMissing } from '@registration/memberDetails.js'
+import AcceptPrompt from '../../components/registration/AcceptPrompt.jsx'
 import PersonForm from '../../components/registration/PersonForm.jsx'
 import ConsentList from '../../components/registration/ConsentList.jsx'
 import PageTop from '../../components/registration/PageTop.jsx'
-import { inputCls, labelCls, primaryBtn, secondaryBtn } from '../../components/registration/ui.js'
+import { inputCls, labelCls, outlineBtn, secondaryBtn } from '../../components/registration/ui.js'
 import { eventPath } from './RegistrationEventPage.jsx'
 
 // /zgoda#<token>: an adult somebody else registered accepts the regulamin (Plan 4, task 6).
@@ -37,6 +39,11 @@ import { eventPath } from './RegistrationEventPage.jsx'
 // A team's child whose parent the captain named (`asGuardian`): the link went to that parent, who
 // sees the child's data (a child's card: no e-mail), may correct it, and ticks the guardian's box
 // besides every consent, the minors-only ones included; accept-consent records them as 'guardian'.
+//
+// /zgoda?zapis=<registration id> is the same page without the link, for a signed-in person whose address
+// the request went to („Moje zapisy”, RA5, the event page): no code, `source` is { registrationId } in
+// place of { token } in both calls. A dead link („Link nieaktywny”) leads there too, so a lost or
+// replaced e-mail never stops anybody.
 //
 // API: consent-request { token, sendCode?, code? } and accept-consent { token,
 // acceptedConsentIds, shownConsentIds, serviceRegulamin: true, guardianConsent?, edits? }; the contract is in the
@@ -102,7 +109,7 @@ function CodeStep({ info, sent, code, onCode, error, busy, stale, onSend, onSubm
             Wyślemy kod na <strong className="text-apex-text-bright break-all">{info.emailHint}</strong>.
           </p>
           {error && <p className="text-apex-red text-sm" role="alert" data-testid="consent-code-error">{error}</p>}
-          <button type="button" onClick={onSend} disabled={busy} className={primaryBtn}>{busy ? 'Wysyłamy…' : 'Wyślij kod'}</button>
+          <button type="button" onClick={onSend} disabled={busy} className={outlineBtn}>{busy ? 'Wysyłamy…' : 'Wyślij kod'}</button>
         </>
       )}
       {sent && (
@@ -122,7 +129,7 @@ function CodeStep({ info, sent, code, onCode, error, busy, stale, onSend, onSubm
               className={`${inputCls} font-mono text-2xl tracking-[0.5em] h-14 ${error ? 'border-apex-red' : ''}`} />
             {error && <p id="consent-code-error" className="text-apex-red text-sm" role="alert" data-testid="consent-code-error">{error}</p>}
           </div>
-          <button type="submit" disabled={busy || code.length !== 6} className={primaryBtn}>{busy ? 'Sprawdzamy…' : 'Dalej'}</button>
+          <button type="submit" disabled={busy || code.length !== 6} className={outlineBtn}>{busy ? 'Sprawdzamy…' : 'Dalej'}</button>
           <button type="button" onClick={onSend} disabled={busy}
             className={`min-h-11 self-start text-base whitespace-nowrap disabled:opacity-40 ${stale ? 'text-apex-yellow font-bold' : 'text-apex-yellow'}`}>
             Wyślij nowy kod
@@ -139,19 +146,79 @@ function CodeStep({ info, sent, code, onCode, error, busy, stale, onSend, onSubm
   )
 }
 
-function Gone({ message }) {
+const LOGIN = `/login?from=${encodeURIComponent('/profil/zapisy')}`
+
+/** What waits for the signed-in person, whichever link they came with. */
+function WaitingForMe({ user }) {
+  const [state, setState] = useState({ status: 'loading', people: [] })
+  useEffect(() => {
+    let active = true
+    callFunction('my-registrations', {})
+      .then((r) => {
+        if (!active) return
+        setState({
+          status: 'ok',
+          people: (r.data ?? []).flatMap((ev) => ev.people.filter((p) => p.needsMyConsent).map((p) => ({ ...p, eventName: ev.eventName }))),
+        })
+      })
+      .catch(() => { if (active) setState({ status: 'error', people: [] }) })
+    return () => { active = false }
+  }, [])
+  if (state.status === 'loading') return <div className="h-32 bg-apex-surface" aria-busy="true" />
+  if (!state.people.length) {
+    return (
+      <>
+        <p className="text-base [overflow-wrap:anywhere]" data-testid="consent-gone-none">
+          {state.status === 'error' ? 'Nie udało się sprawdzić zapisów. Zajrzyj do „Moje zapisy”.'
+            : `Na koncie ${user.email} żaden zapis nie czeka na akceptację. Jeśli e-mail przyszedł na inny adres, zaloguj się tamtym adresem.`}
+        </p>
+        <Link to="/profil/zapisy" className={`${secondaryBtn} flex items-center justify-center`}>Moje zapisy</Link>
+      </>
+    )
+  }
+  return state.people.map((p) => (
+    <div key={p.id} className="border border-apex-cyan bg-apex-surface p-4 flex flex-col gap-2 min-w-0" data-testid="consent-gone-waiting">
+      <span className="text-lg font-bold text-apex-text-bright [overflow-wrap:anywhere]">{p.firstName} {p.lastName}</span>
+      <span className="font-mono text-[13px] text-apex-muted uppercase [overflow-wrap:anywhere]">{[p.eventName, p.competition].filter(Boolean).join(' · ')}</span>
+      <AcceptPrompt registrationId={p.id} minor={p.asGuardian} name={`${p.firstName} ${p.lastName}`} />
+    </div>
+  ))
+}
+
+function LoginStep({ from }) {
+  return (
+    <div className="flex flex-col gap-4" data-testid="consent-login">
+      <PageTop right="Akceptacja regulaminu" />
+      <p className="text-lg text-apex-text-bright">Zaloguj się, żeby zaakceptować regulamin.</p>
+      <Link to={`/login?from=${encodeURIComponent(from)}`} className={outlineBtn}>Zaloguj się</Link>
+    </div>
+  )
+}
+
+function Gone({ message, cancelled = false, own = false }) {
+  const { user, loading } = useAuth()
   return (
     <div className="flex flex-col gap-4" data-testid="consent-gone">
       <PageTop right="Akceptacja regulaminu" />
-      <h1 className="font-display font-extrabold text-[34px] leading-none uppercase text-apex-text-bright">Link nieaktywny</h1>
+      <h1 className="font-display font-extrabold text-[34px] leading-none uppercase text-apex-text-bright">{own ? 'Nic do akceptacji' : 'Link nieaktywny'}</h1>
       <p className="text-lg text-apex-text-bright">{message}</p>
-      <p className="text-base">Nowy link wyśle osoba, która Cię zapisała, albo organizator zawodów.</p>
-      <Link to="/" className={secondaryBtn}>Strona główna</Link>
+      {/* A cancelled entry has nothing left to accept. */}
+      {!cancelled && !loading && (user ? <WaitingForMe user={user} /> : (
+        <>
+          <p className="text-base" data-testid="consent-gone-login">
+            Link mógł zastąpić nowszy e-mail. Zaloguj się adresem, na który przyszedł, i zaakceptuj regulamin bez linku.
+          </p>
+          <Link to={LOGIN} className={outlineBtn}>Zaloguj się</Link>
+        </>
+      ))}
+      <Link to="/" className={`${secondaryBtn} flex items-center justify-center`}>Strona główna</Link>
     </div>
   )
 }
 
 function Done({ info }) {
+  // The button that got here is at the end of a long form: show the confirmation, not the footer.
+  useEffect(() => { window.scrollTo(0, 0) }, [])
   const { user } = useAuth()
   const slug = info.event.slug
   return (
@@ -171,7 +238,7 @@ function Done({ info }) {
         </span>
       </div>
       {/* Spec 14.17 / P2-R22: the code was the login; onboarding waits for an ordinary one. */}
-      <Link to={postAuthPath({ from: eventPath(slug), hasUsername: !!user?.username, skipOnboarding: true })} className={primaryBtn + ' flex items-center justify-center'}>
+      <Link to={postAuthPath({ from: eventPath(slug), hasUsername: !!user?.username, skipOnboarding: true })} className={outlineBtn}>
         Strona zawodów
       </Link>
       <Link to={`${eventPath(slug)}/lista`} className={secondaryBtn}>Lista startowa</Link>
@@ -225,7 +292,7 @@ function ConsentStep(props) {
   )
 }
 
-function ConsentForm({ token, answer, snapshot, onAccepted, onRefused, onSessionGone, onReread }) {
+function ConsentForm({ source, answer, snapshot, onAccepted, onRefused, onSessionGone, onReread }) {
   const model = useMemo(() => eventPageModel(snapshot), [snapshot])
   const comp = snapshot.competitions?.find((c) => c.categoryId === answer.competition.categoryId) ?? null
   const ctx = comp ? personContext(snapshot, comp) : null
@@ -291,7 +358,7 @@ function ConsentForm({ token, answer, snapshot, onAccepted, onRefused, onSession
     const edits = editable ? editsOf(original, person) : {}
     try {
       await callFunction('accept-consent', {
-        token,
+        ...source,
         acceptedConsentIds: consents.filter((c) => accepted[c.id]).map((c) => c.id),
         shownConsentIds: consents.map((c) => c.id),
         serviceRegulamin: true,
@@ -301,8 +368,8 @@ function ConsentForm({ token, answer, snapshot, onAccepted, onRefused, onSession
       onAccepted({ ...answer, person: { ...answer.person, ...edits } })
     } catch (err) {
       setBusy(false)
-      if (err.status === 410 || err.status === 409) return onRefused(err)
-      if (err.status === 403 && err.code === 'session_required') return onSessionGone()
+      if ([404, 409, 410].includes(err.status)) return onRefused(err)
+      if (err.status === 401 || (err.status === 403 && err.code === 'session_required')) return onSessionGone()
       if (err.code === 'consents_changed') return consentsChanged(err.message)
       if (err.code === 'consents_required') return setConsentError(err.message)
       if (err.code === 'edits_closed') {
@@ -358,7 +425,7 @@ function ConsentForm({ token, answer, snapshot, onAccepted, onRefused, onSession
         serviceAccepted={serviceAccepted} onService={(v) => { setServiceAccepted(v); setConsentError(null) }}
         regulaminUrl={model.regulaminUrl ?? answer.regulaminUrl ?? null} dataInfo={dataInfo} error={consentError} />
       {message && <p className="text-apex-red text-base" role="alert" data-testid="consent-error">{message}</p>}
-      <button type="submit" disabled={busy || !ready} className={primaryBtn}>{busy ? 'Zapisujemy…' : asGuardian ? 'Potwierdzam udział dziecka' : 'Akceptuję regulamin'}</button>
+      <button type="submit" disabled={busy || !ready} className={outlineBtn}>{busy ? 'Zapisujemy…' : asGuardian ? 'Potwierdzam udział dziecka' : 'Akceptuję regulamin'}</button>
     </form>
   )
 }
@@ -366,22 +433,29 @@ function ConsentForm({ token, answer, snapshot, onAccepted, onRefused, onSession
 const OFFLINE = 'Nie udało się połączyć. Spróbuj ponownie.'
 
 function useConsentPage() {
-  const token = useMemo(() => consentToken(), [])
-  const [state, setState] = useState(() => (token ? { step: 'loading' } : { step: 'gone', message: GONE_LINK }))
-  const started = useRef(false)
+  const { search } = useLocation()
+  const own = useMemo(() => new URLSearchParams(search).get('zapis'), [search])
+  const token = useMemo(() => (own ? null : consentToken()), [own])
+  const source = useMemo(() => (own ? { registrationId: own } : token ? { token } : null), [own, token])
+  const [state, setState] = useState(() => (source ? { step: 'loading' } : { step: 'gone', message: GONE_LINK }))
+  const started = useRef(null)
 
   const refuse = (err) => {
-    forgetConsentToken()
-    setState({ step: 'gone', message: err.message || GONE_LINK })
+    if (!own) forgetConsentToken()
+    const cancelled = err.code === 'gone'
+    const message = !own || cancelled ? err.message || GONE_LINK
+      : err.status === 404 ? 'Na tym koncie nie ma tego zapisu.' : 'Ten zapis nie czeka już na akceptację.'
+    setState({ step: 'gone', message, cancelled, own: !!own })
   }
 
   /** One consent-request; → the answer, or null after a refusal it handled. */
   async function read(extra = {}) {
     try {
-      const r = await callFunction('consent-request', { token, ...extra })
+      const r = await callFunction('consent-request', { ...source, ...extra })
       return r.data
     } catch (err) {
-      if (err.status === 410 || err.status === 409) { refuse(err); return null }
+      if ([404, 409, 410].includes(err.status)) { refuse(err); return null }
+      if (own && err.status === 401) { setState({ step: 'login' }); return null }
       throw err
     }
   }
@@ -398,17 +472,18 @@ function useConsentPage() {
 
   useEffect(() => {
     // One read on load, even under React's development double effects (the token's limit is 30 an hour).
-    if (!token || started.current) return
-    started.current = true
+    // From „Link nieaktywny” to ?zapis= the page stays mounted: another source is another read.
+    if (!source || started.current === source) return
+    started.current = source
     load()
-  }, [token])
+  }, [source])
 
-  return { token, state, setState, read, show, refuse, load }
+  return { source, own, state, setState, read, show, refuse, load }
 }
 
 export default function Zgoda() {
   useSeo({ title: 'Akceptacja regulaminu', path: '/zgoda', noindex: true })
-  const { token, state, setState, read, show, refuse, load } = useConsentPage()
+  const { source, own, state, setState, read, show, refuse, load } = useConsentPage()
   const [code, setCode] = useState('')
   const [codeError, setCodeError] = useState(null)
   const [stale, setStale] = useState(false)
@@ -485,7 +560,9 @@ export default function Zgoda() {
       </div>
     )
   } else if (state.step === 'gone') {
-    body = <Gone message={state.message} />
+    body = <Gone message={state.message} cancelled={state.cancelled} own={state.own} />
+  } else if (state.step === 'login') {
+    body = <LoginStep from={acceptPath(own)} />
   } else if (state.step === 'error') {
     body = (
       <div className="flex flex-col gap-4" data-testid="consent-load-error">
@@ -501,8 +578,8 @@ export default function Zgoda() {
     )
   } else if (state.step === 'form') {
     body = (
-      <ConsentStep token={token} answer={state.answer}
-        onAccepted={(answer) => { forgetConsentToken(); setState({ step: 'done', answer }) }}
+      <ConsentStep source={source} answer={state.answer}
+        onAccepted={(answer) => { if (!own) forgetConsentToken(); setState({ step: 'done', answer }) }}
         onRefused={refuse} onReread={reread}
         onSessionGone={async () => { const d = await reread(); if (d) show(d) }} />
     )

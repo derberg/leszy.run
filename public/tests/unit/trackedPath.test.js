@@ -8,6 +8,8 @@ describe('trackedPath (what GA sees)', () => {
     assert.equal(trackedPath('/login', '?email=ola%40x.pl&code=123456'), '/login')
     assert.equal(trackedPath('/login', '?from=%2Fzamowienie%2Fo1%3Fpopraw%3Dr2'), '/login?from=%2Fzamowienie%2Fo1')
     assert.equal(trackedPath('/zamowienie/o1', '?popraw=r2'), '/zamowienie/o1')
+    assert.equal(trackedPath('/zgoda', '?zapis=r2'), '/zgoda')
+    assert.equal(trackedPath('/login', '?from=%2Fzgoda%3Fzapis%3Dr2'), '/login?from=%2Fzgoda')
   })
 
   it('the order page keeps its id: opaque, and only the buyer’s session can open it (task 9 ruling)', () => {

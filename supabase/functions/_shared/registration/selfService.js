@@ -24,8 +24,9 @@ export function actsOnEntry(reg, session) {
  * changes competition; only its captain edits (their own data). A change needs a confirmed entry
  * with no surcharge waiting (the list links the surcharge instead); an edit also takes an entry
  * awaiting payment, as runner_edit_registration does.
+ * None either while the entry awaits its person's acceptance (`consent_state`; my-entry-action answers 409).
  * @param {object} p
- * @param {object} p.reg registrations row: status, profile_id, email, guardian_profile_id, team_id
+ * @param {object} p.reg registrations row: status, consent_state, profile_id, email, guardian_profile_id, team_id
  * @param {object} p.settings registration_settings row: runner_competition_change, runner_data_edit, closes_at
  * @param {{ userId: string, email?: string|null }} p.session
  * @param {boolean} p.clubEnabled clubs.registration_enabled of the event's club
@@ -41,6 +42,8 @@ export function actsOnEntry(reg, session) {
  */
 export function selfServiceActions({ reg, settings, session, clubEnabled, clubAgreement = false, changeTargets = null, captain = false, surchargeOpen = false, now = new Date() }) {
   const none = { change: false, edit: false }
+  // Nothing before the regulamin is accepted: /zgoda is where this person's data is corrected.
+  if (reg?.consent_state === 'awaiting') return none
   if (clubEnabled !== true || !reg || !settings || !actsOnEntry(reg, session)) return none
   const closes = settings.closes_at ? Date.parse(settings.closes_at) : NaN
   if (!Number.isFinite(closes) || now.getTime() >= closes) return none

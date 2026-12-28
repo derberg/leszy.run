@@ -43,6 +43,9 @@ export function publicSite(site = null) {
 /** The consent page: the token travels in the fragment, never in the path or the query. */
 export const consentLink = (site, token) => `${site}/zgoda#${token}`
 
+/** „Moje zapisy”: a signed-in person accepts there without the link (ownConsent.js). */
+export const myEntriesUrl = (site) => `${site}/profil/zapisy`
+
 /** The runner data information of the event, which the consent e-mail links (Art. 14). */
 export const dataInfoUrl = (site, slug) => `${site}/events/${encodeURIComponent(slug)}/informacja-o-danych`
 
@@ -81,6 +84,7 @@ async function mailContext(admin, regs, { registeredBy = null, site = null } = {
       registeredBy: registeredBy ?? names(r),
       competition: { name: comp.name ?? null, startTime: (comp.start_time ?? settings.first_start_time)?.slice(0, 5) ?? null },
       link: consentLink(base, token),
+      entriesUrl: myEntriesUrl(base),
       dataInfoUrl: dataInfoUrl(base, settings.slug),
       reminder,
       team: teamBy.get(r.team_id) ?? null,

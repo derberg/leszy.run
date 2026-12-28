@@ -38,7 +38,7 @@ const NOT_PENDING = 'Zaproszenia nie można już cofnąć: zostało przyjęte, c
 const EXPIRED = 'To zaproszenie już wygasło. Link nie działa.'
 const CREATE_LIMIT = 5
 const DAY = 86400
-const REG_COLUMNS = 'id, event_id, category_id, first_name, status, email, birth_date, profile_id, guardian_profile_id, team_id'
+const REG_COLUMNS = 'id, event_id, category_id, first_name, status, email, birth_date, profile_id, guardian_profile_id, team_id, consent_state'
 
 /** An RPC refusal as its answer; anything unknown is thrown (a 500). */
 function refusalOrThrow(req, error) {
@@ -123,6 +123,10 @@ Deno.serve(async (req) => {
       if (!found) return json(NOT_FOUND, 404, req)
       const { reg } = found
       ref = `registration ${reg.id}`
+      // consent_state never returns to awaiting, so this needs no lock.
+      if (reg.consent_state === 'awaiting') {
+        return json({ error: TRANSFER_REFUSALS.consent_awaiting[1], code: 'consent_awaiting' }, 409, req)
+      }
       const toEmail = typeof body.toEmail === 'string' ? body.toEmail.trim().toLowerCase() : ''
       if (!isValidEmail(toEmail)) {
         return json({ error: TRANSFER_REFUSALS.invalid_email[1], code: 'invalid_email' }, 400, req)

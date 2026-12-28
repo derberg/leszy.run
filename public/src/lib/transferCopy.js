@@ -14,6 +14,7 @@ export const TRANSFER_MESSAGES = Object.freeze({
   not_found: NOT_FOUND,
   not_owner: NOT_FOUND,
   not_transferable: 'Tego pakietu nie można przekazać.',
+  consent_awaiting: 'Najpierw zaakceptuj regulamin w „Moje zapisy”.',
   transfer_off: 'Przekazanie pakietu nie jest już możliwe.',
   same_person: 'To jest adres osoby, która ma ten pakiet.',
   pending_exists: 'Zaproszenie już wysłane. Cofnij je, aby wysłać nowe.',

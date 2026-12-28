@@ -22,6 +22,10 @@
 //       asGuardian: true for a child's entry: the parent accepts the child's participation, with
 //       every consent of the event including the minors-only ones, and the person has no e-mail.
 //
+// POST { registrationId } — the same page without the e-mailed link (ownConsent.js): a session whose
+// address is the one the request went to gets the full answer at once. 401 without a session, 404 for
+// anything not addressed to it, 410 / 409 as below, 429 consent-own:<profile> 120/h.
+//
 // Refusals: 410 { code: invalid | used | expired } „Ten link został już użyty albo wygasł.”,
 // 409 gone (the entry was cancelled), 429 (consent-ip:<ip> 30/h, consent-token:<hash> 30/h, on
 // every call). The token is never logged and never returned.
@@ -31,6 +35,8 @@ import { getSession } from '../_shared/session.js'
 import { clientIp } from '../_shared/clientIp.js'
 import { verifyCodeAndOpenSession } from '../_shared/verifyCode.js'
 import { requestLoginCode } from '../_shared/requestCode.js'
+import { isUuid } from '../_shared/registration/organizerEvent.js'
+import { loadOwn, OWN_LIMIT, ownKey } from '../_shared/registration/ownConsent.js'
 import { isEmailRetired, RETIRED_EMAIL_MESSAGE } from '../_shared/deletedEmails.js'
 import { json } from '../_shared/registration/registrationRequest.js'
 import { requiredConsents } from '../_shared/registration/consents.js'
@@ -87,6 +93,25 @@ async function fullAnswer(admin, registration, settings, competition, publicPart
   }
 }
 
+const publicPartOf = (settings, competition) => ({
+  event: { name: settings.name, date: settings.event_date, slug: settings.slug },
+  competition: {
+    categoryId: competition.category_id, name: competition.name,
+    startTime: (competition.start_time ?? settings.first_start_time)?.slice(0, 5) ?? null,
+  },
+})
+
+async function ownAnswer(admin, req, registrationId) {
+  const session = await getSession(req, admin)
+  if (!session) return json({ error: 'Authorization required' }, 401, req)
+  const limited = await throttled(admin, req, [{ key: ownKey(session), limit: OWN_LIMIT }])
+  if (limited) return limited
+  const found = await loadOwn(admin, req, session, registrationId)
+  if (found.response) return found.response
+  const { settings, competition } = await personContext(admin, found.registration)
+  return json({ data: await fullAnswer(admin, found.registration, settings, competition, publicPartOf(settings, competition)) }, 200, req)
+}
+
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard
@@ -99,6 +124,10 @@ Deno.serve(async (req) => {
 
   let registrationId = null
   try {
+    if (body?.registrationId != null) {
+      registrationId = isUuid(body.registrationId) ? body.registrationId : null
+      return await ownAnswer(admin, req, body.registrationId)
+    }
     const hash = await tokenHash(body?.token)
     const limited = await throttled(admin, req, [
       { key: await ipKey(req), limit: IP_LIMIT },
@@ -112,13 +141,7 @@ Deno.serve(async (req) => {
     registrationId = registration.id
     const { settings, competition } = await personContext(admin, registration)
 
-    const publicPart = {
-      event: { name: settings.name, date: settings.event_date, slug: settings.slug },
-      competition: {
-        categoryId: competition.category_id, name: competition.name,
-        startTime: (competition.start_time ?? settings.first_start_time)?.slice(0, 5) ?? null,
-      },
-    }
+    const publicPart = publicPartOf(settings, competition)
     const address = consentRecipient(registration)
     // A child's guardian who deleted the account left no address: nobody can prove the link is theirs.
     if (!address) return json({ error: GONE_LINK, code: 'invalid' }, 410, req)

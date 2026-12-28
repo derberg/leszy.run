@@ -1,7 +1,7 @@
 // Group registration RPC helpers for the LOCAL stack (plan 4, task 2). A group is
 // one request: every person carries their own categoryId and role ('self' | 'adult' |
 // 'minor'), and p_meta carries the buyer's name for the minors' guardian fields.
-import { consentIds, person, profileFor, rpc, runnerEmail } from './orders.js'
+import { consentIds, db, person, profileFor, rpc, runnerEmail } from './orders.js'
 
 export const BIEG = (capacity = 50) =>
   ({ name: 'Bieg 9 km', discipline: 'run', distanceLabel: '9 km', startTime: '10:00', capacity })
@@ -54,3 +54,11 @@ export async function orderGroupOk(event, people, opts) {
 }
 
 export const isDeadlock = (r) => r?.error?.code === '40P01' || /deadlock/i.test(r?.error?.message ?? '')
+
+/** The 15 minutes after the last consent e-mail are over (remind-consent), without waiting them out. */
+export async function endRemindGap(registrationId) {
+  for (const r of [
+    await db().from('consent_requests').update({ emailed_at: new Date(Date.now() - 16 * 60_000).toISOString() }).eq('registration_id', registrationId).not('emailed_at', 'is', null),
+    await db().from('otp_throttle').delete().eq('key', `consent-remind-gap:${registrationId}`),
+  ]) if (r.error) throw r.error
+}

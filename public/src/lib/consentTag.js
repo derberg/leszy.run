@@ -7,9 +7,10 @@
 
 /**
  * Every person of a group carries a tag, the payer's own row too (RB4).
- * @param {{ role?: string, consentState?: string }} p → { kind, label, srLabel } | null
+ * @param {{ role?: string, consentState?: string, needsMyConsent?: boolean }} p → { kind, label, srLabel } | null
  */
-export function consentTag({ role, consentState } = {}) {
+export function consentTag({ role, consentState, needsMyConsent } = {}) {
+  if (needsMyConsent) return { kind: 'awaiting', label: 'CZEKA NA AKCEPTACJĘ', srLabel: 'czeka na Twoją akceptację' }
   // A team's child whose parent is not the captain waits for that parent (or their paper consent).
   if (role === 'minor' && consentState === 'awaiting') return { kind: 'awaiting', label: 'CZEKA NA OPIEKUNA', srLabel: 'czeka na zgodę rodzica lub opiekuna' }
   if (role === 'minor' && consentState === 'office') return { kind: 'office', label: 'ZGODA W BIURZE', srLabel: 'zgoda opiekuna podpisana w biurze zawodów' }
@@ -27,10 +28,18 @@ export const canRemind = (p) => (p?.role === 'adult' || p?.role === 'minor') && 
 export const remindLabel = () => 'Wyślij przypomnienie →'
 export const remindAriaLabel = (name) => `Wyślij przypomnienie do: ${name}`
 
+// An entry somebody else made that waits for the viewer (`needsMyConsent`): the way to accept it
+// without the e-mailed link. `minor` is a child whose named parent the viewer is.
+export const acceptPath = (registrationId) => `/zgoda?zapis=${encodeURIComponent(registrationId)}`
+export const acceptLabel = ({ minor }) => (minor ? 'Zaakceptuj udział dziecka' : 'Zaakceptuj regulamin')
+export const acceptNote = ({ minor }) => (minor
+  ? 'Udział dziecka czeka na zgodę rodzica lub opiekuna. Do tego czasu nie widać go na liście startowej.'
+  : 'Zapis czeka na akceptację regulaminu. Do tego czasu nie widać go na liście startowej.')
+
 // Under a person still awaiting: what the tag means for the start list.
 export const hiddenNote = (p) => (p?.role === 'minor'
-  ? 'Tego dziecka nie widać jeszcze na liście startowej. Rodzic lub opiekun musi dać zgodę z linku w e-mailu.'
-  : 'Tej osoby nie widać jeszcze na liście startowej. Musi zaakceptować regulamin z linku w e-mailu.')
+  ? 'Tego dziecka nie widać jeszcze na liście startowej. Rodzic lub opiekun musi dać zgodę: z linku w e-mailu albo po zalogowaniu.'
+  : 'Tej osoby nie widać jeszcze na liście startowej. Musi zaakceptować regulamin: z linku w e-mailu albo po zalogowaniu.')
 /** ?popraw=<registration id>: the confirmation e-mail's link to one person's address field. */
 export const editEmailTarget = (search) => new URLSearchParams(search ?? '').get('popraw')
 export const editEmailLabel = (p) => (p?.role === 'minor' ? 'Popraw adres e-mail opiekuna' : 'Popraw adres e-mail')
