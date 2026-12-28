@@ -177,6 +177,7 @@ const consentArgs = {
   registeredBy: 'Ola Leśna',
   competition: { name: 'Bieg 9 km', startTime: '10:00' },
   link: 'https://www.leszy.run/zgoda#TOKEN_abc-123',
+  entriesUrl: 'https://www.leszy.run/profil/zapisy',
   dataInfoUrl: 'https://www.leszy.run/events/bieg-leszego-2026/informacja-o-danych',
 }
 
@@ -550,7 +551,7 @@ test('G-84 orderConfirmationEmail: one person awaiting → a PS with their name,
   const ps = m.text.slice(m.text.indexOf('PS '))
   assert.equal(ps, [
     'PS Jan Testowy <x>: tej osoby nie widać jeszcze na liście startowej. Najpierw musi zaakceptować regulamin.',
-    'Link do akceptacji jest w osobnym e-mailu, wysyłanym na adres podany w zgłoszeniu.',
+    'Link do akceptacji jest w osobnym e-mailu, wysyłanym na adres podany w zgłoszeniu. Może to też zrobić bez e-maila: wystarczy zalogować się tym adresem na LESZY.RUN i wejść w „Moje zapisy”.',
     'E-mail nie dotarł, także do spamu? Adres mógł zostać podany z błędem. Po poprawieniu adresu od razu wyślemy nowy link.',
     `Popraw adres e-mail (Jan Testowy <x>): ${FIX}r2`,
   ].join('\n'))
@@ -568,6 +569,14 @@ test('G-84 several awaiting: each with their own link; an address behind an acco
   const only = orderConfirmationEmail({ event: psEvent, order, lines: [eva], organizer })
   assert.ok(only.text.endsWith('Napisz do organizatora: biuro@klub.test'))
   assert.ok(!only.text.includes('Po poprawieniu adresu'))
+})
+
+test('G-89 the consent e-mails, a parent\'s and a reminder too, name the way without the link: sign in, „Moje zapisy”', () => {
+  for (const over of [{}, { reminder: true }, { guardian: { name: 'M' }, person: { firstName: 'Zosia' } }]) {
+    const m = consentRequestEmail({ ...consentArgs, ...over })
+    assert.ok(m.text.includes('Link nie działa? Zaloguj się na LESZY.RUN adresem, na który przyszedł ten e-mail, i zaakceptuj regulamin w „Moje zapisy”: https://www.leszy.run/profil/zapisy'))
+    assert.ok(m.html.includes('href="https://www.leszy.run/profil/zapisy"'))
+  }
 })
 
 test('G-84 no PS once everybody accepted or signed at the office, nor for a cancelled or handed-on line', () => {

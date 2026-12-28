@@ -58,9 +58,9 @@ test('W-87 orders and people per event, upcoming soonest first then past latest 
     { id: 'o2', status: 'pending', total: 3000, refunded: 0, cancelled: false, expiresAt: '2026-11-05T10:00:00Z', paidAt: null, createdAt: '2026-10-02T10:00:00Z' },
   ])
   assert.deepEqual(future.people, [
-    { id: 'r-me', firstName: 'Ola', lastName: 'Leśna', competition: 'Bieg 10 km', status: 'confirmed', mine: true, surcharge: null, actions: NONE, transfer: null },
-    { id: 'r-kid', firstName: 'Kuba', lastName: 'Leśna', competition: 'Bieg dzieci', status: 'confirmed', mine: false, surcharge: null, actions: NONE, transfer: null },
-    { id: 'r-pend', firstName: 'Ala', lastName: 'Leśna', competition: 'Bieg 10 km', status: 'pending_payment', mine: false, surcharge: null, actions: NONE, transfer: null },
+    { id: 'r-me', firstName: 'Ola', lastName: 'Leśna', competition: 'Bieg 10 km', status: 'confirmed', mine: true, needsMyConsent: false, asGuardian: false, surcharge: null, actions: NONE, transfer: null },
+    { id: 'r-kid', firstName: 'Kuba', lastName: 'Leśna', competition: 'Bieg dzieci', status: 'confirmed', mine: false, needsMyConsent: false, asGuardian: false, surcharge: null, actions: NONE, transfer: null },
+    { id: 'r-pend', firstName: 'Ala', lastName: 'Leśna', competition: 'Bieg 10 km', status: 'pending_payment', mine: false, needsMyConsent: false, asGuardian: false, surcharge: null, actions: NONE, transfer: null },
   ])
   assert.deepEqual(data[2].orders, [], 'another buyer’s order is never listed')
   assert.equal(data[0].firstStartTime, null)
@@ -279,4 +279,22 @@ test('MV-3 shapeMyVouchers: a voucher whose full refund is reserved or pending r
     ['WTOKU01', 'zwrot w toku'],
     ['ZWROT01', 'zwrócony'],
   ])
+})
+
+test('G-89 an entry waiting for the viewer comes first, marked, with no action until it is accepted; a child reads as the guardian\'s', () => {
+  const open = settings.map((x) => ({ ...x, club_id: 'k', closes_at: '2026-12-01T10:00:00Z', runner_competition_change: true, runner_data_edit: true }))
+  const shape = (consentState, awaitingMe) => shapeMyRegistrations({
+    userId: ME, email: 'me@test.local', settings: open, competitions, orders: [], now: NOW, awaitingMe,
+    enabledClubs: new Set(['k']), agreementClubs: new Set(['k']), changeTargets: new Map([['e-future', new Set(['c1', 'c2'])]]),
+    registrations: [
+      reg({ id: 'r-own', event_id: 'e-future', profile_id: ME, email: 'me@test.local', created_at: '2026-09-01T10:00:00Z' }),
+      reg({ id: 'r-added', event_id: 'e-future', email: 'Me@Test.local', consent_state: consentState }),
+      reg({ id: 'r-child', event_id: 'e-future', email: null, consent_state: consentState }),
+    ],
+  })[0].people
+  const waiting = shape('awaiting', new Set(['r-added', 'r-child']))
+  assert.deepEqual(waiting.map((p) => [p.id, p.needsMyConsent, p.asGuardian]), [['r-added', true, false], ['r-child', true, true], ['r-own', false, false]])
+  assert.deepEqual(waiting[0].actions, NONE)
+  assert.deepEqual(waiting[2].actions, { change: true, edit: true })
+  assert.deepEqual(shape('accepted', new Set()).find((p) => p.id === 'r-added').actions, { change: true, edit: true })
 })

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
 import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
+import { endRemindGap } from '../helpers/groups.js'
 import { callFn, createPublishedFreeEvent, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
 import { dpayReset, dpayTransactions, payMock } from '../helpers/dpayControl.js'
 import { messagesTo } from '../helpers/emailCapture.js'
@@ -89,6 +90,12 @@ async function mails(email, n) {
   return messagesTo(email)
 }
 
+/** The awaiting members' next reminder need not wait out the 15 minutes (G-92). */
+async function remindersReady(teamId) {
+  const { data } = await admin().from('registrations').select('id').eq('team_id', teamId).eq('consent_state', 'awaiting')
+  for (const { id } of data) await endRemindGap(id)
+}
+
 const rows = (page) => page.getByTestId('team-member')
 
 for (const width of WIDTHS) {
@@ -161,6 +168,7 @@ test('T-64 „Wyślij przypomnienie →”: one consent e-mail; once sent the co
   const { teamId } = await team(event, [{ person: person({ firstName: 'Piotr', email: piotr }) }])
   const [asked] = await mails(piotr, 1)
   const first = TOKEN.exec(asked.text)[1]
+  await remindersReady(teamId)
   const page = await open(actors.runner, event, teamId, 390)
 
   await expect(page.getByRole('heading', { name: 'Skład', exact: true })).toBeVisible()
@@ -175,6 +183,7 @@ test('T-64 „Wyślij przypomnienie →”: one consent e-mail; once sent the co
   expect(second).not.toBe(first)
   expect((await callFn('consent-request', null, { token: first })).status).toBe(410)
 
+  await remindersReady(teamId)
   await page.reload()
   await page.getByRole('button', { name: 'Wyślij przypomnienie do: Piotr Leśny' }).click()
   await expect(page.getByTestId('remind-status')).toHaveText('Przypomnienie wysłane.')
@@ -231,6 +240,7 @@ test('T-64 7b review: a reminder already sent stays off across the page\'s views
   const piotr = address('piotr')
   const { teamId } = await team(event, [{ person: person({ firstName: 'Piotr', email: piotr }) }])
   await mails(piotr, 1)
+  await remindersReady(teamId)
   const page = await open(actors.runner, event, teamId, 390)
   const remind = page.getByRole('button', { name: 'Wyślij przypomnienie do: Piotr Leśny' })
   await expect(remind).toHaveText('Wyślij przypomnienie →')

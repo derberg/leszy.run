@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
 import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
+import { endRemindGap } from '../helpers/groups.js'
 import { callFn, createPublishedFreeEvent, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
 import { dpayReset, payMock } from '../helpers/dpayControl.js'
 import { messagesTo } from '../helpers/emailCapture.js'
@@ -615,6 +616,11 @@ for (const [mode, width] of [['free', 390], ['free', 1440], ['paid', 390], ['pai
 
     // The consent request went out with the registration (free) or the payment (paid).
     expect(await mailsTo(partner, 1)).toHaveLength(1)
+    // Within 15 minutes of that e-mail the next one waits (G-92), and the row says how long.
+    await remind.click()
+    await expect(person('Piotr Leśny').getByTestId('remind-error')).toHaveText('E-mail wysłaliśmy przed chwilą. Następny możesz wysłać za 15 minut.')
+    const { data: waiting } = await admin().from('registrations').select('id').eq('event_id', event.eventId).eq('consent_state', 'awaiting').single()
+    await endRemindGap(waiting.id)
     await remind.click()
     await expect(person('Piotr Leśny').getByTestId('remind-status')).toHaveText('Przypomnienie wysłane.')
     // M-2: one send per page: a second click would spend a slot and kill the link just sent.

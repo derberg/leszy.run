@@ -16,7 +16,7 @@ import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
 import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, createPublishedFreeEvent } from './helpers/registrationFixtures.js'
 import { consentIds, db, one, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
-import { BIEG, adult, registerGroup } from './helpers/groups.js'
+import { BIEG, adult, endRemindGap, registerGroup } from './helpers/groups.js'
 import { newToken } from '../../supabase/functions/_shared/registration/tokens.js'
 import { jobsSettings, runJobsAndBeat } from '../../supabase/functions/_shared/registration/jobsRun.js'
 
@@ -379,10 +379,13 @@ test('G-32 remind-consent: a stranger → 404; the payer → 200 and a new e-mai
 
   // The organizer (admin) may remind too, logged; the 4th reminder within 24 h is refused.
   const adminS = await sessionFor('admin@zatyrani-test.local')
+  await endRemindGap(ctx.regId) // 15 minutes between two e-mails (G-92)
   assert.equal((await call('remind-consent', { registrationId: ctx.regId }, { session: adminS })).status, 200)
   const logged = await rows('organizer_actions', { target: ctx.regId })
   assert.deepEqual(logged.map((a) => a.action), ['consent_reminded'])
+  await endRemindGap(ctx.regId)
   assert.equal((await call('remind-consent', { registrationId: ctx.regId }, { session: ctx.payer })).status, 200)
+  await endRemindGap(ctx.regId)
   const fourth = await call('remind-consent', { registrationId: ctx.regId }, { session: ctx.payer })
   assert.equal(fourth.status, 429)
   assert.equal(fourth.body.error, REMIND_LIMIT)

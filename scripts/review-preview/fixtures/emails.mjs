@@ -19,6 +19,7 @@ const PAID_ORDER = {
 const LINE_ANNA = { firstName: 'Anna', lastName: 'Testowa', competition: 'Bieg na 10 km', ageGroupLabel: 'K30', startTime: '10:00' }
 const LINE_JAN = { firstName: 'Jan', lastName: 'Przykładowy', competition: 'Bieg na 5 km', ageGroupLabel: 'M40', startTime: '11:00' }
 const CONSENT_LINK = 'https://www.leszy.run/zgoda#TEST-TOKEN-NOT-REAL'
+const ENTRIES_URL = 'https://www.leszy.run/profil/zapisy'
 const DATA_INFO_URL = 'https://www.leszy.run/events/bieg-testowy-po-lesie/informacja-o-danych'
 const SQUAD_URL = 'https://www.leszy.run/druzyna/00000000-0000-4000-8000-000000000002'
 const TEAM = { name: 'Leśne Sarenki', competition: 'Sztafeta 4 x 5 km' }
@@ -214,21 +215,21 @@ export default [
     title: 'Consent request — adult registered by somebody else',
     module: 'registration/emails.js',
     export: 'consentRequestEmail',
-    args: [{ event: EVENT, person: { firstName: 'Jan' }, registeredBy: 'Anna Testowa', competition: { name: 'Bieg na 5 km', startTime: '11:00' }, link: CONSENT_LINK, dataInfoUrl: DATA_INFO_URL }],
+    args: [{ event: EVENT, person: { firstName: 'Jan' }, registeredBy: 'Anna Testowa', competition: { name: 'Bieg na 5 km', startTime: '11:00' }, link: CONSENT_LINK, entriesUrl: ENTRIES_URL, dataInfoUrl: DATA_INFO_URL }],
   },
   {
     id: 'consentRequestEmail/reminder-team-details',
     title: 'Consent request — reminder to a team member who owes details',
     module: 'registration/emails.js',
     export: 'consentRequestEmail',
-    args: [{ event: EVENT, person: { firstName: 'Jan' }, registeredBy: 'Anna Testowa', competition: { name: TEAM.competition, startTime: '10:00' }, link: CONSENT_LINK, dataInfoUrl: DATA_INFO_URL, reminder: true, team: { name: TEAM.name }, detailsOwed: true }],
+    args: [{ event: EVENT, person: { firstName: 'Jan' }, registeredBy: 'Anna Testowa', competition: { name: TEAM.competition, startTime: '10:00' }, link: CONSENT_LINK, entriesUrl: ENTRIES_URL, dataInfoUrl: DATA_INFO_URL, reminder: true, team: { name: TEAM.name }, detailsOwed: true }],
   },
   {
     id: 'consentRequestEmail/guardian',
     title: "Consent request — to a child's parent named by the captain",
     module: 'registration/emails.js',
     export: 'consentRequestEmail',
-    args: [{ event: EVENT, person: { firstName: 'Ola' }, registeredBy: 'Anna Testowa', competition: { name: TEAM.competition, startTime: '10:00' }, link: CONSENT_LINK, dataInfoUrl: DATA_INFO_URL, team: { name: TEAM.name }, guardian: { name: 'Ewa Rodzicowa' } }],
+    args: [{ event: EVENT, person: { firstName: 'Ola' }, registeredBy: 'Anna Testowa', competition: { name: TEAM.competition, startTime: '10:00' }, link: CONSENT_LINK, entriesUrl: ENTRIES_URL, dataInfoUrl: DATA_INFO_URL, team: { name: TEAM.name }, guardian: { name: 'Ewa Rodzicowa' } }],
   },
   {
     id: 'teamConfirmationEmail/paid',

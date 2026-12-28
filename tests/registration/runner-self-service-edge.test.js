@@ -263,6 +263,9 @@ test('RS-12 change: same price moves, cheaper refunds through dpay, dearer bills
   const added = regs.find((r) => r.email === addedEmail)
   assert.equal(added.profile_id, null)
   const addedSession = await sessionFor(addedEmail)
+  // Nothing before the regulamin (G-90); signed in the office, so still no profile_id on the entry.
+  assert.equal((await change(addedSession, added.id, c21, 2000)).body.code, 'consent_awaiting')
+  assert.ifError((await db().from('registrations').update({ consent_state: 'office' }).eq('id', added.id)).error)
   const rc = await change(addedSession, added.id, c21, 2000)
   assert.equal(rc.status, 200, JSON.stringify(rc.body))
   assert.equal(rc.body.data.outcome, 'surcharge')
