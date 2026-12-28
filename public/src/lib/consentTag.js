@@ -37,7 +37,7 @@ export const editEmailLabel = (p) => (p?.role === 'minor' ? 'Popraw adres e-mail
 export const EDIT_EMAIL_LOCKED = 'Tego adresu nie można tu zmienić. Napisz do organizatora zawodów.'
 export const editEmailSaved = ({ sent }) => (sent
   ? 'Adres zapisany. Nowy link wysłany, poprzedni już nie działa.'
-  : 'Adres zapisany, ale nie udało się wysłać linku. Kliknij „Wyślij przypomnienie”.')
+  : 'Adres zapisany, ale e-mail z linkiem jeszcze nie wyszedł. Spróbujemy ponownie w ciągu pół godziny.')
 
 /** RA5's headline: nobody is told they are on the list while one of them is not. */
 export const doneHeadline = (people) => ((people ?? []).some((p) => !p.cancelled && !p.transferred && p.consentState === 'awaiting')

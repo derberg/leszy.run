@@ -12,6 +12,12 @@ const PRIVATE = PRIVATE_PARAMS
 export function trackedPath(pathname, search) {
   const params = new URLSearchParams(search)
   for (const k of PRIVATE) params.delete(k)
+  // /login?from=<path with its own query>: the same parameters inside it.
+  const from = params.get('from')
+  if (from?.includes('?')) {
+    const i = from.indexOf('?')
+    params.set('from', trackedPath(from.slice(0, i), from.slice(i + 1)))
+  }
   const s = params.toString()
   return s ? `${pathname}?${s}` : pathname
 }

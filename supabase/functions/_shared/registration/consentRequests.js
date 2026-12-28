@@ -201,10 +201,15 @@ export async function rotateAndSend(admin, registrationId, { reminder = true, si
   }
 
   try {
-    const build = await mailContext(admin, [r], { site })
-    const mail = build(r, token, { reminder: !first })
+    // Read again after the rotation: an address corrected since the first read (it kills the link it
+    // finds, edit-consent-email) must be the one this link goes to, never the old one.
+    const { data: now, error: nErr } = await admin.from('registrations').select(REG_COLUMNS).eq('id', r.id).single()
+    if (nErr) throw nErr
+    if (!consentRecipient(now)) return 'not_awaiting'
+    const build = await mailContext(admin, [now], { site })
+    const mail = build(now, token, { reminder: !first })
     if (!mail) throw new Error('no event settings')
-    await deliver(admin, r, hash, mail)
+    await deliver(admin, now, hash, mail)
     return 'sent'
   } catch (err) {
     console.error(`consent link ${r.id} not sent:`, err?.message)

@@ -13,7 +13,7 @@
 //
 // Abuse: each save mails an address the caller typed, so 3 per entry and 10 per account per 24 h, both
 // fail closed. The answers `duplicate` and `email_retired` tell something about somebody else's
-// address, so a refused save keeps the account's slot and gives back only the entry's. A suppression at
+// address (as does `not_editable` after a save that linked an account), so a refused save keeps the account's slot and gives back only the entry's. A suppression at
 // SendGrid is never lifted here (the organizer's edit does that): a stranger's „unsubscribe” is not the
 // registrant's to undo. No address reaches a log or the audit row.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
