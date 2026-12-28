@@ -650,10 +650,10 @@ test('G-45 my-event-registrations lists the people the payer registered, each wi
   assert.deepEqual(mine.body.data.map((x) => x.id).sort(), regs.map((x) => x.id).sort())
   for (const x of mine.body.data) assert.equal('email' in x, false)
 
-  // The added adult's entry joins their account only when they accept (consent page), so
-  // before that they see none; a stranger sees nothing either.
+  // The added adult sees their own entry only, waiting for them (G-90); a stranger sees nothing.
   const own = await call('my-event-registrations', { slug }, await sessionFor(partner))
-  assert.deepEqual(own.body.data, [])
+  assert.deepEqual(own.body.data.map((x) => [x.firstName, x.needsMyConsent, x.canFixAddress]), [['Piotr', true, false]])
+  assert.ok(mine.body.data.every((x) => x.needsMyConsent === false), 'nothing waits for the payer')
   const stranger = await call('my-event-registrations', { slug }, await sessionFor(runnerEmail('nobody')))
   assert.deepEqual(stranger.body.data, [])
 })
