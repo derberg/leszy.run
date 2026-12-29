@@ -66,6 +66,9 @@ jobs:
           npm test --workspace=leszyrun-leszy-admin
           npm run build --workspace=leszyrun-leszy-admin
 
+      - name: Review gate tests
+        run: node --test scripts/review-gate.test.mjs
+
       - name: Review preview tests
         run: node --test 'scripts/review-preview/test/*.test.mjs'
 
