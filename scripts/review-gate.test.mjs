@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -82,12 +82,30 @@ describe('mergesIn', () => {
     ['if true; then gh pr merge 5 --squash; fi', [{ target: '5', dir: null }]],
     ['cd /repo/a && gh pr merge 7 --squash', [{ target: '7', dir: '/repo/a' }]],
     ['gh pr merge 1 --squash\ngh pr merge 2 --squash', [{ target: '1', dir: null }, { target: '2', dir: null }]],
+    ['gh pr merge --squash --body "fixes 123" 691', [{ target: '691', dir: null }]],
+    ["gh pr merge --subject 'feat(x): a thing (#12)' 691", [{ target: '691', dir: null }]],
+    ['gh pr merge \\\n  5 --squash', [{ target: '5', dir: null }]],
+    ['GH_PAGER= gh pr merge 5', [{ target: '5', dir: null }]],
+    ['env X=1 gh pr merge 5', [{ target: '5', dir: null }]],
+    ['{ gh pr merge 5; }', [{ target: '5', dir: null }]],
+    ['(gh pr merge 5 --squash)', [{ target: '5', dir: null }]],
+    ['cd /repo/a && cd b && gh pr merge 7', [{ target: '7', dir: '/repo/a/b' }]],
+    ["cat <<'EOF' > note\nit's \"text\nEOF\ngh pr merge 5", [{ target: '5', dir: null }]],
     // Not readable from the text, so left to the check on the pull request.
     ['P=$(cat pr); gh pr merge $P --squash', []],
     ['gh pr merge "$B" --squash', []],
     ['cd "$W" && gh pr merge 7 --squash', []],
     ['gh pr merge 72 --squash --repo other/repo', []],
+    ['cd "$W" && cd backend && gh pr merge 7', []],
+    ['gh pr merge -Rother/repo 72', []],
+    ['GH_REPO=other/repo gh pr merge 72', []],
+    ['export GH_REPO=other/repo; gh pr merge 72', []],
+    ['gh pr merge https://github.com/other/repo/pull/72', []],
     // Not merges.
+    ['gh pr edit 7 --body "after the checks:\ngh pr merge 7 --squash"', []],
+    ["gh pr edit 7 --body \"$(cat <<'EOF'\nrun \"x\"\ngh pr merge 7 --squash\nEOF\n)\"", []],
+    ['git commit -m "wait, then gh pr checks 5 && gh pr merge 5"', []],
+    ['echo done # then gh pr merge 5; gh pr merge 6', []],
     ['git commit -m "explain gh pr merge"', []],
     ['grep -rn "gh pr merge" docs', []],
     ['gh pr merge --help', []],
@@ -102,7 +120,7 @@ describe('the hook, with a fake gh', () => {
   const bin = mkdtempSync(join(tmpdir(), 'review-gate-'))
   after(() => rmSync(bin, { recursive: true }))
 
-  function run(command, { body = '', files = CODE, ghFails = false, cwd = ROOT } = {}) {
+  function run(command, { body = '', files = CODE, ghFails = false, cwd = ROOT, root = ROOT } = {}) {
     writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node
 const a = process.argv.slice(2).join(' ')
 if (${ghFails}) process.exit(1)
@@ -111,7 +129,7 @@ else if (a.includes('/files')) console.log(${JSON.stringify(files.join('\n'))})
 else console.log(${JSON.stringify(JSON.stringify({ body, head: { sha: SHA } }))})
 `)
     chmodSync(join(bin, 'gh'), 0o755)
-    const out = execFileSync('node', [join(ROOT, '.claude/hooks/merge-review-gate.mjs')], {
+    const out = execFileSync('node', [join(root, '.claude/hooks/merge-review-gate.mjs')], {
       cwd: tmpdir(),
       input: JSON.stringify({ cwd, tool_input: { command } }),
       env: { ...process.env, PATH: bin + delimiter + process.env.PATH },
@@ -124,6 +142,13 @@ else console.log(${JSON.stringify(JSON.stringify({ body, head: { sha: SHA } }))}
     const out = run('gh pr merge 9 --squash')
     assert.equal(out.permissionDecision, 'deny')
     assert.match(out.permissionDecisionReason, new RegExp(`PR #9 .*Review: dual pass, round <N>, ${SHA}`, 's'))
+  })
+  it('works from a project directory reached through a symlink', () => {
+    symlinkSync(ROOT, join(bin, 'link'))
+    assert.equal(run('gh pr merge 9 --squash', { root: join(bin, 'link') }).permissionDecision, 'deny')
+  })
+  it('lets the edit that records the review through', () => {
+    assert.equal(run('gh pr edit 9 --body "after the checks:\ngh pr merge 9 --squash"'), null)
   })
   it('finds the pull request of the current branch', () => assert.equal(run('gh pr merge --squash').permissionDecision, 'deny'))
   it('lets a reviewed merge through', () => assert.equal(run('gh pr merge 9 --squash', { body: `Review: dual pass, round 1, ${SHA}` }), null))

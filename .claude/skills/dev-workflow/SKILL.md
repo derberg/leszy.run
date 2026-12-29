@@ -76,7 +76,7 @@ git push -u origin feature/<short-name>        # 2. push
 #    scripts/worktree.sh rm feature/<short-name>
 ```
 
-The `Review gate` check fails until the PR body records a review of the newest commit.
+The `review-gate` check fails until the PR body records a review of the newest commit.
 A commit pushed after the review, a fix for CI included, needs a new review and a new
 `Review:` line. The format and the one exception, a rebase that changed nothing, are in
 the `dual-review` skill.

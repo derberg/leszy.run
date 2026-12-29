@@ -7,32 +7,75 @@
 // through: the `review-gate` check on the pull request covers those, and the
 // daily pipeline merges its calendar pull request from a variable.
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { checkReview, fetchPullRequest } from '../../scripts/review-gate.mjs'
 
-const MERGE = /(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*gh\s+pr\s+merge\b([^;&|)\n]*)/g
 const FLAGS_WITH_VALUE = new Set(['-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit'])
+// Words that can stand before a command without changing which command it is.
+const PREFIX = /^(then|do|else|if|while|until|!|\{|time|env|command|[A-Za-z_]\w*=.*)$/s
+
+// The simple commands in a shell command line, each as its list of words.
+// Enough of the grammar to tell a command from quoted text: quotes, escapes,
+// comments and heredocs. A word keeps `$` and backticks as written.
+export function simpleCommands(line) {
+  const text = line
+    .replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\s|\)|$)/g, '$3')
+    .replace(/\\\n/g, ' ')
+  const commands = [[]]
+  let word = null
+  const endWord = () => { if (word !== null) commands.at(-1).push(word); word = null }
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === "'" || c === '"') {
+      let end = i + 1
+      while (end < text.length && text[end] !== c) end += c === '"' && text[end] === '\\' ? 2 : 1
+      word = (word ?? '') + text.slice(i + 1, end)
+      i = end
+    } else if (c === '\\') {
+      word = (word ?? '') + (text[++i] ?? '')
+    } else if (c === '#' && word === null) {
+      while (i + 1 < text.length && text[i + 1] !== '\n') i++
+    } else if (c === '&' && (text[i - 1] === '>' || text[i + 1] === '>')) {
+      word = (word ?? '') + c // 2>&1 and &>file
+    } else if (/[;&|()\n]/.test(c)) {
+      endWord()
+      commands.push([])
+    } else if (/\s/.test(c)) {
+      endWord()
+    } else {
+      word = (word ?? '') + c
+    }
+  }
+  endWord()
+  return commands.filter((words) => words.length)
+}
 
 // The merges in a shell command: { target, dir }. target is null for the pull
 // request of the current branch, dir is null for the session's directory. A
-// merge whose target or directory cannot be read from the text is left out.
+// merge whose target, directory or repository cannot be read from the text is
+// left out.
 export function mergesIn(command) {
+  if (!command.includes('merge') || /\bGH_REPO=/.test(command)) return []
   const merges = []
-  for (const match of command.matchAll(MERGE)) {
-    const args = match[1].trim().split(/\s+/).filter(Boolean).map((a) => a.replace(/^["']|["']$/g, ''))
-    if (args.some((a) => /^(-R|--repo|--help|-h|--disable-auto)\b/.test(a))) continue
-
-    let target = null
-    for (let i = 0; i < args.length; i++) {
-      if (FLAGS_WITH_VALUE.has(args[i])) i++
-      else if (/^\d*>/.test(args[i])) break
-      else if (!args[i].startsWith('-')) { target = args[i]; break }
+  let dir = null
+  for (const words of simpleCommands(command)) {
+    while (words.length && PREFIX.test(words[0])) words.shift()
+    if (words[0] === 'cd') {
+      dir = path.join(path.isAbsolute(words[1] || '') ? '' : dir || '', words[1] || '~')
+      continue
     }
-    const cd = [...command.slice(0, match.index).matchAll(/\bcd\s+("[^"]*"|'[^']*'|[^\s;&|)]+)/g)].at(-1)
-    const dir = cd ? cd[1].replace(/^["']|["']$/g, '') : null
-    if (/[$`]/.test(target || '') || /[$`~]/.test(dir || '')) continue
+    if (words.slice(0, 3).join(' ') !== 'gh pr merge') continue
+
+    const args = words.slice(3)
+    if (args.some((a) => /^(-R|--repo|--help$|-h$|--disable-auto$)/.test(a))) continue
+    let target = null
+    for (let i = 0; i < args.length && target === null; i++) {
+      if (FLAGS_WITH_VALUE.has(args[i])) i++
+      else if (!/^(-|\d*[<>]|&>)/.test(args[i])) target = args[i]
+    }
+    if (/[$`]|^https?:/.test(target || '') || /[$`~]/.test(dir || '')) continue
     merges.push({ target, dir })
   }
   return merges
@@ -72,4 +115,4 @@ function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main()
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main()
