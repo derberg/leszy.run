@@ -29,8 +29,12 @@ ROUTES='8443 / http://127.0.0.1:3003
 # Compares ROUTES with the live serve config. Prints "have <route>" or
 # "miss <route>" for each, and "foreign <port> <what>" for anything on our ports
 # that is not ours, foreground sessions and funnel included.
+# An unreadable config is an error, never an empty one: callers assign the output
+# (state="$(compare)"), which stops the script; inside <<< a failure is lost.
 compare() {
-  SERVE="$(tailscale serve status --json)" HOST="$HOST" ROUTES="$ROUTES" node -e '
+  local serve
+  serve="$(tailscale serve status --json)" || { echo "[phone] cannot read the tailscale serve config" >&2; return 1; }
+  SERVE="$serve" HOST="$HOST" ROUTES="$ROUTES" node -e '
     const { SERVE, HOST, ROUTES } = process.env
     const root = JSON.parse(SERVE.trim() || "{}") || {}
     const routes = ROUTES.split("\n").map((l) => l.split(" "))
@@ -57,7 +61,7 @@ compare() {
         const port = key.slice(key.lastIndexOf(":") + 1)
         if (on && ports.includes(port)) console.log("foreign", port, "funnel (open to the internet)")
       }
-    }'
+    }' || { echo "[phone] cannot read the tailscale serve config" >&2; return 1; }
 }
 
 print_addresses() {
@@ -99,7 +103,8 @@ case "$1" in
       tailscale serve --bg --https="$port" --set-path="$path" "$target" < /dev/null >&2 \
         || { echo "[phone] tailscale serve failed on port $port; undo with: scripts/phone.sh off" >&2; exit 1; }
     done <<< "$state"
-    if grep -Eq '^(miss|foreign) ' <<< "$(compare)"; then
+    after="$(compare)"
+    if grep -Eq '^(miss|foreign) ' <<< "$after"; then
       echo "[phone] tailscale serve did not keep every route: tailscale serve status" >&2
       exit 1
     fi

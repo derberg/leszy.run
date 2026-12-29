@@ -22,6 +22,14 @@ const state = JSON.parse(fs.readFileSync(file, 'utf8'))
 if (args.join(' ') === 'status --json') {
   console.log(JSON.stringify({ BackendState: 'Running', Self: { DNSName: '${HOST}.', UserID: 1 }, User: { 1: { LoginName: 'operator@example.com' } } }))
 } else if (args.join(' ') === 'serve status --json') {
+  // FAKE_STATUS: from which call on the status fails, and how
+  const nth = fs.readFileSync(path.join(__dirname, 'log'), 'utf8').split('serve status --json').length - 1
+  const [from, how] = (process.env.FAKE_STATUS || '').split(':')
+  if (from && nth >= Number(from)) {
+    if (how === 'garbage') { console.log('not json'); process.exit(0) }
+    console.error('failed to connect to local tailscaled')
+    process.exit(1)
+  }
   console.log(JSON.stringify(state))
 } else if (args[0] === 'serve') {
   if (process.env.FAKE_FAIL) { console.error('serve is not enabled on this tailnet'); process.exit(1) }
@@ -116,6 +124,33 @@ test('off leaves a foreign target alone and says so', () => {
     assert.deepEqual(changes(), [])
     assert.deepEqual(state(), initial)
   })
+})
+
+test('an unreadable serve status stops every command, before any change', () => {
+  const on = { TCP: { ...OTHER.TCP, 8443: { HTTPS: true }, 8444: { HTTPS: true } }, Web: { ...OTHER.Web, ...ON } }
+  for (const how of ['fail', 'garbage']) {
+    for (const cmd of ['on', 'off', 'status']) {
+      fixture(on, ({ run, state, changes }) => {
+        const res = run(cmd, { FAKE_STATUS: `1:${how}` })
+        assert.notEqual(res.status, 0, `${cmd} ${how}`)
+        assert.equal(res.stdout, '', `${cmd} ${how}`)
+        assert.match(res.stderr, /\[phone\] cannot read/)
+        assert.deepEqual(changes(), [])
+        assert.deepEqual(state(), on)
+      })
+    }
+    // the check after the change fails: neither command may claim success
+    fixture(OTHER, ({ run }) => {
+      const res = run('on', { FAKE_STATUS: `2:${how}` })
+      assert.notEqual(res.status, 0)
+      assert.equal(res.stdout, '')
+    })
+    fixture(on, ({ run }) => {
+      const res = run('off', { FAKE_STATUS: `2:${how}` })
+      assert.notEqual(res.status, 0)
+      assert.equal(res.stdout, '')
+    })
+  }
 })
 
 test('a failing serve is an error', () => fixture({}, ({ run }) => {
