@@ -30,3 +30,14 @@ test('a list is split on commas', () => {
   assert.deepEqual(fieldUpdate(event, 'distances', '5 km, , 21,'), { distances: ['5 km', '21'] })
   assert.deepEqual(fieldUpdate(event, 'event_type', ''), { event_type: null })
 })
+
+test('a comma between two digits is a decimal one', () => {
+  const half = { distances: ['21,0975 km', '10 km'] }
+  assert.equal(fieldUpdate(half, 'distances', fieldText(half, 'distances')), null)
+  assert.deepEqual(fieldUpdate(half, 'distances', '21,0975 km,10 km, 5'), { distances: ['21,0975 km', '10 km', '5'] })
+})
+
+test('an unchanged list saves nothing, an empty one is still „brak” for the desktop cell', () => {
+  assert.equal(fieldUpdate(event, 'distances', ' 5 km,10 km '), null)
+  assert.deepEqual(fieldUpdate(event, 'event_type', ''), { event_type: null })
+})

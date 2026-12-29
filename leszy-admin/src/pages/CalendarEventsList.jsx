@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { useOutletContext } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api.js'
 import { ReportsTab, FeedbackTab, useReportsQuery, useFeedbackQuery } from './Moderation.jsx'
@@ -12,7 +14,6 @@ import { useDoubleTapGuard } from '../lib/useDoubleTapGuard.js'
 import { useOnce } from '../lib/useOnce.js'
 import EventCard from '../components/EventCard.jsx'
 import { useFieldSheet } from '../components/FieldSheet.jsx'
-import Failures, { useFailures } from '../components/Failures.jsx'
 import LoadError from '../components/LoadError.jsx'
 import MobileTabs from '../components/MobileTabs.jsx'
 import { mobileButton } from '../components/buttons.js'
@@ -713,9 +714,9 @@ function DuplicatesView({ failures }) {
           onEdit={openField}
         />
       ))}
-      {isDesktop && groups.map((group, i) => (
+      {isDesktop && groups.map(group => (
         <DuplicateGroup
-          key={i}
+          key={group.map(e => e.id).join()}
           group={group}
           onDelete={handleDelete}
           onDismiss={handleDismiss}
@@ -729,6 +730,7 @@ function DuplicatesView({ failures }) {
 const PAGE_SIZE = 50
 
 export default function CalendarEventsList() {
+  const { failures, toastSlot } = useOutletContext() // failures are shown on mobile only
   const queryClient = useQueryClient()
   const isDesktop = useIsDesktop()
   const [filter, setFilter] = useState('review')
@@ -824,7 +826,6 @@ export default function CalendarEventsList() {
     if (gone.length > 0) setActed(m => gone.forEach(([id]) => m.delete(id)))
   }, [pendingEvents, snoozedEvents, activeEvents])
 
-  const failures = useFailures() // shown on mobile only
   const act = async (mutation, kind, event) => {
     if (acted.current.has(event.id)) return
     failures.clear(event.id)
@@ -1103,20 +1104,14 @@ export default function CalendarEventsList() {
         </>
       )}
 
-      {!isDesktop && (lastChange || failures.list.length > 0) && (
-        <div className="fixed inset-x-3 bottom-above-nav z-50 sm:max-w-lg sm:mx-auto flex flex-col gap-2">
-          <Failures list={failures.list} onClose={failures.clear} />
-          {lastChange && (
-            <div role="status" className="flex items-center gap-3 min-h-14 bg-apex-surface-2 border border-apex-border-bright px-3 py-1.5">
-              <span className="flex-1 min-w-0">
-                <span className="block font-mono text-[11px] uppercase text-apex-text">{CHANGE_LABEL[lastChange.kind]}</span>
-                <span className="block text-apex-text-bright truncate">{lastChange.name}</span>
-              </span>
-              {lastChange.id && <button type="button" onClick={undo} className={mobileButton.accent}>Cofnij</button>}
-            </div>
-          )}
-        </div>
-      )}
+      {!isDesktop && lastChange && toastSlot && createPortal(
+        <div role="status" className="flex items-center gap-3 min-h-14 bg-apex-surface-2 border border-apex-border-bright px-3 py-1.5">
+          <span className="flex-1 min-w-0">
+            <span className="block font-mono text-[11px] uppercase text-apex-text">{CHANGE_LABEL[lastChange.kind]}</span>
+            <span className="block text-apex-text-bright truncate">{lastChange.name}</span>
+          </span>
+          {lastChange.id && <button type="button" onClick={undo} className={mobileButton.accent}>Cofnij</button>}
+        </div>, toastSlot)}
       {lastChange && isDesktop && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 bg-apex-surface border border-apex-border-bright px-4 py-2 max-w-[calc(100vw-2rem)]">
           <span className="font-mono text-[11px] tracking-wider uppercase text-apex-muted whitespace-nowrap">{CHANGE_LABEL[lastChange.kind]}</span>

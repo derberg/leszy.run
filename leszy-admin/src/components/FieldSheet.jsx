@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Sheet from './Sheet.jsx'
 import { mobileButton, mobileInput } from './buttons.js'
 import { fieldText, fieldUpdate, isBadNumber, isNumericField } from '../lib/fieldEdit.js'
@@ -26,6 +26,7 @@ function FieldSheet({ event, field, onSave, onClose }) {
   const [text, setText] = useState(initial)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const dateRef = useRef(null)
 
   const send = async (updates) => {
     if (saving) return
@@ -40,7 +41,12 @@ function FieldSheet({ event, field, onSave, onClose }) {
       setSaving(false)
     }
   }
-  const save = () => (isBadNumber(field, text) ? setError('To nie jest liczba') : send(fieldUpdate(event, field, text)))
+  const save = () => {
+    if (isBadNumber(field, text)) return setError('To nie jest liczba')
+    // a half-cleared date reads as '', which would be saved as „brak”
+    if (dateRef.current?.validity.badInput) return setError('Niepełna data')
+    send(text === initial ? null : fieldUpdate(event, field, text))
+  }
 
   const input = {
     value: text,
@@ -69,7 +75,7 @@ function FieldSheet({ event, field, onSave, onClose }) {
           {[...new Set([...VOIVODESHIPS, ...(initial ? [initial] : [])])].map(v => <option key={v} value={v}>{v}</option>)}
         </select>
       ) : DATE_FIELDS.includes(field) && (!initial || ISO_DATE.test(initial)) ? (
-        <input type="date" {...input} />
+        <input type="date" ref={dateRef} {...input} />
       ) : isText || isUrl ? (
         <textarea
           rows={isUrl || field === 'name' ? 4 : 2}

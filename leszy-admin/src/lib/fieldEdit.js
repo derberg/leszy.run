@@ -16,6 +16,11 @@ const toNumber = (text) => Number(text.replace(',', '.'))
 export const isBadNumber = (field, text) =>
   NUMERIC_FIELDS.has(field) && text.trim() !== '' && !Number.isFinite(toNumber(text.trim()))
 
+/** „21,0975 km, 10 km” → two items: a comma between two digits is a decimal one. */
+export function splitList(text) {
+  return text.replace(/(\d),(?=\d)/g, '$1\0').split(',').map(s => s.replaceAll('\0', ',').trim()).filter(Boolean)
+}
+
 /** The text an edit starts from. */
 export function fieldText(event, field) {
   const v = event[field]
@@ -24,14 +29,16 @@ export function fieldText(event, field) {
 }
 
 /**
- * The PATCH body for an edited field, or null when nothing changed.
+ * The PATCH body for an edited field, or null when nothing changed. An empty
+ * list saved again is a change: it is the desktop cell's only way to say „brak”.
  * @param {object} event
  * @param {string} field
  * @param {string} text
  */
 export function fieldUpdate(event, field, text) {
   if (ARRAY_FIELDS.has(field)) {
-    const list = text.split(',').map(s => s.trim()).filter(Boolean)
+    const list = splitList(text)
+    if (list.length > 0 && JSON.stringify(list) === JSON.stringify(event[field])) return null
     return { [field]: list.length > 0 ? list : null }
   }
   const trimmed = text.trim()

@@ -5,6 +5,7 @@ import { useIsDesktop } from '../lib/useIsDesktop.js'
 import { useDoubleTapGuard } from '../lib/useDoubleTapGuard.js'
 import { useOnce } from '../lib/useOnce.js'
 import { VOIVODESHIPS } from '../lib/eventFields.js'
+import { splitList } from '../lib/fieldEdit.js'
 import { mobileButton, mobileInput } from '../components/buttons.js'
 import LoadError from '../components/LoadError.jsx'
 
@@ -139,7 +140,7 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
         </div>
         <div>
           <div className={ui.label}>Dystanse (oddzielone przecinkami, np. "5 km, 10 km")</div>
-          <input value={distancesText} onChange={e => { setDistancesText(e.target.value); set('distances', e.target.value.split(',').map(s => s.trim()).filter(Boolean)) }} className={ui.input} />
+          <input value={distancesText} onChange={e => { setDistancesText(e.target.value); set('distances', splitList(e.target.value)) }} className={ui.input} />
         </div>
         <div>
           <div className={ui.label}>Link do wydarzenia</div>
@@ -332,7 +333,6 @@ export function ReportsTab() {
 
   return (
     <div className={isDesktop ? 'space-y-4' : 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-start'}>
-      {Object.entries(saveErrors).map(([id, message]) => message && <div key={id} className={`border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2${isDesktop ? '' : ' col-span-full'}`}>{message}</div>)}
       {Object.keys(reportsByEvent).length === 0 && <div className={`text-apex-muted py-8 text-center${isDesktop ? '' : ' col-span-full'}`}>Brak zgłoszeń do przejrzenia.</div>}
       {Object.entries(reportsByEvent).map(([eventId, { event, reports: evReports }]) => (
         <div key={eventId} className={`bg-apex-surface border border-apex-border p-4${isDesktop ? '' : ` min-w-0 ${editingEventId === eventId ? 'sm:col-span-2' : ''}`}`}>
@@ -394,6 +394,7 @@ export function ReportsTab() {
               <button disabled={!isDesktop && busy.has(eventId)} onClick={() => rejectReportGroup(eventId)} className={ui.dangerSoft}>Odrzuć</button>
             </div>
           )}
+          {saveErrors[eventId] && <div role="alert" className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2 mt-3">{saveErrors[eventId]}</div>}
         </div>
       ))}
     </div>

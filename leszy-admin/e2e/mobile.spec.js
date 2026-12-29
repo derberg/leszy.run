@@ -54,13 +54,14 @@ test('overlapping approvals: each failure stays on screen, and its race can be r
   const { fail, slow, calls } = await mockApi(page)
   for (const id of ['p1', 'p2']) {
     fail.add(`/calendar-events/${id}/approve`)
-    slow.set(`/calendar-events/${id}/approve`, 400)
+    slow.set(`/calendar-events/${id}/approve`, 2000)
   }
-  slow.set('/calendar-events/p3/approve', 800)
+  slow.set('/calendar-events/p3/approve', 2000)
   await page.goto('/')
-  await button(card(page, 'Ogólnopolski'), 'Zatwierdź').tap()
-  await button(card(page, 'Nocny Bieg Leśny'), 'Zatwierdź').tap()
-  await button(card(page, 'Kaszubska Dycha'), 'Zatwierdź').tap()
+  for (const name of ['Ogólnopolski', 'Nocny Bieg Leśny', 'Kaszubska Dycha']) {
+    await button(card(page, name), 'Zatwierdź').tap()
+    await page.waitForTimeout(600) // the taps land at the same place: slower than a double tap
+  }
   await expect(page.getByRole('status')).toContainText('Kaszubska Dycha')
   await expect(page.getByRole('alert').filter({ hasText: 'Ogólnopolski' })).toBeVisible()
   await expect(page.getByRole('alert').filter({ hasText: 'Nocny Bieg Leśny' })).toBeVisible()
@@ -68,6 +69,7 @@ test('overlapping approvals: each failure stays on screen, and its race can be r
   await page.getByRole('alert').filter({ hasText: 'Ogólnopolski' }).getByRole('button', { name: 'Zamknij' }).tap()
   await expect(page.getByRole('alert')).toHaveCount(1)
   fail.clear()
+  slow.clear()
   await button(card(page, 'Ogólnopolski'), 'Zatwierdź').tap()
   await expect(card(page, 'Ogólnopolski')).toHaveCount(0)
   expect(calls.filter(c => c.path === '/calendar-events/p1/approve')).toHaveLength(2)
@@ -149,6 +151,154 @@ for (const width of [360, 390, 820, 1280]) {
     if (width >= 1024) await twice(button(page, 'Usuń').first())
   })
 }
+
+/** Two taps of a finger at the same place, `gap` ms apart, whatever is under the second one. */
+async function doubleTap(page, locator, gap, { scroll = true } = {}) {
+  if (scroll) await locator.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  const { x, y, width, height } = await locator.boundingBox()
+  const at = [x + width / 2, y + height / 2]
+  await page.touchscreen.tap(...at)
+  await page.waitForTimeout(gap)
+  await page.touchscreen.tap(...at)
+}
+
+for (const gap of [150, 300]) {
+  test(`the second tap of a double tap never acts on the row that moved up (${gap} ms)`, async ({ page }) => {
+    const { calls } = await mockApi(page, { delay: gap === 150 ? 20 : 120 })
+    await page.goto('/')
+    await doubleTap(page, button(card(page, 'Bieg Gminny nr 4').first(), 'Zatwierdź'), gap)
+    await expect(button(page, 'Bieg Gminny nr 4')).toHaveCount(0)
+    await page.waitForTimeout(500)
+    await page.getByRole('button', { name: /^Duplikaty/ }).tap()
+    await page.waitForTimeout(600)
+    await doubleTap(page, button(page, 'Nie duplikat').first(), gap)
+    await expect(button(page, 'Nie duplikat')).toHaveCount(1)
+    await page.waitForTimeout(500)
+    await page.getByRole('button', { name: /^Sugestie/ }).tap()
+    await page.waitForTimeout(600)
+    await doubleTap(page, button(page, 'Przeczytane').nth(1), gap)
+    await expect(button(page, 'Przeczytane')).toHaveCount(2)
+    await page.waitForTimeout(500)
+    expect(calls.map(c => c.path)).toEqual(['/calendar-events/q0/approve', '/calendar-events/dismiss-duplicates', '/website-feedback/f2/review'])
+  })
+}
+
+test('the second tap on „Cofnij” does not reach the card under the toast', async ({ page }) => {
+  const { calls } = await mockApi(page)
+  await page.goto('/')
+  await button(card(page, 'Nocny Bieg Leśny'), 'Zatwierdź').tap()
+  const undo = button(page, 'Cofnij')
+  const { y, height } = await undo.boundingBox()
+  // put a card's „Odłóż” exactly under the button of the toast
+  await button(card(page, 'Kaszubska Dycha'), 'Odłóż').evaluate((el, to) => {
+    const r = el.getBoundingClientRect()
+    window.scrollBy(0, r.top + r.height / 2 - to)
+  }, y + height / 2)
+  await page.waitForTimeout(600)
+  await doubleTap(page, undo, 200, { scroll: false })
+  await page.waitForTimeout(500)
+  expect(calls.map(c => c.path)).toEqual(['/calendar-events/p2/approve', '/calendar-events/p2/revert'])
+})
+
+test('a double tap in the delete sheet stays on Kalendarz, and a failure follows the operator', async ({ page }) => {
+  const { calls, fail, slow } = await mockApi(page)
+  fail.add('/calendar-events/a1')
+  slow.set('/calendar-events/a1', 800)
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Wszystkie/ }).tap()
+  await button(card(page, 'Zawody 2').first(), 'Więcej').tap()
+  await button(page, 'Usuń…').tap()
+  await page.waitForTimeout(600)
+  await doubleTap(page, button(page, 'Usuń'), 200)
+  await page.waitForTimeout(200)
+  await expect(page).toHaveURL(/calendar-events/)
+  expect(calls).toHaveLength(1)
+  await page.waitForTimeout(300)
+  await page.getByRole('link', { name: 'Kluby' }).tap()
+  await expect(page.getByRole('heading', { name: 'Kluby', exact: true })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('Baza nie odpowiada')
+  await expect(page.getByRole('alert')).toContainText('Zawody 2')
+})
+
+test('two deliberate taps at the same place act on both rows', async ({ page }) => {
+  const { calls } = await mockApi(page, { delay: 50 })
+  await page.goto('/')
+  await doubleTap(page, button(card(page, 'Bieg Gminny nr 4').first(), 'Zatwierdź'), 700)
+  await expect(button(page, 'Bieg Gminny nr 5')).toHaveCount(0)
+  expect(calls.map(c => c.path)).toEqual(['/calendar-events/q0/approve', '/calendar-events/q1/approve'])
+})
+
+test('a swallowed tap neither focuses a field nor follows a link', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/')
+  for (const [tag, html] of [['input', '<input id="fresh">'], ['a', '<a id="fresh" href="/stats">x</a>']]) {
+    // a button that a tap replaces with a field or a link at the same place
+    await page.evaluate((fresh) => {
+      document.body.insertAdjacentHTML('beforeend', '<div id="spot" style="position:fixed;left:100px;top:300px;z-index:99"><button>zamień</button></div>')
+      const spot = document.getElementById('spot')
+      spot.firstChild.addEventListener('click', () => {
+        spot.innerHTML = fresh
+        spot.firstChild.style.cssText = 'display:block;width:120px;height:44px'
+      })
+      spot.firstChild.style.cssText = 'display:block;width:120px;height:44px'
+    }, html)
+    await doubleTap(page, button(page, 'zamień'), 150, { scroll: false })
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => document.activeElement.id)).toBe('')
+    await expect(page).toHaveURL(/calendar-events/)
+    // a tap that comes later is meant
+    await page.waitForTimeout(500)
+    await page.locator('#fresh').tap()
+    if (tag === 'input') {
+      expect(await page.evaluate(() => document.activeElement.id)).toBe('fresh')
+      await page.evaluate(() => document.getElementById('spot').remove())
+      await page.waitForTimeout(600)
+    } else await expect(page).toHaveURL(/stats/)
+  }
+})
+
+test('three taps in a row are one', async ({ page }) => {
+  const { calls } = await mockApi(page, { delay: 20 })
+  await page.goto('/')
+  const approve = button(card(page, 'Bieg Gminny nr 4').first(), 'Zatwierdź')
+  await approve.evaluate(el => el.scrollIntoView({ block: 'center' }))
+  const { x, y, width, height } = await approve.boundingBox()
+  for (let i = 0; i < 4; i++) {
+    await page.touchscreen.tap(x + width / 2, y + height / 2)
+    await page.waitForTimeout(250)
+  }
+  expect(calls.map(c => c.path)).toEqual(['/calendar-events/q0/approve'])
+})
+
+test('a failed report save is shown on the report itself', async ({ page }) => {
+  const { fail } = await mockApi(page)
+  fail.add('/calendar-event-reports/r3/reject')
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Zgłoszenia/ }).tap()
+  await button(page, 'Odrzuć').last().tap()
+  await expect(page.getByRole('alert')).toContainText('Baza nie odpowiada')
+  await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 })
+})
+
+test('a half-cleared date is not saved, and decimal distances survive', async ({ page }) => {
+  const { calls } = await mockApi(page)
+  await page.goto('/')
+  await card(page, 'Kaszubska Dycha').getByRole('button', { name: /^Data/ }).tap()
+  await page.keyboard.press('Backspace')
+  await button(page, 'Zapisz').tap()
+  await expect(page.getByRole('alert')).toHaveText('Niepełna data')
+  await button(page, 'Anuluj').tap()
+  const distances = card(page, 'Ogólnopolski').getByRole('button', { name: /^Dystanse/ })
+  await distances.tap()
+  await button(page, 'Zapisz').tap()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(calls).toEqual([])
+  await distances.tap()
+  await page.getByRole('textbox', { name: 'Dystanse' }).fill('21,0975 km,10 km, 5,5 km')
+  await button(page, 'Zapisz').tap()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(calls.at(-1).body).toEqual({ distances: ['21,0975 km', '10 km', '5,5 km'] })
+})
 
 test('a failed refresh leaves an open form and a typed note alone', async ({ page }) => {
   const { fail } = await mockApi(page)

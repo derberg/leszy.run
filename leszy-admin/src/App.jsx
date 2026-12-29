@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, NavLink, Outlet } from 'react-router-dom'
 import { useIsDesktop } from './lib/useIsDesktop.js'
+import Failures, { useFailures } from './components/Failures.jsx'
 import CalendarEventsList from './pages/CalendarEventsList.jsx'
 import ClubsPage from './pages/ClubsPage.jsx'
 import StatsPage from './pages/StatsPage.jsx'
@@ -77,12 +79,22 @@ function DesktopHeader() {
 // is turned, and with it the open tab and an unsaved edit.
 function Layout() {
   const isDesktop = useIsDesktop()
+  // Above the routes: a request that fails after the operator has left the page
+  // still says so. toastSlot is where a page puts its own toast, under the list.
+  const failures = useFailures()
+  const [toastSlot, setToastSlot] = useState(null)
   return (
     <div className={isDesktop ? 'min-h-screen flex flex-col' : 'min-h-dvh flex flex-col'}>
       {isDesktop ? <DesktopHeader /> : <MobileHeader />}
       <main className={isDesktop ? 'flex-1 px-6 py-6 max-w-screen-2xl mx-auto w-full' : 'flex-1 w-full min-w-0 px-gutter pt-4 pb-above-nav'}>
-        <Outlet />
+        <Outlet context={{ failures, toastSlot }} />
       </main>
+      {!isDesktop && (
+        <div className="fixed inset-x-3 bottom-above-nav z-50 sm:max-w-lg sm:mx-auto flex flex-col gap-2 pointer-events-none *:pointer-events-auto">
+          <Failures list={failures.list} onClose={failures.clear} />
+          <div ref={setToastSlot} />
+        </div>
+      )}
       {!isDesktop && <BottomNav />}
     </div>
   )
