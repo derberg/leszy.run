@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient.js'
 import { buildAdminStats } from '../lib/adminStats.js'
+import { buildClubDetails } from '../lib/clubDetails.js'
 import { fetchEmailQuota } from '../lib/emailQuota.js'
 
 // PostgREST caps a response at 1000 rows, so every table is read in pages.
@@ -35,6 +36,21 @@ export async function adminStatsRoutes(fastify) {
         { months },
       )
       return { data: stats }
+    } catch (err) {
+      return reply.code(500).send({ error: err.message })
+    }
+  })
+
+  // Every club with its founder and members: the list behind the "Kluby" tile.
+  fastify.get('/admin/stats/clubs', async (request, reply) => {
+    if (!supabase) return reply.code(503).send({ error: 'Supabase not configured' })
+    try {
+      const [clubs, members, log] = await Promise.all([
+        fetchAll('clubs', 'id, name, created_at'),
+        fetchAll('club_members', 'club_id, user_id, role, status, joined_at, profile:profiles!club_members_user_id_fkey(username, display_name, email, deleted_at)'),
+        fetchAll('club_membership_log', 'club_id, event, role, occurred_at, profile:profiles!club_membership_log_user_id_fkey(username, display_name, email, deleted_at)'),
+      ])
+      return { data: buildClubDetails({ clubs, members, log }) }
     } catch (err) {
       return reply.code(500).send({ error: err.message })
     }

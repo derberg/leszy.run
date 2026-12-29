@@ -10,9 +10,9 @@ const METRICS = [
     hint: 'Konta założone w miesiącu. Łącznie: konta, które nie zostały usunięte.' },
   { key: 'onboarded', total: 'onboarded', label: 'Z profilem',
     hint: 'Konta z wybraną nazwą użytkownika, czyli po onboardingu i akceptacji regulaminu. Liczone w miesiącu założenia konta.' },
-  { key: 'clubs', total: 'clubs', label: 'Kluby',
+  { key: 'clubs', total: 'clubs', label: 'Kluby', opensClubs: true,
     hint: 'Kluby założone w miesiącu.' },
-  { key: 'clubJoins', total: 'clubMembers', label: 'Dołączenia do klubów', totalLabel: 'Członkowie klubów',
+  { key: 'clubJoins', total: 'clubMembers', label: 'Dołączenia do klubów', totalLabel: 'Członkowie klubów', opensClubs: true,
     hint: 'W miesiącu: dołączenia do klubów, bez założycieli, także osób, które potem odeszły. Łącznie: aktywni członkowie razem z właścicielami.' },
   { key: 'favorites', total: 'favorites', label: 'Gwiazdki',
     hint: 'Obserwowane biegi: gwiazdki w kalendarzu, także te dodane automatycznie po zapisie.' },
@@ -34,8 +34,9 @@ const pln = (grosze) => `${(grosze / 100).toLocaleString('pl-PL', { minimumFract
 const fmt = (m, v) => (m.money ? pln(v) : v.toLocaleString('pl-PL'))
 
 // Hover (or tap) a label to read what it counts. Fixed position, so the
-// table's overflow container cannot clip it.
-function Tip({ text, children, align = 'left' }) {
+// table's overflow container cannot clip it. `hoverOnly` leaves the click to
+// the button around it.
+function Tip({ text, children, align = 'left', hoverOnly = false }) {
   const [pos, setPos] = useState(null)
   const show = (e) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -45,10 +46,10 @@ function Tip({ text, children, align = 'left' }) {
   }
   return (
     <span
-      className="cursor-help underline decoration-dotted decoration-apex-dim underline-offset-4"
+      className={`${hoverOnly ? '' : 'cursor-help'} underline decoration-dotted decoration-apex-dim underline-offset-4`}
       onMouseEnter={show}
       onMouseLeave={() => setPos(null)}
-      onClick={(e) => (pos ? setPos(null) : show(e))}
+      onClick={hoverOnly ? undefined : (e) => (pos ? setPos(null) : show(e))}
     >
       {children}
       {pos && (
@@ -140,7 +141,66 @@ function EmailQuota() {
   )
 }
 
+const DATE_LABEL = new Intl.DateTimeFormat('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Warsaw' })
+const dateLabel = (ts) => (ts ? DATE_LABEL.format(new Date(ts)) : '')
+const ROLE_LABEL = { owner: 'właściciel', admin: 'admin', member: 'członek' }
+
+function Person({ name, username }) {
+  return (
+    <>
+      <span className="text-apex-text-bright mr-1.5">{name}</span>
+      {username && username !== name && <span className="inline-block font-mono text-xs text-apex-muted">@{username}</span>}
+    </>
+  )
+}
+
+// Every club with its founder and members, from GET /api/admin/stats/clubs.
+// Loaded only when a club tile is opened.
+function ClubDetails() {
+  const { data: clubs, isLoading, error } = useQuery({
+    queryKey: ['admin-stats-clubs'],
+    queryFn: async () => {
+      const res = await fetch(`${API}/api/admin/stats/clubs`)
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error || 'Nie udało się pobrać klubów')
+      return body.data
+    },
+  })
+  if (isLoading) return <div className="h-40 border border-apex-border bg-apex-surface animate-pulse mb-8" />
+  if (error) return <p className="text-apex-red font-mono text-sm mb-8">{error.message}</p>
+  return (
+    <section id="club-details" className="border border-apex-border divide-y divide-apex-border mb-8">
+      {clubs.length === 0 && <p className="p-3 text-sm text-apex-muted">Brak klubów</p>}
+      {clubs.map((c) => (
+        <div key={c.id} className="p-3 grid md:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+          <div className="min-w-0">
+            <h3 className="font-bold text-base text-apex-text-bright break-words">{c.name}</h3>
+            <div className="mt-1 text-apex-muted">
+              Założyciel: {c.founder ? <Person {...c.founder} /> : 'nieznany'}
+            </div>
+            <div className="text-apex-muted">Założony: <span className="text-apex-text">{dateLabel(c.createdAt)}</span></div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-apex-muted">Członkowie: <span className="font-mono text-apex-yellow">{c.memberCount}</span></div>
+            <ul className="mt-1 space-y-1">
+              {c.members.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="min-w-0 max-w-full break-words"><Person {...m} /></span>
+                  <span className="font-mono text-[11px] text-apex-muted whitespace-nowrap">
+                    {m.status === 'pending' ? 'oczekuje' : `${ROLE_LABEL[m.role]} · ${dateLabel(m.joinedAt)}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 export default function StatsPage() {
+  const [clubsOpen, setClubsOpen] = useState(false)
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin-stats'],
     queryFn: async () => {
@@ -177,19 +237,32 @@ export default function StatsPage() {
       {header}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-8">
-        {METRICS.map((m) => (
-          <div key={m.key} className="border border-apex-border bg-apex-surface p-3">
-            <div className="font-display font-bold text-[11px] tracking-widest uppercase text-apex-muted truncate">
-              <Tip text={m.hint}>{m.totalLabel || m.label}</Tip>
-            </div>
-            <div className="font-mono text-2xl text-apex-text-bright mt-1">{fmt(m, totals[m.total])}</div>
-            <div className="font-mono text-[11px] text-apex-muted mt-1">
-              {monthLabel(current.month).split(' ')[0]}: <span className="text-apex-yellow">+{fmt(m, current[m.key])}</span>
-              <Delta now={current[m.key]} before={previous?.[m.key] ?? 0} />
-            </div>
-          </div>
-        ))}
+        {METRICS.map((m) => {
+          const Tile = m.opensClubs ? 'button' : 'div'
+          const props = m.opensClubs
+            ? { type: 'button', onClick: () => setClubsOpen((o) => !o), 'aria-expanded': clubsOpen, 'aria-controls': 'club-details' }
+            : {}
+          return (
+            <Tile
+              key={m.key}
+              {...props}
+              className={`block text-left border bg-apex-surface p-3 ${m.opensClubs ? 'cursor-pointer hover:border-apex-yellow' : ''} ${m.opensClubs && clubsOpen ? 'border-apex-yellow' : 'border-apex-border'}`}
+            >
+              <div className="flex items-baseline justify-between gap-2 font-display font-bold text-[11px] tracking-widest uppercase text-apex-muted">
+                <span className="truncate"><Tip text={m.hint} hoverOnly={m.opensClubs}>{m.totalLabel || m.label}</Tip></span>
+                {m.opensClubs && <span aria-hidden="true" className="text-apex-yellow">{clubsOpen ? '▴' : '▾'}</span>}
+              </div>
+              <div className="font-mono text-2xl text-apex-text-bright mt-1">{fmt(m, totals[m.total])}</div>
+              <div className="font-mono text-[11px] text-apex-muted mt-1">
+                {monthLabel(current.month).split(' ')[0]}: <span className="text-apex-yellow">+{fmt(m, current[m.key])}</span>
+                <Delta now={current[m.key]} before={previous?.[m.key] ?? 0} />
+              </div>
+            </Tile>
+          )
+        })}
       </div>
+
+      {clubsOpen && <ClubDetails />}
 
       <EmailQuota />
 
