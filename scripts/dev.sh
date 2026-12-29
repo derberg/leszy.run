@@ -60,7 +60,7 @@ start_app() { # name port dir compose_service cmd...
 start_app backend  3001 backend  backend  npm run dev
 start_app frontend 3000 frontend frontend npm run dev
 if [[ "$WITH_ADMIN" == 1 ]]; then
-  # leszy.run admin: local only (127.0.0.1), needs SUPABASE_URL + service key in .env
+  # leszy.run admin: listens on 127.0.0.1 only, needs SUPABASE_URL + service key in .env
   start_app admin-api 3004 backend "" npm run dev:admin
   start_app admin     3003 leszy-admin "" npm run dev
 fi
@@ -71,6 +71,11 @@ fi
 echo "[dev] all up — timing http://localhost:3000 · timing API http://localhost:3001"
 if [[ "$WITH_ADMIN" == 1 ]]; then
   echo "[dev] leszy.run admin http://127.0.0.1:3003 · admin API http://127.0.0.1:3004"
+fi
+# On a phone, once `scripts/phone.sh on` has been run.
+if phone="$(scripts/phone.sh status 2>/dev/null)"; then
+  [[ "$WITH_ADMIN" == 1 ]] || phone="$(grep -v '^leszy.run admin:' <<< "$phone")"
+  sed 's/^/[dev] phone: /' <<< "$phone"
 fi
 echo "[dev] Ctrl+C stops everything"
 wait
