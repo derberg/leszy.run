@@ -15,6 +15,11 @@ import { volunteerFinishAt, volunteerFinishCheck } from '../lib/volunteerFinish.
 import { chipTies, chipTieCount, chipTieSpreadMs, finishToLeadGroup, sessionAt } from '../lib/chipTie.js'
 import TieFramesDialog from '../components/TieFramesDialog.jsx'
 import TeamLapsPanel from '../components/TeamLaps/TeamLapsPanel.jsx'
+import OverviewCards from '../components/Results/OverviewCards.jsx'
+import { ErrorBar } from '../components/ui/error-bar.jsx'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { searchPeople } from '../lib/participantSearch.js'
+import { clockParts, finishFromClock, clockText } from '../lib/timeInput.js'
 import { sortOverviewRows, overviewGroup } from '../lib/overviewOrder.js'
 
 const GENDER_VIEWS = [
@@ -156,6 +161,7 @@ function ManualFinishPanel({ categories }) {
 }
 
 function RaceOverview({ eventId, categories }) {
+  const isDesktop = useIsDesktop()
   const [search, setSearch] = useState('')
   const [editingFinish, setEditingFinish] = useState(null) // resultId being edited
   const [finishInput, setFinishInput] = useState('')
@@ -225,7 +231,7 @@ function RaceOverview({ eventId, categories }) {
   const rows = allResults
   const ties = chipTies(allResults)
 
-  const filtered = search.trim()
+  const filtered = !isDesktop ? searchPeople(rows, search, r => r.participant) : search.trim()
     ? rows.filter(r => {
         const q = search.trim().toLowerCase()
         return String(r.participant?.bibNumber).includes(q)
@@ -248,6 +254,71 @@ function RaceOverview({ eventId, categories }) {
   const fmtTime = (iso) => {
     if (!iso) return null
     return new Date(iso).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  }
+
+  const editFinish = (r, iso) => {
+    setTieOpen(null)
+    setEditingFinish(r.id)
+    setFinishInput(clockText(iso))
+  }
+  const saveFinish = (r) => updateFinish.mutate({ resultId: r.id, finishTime: finishFromClock(finishInput, r) })
+  const obsAt = (r, cpId) => obsLookup[`${r.participantId}:${cpId}`]
+    || (r.participant?.bibNumber != null ? obsLookup[`bib${r.participant.bibNumber}:${cpId}`] : undefined)
+  // The volunteer flag wins the cell: its fix is a different time, not an order.
+  const flagsOf = (r) => {
+    const volunteer = volunteerFinishCheck(r.finishTime, volunteerFinishAt(sortedCps, cpId => obsAt(r, cpId)))
+    return { volunteer, tie: !volunteer ? ties.get(r.id) : undefined }
+  }
+
+  const dialogs = (
+    <>
+      {tieFrames && (
+        <TieFramesDialog session={tieFrames.session} group={tieFrames.group} onClose={() => setTieFrames(null)} />
+      )}
+      {statusRow && (
+        <StatusDialog
+          result={statusRow}
+          onClose={() => setStatusRow(null)}
+          onSaved={() => { setStatusRow(null); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) }}
+        />
+      )}
+    </>
+  )
+
+  if (!isDesktop) {
+    const tieRow = tieOpen && rows.find(r => r.id === tieOpen)
+    const openTie = tieRow && ties.get(tieRow.id) ? { r: tieRow, tie: ties.get(tieRow.id) } : null
+    const sessionOf = (tie) => sessionAt(visionSessions, Date.parse(tie[0].finishTime))
+    return (
+      <div>
+        <OverviewCards
+          rows={sorted.map(r => ({
+            r, ...flagsOf(r),
+            times: [['Start', r.startTime], ...sortedCps.map(cp => [cp.name, obsAt(r, cp.id)])],
+          }))}
+          counts={{ all: rows.length, 0: finished, 1: onCourse, 2: notStarted, 3: closed.dnf, 4: closed.dsq, 5: closed.dns, tie: tieCount }}
+          search={search}
+          onSearch={setSearch}
+          onMeta={r => manualFinish.mutate(r.id)}
+          onStatus={setStatusRow}
+          onEditFinish={editFinish}
+          editing={editingFinish && rows.find(r => r.id === editingFinish)}
+          finishInput={finishInput}
+          onFinishInput={setFinishInput}
+          onSaveFinish={saveFinish}
+          onCancelEdit={() => setEditingFinish(null)}
+          saving={updateFinish.isPending || manualFinish.isPending}
+          openTie={openTie}
+          onOpenTie={r => setTieOpen(r.id)}
+          onCloseTie={() => setTieOpen(null)}
+          onLeadTie={(t, finishTime) => { setTieOpen(null); updateFinish.mutate({ resultId: t.id, finishTime }) }}
+          hasFrames={tie => !!sessionOf(tie)}
+          onTieFrames={tie => { setTieOpen(null); setTieFrames({ session: sessionOf(tie), group: tie }) }}
+        />
+        <ErrorBar failures={[['Nie zapisano mety', manualFinish], ['Nie zapisano mety', updateFinish]]} />
+        {dialogs}
+      </div>
+    )
   }
 
   return (
@@ -295,18 +366,10 @@ function RaceOverview({ eventId, categories }) {
               const p = r.participant
               const isFinished = !!r.finishTime
               const isClosed = overviewGroup(r) >= 3
-              const obsAt = (cpId) => obsLookup[`${r.participantId}:${cpId}`]
-                || (p?.bibNumber != null ? obsLookup[`bib${p.bibNumber}:${cpId}`] : undefined)
-              const volunteer = volunteerFinishCheck(r.finishTime, volunteerFinishAt(sortedCps, obsAt))
+              const { volunteer, tie } = flagsOf(r)
               const volunteerTitle = volunteer
                 ? `Wolontariusz: ${fmtTime(volunteer.volunteerAt)}${volunteer.diffMs != null ? ` (chip ${volunteer.diffMs > 0 ? '+' : '−'}${formatDuration(Math.abs(volunteer.diffMs))})` : ''}`
                 : undefined
-              // The volunteer flag wins the cell: its fix is a different time, not an order.
-              const tie = !volunteer ? ties.get(r.id) : undefined
-              const editFinish = (iso) => {
-                setEditingFinish(r.id)
-                setFinishInput(new Date(iso).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }))
-              }
               return (
                 <tr key={r.id} className={cn('transition-colors', isClosed ? 'opacity-50' : isFinished ? 'bg-green-950/10' : '')}>
                   <td className="px-2 py-1.5 font-mono text-xs">{p?.bibNumber}</td>
@@ -314,8 +377,7 @@ function RaceOverview({ eventId, categories }) {
                   <td className="px-2 py-1.5 text-xs text-apex-muted">{r.categoryName}</td>
                   <td className="px-2 py-1.5 font-mono text-xs text-apex-muted">{fmtTime(r.startTime)}</td>
                   {sortedCps.map(cp => {
-                    const t = obsLookup[`${r.participantId}:${cp.id}`]
-                      || (p?.bibNumber != null && obsLookup[`bib${p.bibNumber}:${cp.id}`])
+                    const t = obsAt(r, cp.id)
                     return (
                       <td key={cp.id} className={cn('text-center px-2 py-1.5 font-mono text-xs', t ? 'text-cyan-400' : 'text-apex-border')}>
                         {t ? fmtTime(t) : '—'}
@@ -335,17 +397,7 @@ function RaceOverview({ eventId, categories }) {
                         />
                         <button
                           className="text-green-400 text-xs font-bold px-1 hover:text-green-300"
-                          onClick={() => {
-                            if (!finishInput) return
-                            const [h, m, s] = finishInput.split(':').map(Number)
-                            const d = new Date(r.startTime || Date.now())
-                            // The input holds whole seconds. An unchanged second keeps the
-                            // stored milliseconds, which order a chip tie.
-                            const prev = r.finishTime ? new Date(r.finishTime) : null
-                            const sameSecond = prev && prev.getHours() === h && prev.getMinutes() === m && prev.getSeconds() === (s || 0)
-                            d.setHours(h, m, s || 0, sameSecond ? prev.getMilliseconds() : 0)
-                            updateFinish.mutate({ resultId: r.id, finishTime: d.toISOString() })
-                          }}
+                          onClick={() => { if (clockParts(finishInput)) saveFinish(r) }}
                         >OK</button>
                         <button className="text-apex-muted text-xs hover:text-apex-text" onClick={() => setEditingFinish(null)}>x</button>
                       </div>
@@ -375,7 +427,7 @@ function RaceOverview({ eventId, categories }) {
                               ))}
                             </div>
                             <div className="mt-2 flex items-center justify-between gap-3 font-sans">
-                              <button className="text-xs text-apex-muted hover:text-apex-text" onClick={() => { setTieOpen(null); editFinish(r.finishTime) }}>Edytuj czas</button>
+                              <button className="text-xs text-apex-muted hover:text-apex-text" onClick={() => editFinish(r, r.finishTime)}>Edytuj czas</button>
                               {sessionAt(visionSessions, Date.parse(tie[0].finishTime)) && (
                                 <button
                                   className="flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300"
@@ -393,11 +445,11 @@ function RaceOverview({ eventId, categories }) {
                     ) : isFinished ? (
                       <span
                         className={cn('cursor-pointer hover:underline', volunteer ? 'text-amber-400' : 'text-green-400')}
-                        onClick={() => editFinish(volunteer ? volunteer.volunteerAt : r.finishTime)}
+                        onClick={() => editFinish(r, volunteer ? volunteer.volunteerAt : r.finishTime)}
                       >{fmtTime(r.finishTime)}{volunteer && <span className="ml-1 text-amber-400/80">W {fmtTime(volunteer.volunteerAt)}</span>}</span>
                     ) : volunteer ? (
                       <button
-                        onClick={() => editFinish(volunteer.volunteerAt)}
+                        onClick={() => editFinish(r, volunteer.volunteerAt)}
                         className="border border-amber-500 text-amber-400 px-2 py-0.5 text-xs font-bold tracking-wider hover:bg-amber-500 hover:text-black transition-colors"
                       >
                         W {fmtTime(volunteer.volunteerAt)}
@@ -429,16 +481,7 @@ function RaceOverview({ eventId, categories }) {
           <div className="py-8 text-center text-xs text-apex-muted">Brak zawodników</div>
         )}
       </div>
-      {tieFrames && (
-        <TieFramesDialog session={tieFrames.session} group={tieFrames.group} onClose={() => setTieFrames(null)} />
-      )}
-      {statusRow && (
-        <StatusDialog
-          result={statusRow}
-          onClose={() => setStatusRow(null)}
-          onSaved={() => { setStatusRow(null); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) }}
-        />
-      )}
+      {dialogs}
     </div>
   )
 }
@@ -500,6 +543,7 @@ function StatusDialog({ result, onClose, onSaved }) {
 }
 
 export default function Results() {
+  const isDesktop = useIsDesktop()
   const { id } = useParams()
   const qc = useQueryClient()
 
@@ -518,7 +562,7 @@ export default function Results() {
   return (
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between mb-3 shrink-0">
-        <h1 className="font-display text-4xl uppercase tracking-widest text-apex-text-bright">Wyniki</h1>
+        <h1 className={cn('font-display text-4xl uppercase tracking-widest text-apex-text-bright', !isDesktop && 'text-2xl')}>Wyniki</h1>
         <Link to={`/events/${id}/podium`} target="_blank">
           <Button variant="outline" size="sm"><ExternalLink size={12} /> Widok publiczny</Button>
         </Link>

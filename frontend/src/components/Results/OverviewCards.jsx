@@ -1,0 +1,175 @@
+import { useState } from 'react'
+import { ArrowDownUp, Camera, Pencil } from 'lucide-react'
+import { cn, formatDuration, statusColor, statusLabel } from '../../lib/utils.js'
+import { overviewGroup } from '../../lib/overviewOrder.js'
+import { chipTieSpreadMs, finishToLeadGroup } from '../../lib/chipTie.js'
+import { clockParts, clockText } from '../../lib/timeInput.js'
+import { useTapGuard } from '../../lib/useTapGuard.js'
+import { Button } from '../ui/button.jsx'
+import { ChipRow } from '../ui/chips.jsx'
+import { TimeField } from '../ui/time-field.jsx'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
+import { SearchField } from '../ParticipantsTable/ParticipantsCards.jsx'
+
+// Przegląd trasy on a phone and a tablet: every runner a card with the finish and the status
+// one tap away. RaceOverview (pages/Results.jsx) holds the state, the lookups and the
+// mutations, so a time being typed survives turning a tablet.
+
+const name = (p) => `${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim()
+
+/**
+ * @param {{ rows: Array<{ r: object, times: Array<[string, string|null]>, volunteer?: object, tie?: object[] }> }} props
+ *   `rows`: in the overview's order; `times`: label and ISO time of the start and each checkpoint
+ */
+export default function OverviewCards({
+  rows, counts, search, onSearch, onMeta, onStatus, onEditFinish,
+  editing, finishInput, onFinishInput, onSaveFinish, onCancelEdit, saving,
+  openTie, onOpenTie, onCloseTie, onLeadTie, onTieFrames, hasFrames,
+}) {
+  const [group, setGroup] = useState('all')
+  // One guard for the list: after META the cards move and the next one is under the finger.
+  const guard = useTapGuard()
+  const shown = group === 'all' ? rows
+    : group === 'tie' ? rows.filter(x => x.tie)
+    : rows.filter(x => overviewGroup(x.r) === group)
+  const chips = [
+    ['all', `Razem ${counts.all}`],
+    [1, `Na trasie ${counts[1]}`],
+    [0, `Na mecie ${counts[0]}`],
+    [2, `Przed startem ${counts[2]}`],
+    ...[[3, 'dnf'], [4, 'dsq'], [5, 'dns']].filter(([g]) => counts[g] || group === g).map(([g, s]) => [g, `${statusLabel(s)} ${counts[g]}`]),
+    ...(counts.tie || group === 'tie' ? [['tie', `Remisy chipowe ${counts.tie}`]] : []),
+  ]
+  return (
+    <div>
+      <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] z-30 -mx-3 mb-3 space-y-2 border-b border-apex-border bg-apex-bg px-3 py-2 sm:-mx-5 sm:px-5">
+        <SearchField value={search} onChange={onSearch} placeholder="Numer lub nazwisko" />
+        <ChipRow options={chips} value={group} onChange={setGroup} label="Pokaż" />
+      </div>
+
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {shown.map(x => (
+          <OverviewCard key={x.r.id} {...x} saving={saving}
+            onMeta={() => guard(() => onMeta(x.r))} onStatus={() => guard(() => onStatus(x.r))}
+            onEditFinish={(iso) => guard(() => onEditFinish(x.r, iso))} onOpenTie={() => guard(() => onOpenTie(x.r))} />
+        ))}
+      </ul>
+      {shown.length === 0 && <div className="py-10 text-center text-sm text-apex-text">Brak zawodników</div>}
+
+      {editing && (
+        <Dialog open onOpenChange={o => { if (!o) onCancelEdit() }}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Meta · #{editing.participant?.bibNumber} {name(editing.participant)}</DialogTitle></DialogHeader>
+            <DialogBody>
+              <form id="finish-form" onSubmit={e => { e.preventDefault(); if (clockParts(finishInput) && !saving) onSaveFinish(editing) }}>
+                <TimeField value={finishInput} onChange={onFinishInput} aria-label="Czas mety" autoFocus />
+              </form>
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="outline" onClick={onCancelEdit}>Anuluj</Button>
+              <Button type="submit" form="finish-form" disabled={saving || !clockParts(finishInput)}>Zapisz</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {openTie && (
+        <Dialog open onOpenChange={o => { if (!o) onCloseTie() }}>
+          <DialogContent>
+            <DialogHeader><DialogTitle>Remis chipowy · {chipTieSpreadMs(openTie.tie)} ms</DialogTitle></DialogHeader>
+            <DialogBody className="space-y-2">
+              {openTie.tie.map((t, i) => (
+                <div key={t.id} className="border border-apex-border p-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 break-words text-apex-text-bright">#{t.participant?.bibNumber} {name(t.participant)}</span>
+                    <span className="shrink-0 font-mono text-sm text-cyan-400">{clockText(t.finishTime)}.{String(new Date(t.finishTime).getMilliseconds()).padStart(3, '0')}</span>
+                  </div>
+                  <Button size="sm" variant={i === 0 ? 'secondary' : 'outline'} className="mt-2 w-full" disabled={saving}
+                    onClick={() => guard(() => onLeadTie(t, finishToLeadGroup(openTie.tie, t)))}>
+                    #{t.participant?.bibNumber} {t.participant?.gender === 'K' ? 'pierwsza' : 'pierwszy'}
+                  </Button>
+                </div>
+              ))}
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => onEditFinish(openTie.r, openTie.r.finishTime)}><Pencil size={15} /> Edytuj czas</Button>
+              {hasFrames(openTie.tie) && <Button variant="outline" onClick={() => onTieFrames(openTie.tie)}><Camera size={15} /> Zdjęcia</Button>}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  )
+}
+
+function OverviewCard({ r, times, volunteer, tie, saving, onMeta, onStatus, onEditFinish, onOpenTie }) {
+  const p = r.participant
+  const isClosed = overviewGroup(r) >= 3
+  const passed = times.filter(([, t]) => t)
+  return (
+    <li className={cn(
+      'flex min-w-0 flex-col gap-2 border border-l-4 bg-apex-surface p-3 [contain-intrinsic-size:auto_9rem] [content-visibility:auto]',
+      volunteer ? 'border-amber-500/60 border-l-amber-500' : tie ? 'border-cyan-400/60 border-l-cyan-400'
+        : isClosed ? 'border-apex-border border-l-apex-border-bright' : r.finishTime ? 'border-apex-border border-l-green-500' : 'border-apex-border border-l-apex-yellow',
+    )}>
+      <div className={cn('flex min-w-0 items-start gap-3', isClosed && 'opacity-60')}>
+        <span className="min-w-9 shrink-0 font-display text-3xl font-bold leading-8 text-apex-yellow">{p?.bibNumber ?? '—'}</span>
+        <div className="min-w-0 flex-1">
+          <div className="break-words pt-0.5 text-lg font-semibold leading-6 text-apex-text-bright">{name(p)}</div>
+          <div className="truncate text-sm text-apex-text">{r.categoryName}</div>
+        </div>
+        {(r.durationMs || r.gunDurationMs) && (
+          <span className={cn('shrink-0 pt-1 font-mono text-sm font-semibold', r.durationMs ? 'text-apex-text-bright' : 'text-amber-400')}>
+            {formatDuration(r.durationMs || r.gunDurationMs)}
+          </span>
+        )}
+      </div>
+
+      {passed.length > 0 && (
+        <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm">
+          {passed.map(([label, t], i) => (
+            <div key={`${label}-${i}`} className="flex min-w-0 max-w-full gap-1.5">
+              <dt className="min-w-0 truncate text-apex-text">{label}</dt>
+              <dd className={cn('shrink-0 font-mono', i === 0 && label === 'Start' ? 'text-apex-text-bright' : 'text-cyan-400')}>{clockText(t)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {volunteer && r.finishTime && (
+        <div className="text-sm text-amber-400">
+          Wolontariusz {clockText(volunteer.volunteerAt)}{volunteer.diffMs != null && ` · chip ${volunteer.diffMs > 0 ? '+' : '−'}${formatDuration(Math.abs(volunteer.diffMs))}`}
+        </div>
+      )}
+      {r.statusNote && <div className="break-words text-sm text-apex-red">{r.statusNote}</div>}
+
+      <div className="mt-auto flex gap-2">
+        <Finish r={r} volunteer={volunteer} tie={tie} isClosed={isClosed} saving={saving} onMeta={onMeta} onEditFinish={onEditFinish} onOpenTie={onOpenTie} />
+        <Button size="sm" variant="outline" className={cn('min-w-0 flex-[2] px-2 font-mono', statusColor(r.status))} aria-label={`Status: ${statusLabel(r.status)}`} onClick={onStatus}>
+          {statusLabel(r.status)}
+        </Button>
+      </div>
+    </li>
+  )
+}
+
+function Finish({ r, volunteer, tie, isClosed, saving, onMeta, onEditFinish, onOpenTie }) {
+  const cls = 'min-w-0 flex-[3] px-2 font-mono text-sm'
+  if (tie) return (
+    <Button size="sm" variant="outline" className={cn(cls, 'border-cyan-400 text-cyan-400')} onClick={onOpenTie} aria-label={`Remis: ${clockText(r.finishTime)}`}>
+      {clockText(r.finishTime)} <ArrowDownUp size={14} /> {chipTieSpreadMs(tie)} ms
+    </Button>
+  )
+  if (r.finishTime) return (
+    <Button size="sm" variant="outline" className={cn(cls, volunteer ? 'border-amber-500 text-amber-400' : 'text-green-400')}
+      aria-label={`Meta ${clockText(r.finishTime)}, zmień`} onClick={() => onEditFinish(volunteer ? volunteer.volunteerAt : r.finishTime)}>
+      {clockText(r.finishTime)} <Pencil size={14} />
+    </Button>
+  )
+  if (volunteer) return (
+    <Button size="sm" variant="outline" className={cn(cls, 'border-amber-500 text-amber-400')} onClick={() => onEditFinish(volunteer.volunteerAt)}>
+      W {clockText(volunteer.volunteerAt)}
+    </Button>
+  )
+  if (r.startTime && !isClosed) return <Button size="sm" className={cn(cls, 'font-bold')} disabled={saving} onClick={onMeta}>META</Button>
+  return null
+}

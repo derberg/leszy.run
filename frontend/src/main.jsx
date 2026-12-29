@@ -12,6 +12,9 @@ const queryClient = new QueryClient({
       staleTime: 10_000,
       retry: 1,
     },
+    // Never held back until the phone has a network again: a start or a manual finish is stamped
+    // when it runs, so sent minutes later it would carry the wrong time. It fails at once instead.
+    mutations: { networkMode: 'always' },
   },
 })
 

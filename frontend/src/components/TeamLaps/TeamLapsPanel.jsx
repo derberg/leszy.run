@@ -7,7 +7,13 @@ import { cn } from '../../lib/utils.js'
 import { Button } from '../ui/button.jsx'
 import { Input } from '../ui/input.jsx'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card.jsx'
-import { Tooltip } from '../ui/tooltip.jsx'
+import { Tip } from './Tip.jsx'
+import { LapCard, ManualPassCard, TeamCards } from './LapCards.jsx'
+import { ChipRow } from '../ui/chips.jsx'
+import { ErrorBar } from '../ui/error-bar.jsx'
+import { TimeField } from '../ui/time-field.jsx'
+import { useIsDesktop } from '../../lib/useIsDesktop.js'
+import { VIEWS, TIPS, REASONS, SOURCE_TIPS, STATE_TIPS, SOURCE, stateOf, STATE_CLASS, FLAG_TIPS, clock, clockTenths, fullName } from './lapLabels.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx'
 import { ChevronDown, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
@@ -23,11 +29,8 @@ const toLocal = (v) => {
   const d = new Date(v)
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
-const clock = (v) => new Date(v).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-const clockTenths = (v) => `${clock(v)}.${Math.floor(new Date(v).getMilliseconds() / 100)}`
-const fullName = (p) => `#${p?.bibNumber ?? '—'} ${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim()
-
 export default function TeamLapsPanel({ category, run }) {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
   const key = ['team-laps', run.id]
   const { data: laps = [] } = useQuery({ queryKey: key, queryFn: () => api.teamLaps.list(run.id), refetchInterval: 5000 })
@@ -153,7 +156,7 @@ export default function TeamLapsPanel({ category, run }) {
         <CardTitle className="text-sm flex flex-wrap items-center justify-between gap-2">
           <span className="truncate">{category.name} · okrążenia drużyn</span>
           {passesOffline && <span className="text-[10px] font-normal text-apex-muted whitespace-nowrap">wolontariusz: brak połączenia</span>}
-          <span className="flex flex-wrap items-center gap-1.5">
+          {isDesktop && <span className="flex flex-wrap items-center gap-1.5">
             {removedCount > 0 && (
               <Tip text={TIPS.removedButton}><span><Button variant="outline" size="sm" className={cn('whitespace-nowrap', showRemoved && 'border-apex-yellow text-apex-yellow')}
                 aria-pressed={showRemoved} onClick={() => setShowRemoved(v => !v)}>
@@ -167,15 +170,26 @@ export default function TeamLapsPanel({ category, run }) {
                 {label}
               </Button></span></Tip>
             ))}
-          </span>
+          </span>}
         </CardTitle>
       </CardHeader>
       <CardContent className="p-0">
-        {error && <div className="px-3 py-2 text-xs text-apex-red border-b border-apex-border">{error}</div>}
+        {!isDesktop && (
+          <div className="flex flex-wrap gap-2 border-b border-apex-border p-3">
+            <ChipRow options={VIEWS} value={view} onChange={setView} label="Widok okrążeń" />
+            {removedCount > 0 && (
+              <Button variant="outline" size="sm" className={cn(showRemoved && 'border-apex-yellow text-apex-yellow')} aria-pressed={showRemoved} onClick={() => setShowRemoved(v => !v)}>
+                Odrzucone ({removedCount})
+              </Button>
+            )}
+          </div>
+        )}
+        {!isDesktop && !dialog && <ErrorBar failures={[['Nie zapisano okrążenia', update]]} />}
+        {isDesktop && error && <div className="px-3 py-2 text-xs text-apex-red border-b border-apex-border">{error}</div>}
         {pending.length > 0 && (
           <div className="border-b border-apex-border">
             <div className="px-3 py-2 text-xs font-bold uppercase tracking-widest text-apex-yellow">Do decyzji ({pending.length})</div>
-            <div className="px-2 pb-2 text-xs">
+            <div className={isDesktop ? 'px-2 pb-2 text-xs' : 'grid gap-2 px-3 pb-3 sm:grid-cols-2'}>
               {pending.map(l => (
                 <LapRow key={l.id} lap={withLeg(l)} team={teamLabel(l.teamId)} reason={decisionReason(l, missed)}
                   members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)}
@@ -184,7 +198,19 @@ export default function TeamLapsPanel({ category, run }) {
             </div>
           </div>
         )}
-        <table className="w-full text-xs">
+        {!isDesktop ? view !== 'stream' && (
+          <TeamCards
+            teams={teams}
+            nameOf={id => teamNames[id]}
+            membersOf={membersOf}
+            isOpen={id => view === 'runners' || open.has(id)}
+            onToggle={view === 'teams' ? toggle : null}
+            onAdd={teamId => setDialog({ teamId })}
+            laps={teamId => (
+              <LapList rows={rowsOf(teamId)} members={membersOf(teamId)} passesOf={passesOf} byRunner={view === 'runners'} act={act} sameLap={sameLap} maybeMissed={maybeMissed} />
+            )}
+          />
+        ) : <table className="w-full text-xs">
           <thead>
             <tr className="border-b border-apex-border bg-apex-surface-2 text-apex-muted uppercase tracking-wider">
               <th className="text-left px-2 py-2 w-8"></th>
@@ -239,10 +265,10 @@ export default function TeamLapsPanel({ category, run }) {
               ]
             })}
           </tbody>
-        </table>
+        </table>}
         {view === 'stream' && (
-          <div className="border-t border-apex-border px-2 py-1 text-xs divide-y divide-apex-border">
-            {volunteerOn && (
+          <div className={isDesktop ? 'border-t border-apex-border px-2 py-1 text-xs divide-y divide-apex-border' : 'grid gap-2 p-3 sm:grid-cols-2'}>
+            {isDesktop && volunteerOn && (
               <div className="py-1 flex items-center gap-x-2 text-[10px] font-bold uppercase tracking-wider text-apex-muted whitespace-nowrap">
                 <span className="w-36 shrink-0">Drużyna</span>
                 <span className="w-12 shrink-0">Okr.</span>
@@ -281,53 +307,11 @@ export default function TeamLapsPanel({ category, run }) {
   )
 }
 
-const VIEWS = [
-  ['teams', 'Drużyny', 'Okrążenia pod każdą drużyną. Rozwiń drużynę strzałką.'],
-  ['runners', 'Biegacze', 'Okrążenia każdej drużyny pogrupowane według zawodników.'],
-  ['stream', 'Strumień', 'Wszystkie okrążenia wszystkich drużyn w jednej liście, najnowsze na górze.'],
-]
-const TIPS = {
-  laps: 'Okrążenia drużyny, które liczą się do wyniku.',
-  last: 'Czas od strzału do ostatniego zaliczonego okrążenia.',
-  gap: 'Ile drużyna traci do lidera: okrążenia, a przy tej samej liczbie okrążeń czas.',
-  removedButton: 'Pokaż okrążenia odrzucone przyciskiem „Odrzuć”. Nie liczą się do wyniku.',
-  peak: 'Najsilniejszy odczyt w tym przejściu. Prawdziwe przejście pod anteną to zwykle −30…−63 dBm; słabszy szczyt jest podejrzany, np. pałka leżąca kilka metrów od anteny.',
-  sameLap: 'Inne okrążenie tej drużyny jest bardzo blisko w czasie. To prawdopodobnie jedno okrążenie: zalicz jedno, odrzuć drugie.',
-  missed: 'To okrążenie trwało ponad 1,7 raza dłużej niż zwykle w tej drużynie. Mogło połknąć okrążenie, którego pałki nie wykryto: dodaj brakujące „+ Okrążenie” albo zatwierdź, jeśli było naprawdę takie długie.',
-}
-// Why a lap waits in „Do decyzji” (decisionReason) and what each answer does.
-const REASONS = {
-  candidate: ['Chip bez pałki', 'Chip zawodnika przeszedł pod anteną, a pałki nie wykryto. „Zalicz”, jeśli to było okrążenie; „Odrzuć”, jeśli nie (np. zawodnik czekał w strefie zmian).'],
-  no_runner: ['Pałka bez biegacza', 'Pałka zamknęła okrążenie, ale nie wiadomo, kto je biegł. Wybierz zawodnika z listy albo „Zatwierdź” bez zawodnika. Okrążenie już się liczy.'],
-  long: ['Długie okrążenie', TIPS.missed],
-}
-const SOURCE_TIPS = {
-  baton: 'Policzone automatycznie z przejścia pałki pod anteną.',
-  chip: 'Wykryte z chipa zawodnika, bez pałki.',
-  manual: 'Dodane ręcznie w panelu.',
-}
-const STATE_TIPS = {
-  liczone: 'Liczy się do wyniku drużyny.',
-  zatwierdzone: 'Liczy się do wyniku, a operator je sprawdził.',
-  kandydat: 'Możliwe okrążenie: zawodnik przebiegł pod anteną, ale pałki nie wykryto. Nie liczy się, dopóki nie klikniesz „Zalicz”.',
-  odrzucone: 'Nie liczy się do wyniku: ktoś kliknął przy nim „Odrzuć”. Wiersz zostaje, bo usunięcie nie dotarłoby do innych komputerów; „Przywróć” znowu wlicza je do wyniku.',
-}
-
-function Tip({ text, children }) {
-  return <Tooltip content={<div className="max-w-72 font-normal normal-case tracking-normal text-apex-text">{text}</div>}>{children}</Tooltip>
-}
-const SOURCE = { baton: 'pałka', chip: 'chip', manual: 'ręcznie' }
-const stateOf = (l) => l.deletedAt ? 'odrzucone' : l.status === 'candidate' ? 'kandydat' : l.reviewedAt ? 'zatwierdzone' : 'liczone'
-const STATE_CLASS = {
-  odrzucone: 'text-apex-red border-apex-red/40',
-  kandydat: 'text-apex-cyan border-apex-cyan/40',
-  zatwierdzone: 'text-green-400 border-green-700',
-  liczone: 'text-apex-muted border-apex-border',
-}
-
 function LapList({ rows, members, passesOf, byRunner, act, sameLap, maybeMissed }) {
+  const isDesktop = useIsDesktop()
+  const list = isDesktop ? 'divide-y divide-apex-border' : 'grid gap-2 sm:grid-cols-2'
   if (!byRunner && !rows.length) return <div className="text-apex-muted">—</div>
-  if (!byRunner) return <div className="divide-y divide-apex-border">{rows.map(l => <LapRow key={l.id} lap={l} members={members} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />)}</div>
+  if (!byRunner) return <div className={list}>{rows.map(l => <LapRow key={l.id} lap={l} members={members} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />)}</div>
   const groups = [...members.map(p => [p.id, fullName(p)]), [null, 'bez biegacza']].filter(([id]) =>
     rows.some(l => (l.participantId ?? null) === id) || (id !== null && (passesOf.get(id) ?? []).length > 0))
   if (!groups.length) return <div className="text-apex-muted">—</div>
@@ -338,7 +322,7 @@ function LapList({ rows, members, passesOf, byRunner, act, sameLap, maybeMissed 
         const manual = id === null ? [] : (passesOf.get(id) ?? [])
         return (
           <div key={id ?? 'none'}>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-apex-muted">
+            <div className={cn('text-[11px] font-bold uppercase tracking-wider text-apex-muted', !isDesktop && 'py-1 text-sm text-apex-text')}>
               {label} · {mine.filter(l => !l.deletedAt && l.status === 'counted').length} okr.{manual.length > 0 && ` · ${manual.length} wolontariusz`}
             </div>
             {manual.length > 0 && (
@@ -346,7 +330,7 @@ function LapList({ rows, members, passesOf, byRunner, act, sameLap, maybeMissed 
                 {manual.map(p => <span key={p.id} className="whitespace-nowrap">{clockTenths(p.observedAt)}</span>)}
               </div>
             )}
-            <div className="divide-y divide-apex-border">{mine.map(l => <LapRow key={l.id} lap={l} members={members} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />)}</div>
+            <div className={list}>{mine.map(l => <LapRow key={l.id} lap={l} members={members} act={act} sameLap={sameLap(l)} maybeMissed={maybeMissed(l)} />)}</div>
           </div>
         )
       })}
@@ -354,13 +338,12 @@ function LapList({ rows, members, passesOf, byRunner, act, sameLap, maybeMissed 
   )
 }
 
-const FLAG_TIPS = {
-  no_pass: 'Brak wpisu wolontariusza',
-  no_lap: 'Wolontariusz zapisał przejście, antena nie policzyła okrążenia',
-}
 const AMBER = 'bg-amber-500/15 outline outline-1 outline-amber-500/60'
 
-function ManualPassRow({ pass, team, runner, flag }) {
+function ManualPassRow(props) {
+  const isDesktop = useIsDesktop()
+  const { pass, team, runner, flag } = props
+  if (!isDesktop) return <ManualPassCard {...props} />
   return (
     <div className={cn('py-1.5 flex flex-wrap items-center gap-x-2 gap-y-1', flag && AMBER)} title={flag ? FLAG_TIPS[flag] : undefined}>
       <span className="w-36 truncate text-apex-text-bright shrink-0" title={team ?? ''}>{team ?? ''}</span>
@@ -373,7 +356,10 @@ function ManualPassRow({ pass, team, runner, flag }) {
   )
 }
 
-function LapRow({ lap, team, reason, members, act, decide, sameLap, maybeMissed, volunteer }) {
+function LapRow(props) {
+  const isDesktop = useIsDesktop()
+  const { lap, team, reason, members, act, decide, sameLap, maybeMissed, volunteer } = props
+  if (!isDesktop) return <LapCard {...props} />
   const state = stateOf(lap)
   const counted = lap.status === 'counted' && !lap.deletedAt
   const iconBtn = 'text-apex-muted hover:text-apex-text'
@@ -423,7 +409,11 @@ function LapRow({ lap, team, reason, members, act, decide, sameLap, maybeMissed,
 
 function LapDialog({ members, lap, saving, error, onClose, onSave }) {
   const [participantId, setParticipantId] = useState(lap?.participantId ?? members[0]?.id ?? '')
+  const isDesktop = useIsDesktop()
   const [at, setAt] = useState(toLocal(lap?.closedAt ?? new Date()))
+  const [day, time] = at.split('T')
+  // A time still being typed on the phone's keypad.
+  const whole = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(at) && !Number.isNaN(Date.parse(at))
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent>
@@ -444,16 +434,25 @@ function LapDialog({ members, lap, saving, error, onClose, onSave }) {
           )}
           <div>
             <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-1 block">Przebiegnięcie bramki</span>
-            <div className="flex items-center gap-2">
+            {!isDesktop && (
+              <div className="space-y-2">
+                <div className="flex gap-2">
+                  <TimeField value={time ?? ''} onChange={v => setAt(`${day}T${v}`)} aria-label="Godzina" className="min-w-0 flex-1" />
+                  <Button variant="outline" type="button" className="h-14" onClick={() => setAt(toLocal(new Date()))}>Teraz</Button>
+                </div>
+                <Input type="date" value={day} onChange={e => setAt(`${e.target.value}T${time ?? ''}`)} aria-label="Data" />
+              </div>
+            )}
+            {isDesktop && <div className="flex items-center gap-2">
               <Input type="datetime-local" step="1" value={at} onChange={e => setAt(e.target.value)} className="flex-1" />
               <Button variant="outline" size="sm" type="button" onClick={() => setAt(toLocal(new Date()))}>Teraz</Button>
-            </div>
+            </div>}
           </div>
           {error && <p className={cn('text-xs text-apex-red')}>{error}</p>}
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Anuluj</Button>
-          <Button disabled={saving || !at || (!lap && !participantId)}
+          <Button disabled={saving || !whole || (!lap && !participantId)}
             onClick={() => onSave({ participantId, closedAt: new Date(at).toISOString() })}>
             {saving ? 'Zapisywanie...' : 'Zapisz'}
           </Button>

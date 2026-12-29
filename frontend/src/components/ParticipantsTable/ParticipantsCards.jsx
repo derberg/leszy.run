@@ -14,7 +14,7 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('pl-PL', { hour: '2-digi
 const shortEpc = (epc) => (epc.length > 8 ? `…${epc.slice(-6)}` : epc)
 
 export default function ParticipantsCards({
-  participants, rows, search, onSearch, sort, onSort, hasTeams, teamCount, labels, catMap, checkinBusy, errors, act,
+  participants, rows, search, onSearch, sort, onSort, hasTeams, teamCount, labels, catMap, checkinBusy, act,
 }) {
   const counts = checkinCounts(participants)
   return (
@@ -38,7 +38,6 @@ export default function ParticipantsCards({
         <span className="text-apex-cyan">{counts.selfCheckins} QR</span>
         {counts.withdrawn > 0 && <span>{counts.withdrawn} nie startuje</span>}
       </div>
-      {errors.map(e => <p key={e} className="mb-3 border border-apex-red/60 px-3 py-2 text-sm text-apex-red">{e}</p>)}
 
       <ChipRow
         className="mb-3"

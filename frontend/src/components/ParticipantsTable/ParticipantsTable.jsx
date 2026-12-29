@@ -13,6 +13,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescripti
 import RfidAssignDialog from './RfidAssignDialog.jsx'
 import ParticipantsCards from './ParticipantsCards.jsx'
 import ParticipantSheet from './ParticipantSheet.jsx'
+import { ErrorBar } from '../ui/error-bar.jsx'
 import { Overlay } from '../ui/overlay.jsx'
 import { useIsDesktop } from '../../lib/useIsDesktop.js'
 import { searchPeople } from '../../lib/participantSearch.js'
@@ -276,14 +277,6 @@ export default function ParticipantsTable({ eventId, categories, importSection }
 
 
   const sheetTarget = sheet && participants.find(p => p.id === sheet.id)
-  const errors = [
-    update.error && `Nie zapisano zmiany: ${update.error.message}`,
-    renameTeam.error && `Nie zapisano nazwy drużyny: ${renameTeam.error.message}`,
-    unwithdraw.error && `Nie udało się cofnąć „nie startuje”: ${unwithdraw.error.message}`,
-    uncheckinMutation.error && `Nie cofnięto zameldowania: ${uncheckinMutation.error.message}`,
-    !minorCheckinTarget && checkinError && `Nie zameldowano: ${checkinError}`,
-    sendSms.error && `Nie wysłano SMS: ${sendSms.error.message}`,
-  ].filter(Boolean)
 
   return (
     <div>
@@ -300,7 +293,6 @@ export default function ParticipantsTable({ eventId, categories, importSection }
           labels={labels}
           catMap={catMap}
           checkinBusy={checkinMutation.isPending}
-          errors={errors}
           act={{
             add: () => setAddOpen(true),
             smsAll: () => setBulkSmsOpen(true),
@@ -582,6 +574,17 @@ export default function ParticipantsTable({ eventId, categories, importSection }
         )}
       </div>
       </>}
+
+      {!isDesktop && (
+        <ErrorBar failures={[
+          ['Nie zapisano zmiany', update],
+          ['Nie zapisano nazwy drużyny', renameTeam],
+          ['Nie cofnięto „nie startuje”', unwithdraw],
+          ['Nie zameldowano', checkinMutation],
+          ['Nie cofnięto zameldowania', uncheckinMutation],
+          ['Nie wysłano SMS', sendSms],
+        ]} />
+      )}
 
       {sheetTarget && (
         <ParticipantSheet
