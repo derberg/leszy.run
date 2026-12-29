@@ -1,0 +1,162 @@
+// The panel on a phone and a tablet. The desktop layout (from 1024 px) is covered by the other specs.
+import { test, expect } from '@playwright/test'
+import { api, seedEvent, checkIn, publishReads, pass, participantsOf, resultsOf } from './lib/stack.js'
+
+const PHONE = { width: 390, height: 844 }
+test.use({ viewport: PHONE, hasTouch: true, isMobile: true })
+
+const LONG_CLUB = 'Stowarzyszenie Miłośników Biegania Przełajowego „Leśne Ostępy” Wejherowo'
+const RUNNERS = [
+  { firstName: 'Anna', lastName: 'Borowik', gender: 'K' },
+  { firstName: 'Małgorzata Aleksandra', lastName: 'Brzęczyszczykiewicz-Wawrzyszkiewicz', gender: 'K', club: LONG_CLUB },
+  { firstName: 'Piotr', lastName: 'Dąbek' },
+]
+const LONG_EVENT = 'XII Ogólnopolski Leśny Półmaraton Kaszubski im. Leszego Prastarego'
+
+const card = (page, text) => page.getByRole('listitem').filter({ hasText: text })
+const racesOf = (eventId) => api.get(`/events/${eventId}/races`)
+const personOf = async (eventId, id) => (await participantsOf(eventId)).find((p) => p.id === id)
+
+test('a runner found by bib gets a corrected name', async ({ page }) => {
+  const { event, people } = await seedEvent({ name: 'E2E telefon edycja', runners: RUNNERS })
+  const piotr = people[2]
+
+  await page.goto(`/events/${event.id}?tab=participants`)
+  await page.getByRole('textbox', { name: 'Numer lub nazwisko' }).fill(String(piotr.bibNumber))
+  await expect(card(page, 'Dąbek')).toBeVisible()
+  await expect(card(page, 'Borowik')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Edytuj: Piotr Dąbek' }).tap()
+  const sheet = page.getByRole('dialog')
+  await sheet.getByLabel('Nazwisko').fill('Dębek')
+  await sheet.getByRole('button', { name: 'Zapisz' }).tap()
+
+  await expect(sheet).toHaveCount(0)
+  await expect(card(page, 'Dębek')).toBeVisible()
+  expect((await personOf(event.id, piotr.id)).lastName).toBe('Dębek')
+})
+
+test('check-in from a card sends one request for that runner', async ({ page }) => {
+  const { event, people } = await seedEvent({ name: 'E2E telefon biuro', runners: RUNNERS })
+  // The stack has no Supabase, which the real check-in writes to first.
+  const calls = []
+  await page.route('**/api/participants/*/checkin', async (route) => {
+    calls.push([route.request().method(), route.request().url()])
+    await checkIn(event.id, [people[0]])
+    await route.fulfill({ json: { data: {} } })
+  })
+  await page.goto(`/events/${event.id}?tab=participants`)
+  await card(page, 'Borowik').getByRole('button', { name: 'Zamelduj' }).dblclick()
+  await expect(card(page, 'Borowik').getByText(/Zameldowany \d/)).toBeVisible()
+  expect(calls).toHaveLength(1)
+  expect(calls[0][1]).toContain(people[0].id)
+})
+
+test('a race started by a double tap runs once, finishes arrive live and a finish is corrected', async ({ page }) => {
+  const { event, people } = await seedEvent({ name: 'E2E telefon wyścig', runners: RUNNERS, minFinishSeconds: 5 })
+  const [anna, , piotr] = people
+  await checkIn(event.id, people)
+
+  await page.goto(`/events/${event.id}/race`)
+  await page.getByRole('button', { name: 'Rozpocznij wyścig' }).tap()
+  await page.getByRole('dialog').getByRole('button', { name: /Startuj teraz/ }).dblclick()
+  await expect(page.getByRole('button', { name: 'Zatrzymaj wyścig' })).toBeVisible({ timeout: 15_000 })
+  const races = await racesOf(event.id)
+  expect(races).toHaveLength(1)
+  const run = races[0]
+
+  // The bottom menu keeps the event.
+  await page.getByRole('navigation').getByRole('link', { name: 'Wyniki' }).tap()
+  await expect(page).toHaveURL(new RegExp(`/events/${event.id}/results`))
+  await expect(card(page, 'Borowik')).toBeVisible()
+
+  // No reload from here: the finish has to arrive over the WebSocket.
+  await publishReads([...pass(anna.rfidEpc, 0), ...pass(anna.rfidEpc, 6000)])
+  await expect(card(page, 'Borowik').getByRole('button', { name: /^Meta .*zmień/ })).toBeVisible({ timeout: 15_000 })
+
+  const before = (await resultsOf(run.id)).find((r) => r.participantId === anna.id)
+  const wanted = new Date(Date.parse(before.finishTime) + 60_000)
+  const clock = await page.evaluate((iso) => new Date(iso).toLocaleTimeString('pl-PL', { hour12: false }), wanted.toISOString())
+  await card(page, 'Borowik').getByRole('button', { name: /^Meta .*zmień/ }).tap()
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Czas mety' }).fill(clock.replaceAll(':', ''))
+  await page.getByRole('dialog').getByRole('button', { name: 'Zapisz' }).tap()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  const after = await resultsOf(run.id)
+  const corrected = after.find((r) => r.participantId === anna.id)
+  expect(corrected.manualOverride).toBe(true)
+  expect(Math.floor(Date.parse(corrected.finishTime) / 1000)).toBe(Math.floor(wanted.getTime() / 1000))
+  expect(after.find((r) => r.participantId === piotr.id).finishTime).toBeFalsy()
+})
+
+test('turning a tablet mid-edit saves nothing and keeps the draft', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 })
+  const { event, people } = await seedEvent({ name: 'E2E obrót', runners: RUNNERS })
+  const writes = []
+  page.on('request', (r) => { if (r.method() !== 'GET') writes.push(`${r.method()} ${r.url()}`) })
+
+  await page.goto(`/events/${event.id}?tab=participants`)
+  await page.getByRole('button', { name: 'Edytuj: Piotr Dąbek' }).tap()
+  await page.getByRole('dialog').getByLabel('Nazwisko').fill('Dąb')
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await expect(page.locator('table')).toBeAttached()
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await expect(page.getByRole('dialog').getByLabel('Nazwisko')).toHaveValue('Dąb')
+  await page.getByRole('dialog').getByRole('button', { name: 'Anuluj' }).tap()
+
+  // The other way: a table cell being typed in is dropped, not saved.
+  await page.setViewportSize({ width: 1180, height: 820 })
+  const club = page.getByRole('row').filter({ hasText: 'Dąbek' }).getByRole('cell').nth(4)
+  await club.click()
+  await club.getByRole('textbox').fill('Pół kl')
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await expect(card(page, 'Dąbek')).toBeVisible()
+  await page.waitForTimeout(500)
+
+  expect(writes).toEqual([])
+  expect(await personOf(event.id, people[2].id)).toMatchObject({ lastName: 'Dąbek', club: null })
+})
+
+test('a finish time being typed survives turning a tablet', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 })
+  const { event, category, people } = await seedEvent({ name: 'E2E obrót wyniki', runners: RUNNERS })
+  await checkIn(event.id, people)
+  const run = await api.post(`/categories/${category.id}/races`)
+  const [result] = await resultsOf(run.id)
+  const start = Date.now() - 60_000
+  await api.patch(`/results/${result.id}`, { startTime: new Date(start).toISOString(), finishTime: new Date(start + 30_000).toISOString() })
+
+  await page.goto(`/events/${event.id}/results`)
+  await page.getByRole('button', { name: /^Meta .*zmień/ }).tap()
+  await page.getByRole('textbox', { name: 'Czas mety' }).fill('1234')
+  await page.setViewportSize({ width: 1180, height: 820 })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await expect(page.getByRole('textbox', { name: 'Czas mety' })).toHaveValue('12:34')
+  const after = (await resultsOf(run.id)).find((r) => r.id === result.id)
+  expect(Date.parse(after.finishTime)).toBe(start + 30_000)
+})
+
+test('no page is wider than the screen', async ({ page }) => {
+  test.setTimeout(180_000)
+  const { event, category, people } = await seedEvent({ name: LONG_EVENT, runners: RUNNERS })
+  await checkIn(event.id, people)
+  await api.post(`/events/${event.id}/checkpoints`, { name: 'Leśniczówka przy Czarnym Stawie', kmMarker: 5, categoryIds: [category.id] })
+  await api.post(`/categories/${category.id}/races`)
+
+  const tabs = ['categories', 'participants', 'teams', 'checkpoints', 'rfid', 'camera', 'documents', 'partners', 'settings']
+  const paths = ['/events', ...tabs.map((t) => `/events/${event.id}?tab=${t}`), `/events/${event.id}/race`, `/events/${event.id}/results`, `/events/${event.id}/podium`, '/reader']
+  for (const width of [360, 390, 768, 820]) {
+    await page.setViewportSize({ width, height: width < 640 ? 800 : 1100 })
+    for (const path of paths) {
+      await page.goto(path)
+      await page.waitForLoadState('networkidle')
+      const { scroll, client, text } = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, text: document.body.innerText.length,
+      }))
+      expect.soft(text, `${path} at ${width} px is empty`).toBeGreaterThan(20)
+      expect.soft(client, `${path}: viewport`).toBe(width)
+      expect.soft(scroll, `${path} at ${width} px`).toBeLessThanOrEqual(width)
+    }
+  }
+})
