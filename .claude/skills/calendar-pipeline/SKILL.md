@@ -206,7 +206,8 @@ pipeline step list above).
 `run-merge` only reads raw rows where `merged_at IS NULL`, so re-running a fixed
 scraper updates `scraper_<source>` and `scraper_all` keeps the old value. The one
 exception: a source that declares `knownColumns` in `src/scrapers/index.js` clears
-`merged_at` itself on a row whose known column changed (`changedKnownFields`). A change
+`merged_at` itself on a row whose known column got a new value (`changedKnownFields`; a value
+that went empty queues nothing, since the merge skips empty values). A change
 in any other column needs the steps below. To propagate a correction:
 
 ```bash
