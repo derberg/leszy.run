@@ -16,7 +16,7 @@ The enricher reads `enricher/.env` first and then the repository's root `.env` f
 
 ### Dependencies
 
-- Ollama, running locally with the `qwen3.6:27b` model (`OLLAMA_MODEL`, default in `enricher/config.py`). Every call sends `"think": false`.
+- Ollama, running locally with the `qwen3.6:27b` model (`OLLAMA_MODEL`, default in `enricher/config.py`). Every call sends `"think": false`. The model stays in memory during `enricher run` and is unloaded when the run ends, also after an error.
 - Brave Search API, used for web search when `BRAVE_SEARCH_API_KEY` is set
 - SearXNG, the `searxng` service of the root `docker-compose.yml` (port 8888), used when the Brave key is missing or a Brave call fails
 - Crawl4AI, a headless browser for crawling JavaScript pages (dostartu.pl and others)
