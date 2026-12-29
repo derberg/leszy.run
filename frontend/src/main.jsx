@@ -5,6 +5,7 @@ import './index.css'
 import App from './App.jsx'
 import { subscribe } from './lib/ws.js'
 import { installTapGuard } from './lib/tapGuard.js'
+import { installKeepPlace } from './lib/keepPlace.js'
 import { trackVisualViewport } from './lib/visualViewport.js'
 
 const queryClient = new QueryClient({
@@ -23,6 +24,7 @@ const queryClient = new QueryClient({
 subscribe('ws:reconnect', () => queryClient.invalidateQueries())
 trackVisualViewport()
 installTapGuard()
+installKeepPlace()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

@@ -42,7 +42,10 @@ export default function ManualFinish({ results, isActive, busy, onFinish }) {
         autoFocus
         className="w-full bg-apex-surface border border-apex-border text-apex-text px-3 py-2 text-sm font-mono focus:outline-none focus:border-apex-yellow mb-3"
       />
-      <div className={cn('border border-apex-border max-h-64 overflow-y-auto', !isDesktop && 'max-h-none')}>
+      <div className={cn('border border-apex-border max-h-64 overflow-y-auto', !isDesktop && 'h-[50dvh] max-h-none')}
+        // Phone: the list has its height from the start, for the sheet stands on its bottom edge; and
+        // META leaves the keyboard as it is, or the sheet would drop between two taps.
+        onMouseDown={isDesktop ? undefined : e => e.preventDefault()}>
         {rows.length === 0 && (
           <div className="py-4 text-center text-xs text-apex-muted">
             {search.trim() ? 'Brak wyników' : 'Brak zawodników na trasie'}

@@ -15,23 +15,26 @@ export const FINISH_IDLE_MS = 3000
  *
  * @template T
  * @param {T} order ids of the list as the data has it now
- * @param {{ busy: boolean, scope: string, idle?: number }} options `busy`: a save is under way;
- *   `scope`: the race runs, and the filter if there is one; a new value drops what is remembered
+ * @param {{ busy: boolean, runs: string[], scope?: string, idle?: number }} options `busy`: a save
+ *   is under way; `runs`: ids of the race runs of the list; when one of them is no longer there
+ *   what is remembered is dropped, while another category that starts leaves it; `scope`: the
+ *   filter; a new value drops it too
  * @returns {{ held: T|null, hold: () => void, touch: () => void }} `held`: the remembered ids, null
  *   while the list follows the data; `touch` goes on the list's onPointerDown
  */
-export function useHeldOrder(order, { busy, scope, idle = 1000 }) {
-  const [kept, setKept] = useState(null) // { order, scope }
+export function useHeldOrder(order, { busy, runs, scope = '', idle = 1000 }) {
+  const [kept, setKept] = useState(null) // { order, scope, runs }
   const timer = useRef()
   const isBusy = useRef(busy)
-  if (kept && kept.scope !== scope) setKept(null)
-  const held = kept?.scope === scope ? kept.order : null
+  const valid = kept && kept.scope === scope && kept.runs.every(r => runs.includes(r))
+  if (kept && !valid) setKept(null)
+  const held = valid ? kept.order : null
 
   const settle = () => {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => { if (!isBusy.current) setKept(null) }, idle)
   }
-  const hold = () => { if (!held) setKept({ order, scope }); settle() }
+  const hold = () => { if (!held) setKept({ order, scope, runs }); settle() }
 
   // The idle time starts again when the last save is through: only then do the rows move.
   useEffect(() => { isBusy.current = busy; if (!busy) settle() }, [busy])

@@ -42,6 +42,13 @@
   box-sizing: border-box;
 }
 
+/* Phone and tablet: lib/keepPlace.js does this, in Safari too. */
+@media (max-width: 1023.98px) {
+  html {
+    overflow-anchor: none;
+  }
+}
+
 body {
   font-family: 'Rajdhani', sans-serif;
   font-weight: 500;

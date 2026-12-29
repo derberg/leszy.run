@@ -34,26 +34,33 @@ export function useRowSaves({ queryKey, onSettled }) {
   /**
    * @param {string} label names the row in the message of a failure
    * @param {() => Promise<unknown>} send stamp a time before calling this, not in here
+   * @returns {Promise<boolean>} saved; what closes on it must be the dialog that asked for it, for
+   *   by then another one may be open
    */
   const run = async (key, label, send) => {
-    if (busy(key)) return
+    if (busy(key)) return false
     saves.set(key, { label })
     redraw()
+    let saved = false
     try {
       await send()
       saves.set(key, { label, reads: reads.current })
+      saved = true
     } catch (error) {
       saves.set(key, { label, error })
     }
     onSettled()
     redraw()
+    return saved
   }
 
-  /** For ErrorBar and DialogError: one line for each failed row. */
-  const failures = (what) => [...saves].filter(([, s]) => s.error).map(([key, s]) => [
+  /** For ErrorBar and DialogError: one line for each failed row; `but`: the row of an open dialog, which shows its own. */
+  const failures = (what, but = null) => [...saves].filter(([key, s]) => s.error && key !== but).map(([key, s]) => [
     `${what} ${s.label}`, { error: s.error, reset: () => { saves.delete(key); redraw() } },
   ])
   const forgetFailures = () => { for (const [, m] of failures('')) m.reset() }
+  const errorOf = (key) => saves.get(key)?.error ?? null
+  const forget = (key) => { if (errorOf(key)) { saves.delete(key); redraw() } }
 
-  return { run, busy, anyBusy: [...saves.keys()].some(busy), failures, forgetFailures }
+  return { run, busy, anyBusy: [...saves.keys()].some(busy), failures, forgetFailures, errorOf, forget }
 }

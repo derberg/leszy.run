@@ -46,8 +46,9 @@ export default function ParticipantsCards({
         options={[['name', 'Nazwisko'], ['asc', 'Nr ↑'], ['desc', 'Nr ↓'], ...(hasTeams ? [['teams', `Drużyny (${teamCount})`]] : [])]}
       />
 
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {rows.map((p, i) => {
+      <ul data-keep={`${sort} ${search}`} className="grid gap-2 sm:grid-cols-2">
+        {/* flatMap: in nested arrays a runner added above would mount every card anew. */}
+        {rows.flatMap((p, i) => {
           const team = p.teamId ? teamLabelText(labels.get(p.teamId)) : null
           const newTeam = sort === 'teams' && !search.trim() && rows[i - 1]?.teamId !== p.teamId
           return [
@@ -98,7 +99,7 @@ function ParticipantCard({ p, category, team, busy, act }) {
   const details = [category, team, p.club].filter(Boolean)
   return (
     <li className={cn(
-      'flex min-w-0 flex-col gap-2 border border-l-4 bg-apex-surface py-2 pl-3 pr-2 [contain-intrinsic-size:auto_8rem] [content-visibility:auto]',
+      'flex min-w-0 flex-col gap-2 border border-l-4 bg-apex-surface py-2 pl-3 pr-2',
       confirmedAt ? 'border-apex-border border-l-apex-yellow' : selfCheckedIn ? 'border-apex-border border-l-apex-cyan' : 'border-apex-border border-l-apex-border-bright',
     )}>
       <div className="flex min-w-0 items-start gap-1">

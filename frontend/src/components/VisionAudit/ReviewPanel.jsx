@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api.js'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card.jsx'
 import { Button } from '../ui/button.jsx'
@@ -10,6 +10,8 @@ import {
 } from '../ui/dialog.jsx'
 import { ReviewCards } from './VisionCards.jsx'
 import { useIsDesktop } from '../../lib/useIsDesktop.js'
+import { DialogError, ErrorBar } from '../ui/error-bar.jsx'
+import { useRowSaves } from '../../lib/useRowSaves.js'
 import { ChipRow } from '../ui/chips.jsx'
 import { ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react'
 
@@ -25,17 +27,34 @@ function clockTime(iso) {
   return new Date(iso).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
+// The shape of the last frame shown: the place of one still loading, or the buttons below it would
+// slide down under the finger.
+let frameRatio = 16 / 9
+
 export default function ReviewPanel({ sessionId }) {
   const isDesktop = useIsDesktop()
   const [filter, setFilter] = useState('unread')
-  const [openIndex, setOpenIndex] = useState(null)
+  const qc = useQueryClient()
+  const [openId, setOpenId] = useState(null) // participantId: the list may get a runner meanwhile
 
   const { data: page } = useQuery({
     queryKey: ['vision-review', sessionId, filter],
     queryFn: () => api.vision.review(sessionId, filter),
   })
   const rows = page?.data ?? []
-  const open = openIndex != null ? rows[openIndex] : null
+  const open = rows.find(r => r.participantId === openId)
+  // A verdict that ends after its dialog was closed must not open the next runner.
+  const saves = useRowSaves({
+    queryKey: ['vision-review', sessionId],
+    onSettled: () => qc.invalidateQueries({ queryKey: ['vision-review', sessionId] }),
+  })
+  const save = async (row, body) => {
+    const next = rows[rows.indexOf(row) + 1]?.participantId ?? null
+    const saved = await saves.run(row.participantId, `#${row.bibNumber} ${row.firstName ?? ''} ${row.lastName ?? ''}`.trim(), () => (body
+      ? api.vision.setReview(sessionId, row.participantId, body)
+      : api.vision.clearReview(sessionId, row.participantId)))
+    if (saved && body) setOpenId(cur => (cur === row.participantId ? next : cur))
+  }
 
   return (
     <Card>
@@ -47,11 +66,11 @@ export default function ReviewPanel({ sessionId }) {
               kamera odczytała {page.read} z {page.total} · zweryfikowano {page.reviewed}
             </span>
           )}
-          {!isDesktop && <ChipRow label="Pokaż" options={[['unread', 'Nieodczytani'], ['all', 'Wszyscy']]} value={filter} onChange={key => { setFilter(key); setOpenIndex(null) }} />}
+          {!isDesktop && <ChipRow label="Pokaż" options={[['unread', 'Nieodczytani'], ['all', 'Wszyscy']]} value={filter} onChange={key => { setFilter(key); setOpenId(null) }} />}
           {isDesktop && [['unread', 'Nieodczytani'], ['all', 'Wszyscy']].map(([key, text]) => (
             <button
               key={key}
-              onClick={() => { setFilter(key); setOpenIndex(null) }}
+              onClick={() => { setFilter(key); setOpenId(null) }}
               className={`border px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest transition-colors ${
                 filter === key
                   ? 'border-apex-yellow text-apex-yellow'
@@ -63,10 +82,10 @@ export default function ReviewPanel({ sessionId }) {
           ))}
         </div>
       </CardHeader>
-      <CardContent className="p-0">
+      <CardContent className="p-0" data-keep={isDesktop ? undefined : filter}>
         {rows.length === 0
           ? <p className="px-4 py-8 text-center text-sm text-apex-muted">Brak zawodników do weryfikacji.</p>
-          : !isDesktop ? <ReviewCards rows={rows} verdicts={VERDICTS} clockTime={clockTime} onOpen={setOpenIndex} />
+          : !isDesktop ? <ReviewCards rows={rows} verdicts={VERDICTS} clockTime={clockTime} onOpen={i => setOpenId(rows[i].participantId)} />
           : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -102,7 +121,7 @@ export default function ReviewPanel({ sessionId }) {
                       </td>
                       <td className="px-3 py-2 text-right">
                         <button
-                          onClick={() => setOpenIndex(i)}
+                          onClick={() => setOpenId(r.participantId)}
                           title="Pokaż zdjęcia z mety"
                           className="text-apex-muted hover:text-apex-yellow transition-colors"
                         >
@@ -117,13 +136,16 @@ export default function ReviewPanel({ sessionId }) {
           )}
       </CardContent>
 
+      <ErrorBar failures={saves.failures('Nie zapisano weryfikacji', open?.participantId)} />
       {open && (
         <ReviewDialog
           key={open.participantId}
           sessionId={sessionId}
           row={open}
-          onClose={() => setOpenIndex(null)}
-          onNext={() => setOpenIndex(i => (i + 1 < rows.length ? i + 1 : null))}
+          saving={saves.busy(open.participantId)}
+          error={saves.errorOf(open.participantId)}
+          onSave={body => save(open, body)}
+          onClose={() => { saves.forget(open.participantId); setOpenId(null) }}
         />
       )}
     </Card>
@@ -133,17 +155,21 @@ export default function ReviewPanel({ sessionId }) {
 // Full frames show faces, so they open only on an explicit click, as in the
 // pass viewer. A click on the runner marks where they are; with "Numer
 // widoczny" that point and frame become a training label.
-function ReviewDialog({ sessionId, row, onClose, onNext }) {
+function ReviewDialog({ sessionId, row, saving, error, onSave, onClose }) {
   const isDesktop = useIsDesktop()
   // Phone and tablet: a verdict opens the next runner with the same buttons in the same places.
   // They are off for a moment, so an impatient second tap does not judge a runner unseen.
   const [fresh, setFresh] = useState(true)
-  useEffect(() => { const t = setTimeout(() => setFresh(false), 600); return () => clearTimeout(t) }, [])
-  const qc = useQueryClient()
   const { data: frames = [], isLoading } = useQuery({
     queryKey: ['vision-review-frames', sessionId, row.participantId],
     queryFn: () => api.vision.reviewFrames(sessionId, row.participantId),
   })
+  // Counted once the frames are there: with them the buttons take their final places.
+  useEffect(() => {
+    if (isLoading) return
+    const t = setTimeout(() => setFresh(false), 600)
+    return () => clearTimeout(t)
+  }, [isLoading])
   const [index, setIndex] = useState(0)
   const [point, setPoint] = useState(
     row.verdict === 'visible' && row.reviewFrameTs != null
@@ -162,17 +188,7 @@ function ReviewDialog({ sessionId, row, onClose, onNext }) {
     setIndex(marked >= 0 ? marked : Math.max(0, frames.length - 1 - 10))
   }, [frames, point])
 
-  const save = useMutation({
-    mutationFn: (body) => body
-      ? api.vision.setReview(sessionId, row.participantId, body)
-      : api.vision.clearReview(sessionId, row.participantId),
-    onSuccess: (_, body) => {
-      qc.invalidateQueries({ queryKey: ['vision-review', sessionId] })
-      if (body) onNext()
-    },
-  })
-
-  const off = save.isPending || (!isDesktop && fresh)
+  const off = saving || (!isDesktop && fresh)
   const ts = frames[index]
   const step = (delta) => setIndex(i => Math.min(frames.length - 1, Math.max(0, i + delta)))
 
@@ -208,6 +224,8 @@ function ReviewDialog({ sessionId, row, onClose, onNext }) {
                 alt=""
                 className="w-full border border-apex-border bg-apex-bg"
                 draggable={false}
+                style={isDesktop ? undefined : { aspectRatio: `auto ${frameRatio}` }}
+                onLoad={e => { frameRatio = e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || frameRatio }}
               />
               {point && point.ts === ts && (
                 <span
@@ -234,7 +252,7 @@ function ReviewDialog({ sessionId, row, onClose, onNext }) {
             </div>
           )}
           {ts && (
-            <p className={`text-xs ${point ? 'text-apex-muted' : 'text-apex-yellow'}`}>
+            <p className={`text-xs ${isDesktop ? '' : 'min-h-8 '}${point ? 'text-apex-muted' : 'text-apex-yellow'}`}>
               {point ? 'Zawodnik zaznaczony.' : 'Kliknij zawodnika na zdjęciu, żeby zapisać „Numer widoczny”.'}
             </p>
           )}
@@ -249,24 +267,25 @@ function ReviewDialog({ sessionId, row, onClose, onNext }) {
               size="sm"
               disabled={!point || !bib || off}
               title={point ? undefined : 'Kliknij zawodnika na zdjęciu'}
-              onClick={() => save.mutate({ verdict: 'visible', bibNumber: bib, frameTs: point.ts, x: point.x, y: point.y })}
+              onClick={() => onSave({ verdict: 'visible', bibNumber: bib, frameTs: point.ts, x: point.x, y: point.y })}
             >
               Numer widoczny
             </Button>
             {['covered', 'no_front', 'absent'].map(v => (
               <Button key={v} size="sm" variant="outline" disabled={off}
-                onClick={() => save.mutate({ verdict: v })}>
+                onClick={() => onSave({ verdict: v })}>
                 {VERDICTS[v].text}
               </Button>
             ))}
             {row.verdict && (
-              <Button size="sm" variant="ghost" disabled={off} onClick={() => save.mutate(null)}>
+              <Button size="sm" variant="ghost" disabled={off} onClick={() => onSave(null)}>
                 Wyczyść
               </Button>
             )}
           </div>
-          {save.error && <p className="text-xs text-apex-red">{save.error.message}</p>}
+          {isDesktop && error && <p className="text-xs text-apex-red">{error.message}</p>}
         </DialogBody>
+        {!isDesktop && <DialogError over failures={[['Nie zapisano weryfikacji', { error }]]} />}
       </DialogContent>
     </Dialog>
   )

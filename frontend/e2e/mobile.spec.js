@@ -236,7 +236,7 @@ test('a triple tap touches one lap; a tap on the next card 700 ms later counts i
   for (const gap of [300, 300]) { await page.waitForTimeout(gap); await page.touchscreen.tap(...at) }
   await page.waitForTimeout(700)
   expect(await counted()).toBe(1)
-  await page.touchscreen.tap(...at)
+  await pendingCards(page).first().tap() // where the next one is: it has kept its place
   await expect.poll(counted).toBe(2)
 })
 

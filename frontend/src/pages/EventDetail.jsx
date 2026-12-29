@@ -12,6 +12,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card.
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../components/ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../components/ui/select.jsx'
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from '../components/ui/alert-dialog.jsx'
+import { useOpening } from '../lib/useOpening.js'
 import { useIsDesktop } from '../lib/useIsDesktop.js'
 import { MoreMenu } from '../components/ui/more-menu.jsx'
 import ParticipantsTable from '../components/ParticipantsTable/ParticipantsTable.jsx'
@@ -134,6 +135,7 @@ export default function EventDetail() {
   const [cpDialog, setCpDialog] = useState(false)
   const [cpForm, setCpForm] = useState({ name: '', kmMarker: '', categoryIds: [], private: false })
   const [editingCp, setEditingCp] = useState(null)
+  const cpOpening = useOpening(cpDialog && (editingCp?.id ?? 'new'))
   const [showAgentLegend, setShowAgentLegend] = useState(false)
 
   // Raspberry Pi command modal — reuses the same checkpoint-agent PIN shown in Ustawienia
@@ -199,16 +201,19 @@ export default function EventDetail() {
     setSlugError('')
   }
 
+  const catOpening = useOpening(catDialog && (editingCat?.id ?? 'new'))
   const createCat = useMutation({
     mutationFn: (body) => api.categories.create(id, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories', id] }); closeCatDialog() },
-    onError: (err) => { if (err.message?.includes('unique') || err.message?.includes('duplicate')) setSlugError('Kategoria z tym ID już istnieje') },
+    onMutate: () => catOpening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['categories', id] }); if (own === catOpening.current) closeCatDialog() },
+    onError: (err, __, own) => { if (own !== catOpening.current) return; if (err.message?.includes('unique') || err.message?.includes('duplicate')) setSlugError('Kategoria z tym ID już istnieje') },
   })
 
   const updateCat = useMutation({
     mutationFn: ({ id: catId, ...body }) => api.categories.update(catId, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['categories', id] }); closeCatDialog() },
-    onError: (err) => { if (err.message?.includes('unique') || err.message?.includes('duplicate')) setSlugError('Kategoria z tym ID już istnieje') },
+    onMutate: () => catOpening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['categories', id] }); if (own === catOpening.current) closeCatDialog() },
+    onError: (err, __, own) => { if (own !== catOpening.current) return; if (err.message?.includes('unique') || err.message?.includes('duplicate')) setSlugError('Kategoria z tym ID już istnieje') },
   })
 
   const deleteCat = useMutation({
@@ -601,10 +606,12 @@ export default function EventDetail() {
                       isFinish: !!cpForm.isFinish,
                       recordEveryPass: !!cpForm.recordEveryPass,
                     }
+                    const own = cpOpening.current
+                    const onSuccess = () => { if (own === cpOpening.current) setCpDialog(false) }
                     if (editingCp) {
-                      updateCheckpoint.mutate({ id: editingCp.id, ...body }, { onSuccess: () => setCpDialog(false) })
+                      updateCheckpoint.mutate({ id: editingCp.id, ...body }, { onSuccess })
                     } else {
-                      createCheckpoint.mutate(body, { onSuccess: () => setCpDialog(false) })
+                      createCheckpoint.mutate(body, { onSuccess })
                     }
                   }}
                 >
@@ -959,14 +966,17 @@ function DocumentsManager({ eventId }) {
     queryFn: () => api.documents.list(eventId),
   })
 
+  const opening = useOpening(addOpen && (editingId ?? 'new'))
   const createDoc = useMutation({
     mutationFn: (body) => api.documents.create(eventId, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['documents', eventId] }); closeDialog() },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['documents', eventId] }); if (own === opening.current) closeDialog() },
   })
 
   const updateDoc = useMutation({
     mutationFn: ({ id, ...body }) => api.documents.update(id, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['documents', eventId] }); closeDialog() },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['documents', eventId] }); if (own === opening.current) closeDialog() },
   })
 
   const deleteDoc = useMutation({
@@ -1172,14 +1182,17 @@ function PartnersManager({ eventId }) {
     queryFn: () => api.partners.list(eventId),
   })
 
+  const opening = useOpening(addOpen && (editingId ?? 'new'))
   const createPartner = useMutation({
     mutationFn: (body) => api.partners.create(eventId, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['partners', eventId] }); closeDialog() },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['partners', eventId] }); if (own === opening.current) closeDialog() },
   })
 
   const updatePartner = useMutation({
     mutationFn: ({ id, ...body }) => api.partners.update(id, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['partners', eventId] }); closeDialog() },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['partners', eventId] }); if (own === opening.current) closeDialog() },
   })
 
   const [logoErrors, setLogoErrors] = useState({})

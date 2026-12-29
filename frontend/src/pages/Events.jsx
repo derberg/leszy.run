@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { cn, formatDate } from '../lib/utils.js'
+import { useOpening } from '../lib/useOpening.js'
 import { useIsDesktop } from '../lib/useIsDesktop.js'
 import { Card, CardContent } from '../components/ui/card.jsx'
 import { Button } from '../components/ui/button.jsx'
@@ -35,19 +36,24 @@ export default function Events() {
   const pastCount = rows.filter(isPast).length
   const visibleRows = rows.filter(r => (showPast ? isPast(r) : !isPast(r)))
 
+  // One dialog at a time, and a save closes only the one it was sent from.
+  const opening = useOpening(open ? 'new' : (editEvent?.id ?? (deleteEvent && `delete ${deleteEvent.id}`)))
   const create = useMutation({
     mutationFn: api.events.create,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['events'] }); setOpen(false); setForm(EMPTY_FORM) },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['events'] }); if (own !== opening.current) return; setOpen(false); setForm(EMPTY_FORM) },
   })
 
   const update = useMutation({
     mutationFn: ({ id, body }) => api.events.update(id, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['events'] }); setEditEvent(null) },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['events'] }); if (own !== opening.current) return; setEditEvent(null) },
   })
 
   const remove = useMutation({
     mutationFn: (id) => api.events.delete(id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['events'] }); setDeleteEvent(null); setDeleteConfirm('') },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['events'] }); if (own !== opening.current) return; setDeleteEvent(null); setDeleteConfirm('') },
   })
 
   const openEdit = (e, event) => {

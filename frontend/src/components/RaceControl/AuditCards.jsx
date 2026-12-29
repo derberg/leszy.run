@@ -19,11 +19,12 @@ const Done = ({ className, children }) => (
 )
 
 export default function AuditCards({
-  gunStartFallback, missingStart, reasonOf, editingId, timeInput, onTime, onEdit, onCancel, onSave, onFinish, onGun, onTouch, startBusy, finishBusy, gunBusy,
+  gunStartFallback, missingStart, reasonOf, editingId, timeInput, onTime, onEdit, onCancel, onSave, onFinish, onGun, onGunAll, forAll, onTouch, startBusy, finishBusy, gunBusy,
 }) {
+  const all = forAll(missingStart)
   const toFix = gunStartFallback.filter(r => r.startTimeSource === 'gun').length
   return (
-    <div className="space-y-5" onPointerDown={onTouch}>
+    <div data-keep="" className="space-y-5" onPointerDown={onTouch}>
       {gunStartFallback.length > 0 && (
         <section>
           <h3 className="mb-2 text-sm font-bold uppercase tracking-wider text-amber-400">
@@ -69,17 +70,17 @@ export default function AuditCards({
           <h3 className="mb-2 text-sm font-bold uppercase tracking-wider text-blue-400">Zameldowani bez startu RFID · {missingStart.length}</h3>
           <ul className="space-y-2">
             {missingStart.map(p => (
-              <li key={p.participantId} className="space-y-2 border border-apex-border bg-apex-surface p-3">
+              <li key={`${p.raceRunId} ${p.participantId}`} className="space-y-2 border border-apex-border bg-apex-surface p-3">
                 <Who r={p} />
                 {p.rfidEpc && <div className="break-all font-mono text-xs text-apex-text">{p.rfidEpc}</div>}
                 {p.startedNow ? <Done>GUN</Done>
-                  : <Button size="sm" variant="outline" className="w-full" disabled={gunBusy(p)} onClick={() => onGun([p])}>Nadaj czas strzałki</Button>}
+                  : <Button size="sm" variant="outline" className="w-full" disabled={gunBusy(p)} onClick={() => onGun(p)}>Nadaj czas strzałki</Button>}
               </li>
             ))}
           </ul>
-          {missingStart.length > 1 && (
-            <Button variant="outline" className="mt-3 w-full" disabled={missingStart.some(p => p.startedNow || gunBusy(p))} onClick={() => onGun(missingStart)}>
-              Nadaj czas strzałki wszystkim ({missingStart.length})
+          {all.length > 1 && (
+            <Button variant="outline" className="mt-3 w-full" disabled={all.some(p => p.startedNow || gunBusy(p))} onClick={() => onGunAll(all)}>
+              Nadaj czas strzałki wszystkim ({all.length})
             </Button>
           )}
         </section>

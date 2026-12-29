@@ -322,7 +322,7 @@ function SessionView({ session }) {
             />
           </div>}
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent className="p-0" data-keep={isDesktop ? undefined : `${filter} ${bib} ${page}`}>
           <SightingTable
             sightings={sightings}
             sessionId={session.id}

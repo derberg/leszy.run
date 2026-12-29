@@ -25,7 +25,7 @@ const name = (p) => `${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim()
 export default function OverviewCards({
   runs, rows, counts, search, onSearch, onMeta, onStatus, onEditFinish,
   metaBusy, anyMetaBusy, statusOpen,
-  editing, finishInput, onFinishInput, onSaveFinish, onCancelEdit, saving, finishFailure,
+  editing, finishInput, onFinishInput, onSaveFinish, onCancelEdit, saving, anySaving, finishFailure,
   openTie, onOpenTie, onCloseTie, onLeadTie, onTieFrames, hasFrames,
 }) {
   const [group, setGroup] = useState('all')
@@ -34,8 +34,8 @@ export default function OverviewCards({
     : rows.filter(x => overviewGroup(x.r) === group)
   // After META or a status the cards stay where they are, with their new data, until the hand rests.
   const list = useHeldOrder({ ids: shown.map(x => x.r.id), toFinish: shown.filter(x => !x.r.finishTime).map(x => x.r.id) }, {
-    busy: anyMetaBusy || saving || statusOpen || !!editing || !!openTie,
-    scope: `${runs} ${group} ${search}`, idle: FINISH_IDLE_MS,
+    busy: anyMetaBusy || anySaving || statusOpen || !!editing || !!openTie,
+    runs, scope: `${group} ${search}`, idle: FINISH_IDLE_MS,
   })
   const cards = !list.held ? shown : list.held.ids
     .map(id => rows.find(x => x.r.id === id)).filter(Boolean)
@@ -55,7 +55,7 @@ export default function OverviewCards({
         <ChipRow options={chips} value={group} onChange={setGroup} label="Pokaż" />
       </div>
 
-      <ul className="grid gap-2 sm:grid-cols-2" onPointerDown={list.touch}>
+      <ul data-keep={`${group} ${search}`} className="grid gap-2 sm:grid-cols-2" onPointerDown={list.touch}>
         {cards.map(x => (
           <OverviewCard key={x.r.id} {...x} saving={metaBusy(x.r)}
             onMeta={() => { list.hold(); onMeta(x.r) }} onStatus={() => { list.hold(); onStatus(x.r) }}
@@ -69,14 +69,14 @@ export default function OverviewCards({
           <DialogContent>
             <DialogHeader><DialogTitle>Meta · #{editing.participant?.bibNumber} {name(editing.participant)}</DialogTitle></DialogHeader>
             <DialogBody>
-              <form id="finish-form" onSubmit={e => { e.preventDefault(); if (clockParts(finishInput) && !saving) onSaveFinish(editing) }}>
+              <form id="finish-form" onSubmit={e => { e.preventDefault(); if (clockParts(finishInput) && !saving(editing)) onSaveFinish(editing) }}>
                 <TimeField value={finishInput} onChange={onFinishInput} aria-label="Czas mety" autoFocus />
               </form>
             </DialogBody>
             <DialogError failures={[['Nie zapisano mety', finishFailure]]} />
             <DialogFooter>
               <Button variant="outline" onClick={onCancelEdit}>Anuluj</Button>
-              <Button type="submit" form="finish-form" disabled={saving || !clockParts(finishInput)}>Zapisz</Button>
+              <Button type="submit" form="finish-form" disabled={saving(editing) || !clockParts(finishInput)}>Zapisz</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -93,7 +93,7 @@ export default function OverviewCards({
                     <span className="min-w-0 break-words text-apex-text-bright">#{t.participant?.bibNumber} {name(t.participant)}</span>
                     <span className="shrink-0 font-mono text-sm text-cyan-400">{clockText(t.finishTime)}.{String(new Date(t.finishTime).getMilliseconds()).padStart(3, '0')}</span>
                   </div>
-                  <Button size="sm" variant={i === 0 ? 'secondary' : 'outline'} className="mt-2 w-full" disabled={saving}
+                  <Button size="sm" variant={i === 0 ? 'secondary' : 'outline'} className="mt-2 w-full" disabled={openTie.tie.some(saving)}
                     onClick={() => onLeadTie(t, finishToLeadGroup(openTie.tie, t))}>
                     #{t.participant?.bibNumber} {t.participant?.gender === 'K' ? 'pierwsza' : 'pierwszy'}
                   </Button>
@@ -117,7 +117,7 @@ function OverviewCard({ r, times, volunteer, tie, finishedNow, saving, onMeta, o
   const passed = times.filter(([, t]) => t)
   return (
     <li className={cn(
-      'flex min-w-0 flex-col gap-2 border border-l-4 bg-apex-surface p-3 [contain-intrinsic-size:auto_9rem] [content-visibility:auto]',
+      'flex min-w-0 flex-col gap-2 border border-l-4 bg-apex-surface p-3',
       volunteer ? 'border-amber-500/60 border-l-amber-500' : tie ? 'border-cyan-400/60 border-l-cyan-400'
         : isClosed ? 'border-apex-border border-l-apex-border-bright' : r.finishTime ? 'border-apex-border border-l-green-500' : 'border-apex-border border-l-apex-yellow',
     )}>

@@ -199,7 +199,7 @@ function RaceOverview({ eventId, categories }) {
     return run ? [{ ...run, categoryName: c.name }] : []
   })
   const allResults = shownRuns.flatMap(run => (run.results || []).map(r => ({ ...r, categoryName: run.categoryName })))
-  const runs = shownRuns.map(run => run.id).join(' ')
+  const runs = shownRuns.map(run => run.id)
 
   // Fetch observations for all active races
   const { data: allObservations = [] } = useQuery({
@@ -223,11 +223,17 @@ function RaceOverview({ eventId, categories }) {
     finishes.run(r.id, fullName(r.participant), () => api.results.update(r.id, { finishTime }))
   }
 
-  const updateFinish = useMutation({
-    mutationFn: ({ resultId, finishTime }) => api.results.update(resultId, { finishTime }),
-    // Another runner's editor may have been opened meanwhile.
-    onSuccess: (_, { resultId }) => { setEditingFinish(id => (id === resultId ? null : id)); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) },
-  })
+  // The editor of a finish and the status dialog: another runner's may be open when a save ends, so
+  // each closes only its own, and a failure left behind is named in the bar.
+  const saving = { queryKey: ['event-results', eventId], onSettled: () => qc.invalidateQueries({ queryKey: ['event-results', eventId] }) }
+  const edits = useRowSaves(saving)
+  const statuses = useRowSaves(saving)
+  const updateFinish = async (r, finishTime) => {
+    if (await edits.run(r.id, fullName(r.participant), () => api.results.update(r.id, { finishTime }))) setEditingFinish(id => (id === r.id ? null : id))
+  }
+  const saveStatus = async (r, body) => {
+    if (await statuses.run(r.id, fullName(r.participant), () => api.results.update(r.id, body))) setStatusOf(id => (id === r.id ? null : id))
+  }
 
   // Build observation lookup: `${participantId}:${checkpointId}` → observedAt
   const obsLookup = {}
@@ -252,7 +258,7 @@ function RaceOverview({ eventId, categories }) {
 
   const sorted = sortOverviewRows(filtered, sortedCps, obsLookup)
   // The table: a finisher moves up only a moment after META, see OverviewCards for the cards.
-  const table = useHeldOrder(sorted.map(r => r.id), { busy: finishes.anyBusy, scope: `${runs} ${search}`, idle: FINISH_IDLE_MS })
+  const table = useHeldOrder(sorted.map(r => r.id), { busy: finishes.anyBusy, runs, scope: search, idle: FINISH_IDLE_MS })
   const tableRows = table.held ? table.held.map(id => rows.find(r => r.id === id)).filter(Boolean) : sorted
   // The columns stay too: the first finish time widens its column and pushes every META aside.
   const tableRef = useRef(null)
@@ -278,11 +284,11 @@ function RaceOverview({ eventId, categories }) {
 
   const editFinish = (r, iso) => {
     setTieOpen(null)
-    if (updateFinish.error) updateFinish.reset()
+    edits.forget(r.id)
     setEditingFinish(r.id)
     setFinishInput(clockText(iso))
   }
-  const saveFinish = (r) => updateFinish.mutate({ resultId: r.id, finishTime: finishFromClock(finishInput, r) })
+  const saveFinish = (r) => updateFinish(r, finishFromClock(finishInput, r))
   const obsAt = (r, cpId) => obsLookup[`${r.participantId}:${cpId}`]
     || (r.participant?.bibNumber != null ? obsLookup[`bib${r.participant.bibNumber}:${cpId}`] : undefined)
   // The volunteer flag wins the cell: its fix is a different time, not an order.
@@ -291,6 +297,12 @@ function RaceOverview({ eventId, categories }) {
     return { volunteer, tie: !volunteer ? ties.get(r.id) : undefined }
   }
 
+  // An open dialog shows its own.
+  const failures = [
+    ...finishes.failures('Nie zapisano mety'),
+    ...edits.failures('Nie zapisano poprawki mety', isDesktop ? null : editingFinish),
+    ...statuses.failures('Nie zapisano statusu', statusOf),
+  ]
   const statusRow = statusOf && rows.find(r => r.id === statusOf)
   const dialogs = (
     <>
@@ -300,8 +312,11 @@ function RaceOverview({ eventId, categories }) {
       {statusRow && (
         <StatusDialog
           result={statusRow}
-          onClose={() => setStatusOf(null)}
-          onSaved={() => { setStatusOf(id => (id === statusRow.id ? null : id)); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) }}
+          key={statusRow.id}
+          saving={statuses.busy(statusRow.id)}
+          error={statuses.errorOf(statusRow.id)}
+          onSave={body => saveStatus(statusRow, body)}
+          onClose={() => { statuses.forget(statusRow.id); setStatusOf(null) }}
         />
       )}
     </>
@@ -332,17 +347,18 @@ function RaceOverview({ eventId, categories }) {
           finishInput={finishInput}
           onFinishInput={setFinishInput}
           onSaveFinish={saveFinish}
-          onCancelEdit={() => { setEditingFinish(null); if (updateFinish.error) updateFinish.reset() }}
-          finishFailure={updateFinish}
-          saving={updateFinish.isPending}
+          onCancelEdit={() => { edits.forget(editingFinish); setEditingFinish(null) }}
+          finishFailure={{ error: edits.errorOf(editingFinish) }}
+          saving={r => edits.busy(r.id)}
+          anySaving={edits.anyBusy}
           openTie={openTie}
           onOpenTie={r => setTieOpen(r.id)}
           onCloseTie={() => setTieOpen(null)}
-          onLeadTie={(t, finishTime) => { setTieOpen(null); updateFinish.mutate({ resultId: t.id, finishTime }) }}
+          onLeadTie={(t, finishTime) => { setTieOpen(null); updateFinish(t, finishTime) }}
           hasFrames={tie => !!sessionOf(tie)}
           onTieFrames={tie => { setTieOpen(null); setTieFrames({ session: sessionOf(tie), group: tie }) }}
         />
-        {!editingFinish && <ErrorBar failures={[...finishes.failures('Nie zapisano mety'), ['Nie zapisano poprawki mety', updateFinish]]} />}
+        <ErrorBar failures={failures} />
         {dialogs}
       </div>
     )
@@ -425,6 +441,7 @@ function RaceOverview({ eventId, categories }) {
                         />
                         <button
                           className="text-green-400 text-xs font-bold px-1 hover:text-green-300"
+                          disabled={edits.busy(r.id)}
                           onClick={() => { if (clockParts(finishInput)) saveFinish(r) }}
                         >OK</button>
                         <button className="text-apex-muted text-xs hover:text-apex-text" onClick={() => setEditingFinish(null)}>x</button>
@@ -446,8 +463,8 @@ function RaceOverview({ eventId, categories }) {
                               {tie.map((t, i) => (
                                 <button
                                   key={t.id}
-                                  disabled={updateFinish.isPending}
-                                  onClick={() => { setTieOpen(null); updateFinish.mutate({ resultId: t.id, finishTime: finishToLeadGroup(tie, t) }) }}
+                                  disabled={tie.some(x => edits.busy(x.id))}
+                                  onClick={() => { setTieOpen(null); updateFinish(t, finishToLeadGroup(tie, t)) }}
                                   className={cn('flex-1 border border-cyan-400 px-1.5 py-1 font-sans text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50', i === 0 ? 'bg-cyan-400 text-black' : 'text-cyan-400 hover:bg-cyan-400 hover:text-black')}
                                 >
                                   #{t.participant?.bibNumber} {t.participant?.gender === 'K' ? 'pierwsza' : 'pierwszy'}
@@ -509,7 +526,7 @@ function RaceOverview({ eventId, categories }) {
           <div className="py-8 text-center text-xs text-apex-muted">Brak zawodników</div>
         )}
       </div>
-      <ErrorBar failures={[...finishes.failures('Nie zapisano mety'), ['Nie zapisano poprawki mety', updateFinish]]} />
+      <ErrorBar failures={failures} />
       {dialogs}
     </div>
   )
@@ -522,15 +539,11 @@ function timedStatus(r) {
   return 'registered'
 }
 
-function StatusDialog({ result, onClose, onSaved }) {
+function StatusDialog({ result, saving, error, onSave, onClose }) {
   const p = result.participant || {}
   const [pickDsq, setPickDsq] = useState(result.status === 'dsq')
   const [note, setNote] = useState(result.statusNote || '')
-  const save = useMutation({
-    mutationFn: (body) => api.results.update(result.id, body),
-    onSuccess: onSaved,
-  })
-  const set = (status, statusNote = null) => save.mutate({ status, statusNote })
+  const set = (status, statusNote = null) => onSave({ status, statusNote })
   const isClosed = ['dns', 'dnf', 'dsq'].includes(result.status)
 
   return (
@@ -542,25 +555,25 @@ function StatusDialog({ result, onClose, onSaved }) {
         <DialogBody className="space-y-3">
           <div className="flex gap-2">
             {['dns', 'dnf'].map(s => (
-              <Button key={s} variant="outline" className={cn('flex-1', result.status === s && statusColor(s))} disabled={save.isPending} onClick={() => set(s)}>
+              <Button key={s} variant="outline" className={cn('flex-1', result.status === s && statusColor(s))} disabled={saving} onClick={() => set(s)}>
                 {statusLabel(s)}
               </Button>
             ))}
-            <Button variant="outline" className={cn('flex-1', pickDsq && statusColor('dsq'))} disabled={save.isPending} onClick={() => setPickDsq(true)}>
+            <Button variant="outline" className={cn('flex-1', pickDsq && statusColor('dsq'))} disabled={saving} onClick={() => setPickDsq(true)}>
               DSQ
             </Button>
           </div>
           {pickDsq && (
             <div className="flex gap-2">
               <Input value={note} onChange={e => setNote(e.target.value)} placeholder="Powód dyskwalifikacji" autoFocus className="flex-1" />
-              <Button disabled={!note.trim() || save.isPending} onClick={() => set('dsq', note.trim())}>Zapisz</Button>
+              <Button disabled={!note.trim() || saving} onClick={() => set('dsq', note.trim())}>Zapisz</Button>
             </div>
           )}
-          {save.isError && <p className="text-xs text-apex-red">{save.error.message}</p>}
+          {error && <p className="text-xs text-apex-red">{error.message}</p>}
         </DialogBody>
         <DialogFooter>
           {isClosed && (
-            <Button variant="outline" disabled={save.isPending} onClick={() => set(timedStatus(result))}>
+            <Button variant="outline" disabled={saving} onClick={() => set(timedStatus(result))}>
               Cofnij {statusLabel(result.status)}
             </Button>
           )}

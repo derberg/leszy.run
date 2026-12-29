@@ -20,6 +20,7 @@ import { printTeamRoster, printTeamCards } from '../../lib/teamRosterPrint.js'
 import { useConsentPending, useConsentGate } from '../Checkin/ConsentCheckinDialog.jsx'
 import { pendingAmong, pendingCount } from '../../lib/consentPending.js'
 
+const REFUSED = 'Nie zapisano zmiany' // the sheet shows it too, so closing the sheet drops it
 const shortEpc = (epc) => epc.length > 8 ? `…${epc.slice(-6)}` : epc
 
 export default function TeamsTab({ eventId, eventName, categories }) {
@@ -73,7 +74,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   const update = useMutation({
     mutationFn: ({ id, ...body }) => api.participants.update(id, body),
     onSuccess: () => { setError(null); refreshParticipants() },
-    onError: (err) => { setError({ label: 'Nie zapisano zmiany', message: err.message }); setRefused(n => n + 1); refreshParticipants() },
+    onError: (err) => { setError({ label: REFUSED, message: err.message }); setRefused(n => n + 1); refreshParticipants() },
   })
   const renameTeam = useMutation({
     mutationFn: ({ teamId, name }) => api.participants.setHostTeamName(eventId, teamId, name),
@@ -136,7 +137,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   // shows inline; the page-level error stays for the other actions.
   const assignBaton = useMutation({
     mutationFn: ({ teamId, epc }) => api.teamBatons.put(eventId, teamId, epc),
-    onSuccess: () => { setError(null); refresh(); setTarget(null) },
+    onSuccess: (_, { teamId }) => { setError(null); refresh(); setTarget(cur => (cur?.teamId === teamId ? null : cur)) },
   })
 
   const labels = teamLabels(participants, teamNames)
@@ -150,9 +151,8 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   }
 
   return (
-    <div className="space-y-6">
-      {/* An open dialog shows its own error. */}
-      {!isDesktop && !sheet && !target && !confirm && <ErrorBar failures={[[error?.label, { error, reset: () => setError(null) }]]} />}
+    <div data-keep={isDesktop ? undefined : ''} className="space-y-6">
+      {!isDesktop && <ErrorBar failures={[[error?.label, { error, reset: () => setError(null) }]]} />}
       {isDesktop && error && (
         <p className="text-xs text-terrain-burgundy border border-red-200 bg-red-50 px-3 py-2">{error.message}</p>
       )}
@@ -328,7 +328,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
           fixedLegCats={new Set((categories || []).filter(c => c.teamMode === 'relay').map(c => c.id))}
           onSave={update.mutateAsync}
           onRenameTeam={renameTeam.mutateAsync}
-          onClose={() => { setError(null); setSheet(null) }}
+          onClose={() => { setError(cur => (cur?.label === REFUSED ? null : cur)); setSheet(null) }}
         />
       )}
 

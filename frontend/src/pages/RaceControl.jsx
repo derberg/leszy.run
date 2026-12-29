@@ -1,5 +1,5 @@
 import { useParams, Link } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { useState, useRef } from 'react'
 import { teamLabels, teamLabelText } from '../lib/teamGroups.js'
 import { batonTagClashes } from '../lib/batons.js'
@@ -141,10 +141,15 @@ export default function RaceControl() {
     queryFn: () => Promise.all(activeRaceIds.map(id => api.races.audit(id).then(d => ({ ...d, raceRunId: id })))),
     enabled: activeRaceIds.length > 0,
     refetchInterval: 30000,
+    // Another category starts: the rows of the running one stay on the screen meanwhile.
+    placeholderData: keepPreviousData,
   })
 
-  const gunStartFallback = allAuditData.flatMap(d => d.gunStartFallback ?? [])
-  const missingStart = allAuditData.flatMap(d => d.missingStart ?? [])
+  // Every row carries its race run: each write goes there, whatever else is running.
+  const auditRows = (list) => allAuditData.filter(d => activeRaceIds.includes(d.raceRunId))
+    .flatMap(d => (d[list] ?? []).map(r => ({ ...r, raceRunId: d.raceRunId })))
+  const gunStartFallback = auditRows('gunStartFallback')
+  const missingStart = auditRows('missingStart')
   const unresolvedCount = gunStartFallback.filter(r => r.startTimeSource === 'gun').length + missingStart.length
 
   useWsEvent('rfid:crossing', (payload) => {
@@ -501,9 +506,7 @@ export default function RaceControl() {
               <AuditPanel
                 gunStartFallback={gunStartFallback}
                 missingStart={missingStart}
-                runs={activeRaceIds.join(' ')}
-                raceRunId={activeRaceIds[0]}
-                raceRun={races.find(r => r.id === activeRaceIds[0])}
+                races={races.filter(r => activeRaceIds.includes(r.id))}
                 onCorrect={() => qc.invalidateQueries({ queryKey: ['audit'] })}
               />
             </TabsContent>
@@ -781,7 +784,7 @@ function startReason(r) {
   return r.checkpointName ? `brak startu RFID (pkt ${r.checkpointName})` : 'brak startu RFID (usunięty punkt)'
 }
 
-function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, onCorrect }) {
+function AuditPanel({ gunStartFallback, missingStart, races, onCorrect }) {
   const isDesktop = useIsDesktop()
   const [editingId, setEditingId] = useState(null)
   const [timeInput, setTimeInput] = useState('')
@@ -790,18 +793,19 @@ function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, 
 
   const starts = useRowSaves({ queryKey: ['audit'], onSettled: onCorrect })
   const finishes = useRowSaves({ queryKey: ['audit'], onSettled: onCorrect })
-  const guns = useRowSaves({ queryKey: ['audit'], onSettled: onCorrect }) // by participant, and ALL
-  const ALL = 'all'
-  const gunBusy = (p) => guns.busy(ALL) || guns.busy(p.participantId)
+  const guns = useRowSaves({ queryKey: ['audit'], onSettled: onCorrect }) // by gunKey, and by race run for a whole category
+  const gunKey = (p) => `${p.raceRunId} ${p.participantId}`
+  const gunBusy = (p) => guns.busy(p.raceRunId) || guns.busy(gunKey(p))
+  const raceOf = (r) => races.find(x => x.id === r.raceRunId)
 
   // Phone and tablet: a saved runner moves to the other list or down this one. `toFinish` and
   // `toStart`: who had no finish and no start of their own at the first tap, to mark what was done.
   const lists = useHeldOrder({
     fallback: gunStartFallback.map(r => r.resultId),
-    missing: missingStart.map(p => p.participantId),
+    missing: missingStart.map(gunKey),
     toFinish: gunStartFallback.filter(r => !r.finishTime).map(r => r.resultId),
     toStart: gunStartFallback.filter(r => r.startTimeSource !== 'manual').map(r => r.resultId),
-  }, { busy: starts.anyBusy || finishes.anyBusy || guns.anyBusy, scope: runs })
+  }, { busy: starts.anyBusy || finishes.anyBusy || guns.anyBusy, runs: races.map(r => r.id) })
   const { held } = lists
   const fallbackCards = !held ? gunStartFallback : held.fallback
     .map(id => gunStartFallback.find(r => r.resultId === id)).filter(Boolean)
@@ -811,9 +815,9 @@ function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, 
       correctedNow: held.toStart.includes(r.resultId) && r.startTimeSource === 'manual',
     }))
   // Given the gun start, a runner is in the other list of the data.
-  const missingCards = !held ? missingStart : held.missing.map(id => {
-    const p = missingStart.find(x => x.participantId === id)
-    const given = !p && gunStartFallback.find(r => r.participantId === id)
+  const missingCards = !held ? missingStart : held.missing.map(key => {
+    const p = missingStart.find(x => gunKey(x) === key)
+    const given = !p && gunStartFallback.find(r => gunKey(r) === key)
     return p ?? (given ? { ...given, startedNow: true } : null)
   }).filter(Boolean)
 
@@ -822,11 +826,20 @@ function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, 
     if (!isDesktop) lists.hold()
     finishes.run(r.resultId, fullName(r), () => api.results.update(r.resultId, { finishTime }))
   }
-  const assignGun = (people) => {
+  const assignGun = (p) => {
     if (!isDesktop) lists.hold()
-    const one = people.length === 1
-    guns.run(one ? people[0].participantId : ALL, one ? fullName(people[0]) : `(${people.length})`,
-      () => api.races.assignGunStart(raceRunId, people.map(p => p.participantId)))
+    guns.run(gunKey(p), fullName(p), () => api.races.assignGunStart(p.raceRunId, [p.participantId]))
+  }
+  // „…wszystkim” leaves the relays out: a leg waiting for its handover would start, and its next
+  // read at the gate would be a finish. There the operator picks the runner.
+  const forAll = (people) => people.filter(p => !raceOf(p)?.category?.teamMode)
+  // One request for each race run, so one that fails names its category and the others are saved.
+  const assignGunAll = (people) => {
+    if (!isDesktop) lists.hold()
+    for (const race of races) {
+      const ids = people.filter(p => p.raceRunId === race.id).map(p => p.participantId)
+      if (ids.length) guns.run(race.id, `${race.category?.name ?? ''} (${ids.length})`, () => api.races.assignGunStart(race.id, ids))
+    }
   }
   const openEditor = (r) => { setEditingId(r.resultId); setTimeInput(''); setBadTime(false) }
   const closeEditor = () => { setEditingId(null); setTimeInput(''); setBadTime(false) }
@@ -841,8 +854,9 @@ function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, 
   }
 
   const saveStart = (r) => {
-    if (!raceRun?.startedAt) return
-    const iso = parseTime(timeInput, raceRun.startedAt)
+    const race = raceOf(r)
+    if (!race?.startedAt) return
+    const iso = parseTime(timeInput, race.startedAt)
     if (!iso) { setBadTime(true); return }
     if (!isDesktop) lists.hold()
     starts.run(r.resultId, fullName(r), async () => {
@@ -880,6 +894,8 @@ function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, 
           onSave={saveStart}
           onFinish={finishNow}
           onGun={assignGun}
+          onGunAll={assignGunAll}
+          forAll={forAll}
           onTouch={lists.touch}
           startBusy={r => starts.busy(r.resultId)}
           finishBusy={r => finishes.busy(r.resultId)}
@@ -1020,7 +1036,7 @@ function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, 
             </div>
 
             {missingStart.map(p => (
-              <div key={p.participantId} className="grid grid-cols-[2fr_1fr_1fr] gap-2 px-3 py-2 border-b border-apex-border last:border-0 text-xs items-center">
+              <div key={gunKey(p)} className="grid grid-cols-[2fr_1fr_1fr] gap-2 px-3 py-2 border-b border-apex-border last:border-0 text-xs items-center">
                 <span className="text-apex-text truncate">
                   {p.emoji && <span className="mr-1">{p.emoji}</span>}
                   {p.firstName} {p.lastName}
@@ -1029,7 +1045,7 @@ function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, 
                 <span className="font-mono text-apex-muted truncate">{p.rfidEpc}</span>
                 <button
                   className="border border-apex-border px-2 py-0.5 text-xs text-apex-text hover:border-apex-yellow hover:text-apex-yellow disabled:opacity-50"
-                  onClick={() => assignGun([p])}
+                  onClick={() => assignGun(p)}
                   disabled={gunBusy(p)}
                 >
                   Nadaj czas strzałki
@@ -1038,13 +1054,13 @@ function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, 
             ))}
           </div>
 
-          {missingStart.length > 1 && (
+          {forAll(missingStart).length > 1 && (
             <button
               className="mt-2 border border-apex-border px-3 py-1 text-xs text-apex-text hover:border-apex-yellow hover:text-apex-yellow disabled:opacity-50"
-              onClick={() => assignGun(missingStart)}
-              disabled={missingStart.some(gunBusy)}
+              onClick={() => assignGunAll(forAll(missingStart))}
+              disabled={forAll(missingStart).some(gunBusy)}
             >
-              Nadaj czas strzałki wszystkim ({missingStart.length})
+              Nadaj czas strzałki wszystkim ({forAll(missingStart).length})
             </button>
           )}
         </div>

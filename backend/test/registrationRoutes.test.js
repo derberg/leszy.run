@@ -130,10 +130,23 @@ test('missingStart query excludes removed participants', async () => {
   assert.ok(q.sql.includes(REMOVED_FILTER), q.sql)
 })
 
+test('missingStart leaves out a runner who started and one whose DNS, DNF or DSQ is decided', async () => {
+  const status = { a: 'checked_in', b: 'dns', c: 'dnf', d: 'dsq', e: 'started' }
+  const { app } = await appFor({
+    first: () => ({ id: 'r1', categoryId: 'c1' }),
+    select: (t, sql) => (t === 'participants' ? Object.keys(status).map((participantId) => ({ participantId }))
+      : t === 'results' && !sql.includes('start_time_source')
+        ? Object.entries(status).map(([participantId, s]) => ({ participantId, status: s, startTime: s === 'started' ? new Date() : null })) : []),
+  })
+  const res = await app.inject({ method: 'GET', url: '/api/races/r1/audit' })
+  assert.deepEqual(res.json().data.missingStart.map((p) => p.participantId), ['a'])
+})
+
 test('assign-gun-start never writes a result for a removed participant', async () => {
   const { app, log } = await appFor({
-    first: (n) => (n === 'raceRuns' ? { id: 'r1', status: 'active', startedAt: new Date() } : null),
-    select: (t) => (t === 'participants' ? [{ id: 'gone' }] : []),
+    first: (n) => (n === 'raceRuns' ? { id: 'r1', categoryId: 'c1', status: 'active', startedAt: new Date() } : null),
+    select: (t) => (t === 'participants'
+      ? [{ id: 'gone', categoryId: 'c1', removedAt: new Date() }, { id: 'ok', categoryId: 'c1', removedAt: null }] : []),
   })
   const res = await app.inject({
     method: 'POST', url: '/api/races/r1/assign-gun-start', payload: { participantIds: ['gone', 'ok'] },
@@ -142,6 +155,31 @@ test('assign-gun-start never writes a result for a removed participant', async (
   assert.deepEqual(res.json().data, { assigned: 1, skipped: ['gone'] })
   const written = log.inserted.filter((i) => i.table === 'results').map((i) => i.values.participantId)
   assert.deepEqual(written, ['ok'])
+})
+
+test('assign-gun-start refuses a participant outside the category of the race run and writes nobody', async () => {
+  const people = {
+    mine: { id: 'mine', categoryId: 'c1', removedAt: null, bibNumber: 1, firstName: 'Jan', lastName: 'Buk' },
+    other: { id: 'other', categoryId: 'c2', removedAt: null, bibNumber: 7, firstName: 'Ewa', lastName: 'Lis' },
+    none: { id: 'none', categoryId: null, removedAt: null, bibNumber: null, firstName: 'Ola', lastName: 'Klon' },
+    gone: { id: 'gone', categoryId: 'c2', removedAt: new Date() },
+  }
+  const assign = async (participantIds) => {
+    const { app, log } = await appFor({
+      first: (n) => (n === 'raceRuns' ? { id: 'r1', categoryId: 'c1', status: 'active', startedAt: new Date() } : null),
+      select: (t) => (t === 'participants' ? participantIds.map((id) => people[id]).filter(Boolean) : []),
+    })
+    const res = await app.inject({ method: 'POST', url: '/api/races/r1/assign-gun-start', payload: { participantIds } })
+    return { code: res.statusCode, body: res.json(), written: log.inserted.map((i) => i.values.participantId) }
+  }
+  const mixed = await assign(['mine', 'other', 'none', 'unknown'])
+  assert.equal(mixed.code, 400)
+  assert.equal(mixed.body.error, 'Spoza kategorii tego biegu: #7 Ewa Lis, #— Ola Klon, unknown')
+  assert.deepEqual(mixed.written, [])
+  // One removed online is still only skipped.
+  const own = await assign(['mine', 'gone'])
+  assert.equal(own.code, 200)
+  assert.deepEqual([own.body.data, own.written], [{ assigned: 1, skipped: ['gone'] }, ['mine']])
 })
 
 test('PATCH event refuses a lap arrival silence Supabase would refuse', async () => {

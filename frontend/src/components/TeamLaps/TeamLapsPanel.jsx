@@ -71,7 +71,13 @@ export default function TeamLapsPanel({ category, run }) {
   useWsEvent('team:lap', (p) => { if (p?.raceRunId === run.id) qc.invalidateQueries({ queryKey: key }) })
 
   const [open, setOpen] = useState(() => new Set())
-  const [dialog, setDialog] = useState(null) // { teamId, lap? }
+  const [dialog, setDialog] = useState(null) // { teamId, lap?, key }: `key` of its save, new for every added lap
+  const added = useRef(0)
+  const openDialog = (d) => {
+    const key = d.lap?.lapId ?? `new ${++added.current}`
+    saves.forget(key)
+    setDialog({ ...d, key })
+  }
   const [error, setError] = useState('')
   // teams: laps under each team, runners: the same grouped by runner, stream: every team's laps
   // in one list, the newest first.
@@ -80,14 +86,13 @@ export default function TeamLapsPanel({ category, run }) {
   const [confirm, setConfirm] = useState(null) // { title, lines, actions: [{ label, run }] }
 
   const done = () => { setError(''); qc.invalidateQueries({ queryKey: key }) }
-  const create = useMutation({ mutationFn: (body) => api.teamLaps.create(run.id, body), onSuccess: () => { done(); setDialog(null) }, onError: (e) => setError(e.message) })
-  const update = useMutation({ mutationFn: ({ id, ...body }) => api.teamLaps.update(id, body), onSuccess: (_, { id }) => { done(); setDialog(d => (d?.lap?.lapId === id ? null : d)) }, onError: (e) => setError(e.message) })
+  const update = useMutation({ mutationFn: ({ id, ...body }) => api.teamLaps.update(id, body), onSuccess: done, onError: (e) => setError(e.message) })
 
-  // Phone and tablet: each lap saves by itself, and the cards keep their places (and what they
-  // asked) until the operator's hand rests; `drawn` are the laps of now in the state they had at
-  // the first tap. The panel is mounted anew for every race run.
+  // The dialog of a lap saves here on both layouts. Phone and tablet: each lap saves by itself, and
+  // the cards keep their places (and what they asked) until the operator's hand rests; `drawn` are
+  // the laps of now in the state they had at the first tap. The panel is mounted anew for every race run.
   const saves = useRowSaves({ queryKey: key, onSettled: () => qc.invalidateQueries({ queryKey: key }) })
-  const list = useHeldOrder(laps.map(({ id, status, deletedAt, reviewedAt }) => ({ id, status, deletedAt, reviewedAt })), { busy: saves.anyBusy, scope: run.id })
+  const list = useHeldOrder(laps.map(({ id, status, deletedAt, reviewedAt }) => ({ id, status, deletedAt, reviewedAt })), { busy: saves.anyBusy, runs: [run.id] })
   const now = (l) => laps.find(x => x.id === l.id)
   const drawn = !list.held ? laps : list.held.filter(now).map(l => ({ ...now(l), ...l }))
   // What a tap has made of a held lap: its new state, in the place of its buttons.
@@ -105,6 +110,15 @@ export default function TeamLapsPanel({ category, run }) {
     else {
       try { for (const s of steps) await update.mutateAsync(s) } catch { /* the error is shown by the mutation */ }
     }
+  }
+
+  // By the time a lap is saved its dialog may be closed and another one open.
+  const saveDialog = async ({ participantId, closedAt }) => {
+    const own = dialog
+    const line = own.lap ? lapLine(own.lap) : `${clock(closedAt)} · ${fullName(results.find(r => r.participantId === participantId)?.participant)}`
+    if (await saves.run(own.key, line, () => (own.lap
+      ? api.teamLaps.update(own.lap.lapId, { closedAt })
+      : api.teamLaps.create(run.id, { participantId, closedAt })))) setDialog(cur => (cur === own ? null : cur))
   }
 
   const results = (run.results || []).filter(r => r.participant?.teamId && !r.participant.removedAt)
@@ -129,7 +143,7 @@ export default function TeamLapsPanel({ category, run }) {
     busy: (lap) => saves.busy(lap.id),
     doneOf,
     setRunner: (lap, participantId) => save(lap, { participantId }),
-    editTime: (lap) => setDialog({ teamId: lap.teamId, lap: { ...lap, lapId: lap.id } }),
+    editTime: (lap) => openDialog({ teamId: lap.teamId, lap: { ...lap, lapId: lap.id } }),
     review: (lap) => save(lap, { reviewed: !lap.reviewedAt }),
     // A counted lap is a lap of the standings: removing it asks first.
     reject: (lap) => lap.status === 'counted'
@@ -199,7 +213,7 @@ export default function TeamLapsPanel({ category, run }) {
           </span>}
         </CardTitle>
       </CardHeader>
-      <CardContent className="p-0">
+      <CardContent className="p-0" data-keep={isDesktop ? undefined : `${view} ${showRemoved}`}>
         {!isDesktop && (
           <div className="flex flex-wrap gap-2 border-b border-apex-border p-3">
             <ChipRow options={VIEWS} value={view} onChange={setView} label="Widok okrążeń" />
@@ -210,7 +224,7 @@ export default function TeamLapsPanel({ category, run }) {
             )}
           </div>
         )}
-        {!isDesktop && !dialog && !confirm && <ErrorBar failures={saves.failures('Nie zapisano okrążenia')} />}
+        <ErrorBar failures={saves.failures('Nie zapisano okrążenia', dialog?.key)} />
         {isDesktop && error && <div className="px-3 py-2 text-xs text-apex-red border-b border-apex-border">{error}</div>}
         {pending.length > 0 && (
           <div className="border-b border-apex-border">
@@ -231,7 +245,7 @@ export default function TeamLapsPanel({ category, run }) {
             membersOf={membersOf}
             isOpen={id => view === 'runners' || open.has(id)}
             onToggle={view === 'teams' ? toggle : null}
-            onAdd={teamId => setDialog({ teamId })}
+            onAdd={teamId => openDialog({ teamId })}
             laps={teamId => (
               <LapList rows={rowsOf(teamId)} members={membersOf(teamId)} passesOf={passesOf} byRunner={view === 'runners'} act={act} sameLap={sameLap} maybeMissed={maybeMissed} />
             )}
@@ -275,7 +289,7 @@ export default function TeamLapsPanel({ category, run }) {
                     {t.gapLaps > 0 ? `−${t.gapLaps} okr.` : t.gapMs > 0 ? `+${formatTeamMs(t.gapMs)}` : ''}
                   </td>
                   <td className="px-2 py-1.5 text-right">
-                    <Button variant="outline" size="sm" className="whitespace-nowrap" onClick={() => setDialog({ teamId: t.teamId })}>
+                    <Button variant="outline" size="sm" className="whitespace-nowrap" onClick={() => openDialog({ teamId: t.teamId })}>
                       <Plus size={12} /> Okrążenie
                     </Button>
                   </td>
@@ -320,15 +334,14 @@ export default function TeamLapsPanel({ category, run }) {
         <LapDialog
           members={membersOf(dialog.teamId)}
           lap={dialog.lap}
-          saving={create.isPending || update.isPending}
-          error={error}
-          onClose={() => { setDialog(null); setError('') }}
-          onSave={(vals) => dialog.lap
-            ? update.mutate({ id: dialog.lap.lapId, closedAt: vals.closedAt })
-            : create.mutate(vals)}
+          key={dialog.key}
+          saving={saves.busy(dialog.key)}
+          error={saves.errorOf(dialog.key)?.message}
+          onClose={() => { saves.forget(dialog.key); setDialog(null) }}
+          onSave={saveDialog}
         />
       )}
-      {confirm && <ConfirmDialog {...confirm} saving={update.isPending} onClose={() => setConfirm(null)} />}
+      {confirm && <ConfirmDialog {...confirm} saving={update.isPending} onClose={() => setConfirm(cur => (cur === confirm ? null : cur))} />}
     </Card>
   )
 }
