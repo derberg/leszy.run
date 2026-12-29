@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { API_URL as API } from '../lib/apiOrigin.js'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
+import LoadError from '../components/LoadError.jsx'
 
 // Growth at a glance: totals now, then the same figures month by month
 // (Warsaw months, newest first) from GET /api/admin/stats.
@@ -44,12 +46,27 @@ function Tip({ text, children, align = 'left', hoverOnly = false }) {
     const left = align === 'right' ? r.right - width : r.left
     setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(left, window.innerWidth - width - 8)) })
   }
+  // A finger has no hover to leave: the next touch or a scroll closes the tip.
+  useEffect(() => {
+    if (!pos) return
+    const close = (e) => { if (e.type === 'scroll' || e.pointerType !== 'mouse') setPos(null) }
+    document.addEventListener('pointerdown', close, true)
+    document.addEventListener('scroll', close, true)
+    return () => {
+      document.removeEventListener('pointerdown', close, true)
+      document.removeEventListener('scroll', close, true)
+    }
+  }, [pos])
   return (
     <span
       className={`${hoverOnly ? '' : 'cursor-help'} underline decoration-dotted decoration-apex-dim underline-offset-4`}
-      onMouseEnter={show}
-      onMouseLeave={() => setPos(null)}
-      onClick={hoverOnly ? undefined : (e) => (pos ? setPos(null) : show(e))}
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(e) }}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPos(null) }}
+      onClick={hoverOnly ? undefined : (e) => {
+        e.stopPropagation() // on a phone the club tile around it opens the list
+        if (pos) setPos(null)
+        else show(e)
+      }}
     >
       {children}
       {pos && (
@@ -200,8 +217,9 @@ function ClubDetails() {
 }
 
 export default function StatsPage() {
+  const isDesktop = useIsDesktop()
   const [clubsOpen, setClubsOpen] = useState(false)
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['admin-stats'],
     queryFn: async () => {
       const res = await fetch(`${API}/api/admin/stats?months=12`)
@@ -212,14 +230,15 @@ export default function StatsPage() {
   })
 
   const header = (
-    <h1 className="font-display font-extrabold text-2xl text-apex-text-bright uppercase tracking-wider mb-6">Statystyki</h1>
+    <h1 className={isDesktop ? 'font-display font-extrabold text-2xl text-apex-text-bright uppercase tracking-wider mb-6' : 'mt-0 mb-4 text-xl'}>Statystyki</h1>
   )
 
+  if (!isDesktop && error && !data) return <>{header}<LoadError onRetry={refetch} /></>
   if (error) return <div className="p-6 md:p-8">{header}<p className="text-apex-red font-mono text-sm">{error.message}</p></div>
 
   if (isLoading) {
     return (
-      <div className="p-6 md:p-8 max-w-6xl">
+      <div className={isDesktop ? 'p-6 md:p-8 max-w-6xl' : ''}>
         {header}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-8">
           {METRICS.map((m) => <div key={m.key} className="h-[86px] border border-apex-border bg-apex-surface animate-pulse" />)}
@@ -231,9 +250,11 @@ export default function StatsPage() {
 
   const { totals, months } = data
   const [current, previous] = months
+  // The months stay in view while the matrix scrolls sideways on a phone.
+  const stick = isDesktop ? '' : ' sticky left-0 z-10 bg-apex-surface border-r border-apex-border-bright'
 
   return (
-    <div className="p-6 md:p-8 max-w-6xl">
+    <div className={isDesktop ? 'p-6 md:p-8 max-w-6xl' : ''}>
       {header}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-8">
@@ -248,11 +269,11 @@ export default function StatsPage() {
               {...props}
               className={`block text-left border bg-apex-surface p-3 ${m.opensClubs ? 'cursor-pointer hover:border-apex-yellow' : ''} ${m.opensClubs && clubsOpen ? 'border-apex-yellow' : 'border-apex-border'}`}
             >
-              <div className="flex items-baseline justify-between gap-2 font-display font-bold text-[11px] tracking-widest uppercase text-apex-muted">
-                <span className="truncate"><Tip text={m.hint} hoverOnly={m.opensClubs}>{m.totalLabel || m.label}</Tip></span>
+              <div className={`flex items-baseline justify-between gap-2 font-display font-bold ${isDesktop ? 'text-[11px] tracking-widest uppercase text-apex-muted' : 'text-xs leading-snug tracking-wider uppercase text-apex-text'}`}>
+                <span className={isDesktop ? 'truncate' : 'min-w-0'}><Tip text={m.hint} hoverOnly={isDesktop && m.opensClubs}>{m.totalLabel || m.label}</Tip></span>
                 {m.opensClubs && <span aria-hidden="true" className="text-apex-yellow">{clubsOpen ? '▴' : '▾'}</span>}
               </div>
-              <div className="font-mono text-2xl text-apex-text-bright mt-1">{fmt(m, totals[m.total])}</div>
+              <div className={isDesktop ? 'font-mono text-2xl text-apex-text-bright mt-1' : 'font-mono text-xl text-apex-text-bright mt-1 whitespace-nowrap tracking-tight'}>{fmt(m, totals[m.total])}</div>
               <div className="font-mono text-[11px] text-apex-muted mt-1">
                 {monthLabel(current.month).split(' ')[0]}: <span className="text-apex-yellow">+{fmt(m, current[m.key])}</span>
                 <Delta now={current[m.key]} before={previous?.[m.key] ?? 0} />
@@ -273,7 +294,7 @@ export default function StatsPage() {
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-apex-surface">
-              <th className="text-left font-display font-bold text-[11px] tracking-widest uppercase text-apex-muted px-3 py-2 whitespace-nowrap">Miesiąc</th>
+              <th className={`text-left font-display font-bold text-[11px] tracking-widest uppercase text-apex-muted px-3 py-2 whitespace-nowrap${stick}`}>Miesiąc</th>
               {METRICS.map((m) => (
                 <th key={m.key} className="text-right font-display font-bold text-[11px] tracking-widest uppercase text-apex-muted px-3 py-2 whitespace-nowrap">
                   <Tip text={m.hint} align="right">{m.label}</Tip>
@@ -284,7 +305,7 @@ export default function StatsPage() {
           <tbody>
             {months.map((row, i) => (
               <tr key={row.month} className={`border-t border-apex-border ${i === 0 ? 'bg-apex-yellow/5' : ''}`}>
-                <td className="px-3 py-2 text-apex-text-bright whitespace-nowrap">{monthLabel(row.month)}</td>
+                <td className={`px-3 py-2 text-apex-text-bright whitespace-nowrap${stick}`}>{monthLabel(row.month)}</td>
                 {METRICS.map((m) => (
                   <td key={m.key} className={`px-3 py-2 text-right font-mono whitespace-nowrap ${row[m.key] ? 'text-apex-text-bright' : 'text-apex-dim'}`}>
                     {row[m.key] ? fmt(m, row[m.key]) : '·'}
