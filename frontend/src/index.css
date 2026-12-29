@@ -146,3 +146,21 @@ h1, h2, h3, h4 {
   background: #BBDD00;
   color: #0A0A10;
 }
+
+/* Phone and tablet layout (lib/useIsDesktop.js): fields that are not the shared Input. Under
+   16 px iOS zooms the page into the field; date fields ignore a narrower column there. */
+@media (width < 1024px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea {
+    font-size: 16px;
+    min-height: 44px;
+    min-width: 0;
+  }
+  input[type='checkbox'], input[type='radio'] {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    accent-color: #BBDD00;
+  }
+  input[type='range'] { min-height: 44px; }
+  button, a, label, summary { touch-action: manipulation; }
+}

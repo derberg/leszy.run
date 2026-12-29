@@ -1,17 +1,15 @@
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { useWsEvent } from '../../lib/ws.js'
+import { useSyncStatus } from '../../lib/useSyncStatus.js'
 import { api } from '../../lib/api.js'
 import { useState } from 'react'
 import { cn } from '../../lib/utils.js'
-import { Activity, Radio, Wifi } from 'lucide-react'
+import { Activity, Wifi } from 'lucide-react'
 
 export default function Navbar() {
   const location = useLocation()
-  const [syncStatus, setSyncStatus] = useState(null)
+  const { status: syncStatus, visible: syncVisible } = useSyncStatus()
   const [syncErrorOpen, setSyncErrorOpen] = useState(false)
-
-  useWsEvent('sync:status', (payload) => setSyncStatus(payload))
 
   const match = location.pathname.match(/^\/events\/([^/]+)/)
   const eventId = match?.[1]
@@ -103,7 +101,7 @@ export default function Navbar() {
             Czytnik
           </Link>
 
-          {syncStatus && (syncStatus.status === 'online' || syncStatus.status === 'error' || syncStatus.pendingCount > 0) && (
+          {syncVisible && (
             <div className="relative ml-2">
               <div
                 className={cn(
