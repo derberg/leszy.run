@@ -111,6 +111,8 @@ test('P-45 start_list: name, club, competition, age group and payment, no town; 
     { categoryId: marsz, name: 'Marsz 5 km', kind: 'individual', capacity: 30, isKids: false, paid: 1, free: 0, awaiting: 0 },
     { categoryId: dzieci, name: 'Dzieci 1 km', kind: 'individual', capacity: 20, isKids: false, paid: 0, free: 1, awaiting: 0 },
   ])
+  // 2026-12-29: by last name across the competitions (Ewa is in „Marsz 5 km”, Zosia in „Dzieci 1 km”).
+  assert.deepEqual(data.entries.map((e) => e.name), ['Bartek Czekaj', 'Ewa Kijek', 'Zosia Mała', 'Kuba Młody', 'Anna Zielna'])
   const byName = Object.fromEntries(data.entries.map((e) => [e.name, e]))
   // 2026-11-22 (relaxing P3-R14): the runner awaiting payment is listed, marked 'awaiting'; the
   // deleted account, the expired and the cancelled entries are not.
@@ -614,8 +616,8 @@ test('T-71 teams beside individuals: each competition counts its own unit, and a
   const data = await list(event)
   const count = Object.fromEntries(data.competitions.map((c) => [c.kind, c.free]))
   assert.deepEqual(count, { team: 3, individual: 1 })
-  assert.deepEqual(data.entries.map((e) => e.name), ['Łosie', 'Sarny', 'Żubry', 'Ala Solo'])
-  assert.equal(data.entries[3].kind, undefined, 'a person\'s entry keeps its shape')
+  assert.deepEqual(data.entries.map((e) => e.name), ['Ala Solo', 'Łosie', 'Sarny', 'Żubry'])
+  assert.equal(data.entries[0].kind, undefined, 'a person\'s entry keeps its shape')
 
   // Final review I-5: Zgłoszenia's free places are people's and teams' apart, never one sum.
   const r = await callFn('list-event-registrations', owner, { eventId: event.eventId })

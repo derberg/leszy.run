@@ -182,6 +182,8 @@ describe('G-42 filterStartList (RA8/RA8d filters)', () => {
     assert.deepEqual(names(filterStartList(v, { ...ALL, q: 'sosnica' })), ['Paweł Zieliński'])
     assert.deepEqual(names(filterStartList(v, { ...ALL, q: '  kijki  ' })), ['Grażyna Wiśniewska'])
     assert.deepEqual(names(filterStartList(v, { ...ALL, q: '1985' })), [])
+    assert.deepEqual(names(filterStartList(v, { ...ALL, q: 'łoś  tom' })), ['Tomasz Łoś'], 'last name first')
+    assert.deepEqual(names(filterStartList(v, { ...ALL, q: 'los pawel' })), [], 'every word must match')
   })
 
   it('combined filters narrow; one that matches nothing gives an empty list', () => {
@@ -235,7 +237,7 @@ describe('task 7 review fix round 1 (F4, F5)', () => {
   it('F4 the active filter count: blank search and empty selects count for nothing', () => {
     assert.equal(activeFilterCount({}), 0)
     assert.equal(activeFilterCount({ q: '   ', categoryId: '', category: '', gender: '', club: '' }), 0)
-    assert.equal(activeFilterCount({ q: 'ola', categoryId: 'c1', category: '', gender: 'K', club: '__none' }), 4)
+    assert.equal(activeFilterCount({ q: 'ola', categoryId: 'c1', category: '', gender: 'K', club: '__none' }), 3)
   })
 })
 
@@ -299,6 +301,7 @@ describe('T-72 teams on the start list', () => {
   it('search matches a team by its name and by a first name, ignoring case and diacritics', () => {
     assert.deepEqual(names(filterStartList(view, { q: 'piotr' })), ['Wilcze Stado'])
     assert.deepEqual(names(filterStartList(view, { q: 'stas' })), ['Wilcze Stado'])
+    assert.deepEqual(names(filterStartList(view, { q: 'wilcze piotr' })), [], 'words never match across two names')
     assert.deepEqual(names(filterStartList(view, { q: 'zubry' })), ['Żubry'])
   })
 

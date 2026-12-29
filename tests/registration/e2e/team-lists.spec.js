@@ -104,13 +104,22 @@ for (const width of WIDTHS) {
     }
     await noOverflow(viewer)
 
-    if (width === 390) await viewer.getByTestId('filter-toggle').click()
+    // The search is outside the collapsed „Filtry” on a phone.
     await viewer.getByLabel('Szukaj').fill('piotr')
     await expect(entries).toHaveCount(1)
     await viewer.getByLabel('Szukaj').fill('leśny')
     await expect(entries).toHaveCount(1)
     await viewer.getByLabel('Szukaj').fill('kowalski')
     await expect(entries).toHaveCount(0)
+    await expect(viewer.getByTestId('start-list-no-match')).toHaveText('Nikogo takiego nie ma na liście.')
+    // With a filter set the person may be on the list, only filtered out; „Wyczyść filtry” keeps the search.
+    if (width === 390) await viewer.getByTestId('filter-toggle').click()
+    await viewer.getByTestId('filter-competition').selectOption({ label: 'Sztafeta' })
+    await expect(viewer.getByTestId('start-list-no-match')).toHaveText('Nikogo takiego przy wybranych filtrach.')
+    await viewer.getByTestId('filter-clear').click()
+    await expect(viewer.getByTestId('filter-q')).toHaveValue('kowalski')
+    await viewer.getByTestId('search-clear').click()
+    await expect(entries).toHaveCount(1)
 
     const org = await open(actors.owner, width, zgloszenia(event.eventId))
     const scope = org.getByTestId(width === 390 ? 'registrations-cards' : 'registrations')

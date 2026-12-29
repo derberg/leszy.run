@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import Navbar from '../../components/Navbar.jsx'
 import usePublicRegistrationEvent from '../../hooks/usePublicRegistrationEvent.js'
@@ -93,11 +93,6 @@ function Filters({ options, filters, setFilters, desktop }) {
   const active = activeFilterCount(filters)
   const fields = (
     <div className="flex flex-col gap-3" data-testid="start-list-filter-fields">
-      <label htmlFor="sl-q" className="flex flex-col gap-1.5">
-        <span className={labelCls}>Szukaj</span>
-        <input id="sl-q" type="search" data-testid="filter-q" className={inputCls} value={filters.q}
-          placeholder="Imię, nazwisko, klub" autoComplete="off" onChange={(e) => set('q')(e.target.value)} />
-      </label>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
         <Select id="sl-comp" testId="filter-competition" label="Konkurencja" all="Wszystkie" value={filters.categoryId}
           onChange={set('categoryId')} options={options.competitions} />
@@ -108,7 +103,7 @@ function Filters({ options, filters, setFilters, desktop }) {
         <Select id="sl-club" testId="filter-club" label="Klub" all="Wszystkie" value={filters.club}
           onChange={set('club')} options={options.clubs} />
       </div>
-      <button type="button" data-testid="filter-clear" onClick={() => setFilters(NO_FILTERS)}
+      <button type="button" data-testid="filter-clear" onClick={() => setFilters((f) => ({ ...NO_FILTERS, q: f.q }))}
         className="self-start min-h-11 px-4 border border-apex-border-bright text-apex-text-bright font-sans font-bold text-base whitespace-nowrap hover:border-apex-yellow-dim">
         Wyczyść filtry
       </button>
@@ -126,6 +121,24 @@ function Filters({ options, filters, setFilters, desktop }) {
         <span className="font-mono text-apex-muted" aria-hidden="true">{open ? '▴' : '▾'}</span>
       </button>
       <div id="sl-filter-panel" className="px-3.5 pb-3.5" hidden={!open}>{fields}</div>
+    </div>
+  )
+}
+
+/** The search under the filters, always visible, in the look of the results page's BibFinder. */
+function Search({ value, onChange }) {
+  const inputRef = useRef(null)
+  return (
+    <div className={`flex items-center border-2 h-13 pl-3 pr-1 bg-apex-surface focus-within:border-apex-yellow ${value.trim() ? 'border-apex-yellow' : 'border-apex-text-bright'}`}>
+      <input id="sl-q" ref={inputRef} type="search" data-testid="filter-q" aria-label="Szukaj na liście" value={value}
+        placeholder="Nazwisko, imię lub klub" autoComplete="off" enterKeyHint="search" onChange={(e) => onChange(e.target.value)}
+        className="flex-1 min-w-0 bg-transparent outline-none text-xl font-bold text-apex-text-bright placeholder:text-apex-dim placeholder:font-semibold [&::-webkit-search-cancel-button]:hidden" />
+      {value && (
+        <button type="button" aria-label="Wyczyść" data-testid="search-clear" onClick={() => { onChange(''); inputRef.current?.focus() }}
+          className="w-11 h-11 flex items-center justify-center text-apex-muted hover:text-apex-text-bright">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      )}
     </div>
   )
 }
@@ -283,10 +296,11 @@ function StartList({ raw }) {
             : (
               <>
                 <Filters options={options} filters={filters} setFilters={setFilters} desktop={desktop} />
+                <Search value={filters.q} onChange={(q) => setFilters((f) => ({ ...f, q }))} />
                 <span className="font-mono text-[13px] text-apex-muted uppercase" data-testid="start-list-count" aria-live="polite">
                   Na liście: {startListCountText(parts, all, filtered)}
                 </span>
-                {shown.entries.length === 0 && <p className="text-lg text-apex-text-bright" data-testid="start-list-no-match">Brak osób dla wybranych filtrów.</p>}
+                {shown.entries.length === 0 && <p className="text-lg text-apex-text-bright" data-testid="start-list-no-match">{activeFilterCount(filters) === 0 ? 'Nikogo takiego nie ma na liście.' : filters.q.trim() ? 'Nikogo takiego przy wybranych filtrach.' : 'Brak osób dla wybranych filtrów.'}</p>}
                 {all.teams.length === 0
                   ? parts.people.length > 0 && (desktop ? <EntryTable entries={parts.people} paidEvent={view.paidEvent} /> : <EntryCards entries={parts.people} />)
                   : (
