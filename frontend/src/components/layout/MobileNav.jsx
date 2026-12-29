@@ -85,6 +85,8 @@ export function MobileNav() {
   const base = `/events/${eventId}`
   const here = pathname === base ? `${base}?tab=${eventTabOf(searchParams)}` : pathname
   useTopOfNewPage(here)
+  // The phone's back button leaves the page, and the menu with it.
+  useLayoutEffect(() => setOpen(false), [here])
 
   const section = ({ value, label, Icon }) => ({ to: `${base}?tab=${value}`, label, Icon })
   const reader = { to: '/reader', label: 'Czytnik', Icon: Radio }

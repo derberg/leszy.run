@@ -190,8 +190,14 @@ test('every section of an event opens from the bottom menu, at its top', async (
     await expect(page.getByRole('heading', { name: label, exact: true }), 'one title').toHaveCount(1)
     expect(await page.evaluate(() => window.scrollY), label).toBe(0)
   }
+  await nav.getByRole('button', { name: 'Więcej' }).tap()
+  await expect(page.getByRole('dialog')).toBeVisible()
   await page.goBack()
+  await expect(page.getByRole('dialog'), 'back closes the menu too').toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Uczestnicy' })).toBeVisible()
+  await page.goForward()
+  await expect(page).toHaveURL(/tab=settings$/)
+  await expect(page.getByRole('dialog'), 'and it does not come back by itself').toHaveCount(0)
 
   await nav.getByRole('button', { name: 'Więcej' }).tap()
   await page.waitForTimeout(550)

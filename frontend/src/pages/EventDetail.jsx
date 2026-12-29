@@ -23,7 +23,6 @@ import VisionAudit from '../components/VisionAudit/VisionAudit.jsx'
 import LinkQrButton from '../components/LinkQrButton.jsx'
 import { Flag, Plus, Trash2, Pencil, ExternalLink, Copy, RefreshCw, ClipboardCopy, Eye, EyeOff, Upload, X, Terminal, Info, ChevronDown } from 'lucide-react'
 
-
 // Legend for CheckpointAgentBadge below — keep classes in exact sync with that
 // component so the swatches shown here match the real badges pixel-for-pixel.
 const AGENT_STATUS_LEGEND = [
