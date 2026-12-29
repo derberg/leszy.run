@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api.js'
 import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { useDoubleTapGuard } from '../lib/useDoubleTapGuard.js'
 import { useOnce } from '../lib/useOnce.js'
 import { VOIVODESHIPS } from '../lib/eventFields.js'
 import { mobileButton, mobileInput } from '../components/buttons.js'
@@ -42,6 +43,7 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState({ ...event })
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const guard = useDoubleTapGuard()
   const isDesktop = useIsDesktop()
   const ui = isDesktop ? DESKTOP : MOBILE
   // What is typed, commas included: the parsed list alone would eat each one.
@@ -80,16 +82,17 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
             <div className="font-display font-bold text-base tracking-wide uppercase text-apex-text-bright">{event.name}</div>
             <div className="text-sm text-apex-muted mt-0.5">{event.date} &middot; {event.location || '—'} &middot; {event.voivodeship || '—'}</div>
           </div>
-          <div className={isDesktop ? 'flex gap-2' : 'flex flex-wrap gap-2'}>
-            <button onClick={() => setEditing(true)} className={ui.plain}>Edytuj</button>
-            <button onClick={() => onApprove(event.id)} className={ui.primary}>Zatwierdź</button>
+          {/* Mobile: „Usuń” and „Anuluj” share the last cell, so no other button moves under the finger. */}
+          <div className={isDesktop ? 'flex gap-2' : 'grid grid-cols-2 gap-2'}>
+            {(isDesktop || !confirmDelete) && <button onClick={() => setEditing(true)} className={isDesktop ? ui.plain : `${ui.plain} order-1`}>Edytuj</button>}
+            <button onClick={() => onApprove(event.id)} className={isDesktop ? ui.primary : `${ui.primary} col-span-2`}>Zatwierdź</button>
             {confirmDelete ? (
               <>
-                <button onClick={() => { onDelete(event.id); setConfirmDelete(false) }} className={ui.confirm}>Potwierdź</button>
-                <button onClick={() => setConfirmDelete(false)} className={ui.cancel}>Anuluj</button>
+                <button onClick={() => { if (guard.tooSoon()) return; onDelete(event.id); setConfirmDelete(false) }} className={isDesktop ? ui.confirm : `${ui.confirm} order-1`}>Potwierdź</button>
+                <button onClick={() => setConfirmDelete(false)} className={isDesktop ? ui.cancel : `${ui.cancel} order-2`}>Anuluj</button>
               </>
             ) : (
-              <button onClick={() => setConfirmDelete(true)} className={ui.danger}>Usuń</button>
+              <button onClick={() => { guard.asked(); setConfirmDelete(true) }} className={isDesktop ? ui.danger : `${ui.danger} order-2`}>Usuń</button>
             )}
           </div>
         </div>
@@ -264,7 +267,8 @@ export function ReportsTab() {
   const ui = isDesktop ? DESKTOP : MOBILE
   const reports = data || []
   const [editingEventId, setEditingEventId] = useState(null)
-  const [saveError, setSaveError] = useState(null)
+  const [saveErrors, setSaveErrors] = useState({}) // by event id: saves of two events may overlap
+  const setSaveError = (eventId, message) => setSaveErrors(m => ({ ...m, [eventId]: message }))
   const { once, busy } = useOnce()
 
   const invalidate = () => {
@@ -289,7 +293,7 @@ export function ReportsTab() {
       try {
         await updateEvent.mutateAsync({ id: eventId, updates })
       } catch (e) {
-        setSaveError(e.message)
+        setSaveError(eventId, e.message)
         throw e // keeps the form open
       }
     }
@@ -300,10 +304,10 @@ export function ReportsTab() {
     const failed = outcomes.filter(o => o.status === 'rejected')
     const refreshed = invalidate()
     if (failed.length) {
-      setSaveError(failed.map(o => o.reason?.message || 'Błąd').join(' · '))
+      setSaveError(eventId, failed.map(o => o.reason?.message || 'Błąd').join(' · '))
       return
     }
-    setSaveError(null)
+    setSaveError(eventId, null)
     setEditingEventId(null)
     await refreshed
   })
@@ -311,7 +315,7 @@ export function ReportsTab() {
   const rejectReportGroup = (eventId) => once(eventId, async () => {
     const eventReports = reports.filter(r => r.calendar_event_id === eventId)
     const outcomes = await Promise.allSettled(eventReports.map(r => rejectReport.mutateAsync(r.id)))
-    setSaveError(outcomes.find(o => o.status === 'rejected')?.reason.message ?? null)
+    setSaveError(eventId, outcomes.filter(o => o.status === 'rejected').map(o => o.reason?.message || 'Błąd').join(' · ') || null)
     await invalidate()
   })
 
@@ -323,12 +327,12 @@ export function ReportsTab() {
   }, {})
 
   if (isLoading) return <div className="text-apex-muted py-8">Ładowanie...</div>
-  if (!isDesktop && error) return <LoadError onRetry={refetch} />
-  if (error) return <div className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{error.message}</div>
+  if (!isDesktop && error && !data) return <LoadError onRetry={refetch} />
+  if (isDesktop && error) return <div className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{error.message}</div>
 
   return (
     <div className={isDesktop ? 'space-y-4' : 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-start'}>
-      {saveError && <div className={`border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2${isDesktop ? '' : ' col-span-full'}`}>{saveError}</div>}
+      {Object.entries(saveErrors).map(([id, message]) => message && <div key={id} className={`border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2${isDesktop ? '' : ' col-span-full'}`}>{message}</div>)}
       {Object.keys(reportsByEvent).length === 0 && <div className={`text-apex-muted py-8 text-center${isDesktop ? '' : ' col-span-full'}`}>Brak zgłoszeń do przejrzenia.</div>}
       {Object.entries(reportsByEvent).map(([eventId, { event, reports: evReports }]) => (
         <div key={eventId} className={`bg-apex-surface border border-apex-border p-4${isDesktop ? '' : ` min-w-0 ${editingEventId === eventId ? 'sm:col-span-2' : ''}`}`}>
@@ -396,7 +400,7 @@ export function ReportsTab() {
   )
 }
 
-export function FeedbackTab() {
+export function FeedbackTab({ failures }) {
   const queryClient = useQueryClient()
   const { data, isLoading, error, refetch } = useFeedbackQuery()
   const isDesktop = useIsDesktop()
@@ -414,22 +418,24 @@ export function FeedbackTab() {
   })
 
   if (isLoading) return <div className="text-apex-muted py-8">Ładowanie...</div>
-  if (!isDesktop && error) return <LoadError onRetry={refetch} />
-  if (error) return <div className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{error.message}</div>
+  if (!isDesktop && error && !data) return <LoadError onRetry={refetch} />
+  if (isDesktop && error) return <div className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{error.message}</div>
 
-  const failed = !isDesktop && (reviewMutation.error || dismissMutation.error)
+  const send = (id, request) => {
+    failures.clear(id)
+    once(id, request).catch(e => failures.report(id, feedback.find(f => f.id === id)?.message, e.message))
+  }
 
   return (
     <div className={isDesktop ? 'space-y-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-start'}>
-      {failed && <div role="alert" className="col-span-full border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{failed.message}</div>}
       {feedback.length === 0 && <div className={`text-apex-muted py-8 text-center${isDesktop ? '' : ' col-span-full'}`}>Brak sugestii do przejrzenia.</div>}
       {feedback.map(f => (
         <FeedbackItem
           key={f.id}
           item={f}
           busy={!isDesktop && busy.has(f.id)}
-          onReview={(id, adminNote) => once(id, () => reviewMutation.mutateAsync({ id, adminNote })).catch(() => {})}
-          onDismiss={(id, adminNote) => once(id, () => dismissMutation.mutateAsync({ id, adminNote })).catch(() => {})}
+          onReview={(id, adminNote) => send(id, () => reviewMutation.mutateAsync({ id, adminNote }))}
+          onDismiss={(id, adminNote) => send(id, () => dismissMutation.mutateAsync({ id, adminNote }))}
         />
       ))}
     </div>

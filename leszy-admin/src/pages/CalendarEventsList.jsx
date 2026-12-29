@@ -8,9 +8,11 @@ import { undoRequest, UNDO_MS } from '../lib/reviewUndo.js'
 import { fieldText, fieldUpdate, hasValue } from '../lib/fieldEdit.js'
 import { fieldVerdicts } from '../lib/fieldVerdicts.js'
 import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { useDoubleTapGuard } from '../lib/useDoubleTapGuard.js'
 import { useOnce } from '../lib/useOnce.js'
 import EventCard from '../components/EventCard.jsx'
 import { useFieldSheet } from '../components/FieldSheet.jsx'
+import Failures, { useFailures } from '../components/Failures.jsx'
 import LoadError from '../components/LoadError.jsx'
 import MobileTabs from '../components/MobileTabs.jsx'
 import { mobileButton } from '../components/buttons.js'
@@ -337,6 +339,7 @@ function CopiedDistancesTag({ event }) {
 
 function EventRow({ event, onSave, onDelete, showReviewActions, snoozedView, onApprove, onReject, onSnooze, onUnsnooze }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const guard = useDoubleTapGuard()
   const confirmRef = useRef(null)
   const ready = isReadyToAccept(event)
 
@@ -441,7 +444,7 @@ function EventRow({ event, onSave, onDelete, showReviewActions, snoozedView, onA
               className="flex items-center gap-1"
             >
               <button
-                onMouseDown={e => { e.preventDefault(); onDelete(event.id); setConfirmDelete(false) }}
+                onMouseDown={e => { e.preventDefault(); if (guard.tooSoon()) return; onDelete(event.id); setConfirmDelete(false) }}
                 className="font-mono text-[9px] font-bold tracking-wide uppercase px-1.5 py-0.5 border border-red-600 text-red-400 hover:bg-red-600 hover:text-white transition-all"
               >
                 Enter / Y
@@ -455,7 +458,7 @@ function EventRow({ event, onSave, onDelete, showReviewActions, snoozedView, onA
             </div>
           ) : (
             <button
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => { guard.asked(); setConfirmDelete(true) }}
               className="font-mono text-[9px] font-semibold tracking-wide uppercase px-2 py-0.5 border border-apex-border text-apex-muted hover:border-red-600 hover:text-red-400 transition-all"
               title="Usuń"
             >
@@ -470,6 +473,7 @@ function EventRow({ event, onSave, onDelete, showReviewActions, snoozedView, onA
 
 function DuplicateEventCard({ event, onSave, onDelete }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const guard = useDoubleTapGuard()
   const confirmRef = useRef(null)
 
   useEffect(() => {
@@ -505,7 +509,7 @@ function DuplicateEventCard({ event, onSave, onDelete }) {
             >
               <span className="text-xs text-apex-red font-semibold">Usunąć?</span>
               <button
-                onClick={() => { onDelete(event.id); setConfirmDelete(false) }}
+                onClick={() => { if (guard.tooSoon()) return; onDelete(event.id); setConfirmDelete(false) }}
                 className="font-mono text-[10px] font-bold tracking-wide uppercase px-2.5 py-1 border border-red-600 text-red-400 hover:bg-red-600 hover:text-white transition-all"
               >
                 Enter / Y
@@ -519,7 +523,7 @@ function DuplicateEventCard({ event, onSave, onDelete }) {
             </div>
           ) : (
             <button
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => { guard.asked(); setConfirmDelete(true) }}
               className="font-mono text-[10px] font-semibold tracking-wide uppercase px-3 py-1 border border-apex-border text-apex-muted hover:border-red-600 hover:text-red-400 transition-all"
             >
               Usuń
@@ -629,7 +633,7 @@ function DuplicateGroupMobile({ group, onDelete, onDismiss, onEdit, isBusy }) {
   )
 }
 
-function DuplicatesView() {
+function DuplicatesView({ failures }) {
   const queryClient = useQueryClient()
   const isDesktop = useIsDesktop()
 
@@ -671,9 +675,13 @@ function DuplicatesView() {
     await queryClient.invalidateQueries({ queryKey: ['calendar-events-duplicates'] })
   })
   const { once, busy } = useOnce()
-  const handleDelete = (id) => once(id, () => deleteMutation.mutateAsync(id)).catch(() => {})
-  const handleDismiss = (ids) => once(ids.join(), () => dismissMutation.mutateAsync(ids)).catch(() => {})
-  const failed = deleteMutation.error || dismissMutation.error
+  const send = (key, name, request) => {
+    failures.clear(key)
+    once(key, request).catch(e => failures.report(key, name, e.message))
+  }
+  const nameOf = (id) => groups.flat().find(e => e.id === id)?.name
+  const handleDelete = (id) => send(id, nameOf(id), () => deleteMutation.mutateAsync(id))
+  const handleDismiss = (ids) => send(ids.join(), nameOf(ids[0]), () => dismissMutation.mutateAsync(ids))
 
   const groups = data || []
   const totalDupes = groups.reduce((sum, g) => sum + g.length - 1, 0)
@@ -683,7 +691,6 @@ function DuplicatesView() {
   return (
     <div>
       {sheet}
-      {!isDesktop && failed && <p role="alert" className="border border-apex-red text-apex-red px-3 py-2 mt-0">{failed.message}</p>}
       {isLoading && <div className="text-apex-muted py-8">Szukanie duplikatów...</div>}
 
       {!isLoading && groups.length === 0 && (
@@ -817,16 +824,20 @@ export default function CalendarEventsList() {
     if (gone.length > 0) setActed(m => gone.forEach(([id]) => m.delete(id)))
   }, [pendingEvents, snoozedEvents, activeEvents])
 
-  const act = (mutation, kind, event) => {
+  const failures = useFailures() // shown on mobile only
+  const act = async (mutation, kind, event) => {
     if (acted.current.has(event.id)) return
+    failures.clear(event.id)
     setActed(m => m.set(event.id, filter))
-    mutation.mutate(event.id, {
-      onSuccess: () => remember({ id: event.id, name: event.name, kind, prevStatus: event.status }),
-      onError: (e) => {
-        setActed(m => m.delete(event.id))
-        if (!isDesktop) remember({ kind: 'failed', name: e.message })
-      },
-    })
+    // The promise, not callbacks of mutate(): those run only for the latest
+    // call, so an approval under another one would never be settled.
+    try {
+      await mutation.mutateAsync(event.id)
+      remember({ id: event.id, name: event.name, kind, prevStatus: event.status })
+    } catch (e) {
+      setActed(m => m.delete(event.id))
+      failures.report(event.id, event.name, e.message)
+    }
   }
   const undoMutation = useMutation({
     mutationFn: (change) => {
@@ -834,7 +845,8 @@ export default function CalendarEventsList() {
       return api.patch(req.path, req.body)
     },
     onSuccess: invalidateAll,
-    onError: (e) => {
+    onError: (e, change) => {
+      if (!isDesktop) return failures.report(change.id, change.name, e.message)
       clearTimeout(undoTimer.current)
       setLastChange({ kind: 'error', name: e.message })
       undoTimer.current = setTimeout(() => setLastChange(null), UNDO_MS)
@@ -844,7 +856,7 @@ export default function CalendarEventsList() {
     if (!lastChange) return
     clearTimeout(undoTimer.current)
     const { id } = lastChange
-    undoMutation.mutate(lastChange, { onSuccess: () => setActed(m => m.delete(id)) })
+    undoMutation.mutateAsync(lastChange).then(() => setActed(m => m.delete(id)), () => {})
     setLastChange(null)
   }
 
@@ -990,11 +1002,11 @@ export default function CalendarEventsList() {
       )}
 
       {filter === 'duplicates' ? (
-        <DuplicatesView />
+        <DuplicatesView failures={failures} />
       ) : filter === 'reports' ? (
         <ReportsTab />
       ) : filter === 'feedback' ? (
-        <FeedbackTab />
+        <FeedbackTab failures={failures} />
       ) : (
         <>
           {isLoading && <div className="text-apex-muted">Ładowanie...</div>}
@@ -1091,13 +1103,18 @@ export default function CalendarEventsList() {
         </>
       )}
 
-      {lastChange && !isDesktop && (
-        <div role="status" className="fixed inset-x-3 bottom-above-nav z-50 sm:max-w-lg sm:mx-auto flex items-center gap-3 min-h-14 bg-apex-surface-2 border border-apex-border-bright px-3 py-1.5">
-          <span className="flex-1 min-w-0">
-            <span className={`block font-mono text-[11px] uppercase ${lastChange.kind === 'error' || lastChange.kind === 'failed' ? 'text-apex-red' : 'text-apex-text'}`}>{CHANGE_LABEL[lastChange.kind]}</span>
-            <span className="block text-apex-text-bright truncate">{lastChange.name}</span>
-          </span>
-          {lastChange.id && <button type="button" onClick={undo} className={mobileButton.accent}>Cofnij</button>}
+      {!isDesktop && (lastChange || failures.list.length > 0) && (
+        <div className="fixed inset-x-3 bottom-above-nav z-50 sm:max-w-lg sm:mx-auto flex flex-col gap-2">
+          <Failures list={failures.list} onClose={failures.clear} />
+          {lastChange && (
+            <div role="status" className="flex items-center gap-3 min-h-14 bg-apex-surface-2 border border-apex-border-bright px-3 py-1.5">
+              <span className="flex-1 min-w-0">
+                <span className="block font-mono text-[11px] uppercase text-apex-text">{CHANGE_LABEL[lastChange.kind]}</span>
+                <span className="block text-apex-text-bright truncate">{lastChange.name}</span>
+              </span>
+              {lastChange.id && <button type="button" onClick={undo} className={mobileButton.accent}>Cofnij</button>}
+            </div>
+          )}
         </div>
       )}
       {lastChange && isDesktop && (
@@ -1116,4 +1133,4 @@ export default function CalendarEventsList() {
   )
 }
 
-const CHANGE_LABEL = { approve: 'Zatwierdzono', reject: 'Odrzucono', snooze: 'Odłożono', unsnooze: 'Przywrócono', error: 'Nie cofnięto', failed: 'Nie zapisano' }
+const CHANGE_LABEL = { approve: 'Zatwierdzono', reject: 'Odrzucono', snooze: 'Odłożono', unsnooze: 'Przywrócono', error: 'Nie cofnięto' }

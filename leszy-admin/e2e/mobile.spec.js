@@ -40,9 +40,135 @@ test('a failed approve says so and can be repeated', async ({ page }) => {
   fail.add('/calendar-events/p2/approve')
   await page.goto('/')
   await button(card(page, 'Nocny Bieg Leśny'), 'Zatwierdź').tap()
-  await expect(page.getByRole('status')).toContainText('Baza nie odpowiada')
+  await expect(page.getByRole('alert')).toContainText('Baza nie odpowiada')
   await expect(button(page, 'Cofnij')).toHaveCount(0)
   await expect(button(card(page, 'Nocny Bieg Leśny'), 'Zatwierdź')).toBeEnabled()
+  // a repeat that works takes the message away
+  fail.clear()
+  await button(card(page, 'Nocny Bieg Leśny'), 'Zatwierdź').tap()
+  await expect(page.getByRole('status')).toContainText('Zatwierdzono')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('overlapping approvals: each failure stays on screen, and its race can be repeated', async ({ page }) => {
+  const { fail, slow, calls } = await mockApi(page)
+  for (const id of ['p1', 'p2']) {
+    fail.add(`/calendar-events/${id}/approve`)
+    slow.set(`/calendar-events/${id}/approve`, 400)
+  }
+  slow.set('/calendar-events/p3/approve', 800)
+  await page.goto('/')
+  await button(card(page, 'Ogólnopolski'), 'Zatwierdź').tap()
+  await button(card(page, 'Nocny Bieg Leśny'), 'Zatwierdź').tap()
+  await button(card(page, 'Kaszubska Dycha'), 'Zatwierdź').tap()
+  await expect(page.getByRole('status')).toContainText('Kaszubska Dycha')
+  await expect(page.getByRole('alert').filter({ hasText: 'Ogólnopolski' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: 'Nocny Bieg Leśny' })).toBeVisible()
+  await expect(button(card(page, 'Ogólnopolski'), 'Zatwierdź')).toBeEnabled()
+  await page.getByRole('alert').filter({ hasText: 'Ogólnopolski' }).getByRole('button', { name: 'Zamknij' }).tap()
+  await expect(page.getByRole('alert')).toHaveCount(1)
+  fail.clear()
+  await button(card(page, 'Ogólnopolski'), 'Zatwierdź').tap()
+  await expect(card(page, 'Ogólnopolski')).toHaveCount(0)
+  expect(calls.filter(c => c.path === '/calendar-events/p1/approve')).toHaveLength(2)
+})
+
+test('desktop: a race whose approval failed under another one can be clicked again', async ({ page }) => {
+  const { fail, slow, calls } = await mockApi(page)
+  fail.add('/calendar-events/p2/approve')
+  slow.set('/calendar-events/p2/approve', 400)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/')
+  const row = (name) => page.getByRole('row').filter({ hasText: name })
+  await button(row('Nocny Bieg Leśny'), 'OK').click()
+  await button(row('Kaszubska Dycha'), 'OK').click()
+  await expect(row('Kaszubska Dycha')).toHaveCount(0)
+  await page.waitForTimeout(600)
+  fail.clear()
+  await button(row('Nocny Bieg Leśny'), 'OK').click()
+  await expect(row('Nocny Bieg Leśny')).toHaveCount(0)
+  expect(calls.filter(c => c.path === '/calendar-events/p2/approve')).toHaveLength(2)
+})
+
+test('duplicates and suggestions report the first of two overlapping failures too', async ({ page }) => {
+  const { fail, slow } = await mockApi(page)
+  for (const path of ['/calendar-events/d1', '/calendar-events/d4', '/website-feedback/f1/review', '/website-feedback/f2/review']) {
+    fail.add(path)
+    slow.set(path, 1500)
+  }
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Duplikaty/ }).tap()
+  for (const name of ['Ogólnopolski', 'Jesienny Bieg']) {
+    await button(card(page, name), 'Więcej').tap()
+    await button(page, 'Usuń…').tap()
+    await button(page, 'Usuń').tap()
+  }
+  await expect(page.getByRole('alert')).toHaveCount(2)
+  await button(page, 'Zamknij').first().tap()
+  await button(page, 'Zamknij').first().tap()
+  await page.getByRole('button', { name: /^Sugestie/ }).tap()
+  await button(page, 'Przeczytane').nth(0).tap()
+  await button(page, 'Przeczytane').nth(1).tap()
+  await expect(page.getByRole('alert')).toHaveCount(2)
+})
+
+for (const width of [360, 390, 820, 1280]) {
+  test(`two quick taps on a delete never pass its confirmation at ${width} px`, async ({ page }) => {
+    const { calls } = await mockApi(page)
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    const twice = async (locator) => {
+      await locator.scrollIntoViewIfNeeded()
+      const { x, y, width: w, height: h } = await locator.boundingBox()
+      for (const at of [0.1, 0.5, 0.9]) {
+        await page.touchscreen.tap(x + w * at, y + h / 2)
+        await page.touchscreen.tap(x + w * at, y + h / 2)
+        await page.waitForTimeout(100)
+        expect(calls, `at ${at}`).toEqual([])
+        // back to the state before the taps
+        for (const back of ['Anuluj', 'Esc']) {
+          if (await button(page, back).count()) await button(page, back).first().click()
+        }
+      }
+    }
+    await page.getByRole('button', { name: /^Zgłoszenia/ }).click()
+    await button(page, 'Edytuj wydarzenie').first().click()
+    await twice(button(page, 'Usuń'))
+    await button(page, 'Usuń').click()
+    await expect(button(page, 'Potwierdź')).toBeVisible()
+
+    await page.getByRole('button', { name: /^Wszystkie/ }).first().click()
+    if (width >= 1024) await twice(page.getByRole('row').nth(1).getByTitle('Usuń'))
+    else {
+      const menu = button(card(page, 'Zawody 2').first(), 'Więcej')
+      await menu.click()
+      await twice(button(page, 'Usuń…'))
+    }
+    await page.goto('/')
+    await page.getByRole('button', { name: /^Duplikaty/ }).click()
+    if (width >= 1024) await twice(button(page, 'Usuń').first())
+  })
+}
+
+test('a failed refresh leaves an open form and a typed note alone', async ({ page }) => {
+  const { fail } = await mockApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Zgłoszenia/ }).tap()
+  await button(page, 'Edytuj wydarzenie').first().tap()
+  await button(page, 'Edytuj').tap()
+  await page.getByRole('textbox').first().fill('Nowa nazwa w połowie')
+  fail.add('/calendar-event-reports')
+  await button(page, 'Odrzuć').last().tap()
+  await page.waitForTimeout(2000) // the refetch and its one retry
+  await expect(page.getByRole('textbox').first()).toHaveValue('Nowa nazwa w połowie')
+
+  await page.getByRole('button', { name: /^Sugestie/ }).tap()
+  const note = page.getByPlaceholder('Notatka (opcjonalnie)').nth(1)
+  await note.fill('notatka w połowie')
+  fail.add('/website-feedback')
+  await button(page, 'Przeczytane').first().tap()
+  await page.waitForTimeout(2000)
+  await expect(note).toHaveValue('notatka w połowie')
 })
 
 test('a tap on a field edits it, and „Brak” locks it empty', async ({ page }) => {

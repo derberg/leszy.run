@@ -90,13 +90,14 @@ const email = { used: 38120, total: 50000, remain: 11880, overage: 0, lastReset:
  * Anything that is neither the page's own origin nor /api is refused, so a test
  * can never reach the real admin on :3004.
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<{ calls: Array<{ method: string, path: string, body: any }>, fail: Set<string> }>}
- *   fail: paths that answer 500
+ * @returns {Promise<{ calls: Array<{ method: string, path: string, body: any }>, fail: Set<string>, slow: Map<string, number> }>}
+ *   fail: paths that answer 500; slow: ms before a path answers
  */
 export async function mockApi(page, { delay = 0 } = {}) {
   const db = structuredClone({ pending, active, snoozed, duplicates, reports, feedback, clubs })
   const calls = []
   const fail = new Set()
+  const slow = new Map()
   const take = (list, id) => { const i = list.findIndex(e => e.id === id); return i < 0 ? null : list.splice(i, 1)[0] }
   const everywhere = () => [...db.pending, ...db.active, ...db.snoozed, ...db.duplicates.flat()]
   let last = null // the row an undo puts back
@@ -143,10 +144,11 @@ export async function mockApi(page, { delay = 0 } = {}) {
     const path = url.pathname.slice(4)
     const method = req.method()
     if (method !== 'GET') calls.push({ method, path, body: req.postDataJSON() })
-    if (delay) await new Promise(r => setTimeout(r, delay))
+    const wait = slow.get(path) ?? delay
+    if (wait) await new Promise(r => setTimeout(r, wait))
     if (fail.has(path)) return route.fulfill({ status: 500, json: { error: 'Baza nie odpowiada' } })
     const json = method === 'GET' ? read(path, url.searchParams) : { data: change(method, path, req.postDataJSON()) }
     return json ? route.fulfill({ json }) : route.fulfill({ status: 404, json: { error: 'Not found' } })
   })
-  return { calls, fail }
+  return { calls, fail, slow }
 }
