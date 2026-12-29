@@ -46,7 +46,13 @@ Logs: `/tmp/e2e-admin-stack/`.
 a race with a double tap, a finish appearing on an open page, correcting it, turning a tablet
 during an edit, double taps at the same spot of the screen, failed actions shown on top of an open
 dialog, and the page width of every route at 360, 390, 768 and 820 px. A new route or
-tab goes into its list. The other specs run at 1440 px and cover the desktop layout.
+tab goes into its list.
+
+`manual-finish.spec.js` runs on a phone and at 1440 px with a mouse: two runners who cross the line
+together both get their own finish time, also on a slow link, and one of them failing is named. It
+presses the places the rows had before the first tap, because that is what a hand does.
+
+The other specs run at 1440 px and cover the desktop layout.
 
 ## Exploring
 

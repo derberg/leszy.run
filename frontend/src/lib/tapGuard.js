@@ -2,7 +2,10 @@
 // a menu or dialog has closed or opened, so it would press a button nobody aimed at: the next
 // lap's „Zalicz”, the next runner's „META”. Such a tap is dropped here, once for the whole panel.
 //
-// A repeat on the same button goes through. useTapGuard handles that, and a tap after a slow save.
+// Everything else goes through, above all a tap on another runner: two who cross the line together
+// are both tapped within half a second. A repeat on the same button goes through too, so a button
+// that saves is disabled until its save is done (useRowSaves.js), and on a slow link, where the
+// rows would move later than this, they are kept in place (useHeldList.js).
 
 export const DOUBLE_TAP_MS = 500
 const SAME_SPOT_PX = 40

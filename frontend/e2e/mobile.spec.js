@@ -414,3 +414,105 @@ test('failures on the participants tab are shown', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Anuluj' }).tap()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+// Taps on two different rows, at the places both had before the first tap, on a slow link.
+const slowLink = (page, url, method) => page.route(url, async (route) => {
+  if (route.request().method() === method) await new Promise((ok) => setTimeout(ok, 700))
+  await route.fallback()
+})
+const spotsOf = async (locator) => {
+  const boxes = []
+  for (const el of await locator.all()) { const b = await el.boundingBox(); boxes.push([b.x + b.width / 2, b.y + b.height / 2]) }
+  return boxes
+}
+
+for (const gap of [200, 1000]) {
+  test(`two laps answered ${gap} ms apart both save on a slow link; the one that fails is named`, async ({ page }) => {
+    const { event, run } = await relayWithCandidates(4)
+    const laps = (await lapsOf(run.id)).sort((a, b) => Date.parse(a.closedAt) - Date.parse(b.closedAt))
+    const clock = (l) => new Date(l.closedAt).toLocaleTimeString('pl-PL')
+    const counted = async () => (await lapsOf(run.id)).filter((l) => l.status === 'counted').map((l) => l.id).sort()
+    await failOnce(page, `**/api/team-laps/${laps[0].id}`, 'PATCH')
+    await slowLink(page, '**/api/team-laps/*', 'PATCH')
+    await slowLink(page, '**/api/races/*/team-laps', 'GET')
+    await page.goto(`/events/${event.id}/results`)
+    await expect(pendingCards(page)).toHaveCount(4)
+    const at = await spotsOf(pendingCards(page))
+    await page.touchscreen.tap(...at[0])
+    await page.waitForTimeout(gap)
+    await page.touchscreen.tap(...at[1])
+    await expect.poll(counted).toEqual([laps[1].id])
+    await expectOnTop(page, clock(laps[0]))
+    await expect(page.getByRole('alert')).not.toContainText(clock(laps[1]))
+    await page.touchscreen.tap(...at[0])
+    await expect.poll(counted).toEqual([laps[0].id, laps[1].id].sort())
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test(`audit: two runners ${gap} ms apart both get the gun time, and both a finish`, async ({ page }) => {
+    const { event, category, people } = await seedEvent({ name: 'E2E audyt dwoje', runners: RUNNERS })
+    await checkIn(event.id, people)
+    const run = await api.post(`/categories/${category.id}/races`)
+    await slowLink(page, '**/api/races/*/assign-gun-start', 'POST')
+    await slowLink(page, '**/api/results/*', 'PATCH')
+    await slowLink(page, '**/api/races/*/audit', 'GET')
+    await page.goto(`/events/${event.id}/race`)
+    await page.getByRole('tab', { name: /Audit/ }).tap()
+    const gun = page.getByRole('button', { name: 'Nadaj czas strzałki', exact: true })
+    await expect(gun).toHaveCount(3)
+    const twice = async (buttons) => {
+      await buttons.last().evaluate((el) => el.scrollIntoView({ block: 'center' })) // clear of the bottom menu
+      const at = await spotsOf(buttons)
+      await page.touchscreen.tap(...at.at(-2))
+      await page.waitForTimeout(gap)
+      await page.touchscreen.tap(...at.at(-1))
+    }
+    await twice(gun)
+    await expect.poll(async () => (await resultsOf(run.id)).filter((r) => r.startTime).length).toBe(2)
+    const meta = page.getByRole('button', { name: 'META', exact: true })
+    await expect(meta).toHaveCount(2)
+    await page.waitForTimeout(1500)
+    await twice(meta)
+    await expect.poll(async () => (await resultsOf(run.id)).filter((r) => r.finishTime).length).toBe(2)
+    const [a, b] = (await resultsOf(run.id)).filter((r) => r.finishTime).map((r) => Date.parse(r.finishTime))
+    expect(Math.abs(Math.abs(a - b) - gap)).toBeLessThan(200)
+  })
+}
+
+test('two check-ins 200 ms apart: the one that fails is named, the other goes through', async ({ page }) => {
+  const { event, people } = await seedEvent({ name: 'E2E biuro naraz', runners: RUNNERS })
+  await page.route('**/api/participants/*/checkin', async (route) => {
+    await new Promise((ok) => setTimeout(ok, 700))
+    const id = route.request().url().split('/').at(-2)
+    if (id === people[0].id) return route.fulfill({ status: 500, json: { error: 'Baza nie odpowiada' } })
+    await checkIn(event.id, people.filter((p) => p.id === id))
+    await route.fulfill({ json: { data: {} } })
+  })
+  await page.goto(`/events/${event.id}?tab=participants`)
+  await expect(card(page, 'Dąbek')).toBeVisible()
+  const at = await spotsOf(page.getByRole('button', { name: 'Zamelduj', exact: true }))
+  await page.touchscreen.tap(...at[0])
+  await page.waitForTimeout(200)
+  await page.touchscreen.tap(...at.at(-1))
+  await expect(card(page, 'Dąbek').getByText(/Zameldowany \d/)).toBeVisible()
+  await expectOnTop(page, 'Anna Borowik')
+  await expect(page.getByRole('alert')).not.toContainText('Dąbek')
+})
+
+test('a lap at 24:00:00 is refused, and a failed undo on the teams tab is shown where the operator looks', async ({ page }) => {
+  const { event } = await relayWithCandidates(1)
+  await page.goto(`/events/${event.id}/results`)
+  await page.getByRole('button', { name: /Dodaj okrążenie/ }).tap()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: 'Godzina' }).fill('240000')
+  await expect(dialog.getByRole('button', { name: 'Zapisz' })).toBeDisabled()
+  await dialog.getByRole('textbox', { name: 'Godzina' }).fill('235959')
+  await expect(dialog.getByRole('button', { name: 'Zapisz' })).toBeEnabled()
+
+  await page.route('**/checkin', (route) => route.fulfill({ status: 500, json: { error: 'Baza nie odpowiada' } }))
+  await page.goto(`/events/${event.id}?tab=teams`)
+  await page.getByTitle('Pokaż skład').tap()
+  await page.getByRole('button', { name: 'Więcej: Daria Sosna' }).tap()
+  await page.getByRole('menuitem', { name: 'Cofnij zameldowanie' }).tap()
+  await expectOnTop(page, 'Nie cofnięto zameldowania: Daria Sosna')
+})

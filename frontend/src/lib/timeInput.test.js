@@ -12,7 +12,9 @@ test('digits get their colons and nothing after the seconds', () => {
 test('only a complete, possible time is a time', () => {
   assert.deepEqual(clockParts('10:15:02'), [10, 15, 2])
   assert.deepEqual(clockParts('10:15'), [10, 15, 0])
-  for (const bad of ['', '10:1', '24:00:00', '10:60:00', '10:15:0']) assert.equal(clockParts(bad), null, bad)
+  assert.deepEqual(clockParts('8:05:30'), [8, 5, 30])
+  assert.deepEqual(clockParts('8:05'), [8, 5, 0])
+  for (const bad of ['', '10:1', '24:00:00', '10:60:00', '10:15:0', '8:5', '24:00']) assert.equal(clockParts(bad), null, bad)
 })
 
 test('the typed finish falls on the day of the start; an unchanged second keeps its ms', () => {

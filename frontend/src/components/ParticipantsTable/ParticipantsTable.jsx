@@ -17,6 +17,8 @@ import { DialogError, ErrorBar } from '../ui/error-bar.jsx'
 import { Overlay } from '../ui/overlay.jsx'
 import { useIsDesktop } from '../../lib/useIsDesktop.js'
 import { searchPeople } from '../../lib/participantSearch.js'
+import { useRowSaves } from '../../lib/useRowSaves.js'
+import { fullName } from '../TeamLaps/lapLabels.js'
 import { takenTags } from '../../lib/batons.js'
 import { tagHolders, nextByBib } from '../../lib/rfidAssign.js'
 import { useConsentPending, useConsentGate } from '../Checkin/ConsentCheckinDialog.jsx'
@@ -145,6 +147,12 @@ export default function ParticipantsTable({ eventId, categories, importSection }
     onError: (err) => setCheckinError(err.message),
   })
 
+  // Phone and tablet: the cards of several runners are tapped one after another.
+  const checkins = useRowSaves({
+    queryKey: ['participants', eventId],
+    onSettled: () => qc.invalidateQueries({ queryKey: ['participants', eventId] }),
+  })
+
   const uncheckinMutation = useMutation({
     mutationFn: (participantId) => api.participants.uncheckin(participantId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['participants', eventId] }),
@@ -206,7 +214,8 @@ export default function ParticipantsTable({ eventId, categories, importSection }
       setTshirtConfirmed(false)
       setCheckinError(null)
     } else {
-      checkinMutation.mutate({ participantId: p.id })
+      if (isDesktop) checkinMutation.mutate({ participantId: p.id })
+      else checkins.run(p.id, fullName(p), () => api.participants.checkin(p.id))
     }
   })
 
@@ -292,7 +301,7 @@ export default function ParticipantsTable({ eventId, categories, importSection }
           teamCount={teamCount}
           labels={labels}
           catMap={catMap}
-          checkinBusy={checkinMutation.isPending}
+          checkinBusy={p => checkins.busy(p.id)}
           act={{
             add: () => setAddOpen(true),
             smsAll: () => setBulkSmsOpen(true),
@@ -580,6 +589,7 @@ export default function ParticipantsTable({ eventId, categories, importSection }
           ['Nie zapisano zmiany', update],
           ['Nie zapisano nazwy drużyny', renameTeam],
           ['Nie cofnięto „nie startuje”', unwithdraw],
+          ...checkins.failures('Nie zameldowano'),
           ['Nie zameldowano', checkinMutation],
           ['Nie cofnięto zameldowania', uncheckinMutation],
           ['Nie wysłano SMS', sendSms],

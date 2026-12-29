@@ -4,7 +4,7 @@ import { cn, formatDuration, statusColor, statusLabel } from '../../lib/utils.js
 import { overviewGroup } from '../../lib/overviewOrder.js'
 import { chipTieSpreadMs, finishToLeadGroup } from '../../lib/chipTie.js'
 import { clockParts, clockText } from '../../lib/timeInput.js'
-import { useTapGuard } from '../../lib/useTapGuard.js'
+import { useHeldList, FINISH_IDLE_MS } from '../../lib/useHeldList.js'
 import { Button } from '../ui/button.jsx'
 import { DialogError } from '../ui/error-bar.jsx'
 import { ChipRow } from '../ui/chips.jsx'
@@ -24,16 +24,23 @@ const name = (p) => `${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim()
  */
 export default function OverviewCards({
   rows, counts, search, onSearch, onMeta, onStatus, onEditFinish,
-  editing, finishInput, onFinishInput, onSaveFinish, onCancelEdit, saving,
-  finishFailure, listKey, statusSaving,
+  metaBusy, anyMetaBusy, statusOpen,
+  editing, finishInput, onFinishInput, onSaveFinish, onCancelEdit, saving, finishFailure,
   openTie, onOpenTie, onCloseTie, onLeadTie, onTieFrames, hasFrames,
 }) {
   const [group, setGroup] = useState('all')
-  // One guard for the list: after META or a status the cards move and the next one is under the finger.
-  const guard = useTapGuard({ saving: saving || statusSaving, queryKey: listKey })
   const shown = group === 'all' ? rows
     : group === 'tie' ? rows.filter(x => x.tie)
     : rows.filter(x => overviewGroup(x.r) === group)
+  // After META or a status the cards stay where they are, with their new data, until the hand rests.
+  const list = useHeldList(shown, {
+    busy: anyMetaBusy || saving || statusOpen || !!editing || !!openTie,
+    scope: `${group} ${search}`, idle: FINISH_IDLE_MS,
+  })
+  const cards = !list.held ? shown : list.list.map(was => {
+    const x = rows.find(y => y.r.id === was.r.id) ?? was
+    return { ...x, finishedNow: !was.r.finishTime && !!x.r.finishTime }
+  })
   const chips = [
     ['all', `Razem ${counts.all}`],
     [1, `Na trasie ${counts[1]}`],
@@ -49,14 +56,14 @@ export default function OverviewCards({
         <ChipRow options={chips} value={group} onChange={setGroup} label="Pokaż" />
       </div>
 
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {shown.map(x => (
-          <OverviewCard key={x.r.id} {...x} saving={saving}
-            onMeta={() => guard(() => onMeta(x.r))} onStatus={() => guard(() => onStatus(x.r))}
-            onEditFinish={(iso) => guard(() => onEditFinish(x.r, iso))} onOpenTie={() => guard(() => onOpenTie(x.r))} />
+      <ul className="grid gap-2 sm:grid-cols-2" onPointerDown={list.touch}>
+        {cards.map(x => (
+          <OverviewCard key={x.r.id} {...x} saving={metaBusy(x.r)}
+            onMeta={() => { list.hold(); onMeta(x.r) }} onStatus={() => { list.hold(); onStatus(x.r) }}
+            onEditFinish={(iso) => { list.hold(); onEditFinish(x.r, iso) }} onOpenTie={() => { list.hold(); onOpenTie(x.r) }} />
         ))}
       </ul>
-      {shown.length === 0 && <div className="py-10 text-center text-sm text-apex-text">Brak zawodników</div>}
+      {cards.length === 0 && <div className="py-10 text-center text-sm text-apex-text">Brak zawodników</div>}
 
       {editing && (
         <Dialog open onOpenChange={o => { if (!o) onCancelEdit() }}>
@@ -88,7 +95,7 @@ export default function OverviewCards({
                     <span className="shrink-0 font-mono text-sm text-cyan-400">{clockText(t.finishTime)}.{String(new Date(t.finishTime).getMilliseconds()).padStart(3, '0')}</span>
                   </div>
                   <Button size="sm" variant={i === 0 ? 'secondary' : 'outline'} className="mt-2 w-full" disabled={saving}
-                    onClick={() => guard(() => onLeadTie(t, finishToLeadGroup(openTie.tie, t)))}>
+                    onClick={() => onLeadTie(t, finishToLeadGroup(openTie.tie, t))}>
                     #{t.participant?.bibNumber} {t.participant?.gender === 'K' ? 'pierwsza' : 'pierwszy'}
                   </Button>
                 </div>
@@ -105,7 +112,7 @@ export default function OverviewCards({
   )
 }
 
-function OverviewCard({ r, times, volunteer, tie, saving, onMeta, onStatus, onEditFinish, onOpenTie }) {
+function OverviewCard({ r, times, volunteer, tie, finishedNow, saving, onMeta, onStatus, onEditFinish, onOpenTie }) {
   const p = r.participant
   const isClosed = overviewGroup(r) >= 3
   const passed = times.filter(([, t]) => t)
@@ -121,7 +128,8 @@ function OverviewCard({ r, times, volunteer, tie, saving, onMeta, onStatus, onEd
           <div className="break-words pt-0.5 text-lg font-semibold leading-6 text-apex-text-bright">{name(p)}</div>
           <div className="truncate text-sm text-apex-text">{r.categoryName}</div>
         </div>
-        {(r.durationMs || r.gunDurationMs) && (
+        {/* Later for a finish just made: it could break the name and push the cards below. */}
+        {!finishedNow && (r.durationMs || r.gunDurationMs) && (
           <span className={cn('shrink-0 pt-1 font-mono text-sm font-semibold', r.durationMs ? 'text-apex-text-bright' : 'text-amber-400')}>
             {formatDuration(r.durationMs || r.gunDurationMs)}
           </span>
@@ -146,7 +154,7 @@ function OverviewCard({ r, times, volunteer, tie, saving, onMeta, onStatus, onEd
       {r.statusNote && <div className="break-words text-sm text-apex-red">{r.statusNote}</div>}
 
       <div className="mt-auto flex gap-2">
-        <Finish r={r} volunteer={volunteer} tie={tie} isClosed={isClosed} saving={saving} onMeta={onMeta} onEditFinish={onEditFinish} onOpenTie={onOpenTie} />
+        <Finish r={r} volunteer={volunteer} tie={tie} finishedNow={finishedNow} isClosed={isClosed} saving={saving} onMeta={onMeta} onEditFinish={onEditFinish} onOpenTie={onOpenTie} />
         <Button size="sm" variant="outline" className={cn('min-w-0 flex-[2] px-2 font-mono', statusColor(r.status))} aria-label={`Status: ${statusLabel(r.status)}`} onClick={onStatus}>
           {statusLabel(r.status)}
         </Button>
@@ -155,8 +163,10 @@ function OverviewCard({ r, times, volunteer, tie, saving, onMeta, onStatus, onEd
   )
 }
 
-function Finish({ r, volunteer, tie, isClosed, saving, onMeta, onEditFinish, onOpenTie }) {
+function Finish({ r, volunteer, tie, finishedNow, isClosed, saving, onMeta, onEditFinish, onOpenTie }) {
   const cls = 'min-w-0 flex-[3] px-2 font-mono text-sm'
+  // Not a button yet: an impatient second tap on META would open the editor over the next runner.
+  if (finishedNow) return <span className={cn(cls, 'flex h-11 items-center justify-center text-green-400')}>✓ {clockText(r.finishTime)}</span>
   if (tie) return (
     <Button key="tie" size="sm" variant="outline" className={cn(cls, 'border-cyan-400 text-cyan-400')} onClick={onOpenTie} aria-label={`Remis: ${clockText(r.finishTime)}`}>
       {clockText(r.finishTime)} <ArrowDownUp size={14} /> {chipTieSpreadMs(tie)} ms

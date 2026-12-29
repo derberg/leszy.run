@@ -12,7 +12,9 @@ import { LapCard, ManualPassCard, TeamCards } from './LapCards.jsx'
 import { ChipRow } from '../ui/chips.jsx'
 import { ErrorBar } from '../ui/error-bar.jsx'
 import { TimeField } from '../ui/time-field.jsx'
-import { useTapGuard } from '../../lib/useTapGuard.js'
+import { useRowSaves } from '../../lib/useRowSaves.js'
+import { useHeldList } from '../../lib/useHeldList.js'
+import { clockParts } from '../../lib/timeInput.js'
 import { useIsDesktop } from '../../lib/useIsDesktop.js'
 import { VIEWS, TIPS, REASONS, SOURCE_TIPS, STATE_TIPS, SOURCE, stateOf, STATE_CLASS, FLAG_TIPS, clock, clockTenths, fullName } from './lapLabels.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
@@ -81,9 +83,31 @@ export default function TeamLapsPanel({ category, run }) {
   const create = useMutation({ mutationFn: (body) => api.teamLaps.create(run.id, body), onSuccess: () => { done(); setDialog(null) }, onError: (e) => setError(e.message) })
   const update = useMutation({ mutationFn: ({ id, ...body }) => api.teamLaps.update(id, body), onSuccess: () => { done(); setDialog(null) }, onError: (e) => setError(e.message) })
 
-  // Phone and tablet: one guard for every lap in the panel, whichever view it is in.
-  const guard = useTapGuard({ saving: create.isPending || update.isPending, queryKey: key })
-  const once = (fn) => (isDesktop ? fn : (lap) => guard(() => fn(lap)))
+  // Phone and tablet: each lap saves by itself, and the cards keep their places (and what they
+  // asked) until the operator's hand rests; `drawn` are the laps as they were at the first tap.
+  const saves = useRowSaves({ queryKey: key, onSettled: () => qc.invalidateQueries({ queryKey: key }) })
+  const list = useHeldList(laps, { busy: saves.anyBusy })
+  const now = (l) => laps.find(x => x.id === l.id)
+  const drawn = !list.held ? laps : list.list.map(l => {
+    const cur = now(l)
+    return cur ? { ...l, participantId: cur.participantId, closedAt: cur.closedAt } : l
+  })
+  // What a tap has made of a held lap: its new state, in the place of its buttons.
+  const doneOf = (l) => {
+    const cur = list.held && now(l)
+    return cur && stateOf(cur) !== stateOf(l) ? stateOf(cur) : null
+  }
+  // `others`: laps rejected together with this one.
+  const save = async (lap, body, others = []) => {
+    const steps = [{ id: lap.id, ...body }, ...others.map(o => ({ id: o.id, deleted: true }))]
+    if (!isDesktop) {
+      list.hold()
+      saves.run(lap.id, lapLine(lap), async () => { for (const { id, ...b } of steps) await api.teamLaps.update(id, b) })
+    } else if (steps.length === 1) update.mutate(steps[0])
+    else {
+      try { for (const s of steps) await update.mutateAsync(s) } catch { /* the error is shown by the mutation */ }
+    }
+  }
 
   const results = (run.results || []).filter(r => r.participant?.teamId && !r.participant.removedAt)
   const teams = computeTeamResults({
@@ -94,7 +118,7 @@ export default function TeamLapsPanel({ category, run }) {
   const membersOf = (teamId) => results.filter(r => r.participant.teamId === teamId).map(r => r.participant)
   const legOf = new Map()
   for (const t of teams) for (const m of t.members) legOf.set(m.lapId, m)
-  const listed = shownLaps(laps, showRemoved)
+  const listed = shownLaps(drawn, showRemoved)
   const removedCount = laps.length - laps.filter(l => !l.deletedAt).length
   // With nothing removed the button is gone, so the toggle must not stay on unseen.
   if (showRemoved && removedCount === 0) setShowRemoved(false)
@@ -104,46 +128,45 @@ export default function TeamLapsPanel({ category, run }) {
     .map(withLeg)
     .sort((a, b) => new Date(a.closedAt) - new Date(b.closedAt))
   const act = {
-    setRunner: (lap, participantId) => update.mutate({ id: lap.id, participantId }),
+    busy: (lap) => saves.busy(lap.id),
+    doneOf,
+    setRunner: (lap, participantId) => save(lap, { participantId }),
     editTime: (lap) => setDialog({ teamId: lap.teamId, lap: { ...lap, lapId: lap.id } }),
-    review: once((lap) => update.mutate({ id: lap.id, reviewed: !lap.reviewedAt })),
+    review: (lap) => save(lap, { reviewed: !lap.reviewedAt }),
     // A counted lap is a lap of the standings: removing it asks first.
-    reject: once((lap) => lap.status === 'counted'
+    reject: (lap) => lap.status === 'counted'
       ? setConfirm({
         title: 'Odrzucić okrążenie?',
         lines: [lapLine(lap)],
-        actions: [{ label: 'Odrzuć', run: () => update.mutate({ id: lap.id, deleted: true }) }],
+        actions: [{ label: 'Odrzuć', run: () => save(lap, { deleted: true }) }],
       })
-      : update.mutate({ id: lap.id, deleted: true })),
-    restore: once((lap) => update.mutate({ id: lap.id, deleted: false })),
+      : save(lap, { deleted: true }),
+    restore: (lap) => save(lap, { deleted: false }),
     // Approving a candidate: other candidates of the team within the min lap time are the same
     // lap; they are rejected only once the operator confirms the list.
-    count: once((lap) => {
+    count: (lap) => {
       const others = sameLapNeighbours(lap, laps, sameLapMs).filter(l => l.status === 'candidate')
-      if (!others.length) return update.mutate({ id: lap.id, status: 'counted' })
+      if (!others.length) return save(lap, { status: 'counted' })
       setConfirm({
         title: `Zaliczyć ${clock(lap.closedAt)} i odrzucić?`,
         lines: others.map(lapLine),
         actions: [
-          { label: 'Tylko zalicz', outline: true, run: () => update.mutate({ id: lap.id, status: 'counted' }) },
-          { label: 'Zalicz i odrzuć', run: async () => {
-            try {
-              await update.mutateAsync({ id: lap.id, status: 'counted' })
-              for (const o of others) await update.mutateAsync({ id: o.id, deleted: true })
-            } catch { /* the error is shown by the mutation */ }
-          } },
+          { label: 'Tylko zalicz', outline: true, run: () => save(lap, { status: 'counted' }) },
+          { label: 'Zalicz i odrzuć', run: () => save(lap, { status: 'counted' }, others) },
         ],
       })
-    }),
+    },
   }
   const runnerOf = (lap) => results.find(r => r.participantId === lap.participantId)?.participant
   const lapLine = (lap) => `${clock(lap.closedAt)} · ${lap.participantId ? fullName(runnerOf(lap)) : 'bez biegacza'}`
   const sameLap = (lap) => lap.status === 'candidate' && !lap.deletedAt && sameLapNeighbours(lap, laps, sameLapMs).length > 0
   // A counted lap far longer than the team's usual one may hide a lap whose baton read was
   // missed. It waits in „Do decyzji” until approved or split with „+ Okrążenie”.
-  const missed = possiblyMissedLaps(laps.map(l => ({ ...l, legMs: legOf.get(l.id)?.legMs })))
+  const missedOf = (of) => possiblyMissedLaps(of.map(l => ({ ...l, legMs: legOf.get(l.id)?.legMs })))
+  const missed = missedOf(laps)
   const maybeMissed = (lap) => missed.has(lap.id) && !lap.reviewedAt
-  const pending = laps.filter(l => needsDecision(l, missed))
+  const missedAsked = list.held ? missedOf(list.list) : missed
+  const pending = list.list.filter(l => needsDecision(l, missedAsked))
     .sort((a, b) => new Date(a.closedAt) - new Date(b.closedAt))
   const teamLabel = (teamId) => teamNames[teamId] || membersOf(teamId).map(p => p.lastName).join(' · ')
   const passParticipant = (pass) => results.find(r => r.participantId === pass.participantId)?.participant
@@ -156,7 +179,7 @@ export default function TeamLapsPanel({ category, run }) {
   const toggle = (id) => setOpen(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   return (
-    <Card className="mb-4">
+    <Card className="mb-4" onPointerDown={list.touch}>
       <CardHeader className="py-2.5">
         <CardTitle className="text-sm flex flex-wrap items-center justify-between gap-2">
           <span className="truncate">{category.name} · okrążenia drużyn</span>
@@ -189,16 +212,16 @@ export default function TeamLapsPanel({ category, run }) {
             )}
           </div>
         )}
-        {!isDesktop && !dialog && !confirm && <ErrorBar failures={[['Nie zapisano okrążenia', update]]} />}
+        {!isDesktop && !dialog && !confirm && <ErrorBar failures={saves.failures('Nie zapisano okrążenia')} />}
         {isDesktop && error && <div className="px-3 py-2 text-xs text-apex-red border-b border-apex-border">{error}</div>}
         {pending.length > 0 && (
           <div className="border-b border-apex-border">
-            <div className="px-3 py-2 text-xs font-bold uppercase tracking-widest text-apex-yellow">Do decyzji ({pending.length})</div>
+            <div className="px-3 py-2 text-xs font-bold uppercase tracking-widest text-apex-yellow">Do decyzji ({pending.filter(l => !doneOf(l)).length})</div>
             <div className={isDesktop ? 'px-2 pb-2 text-xs' : 'grid gap-2 px-3 pb-3 sm:grid-cols-2'}>
               {pending.map(l => (
-                <LapRow key={l.id} lap={withLeg(l)} team={teamLabel(l.teamId)} reason={decisionReason(l, missed)}
+                <LapRow key={l.id} lap={withLeg(drawn.find(x => x.id === l.id))} team={teamLabel(l.teamId)} reason={decisionReason(l, missedAsked)}
                   members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)}
-                  maybeMissed={decisionReason(l, missed) !== 'long' && maybeMissed(l)} decide />
+                  maybeMissed={decisionReason(l, missedAsked) !== 'long' && maybeMissed(l)} decide />
               ))}
             </div>
           </div>
@@ -418,7 +441,10 @@ function LapDialog({ members, lap, saving, error, onClose, onSave }) {
   const [at, setAt] = useState(toLocal(lap?.closedAt ?? new Date()))
   const [day, time] = at.split('T')
   // A time still being typed on the phone's keypad.
-  const whole = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(at) && !Number.isNaN(Date.parse(at))
+  const parts = clockParts(time)
+  const closedAt = new Date(`${day}T00:00`)
+  if (parts) closedAt.setHours(...parts, 0)
+  const whole = !!parts && !Number.isNaN(closedAt.getTime())
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent>
@@ -458,7 +484,7 @@ function LapDialog({ members, lap, saving, error, onClose, onSave }) {
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Anuluj</Button>
           <Button disabled={saving || !whole || (!lap && !participantId)}
-            onClick={() => onSave({ participantId, closedAt: new Date(at).toISOString() })}>
+            onClick={() => onSave({ participantId, closedAt: closedAt.toISOString() })}>
             {saving ? 'Zapisywanie...' : 'Zapisz'}
           </Button>
         </DialogFooter>

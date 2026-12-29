@@ -4,9 +4,9 @@
 /** „93015” → „93:01:5”, „101502” → „10:15:02”. */
 export const withColons = (text) => (String(text).replace(/\D/g, '').slice(0, 6).match(/\d{1,2}/g) ?? []).join(':')
 
-/** [h, m, s] of a full HH:MM:SS or HH:MM, or null. */
+/** [h, m, s] of a full HH:MM:SS or HH:MM (the hour also with one digit), or null. */
 export function clockParts(text) {
-  const m = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(String(text ?? '').trim())
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(text ?? '').trim())
   if (!m) return null
   const parts = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)]
   return parts[0] < 24 && parts[1] < 60 && parts[2] < 60 ? parts : null

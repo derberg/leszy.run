@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api.js'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card.jsx'
 import { Button } from '../ui/button.jsx'
@@ -10,7 +10,6 @@ import {
 } from '../ui/dialog.jsx'
 import { ReviewCards } from './VisionCards.jsx'
 import { useIsDesktop } from '../../lib/useIsDesktop.js'
-import { useTapGuard } from '../../lib/useTapGuard.js'
 import { ChipRow } from '../ui/chips.jsx'
 import { ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react'
 
@@ -36,8 +35,6 @@ export default function ReviewPanel({ sessionId }) {
     queryFn: () => api.vision.review(sessionId, filter),
   })
   const rows = page?.data ?? []
-  // Phone and tablet: a verdict opens the next runner with the same buttons in the same places.
-  const guard = useTapGuard({ saving: useIsMutating({ mutationKey: ['vision-verdict'] }) > 0, queryKey: ['vision-review', sessionId] })
   const open = openIndex != null ? rows[openIndex] : null
 
   return (
@@ -125,7 +122,6 @@ export default function ReviewPanel({ sessionId }) {
           key={open.participantId}
           sessionId={sessionId}
           row={open}
-          once={isDesktop ? (fn) => fn() : guard}
           onClose={() => setOpenIndex(null)}
           onNext={() => setOpenIndex(i => (i + 1 < rows.length ? i + 1 : null))}
         />
@@ -137,8 +133,12 @@ export default function ReviewPanel({ sessionId }) {
 // Full frames show faces, so they open only on an explicit click, as in the
 // pass viewer. A click on the runner marks where they are; with "Numer
 // widoczny" that point and frame become a training label.
-function ReviewDialog({ sessionId, row, once, onClose, onNext }) {
+function ReviewDialog({ sessionId, row, onClose, onNext }) {
   const isDesktop = useIsDesktop()
+  // Phone and tablet: a verdict opens the next runner with the same buttons in the same places.
+  // They are off for a moment, so an impatient second tap does not judge a runner unseen.
+  const [fresh, setFresh] = useState(true)
+  useEffect(() => { const t = setTimeout(() => setFresh(false), 600); return () => clearTimeout(t) }, [])
   const qc = useQueryClient()
   const { data: frames = [], isLoading } = useQuery({
     queryKey: ['vision-review-frames', sessionId, row.participantId],
@@ -163,7 +163,6 @@ function ReviewDialog({ sessionId, row, once, onClose, onNext }) {
   }, [frames, point])
 
   const save = useMutation({
-    mutationKey: ['vision-verdict'],
     mutationFn: (body) => body
       ? api.vision.setReview(sessionId, row.participantId, body)
       : api.vision.clearReview(sessionId, row.participantId),
@@ -173,6 +172,7 @@ function ReviewDialog({ sessionId, row, once, onClose, onNext }) {
     },
   })
 
+  const off = save.isPending || (!isDesktop && fresh)
   const ts = frames[index]
   const step = (delta) => setIndex(i => Math.min(frames.length - 1, Math.max(0, i + delta)))
 
@@ -247,20 +247,20 @@ function ReviewDialog({ sessionId, row, once, onClose, onNext }) {
             />
             <Button
               size="sm"
-              disabled={!point || !bib || save.isPending}
+              disabled={!point || !bib || off}
               title={point ? undefined : 'Kliknij zawodnika na zdjęciu'}
-              onClick={() => once(() => save.mutate({ verdict: 'visible', bibNumber: bib, frameTs: point.ts, x: point.x, y: point.y }))}
+              onClick={() => save.mutate({ verdict: 'visible', bibNumber: bib, frameTs: point.ts, x: point.x, y: point.y })}
             >
               Numer widoczny
             </Button>
             {['covered', 'no_front', 'absent'].map(v => (
-              <Button key={v} size="sm" variant="outline" disabled={save.isPending}
-                onClick={() => once(() => save.mutate({ verdict: v }))}>
+              <Button key={v} size="sm" variant="outline" disabled={off}
+                onClick={() => save.mutate({ verdict: v })}>
                 {VERDICTS[v].text}
               </Button>
             ))}
             {row.verdict && (
-              <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => once(() => save.mutate(null))}>
+              <Button size="sm" variant="ghost" disabled={off} onClick={() => save.mutate(null)}>
                 Wyczyść
               </Button>
             )}

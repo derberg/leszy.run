@@ -53,7 +53,9 @@ export function TeamCards({ teams, nameOf, membersOf, isOpen, onToggle, onAdd, l
 const tapText = 'min-h-8 cursor-help text-left'
 
 export function LapCard({ lap, team, reason, members, act, decide, sameLap, maybeMissed, volunteer }) {
-  const state = stateOf(lap)
+  const busy = act.busy(lap)
+  const done = act.doneOf(lap)
+  const state = done ?? stateOf(lap)
   const counted = lap.status === 'counted' && !lap.deletedAt
   const candidate = lap.status === 'candidate' && !lap.deletedAt
   const flag = volunteer?.flag
@@ -91,7 +93,7 @@ export function LapCard({ lap, team, reason, members, act, decide, sameLap, mayb
 
       <div className="mt-auto flex gap-1">
         <div className="min-w-0 flex-1">
-          <Select value={lap.participantId ?? ''} onValueChange={v => act.setRunner(lap, v)}>
+          <Select value={lap.participantId ?? ''} disabled={busy} onValueChange={v => act.setRunner(lap, v)}>
             <SelectTrigger aria-label="Zmień biegacza"><SelectValue placeholder="bez biegacza" /></SelectTrigger>
             <SelectContent>
               {members.map(p => <SelectItem key={p.id} value={p.id}>{fullName(p)}</SelectItem>)}
@@ -102,20 +104,21 @@ export function LapCard({ lap, team, reason, members, act, decide, sameLap, mayb
           <MoreMenu
             label={`Popraw okrążenie ${clock(lap.closedAt)}`}
             items={[
-              { label: 'Zmień czas', icon: Pencil, onSelect: () => act.editTime(lap) },
-              counted && { label: lap.reviewedAt ? 'Cofnij zatwierdzenie' : 'Zatwierdź', icon: Check, onSelect: () => act.review(lap) },
-              lap.deletedAt && { label: 'Przywróć', icon: RotateCcw, onSelect: () => act.restore(lap) },
-              !lap.deletedAt && !candidate && { label: 'Odrzuć', icon: Trash2, danger: true, onSelect: () => act.reject(lap) },
+              { label: 'Zmień czas', icon: Pencil, disabled: busy, onSelect: () => act.editTime(lap) },
+              counted && { label: lap.reviewedAt ? 'Cofnij zatwierdzenie' : 'Zatwierdź', icon: Check, disabled: busy, onSelect: () => act.review(lap) },
+              lap.deletedAt && { label: 'Przywróć', icon: RotateCcw, disabled: busy, onSelect: () => act.restore(lap) },
+              !lap.deletedAt && !candidate && { label: 'Odrzuć', icon: Trash2, danger: true, disabled: busy, onSelect: () => act.reject(lap) },
             ]}
           />
         )}
       </div>
-      {answers && (
+      {answers && done && <div className={cn('flex h-11 items-center justify-center font-semibold uppercase tracking-wider', STATE_CLASS[done])}>{done}</div>}
+      {answers && !done && (
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="flex-1" onClick={() => act.reject(lap)}><Trash2 size={15} /> Odrzuć</Button>
+          <Button variant="outline" size="sm" className="flex-1" disabled={busy} onClick={() => act.reject(lap)}><Trash2 size={15} /> Odrzuć</Button>
           {candidate
-            ? <Button key="count" size="sm" className="flex-1" onClick={() => act.count(lap)}><Check size={15} /> Zalicz</Button>
-            : !lap.reviewedAt && <Button key="review" size="sm" className="flex-1" onClick={() => act.review(lap)}><Check size={15} /> Zatwierdź</Button>}
+            ? <Button key="count" size="sm" className="flex-1" disabled={busy} onClick={() => act.count(lap)}><Check size={15} /> Zalicz</Button>
+            : !lap.reviewedAt && <Button key="review" size="sm" className="flex-1" disabled={busy} onClick={() => act.review(lap)}><Check size={15} /> Zatwierdź</Button>}
         </div>
       )}
     </div>

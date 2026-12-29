@@ -7,6 +7,7 @@ import { cn } from '../../lib/utils.js'
 import TeamMemberCard from './TeamMemberCard.jsx'
 import ParticipantSheet from '../ParticipantsTable/ParticipantSheet.jsx'
 import { MoreMenu } from '../ui/more-menu.jsx'
+import { ErrorBar } from '../ui/error-bar.jsx'
 import { useIsDesktop } from '../../lib/useIsDesktop.js'
 import RfidAssignDialog from '../ParticipantsTable/RfidAssignDialog.jsx'
 import { Wifi, Printer, X, ChevronRight, ChevronDown, UserCheck, UserX, Ban, IdCard } from 'lucide-react'
@@ -26,7 +27,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   const isDesktop = useIsDesktop()
   const [sheet, setSheet] = useState(null) // { id, draft } of the runner edited in the sheet (phone and tablet)
   const [target, setTarget] = useState(null) // { teamId, label }
-  const [error, setError] = useState(null)
+  const [error, setError] = useState(null) // { message, label? }: `label` names the action in the bar of the phone layout
   const [open, setOpen] = useState(() => new Set()) // expanded team ids
   const [confirm, setConfirm] = useState(null) // { label, people, needsConfirm } awaiting the desk's ticks
   const [ticks, setTicks] = useState({}) // { [participantId]: true }
@@ -72,7 +73,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   const update = useMutation({
     mutationFn: ({ id, ...body }) => api.participants.update(id, body),
     onSuccess: () => { setError(null); refreshParticipants() },
-    onError: (err) => { setError(err.message); setRefused(n => n + 1); refreshParticipants() },
+    onError: (err) => { setError({ label: 'Nie zapisano zmiany', message: err.message }); setRefused(n => n + 1); refreshParticipants() },
   })
   const renameTeam = useMutation({
     mutationFn: ({ teamId, name }) => api.participants.setHostTeamName(eventId, teamId, name),
@@ -81,7 +82,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   const uncheckin = useMutation({
     mutationFn: (id) => api.participants.uncheckin(id),
     onSuccess: () => { setError(null); refreshParticipants() },
-    onError: (err) => setError(err.message),
+    onError: (err, id) => setError({ label: `Nie cofnięto zameldowania: ${personText(participants.find(p => p.id === id) ?? {})}`, message: err.message }),
   })
 
   // Checks the people in one after another (a team is at most ten), so one failure names who is
@@ -99,7 +100,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
     }
     setCheckingIn(null)
     refreshParticipants()
-    if (failed.length) setError(`Nie zameldowano: ${failed.join('; ')}`)
+    if (failed.length) setError({ message: `Nie zameldowano: ${failed.join('; ')}` })
   }
 
   // One click: everybody goes straight through unless somebody has not accepted the consents
@@ -129,7 +130,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
   const setBaton = useMutation({
     mutationFn: ({ teamId, epc }) => api.teamBatons.put(eventId, teamId, epc),
     onSuccess: () => { setError(null); refresh() },
-    onError: (err) => setError(err.message),
+    onError: (err) => setError({ label: 'Nie usunięto pałki', message: err.message }),
   })
   // The baton tag read from the reader dialog. A refusal rejects mutateAsync, which the dialog
   // shows inline; the page-level error stays for the other actions.
@@ -150,8 +151,10 @@ export default function TeamsTab({ eventId, eventName, categories }) {
 
   return (
     <div className="space-y-6">
-      {error && (
-        <p className="text-xs text-terrain-burgundy border border-red-200 bg-red-50 px-3 py-2">{error}</p>
+      {/* An open dialog shows its own error. */}
+      {!isDesktop && !sheet && !target && !confirm && <ErrorBar failures={[[error?.label, { error, reset: () => setError(null) }]]} />}
+      {isDesktop && error && (
+        <p className="text-xs text-terrain-burgundy border border-red-200 bg-red-50 px-3 py-2">{error.message}</p>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {withoutConsent > 0 && (
@@ -159,10 +162,10 @@ export default function TeamsTab({ eventId, eventName, categories }) {
             Bez zgody: {withoutConsent}
           </span>
         )}
-        <Button size="sm" variant="outline" className={cn('whitespace-nowrap', !isDesktop && 'flex-auto')} disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamCards(eventName || '', roster) ? null : 'Przeglądarka zablokowała nowe okno.')}>
+        <Button size="sm" variant="outline" className={cn('whitespace-nowrap', !isDesktop && 'flex-auto')} disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamCards(eventName || '', roster) ? null : { message: 'Przeglądarka zablokowała nowe okno.' })}>
           <IdCard size={13} className="mr-1.5" />Kartki dla kapitanów
         </Button>
-        <Button size="sm" variant="outline" className={cn('whitespace-nowrap', !isDesktop && 'flex-auto')} disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamRoster(eventName || '', roster) ? null : 'Przeglądarka zablokowała nowe okno.')}>
+        <Button size="sm" variant="outline" className={cn('whitespace-nowrap', !isDesktop && 'flex-auto')} disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamRoster(eventName || '', roster) ? null : { message: 'Przeglądarka zablokowała nowe okno.' })}>
           <Printer size={13} className="mr-1.5" />Lista drużyn
         </Button>
       </div>

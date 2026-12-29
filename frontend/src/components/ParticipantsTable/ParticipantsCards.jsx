@@ -1,7 +1,6 @@
 import { cn } from '../../lib/utils.js'
 import { checkinCounts } from '../../lib/checkinCounts.js'
 import { teamLabelText } from '../../lib/teamGroups.js'
-import { useTapGuard } from '../../lib/useTapGuard.js'
 import { Button } from '../ui/button.jsx'
 import { ChipRow } from '../ui/chips.jsx'
 import { MoreMenu } from '../ui/more-menu.jsx'
@@ -53,7 +52,7 @@ export default function ParticipantsCards({
           const newTeam = sort === 'teams' && !search.trim() && rows[i - 1]?.teamId !== p.teamId
           return [
             newTeam && <li key={`team-${p.teamId}`} className="col-span-full mt-2 truncate text-sm font-bold uppercase tracking-wider text-apex-text-bright">{team}</li>,
-            <ParticipantCard key={p.id} p={p} category={catMap[p.categoryId]} team={team} busy={checkinBusy} act={act} />,
+            <ParticipantCard key={p.id} p={p} category={catMap[p.categoryId]} team={team} busy={checkinBusy(p)} act={act} />,
           ]
         })}
       </ul>
@@ -94,7 +93,6 @@ export function SearchField({ value, onChange, placeholder }) {
 }
 
 function ParticipantCard({ p, category, team, busy, act }) {
-  const guard = useTapGuard()
   const confirmedAt = p.checkin?.checkedInAt
   const selfCheckedIn = p.checkin && !confirmedAt
   const details = [category, team, p.club].filter(Boolean)
@@ -143,7 +141,7 @@ function ParticipantCard({ p, category, team, busy, act }) {
             variant={selfCheckedIn ? 'secondary' : 'default'}
             className="min-w-0 flex-[3]"
             disabled={busy}
-            onClick={() => guard(() => act.checkin(p))}
+            onClick={() => act.checkin(p)}
           >
             <UserCheck size={17} /> {selfCheckedIn ? 'Potwierdź QR' : 'Zamelduj'}
           </Button>
