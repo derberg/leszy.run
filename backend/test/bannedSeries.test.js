@@ -9,6 +9,8 @@ test('every spelling of the Herbaciany Domek run is banned', () => {
     'Bieg do Herbacianego Domku # 366',
     '365 Bieg do Herbacianego Domku',
     'Herbatka u Tadka czyli Bieg do herbacian...',
+    'Herbatka u Tadka, czyli Bieg do Herbacia...',
+    'Herbatka u Tadka #339',
   ]) assert.equal(isBannedSeries(name), true, name)
 })
 
