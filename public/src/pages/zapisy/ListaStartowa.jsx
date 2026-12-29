@@ -300,7 +300,7 @@ function StartList({ raw }) {
                 <span className="font-mono text-[13px] text-apex-muted uppercase" data-testid="start-list-count" aria-live="polite">
                   Na liście: {startListCountText(parts, all, filtered)}
                 </span>
-                {shown.entries.length === 0 && <p className="text-lg text-apex-text-bright" data-testid="start-list-no-match">{filters.q.trim() ? 'Nikogo takiego nie ma na liście.' : 'Brak osób dla wybranych filtrów.'}</p>}
+                {shown.entries.length === 0 && <p className="text-lg text-apex-text-bright" data-testid="start-list-no-match">{activeFilterCount(filters) === 0 ? 'Nikogo takiego nie ma na liście.' : filters.q.trim() ? 'Nikogo takiego przy wybranych filtrach.' : 'Brak osób dla wybranych filtrów.'}</p>}
                 {all.teams.length === 0
                   ? parts.people.length > 0 && (desktop ? <EntryTable entries={parts.people} paidEvent={view.paidEvent} /> : <EntryCards entries={parts.people} />)
                   : (
