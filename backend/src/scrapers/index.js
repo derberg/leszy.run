@@ -52,6 +52,7 @@ import { wakesSnoozed } from '../lib/calendarSnooze.js'
 import { looksNonPolish } from '../lib/polishLocation.js'
 import { looksVirtual } from '../lib/virtualEvent.js'
 import { looksPlaceholder } from '../lib/placeholderEvent.js'
+import { isBannedSeries } from '../lib/bannedSeries.js'
 import { regulaminUrlUpdate } from '../lib/publishRegulamin.js'
 import { priceUpdate, atestUpdate } from '../lib/publishOwnRecord.js'
 import { eventUrl, registrationAndWebsite } from '../lib/notEventUrl.js'
@@ -1549,6 +1550,8 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
           // "Wtorki Biegowe - Maraton na Raty" recurring weekly run series (seen on
           // maratonypolskie, and on biegiwpolsce before it was dropped) — repeatedly rejected, block by name for any source.
           const isWtorkiJunk = raw.name && /wtorkibiegowe/i.test(raw.name.replace(/\s+/g, ''))
+          // A recurring run the operator banned by name (lib/bannedSeries.js).
+          const isBanned = isBannedSeries(raw.name)
           // A platform's demo event (lib/placeholderEvent.js).
           const isPlaceholder = looksPlaceholder(raw)
 
@@ -1586,13 +1589,13 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
           const isTraining = looksTrainingOrClass(raw.name)
 
           // Skip non-running events and past events — mark merged so they don't re-appear
-          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm || isTraining || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) {
+          if ((raw.name && SKIP_KEYWORDS.test(raw.name) && !isRunBike) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm || isTraining || (raw.date && raw.date < today) || isForeign || isVirtual || isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isBanned || isPlaceholder) {
             stats.skipped++
             if ((raw.name && SKIP_KEYWORDS.test(raw.name)) || isMultisport || isOtherSport || isWalkingRally || isVolunteerForm || isTraining) stats.skippedReasons.non_running++
             else if (raw.date && raw.date < today) stats.skippedReasons.past_date++
             else if (isForeign) stats.skippedReasons.foreign++
             else if (isVirtual) stats.skippedReasons.virtual++
-            else if (isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isPlaceholder) stats.skippedReasons.junk++
+            else if (isSmakMaratonJunk || isRyskaJunk || isItmbJunk || isWtorkiJunk || isBanned || isPlaceholder) stats.skippedReasons.junk++
             if (!dryRun) {
               await supabase.from(source.table).update({ merged_at: new Date().toISOString() }).eq('id', raw.id)
             }
