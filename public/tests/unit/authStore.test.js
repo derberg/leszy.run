@@ -57,6 +57,27 @@ describe('createAuthStore', () => {
     assert.deepEqual(await p, { email: 'old@x.pl' })
   })
 
+  it('refresh asks again despite a fresh cache and tells every mounted reader', async () => {
+    const calls = []
+    const store = storeWith(calls, { cache: { user: { club: null }, ts: Date.now() } })
+    const seen = []
+    store.subscribe(() => seen.push(store.knownUser()))
+    const p = store.refresh()
+    assert.equal(calls.length, 1)
+    calls[0].resolve({ club: 'Wilki' })
+    assert.deepEqual(await p, { club: 'Wilki' })
+    assert.deepEqual(seen, [{ club: 'Wilki' }])
+  })
+
+  it('a failed refresh keeps the known user', async () => {
+    const calls = []
+    const store = storeWith(calls, { cache: { user: { club: 'Wilki' }, ts: Date.now() } })
+    const p = store.refresh()
+    calls[0].reject(new Error('down'))
+    assert.deepEqual(await p, { club: 'Wilki' })
+    assert.deepEqual(store.knownUser(), { club: 'Wilki' })
+  })
+
   it('needsCheck: a fresh cache with a known user skips the call', () => {
     const fresh = createAuthStore({ fetchUser: async () => null, readCache: () => ({ user: null, ts: 1000 }), clearCache: () => {}, revalidateMs: 100, now: () => 1050 })
     assert.equal(fresh.needsCheck(), false)

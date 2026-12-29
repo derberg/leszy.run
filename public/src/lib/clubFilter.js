@@ -3,13 +3,20 @@
 // out or in no club. For them an applied filter would show an empty calendar.
 
 /**
- * @param {{ requested: boolean, authLoading: boolean, user: object|null, favoritesReady: boolean }} state
- * @returns {'off'|'pending'|'on'|'login'|'no-club'} `pending`: whose club it is, or
- *   what it follows, is not known yet; `login` and `no-club`: show every race and say why
+ * @param {{ requested: boolean, authLoading: boolean, user: object|null,
+ *   clubCheck: 'idle'|'running'|'done', favoritesReady: boolean, favoritesFailed: boolean,
+ *   hasClubStars: boolean }} state `clubCheck`: the session re-read that must finish before a
+ *   cached user without a club is believed
+ * @returns {'off'|'pending'|'on'|'empty'|'login'|'no-club'|'error'} `on` and `empty` filter
+ *   (`empty`: no other clubmate stars anything); `login`, `no-club` and `error` show every
+ *   race and say why
  */
-export function clubFilterStatus({ requested, authLoading, user, favoritesReady }) {
+export function clubFilterStatus({ requested, authLoading, user, clubCheck, favoritesReady, favoritesFailed, hasClubStars }) {
   if (!requested) return 'off'
+  if (clubCheck === 'running') return 'pending'
   if (!user) return authLoading ? 'pending' : 'login'
-  if (!user.club) return authLoading ? 'pending' : 'no-club'
-  return favoritesReady ? 'on' : 'pending'
+  if (!user.club) return clubCheck === 'done' ? 'no-club' : 'pending'
+  if (!favoritesReady) return 'pending'
+  if (favoritesFailed) return 'error'
+  return hasClubStars ? 'on' : 'empty'
 }

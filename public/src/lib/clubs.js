@@ -1,6 +1,7 @@
 import { callFunction } from './auth.js'
 import { supabase } from './supabase.js'
 import { clearAuthCache } from '../hooks/useAuth.js'
+import { clearFavoritesCache } from '../hooks/useFavorites.js'
 
 // Thin client wrappers over the club edge functions + the anon search_clubs
 // RPC. callFunction() already returns the parsed body and throws on non-2xx,
@@ -17,8 +18,10 @@ export async function searchClubs(q) {
 
 // The cached auth-me user carries club_id / club_slug, which the account menu
 // links with. It is revalidated only once a day, so every call that changes the
-// caller's own club drops it and the next render asks auth-me again.
+// caller's own club drops it and the next render asks auth-me again. The cached
+// club stars belong to the previous club, so they go too.
 function withFreshUser(result) {
+  clearFavoritesCache()
   clearAuthCache()
   return result
 }

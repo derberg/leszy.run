@@ -21,6 +21,7 @@
  */
 export function createFavoritesStore({ fetchFavorites, toggleFavorite, storage }) {
   let cache // undefined until loaded: { ids: Set, events: [], clubCounts: {} }
+  let failed = false // nothing loaded: `cache` is an empty stand-in, not an answer
   let inflight = null
   // Bumped by every toggle and reset. A fetch that started before one of those
   // carries an older answer than what is on screen, so it must not land.
@@ -41,10 +42,11 @@ export function createFavoritesStore({ fetchFavorites, toggleFavorite, storage }
       .then((d) => {
         if (generation !== started) return
         cache = build(d)
+        failed = false
         storage.write({ events: cache.events, clubCounts: cache.clubCounts })
       })
       .catch(() => {
-        if (generation === started && cache === undefined) cache = build(null)
+        if (generation === started && cache === undefined) { cache = build(null); failed = true }
       })
       .finally(() => {
         if (inflight === p) inflight = null
@@ -62,6 +64,7 @@ export function createFavoritesStore({ fetchFavorites, toggleFavorite, storage }
     },
 
     get ready() { return cache !== undefined },
+    get failed() { return failed },
     get events() { return cache?.events },
     get clubCounts() { return cache?.clubCounts },
     isStarred: (eventId) => !!cache?.ids.has(eventId),
@@ -106,6 +109,7 @@ export function createFavoritesStore({ fetchFavorites, toggleFavorite, storage }
     /** Drops everything after login/logout without a full reload. */
     reset() {
       cache = undefined
+      failed = false
       inflight = null
       generation++
       storage.clear()

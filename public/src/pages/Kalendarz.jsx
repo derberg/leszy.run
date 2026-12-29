@@ -10,9 +10,9 @@ import CalendarDetailPanel from '../components/CalendarDetailPanel.jsx'
 import LeszyrunBanner from '../components/LeszyrunBanner.jsx'
 import useTheme from '../hooks/useTheme.js'
 import useSeo from '../hooks/useSeo.js'
-import useAuth from '../hooks/useAuth.js'
+import useAuth, { refreshUser } from '../hooks/useAuth.js'
 import { clubFilterStatus } from '../lib/clubFilter.js'
-import useFavorites from '../hooks/useFavorites.js'
+import useFavorites, { clearFavoritesCache, refreshFavorites } from '../hooks/useFavorites.js'
 import { haversineKm } from '../lib/haversine.js'
 import FeedbackModal from '../components/FeedbackModal.jsx'
 import { dedup } from '../lib/calendarDedup.js'
@@ -97,6 +97,14 @@ function getAddedSince(added) {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() - Number(days[1])).toISOString()
 }
 
+const hintLink = 'text-apex-yellow underline'
+const CLUB_FILTER_HINTS = {
+  login: <><Link to={`/login?from=${encodeURIComponent('/kalendarz?club')}`} className={hintLink}>Zaloguj się</Link>, aby zobaczyć biegi obserwowane w Twoim klubie.</>,
+  'no-club': <>Nie należysz jeszcze do klubu. <Link to="/profil/klub" className={hintLink}>Załóż klub lub dołącz</Link>, aby zobaczyć biegi obserwowane przez klubowiczów.</>,
+  empty: <>Nikt inny z Twojego klubu nie obserwuje jeszcze żadnego biegu. <Link to="/profil/klub" className={hintLink}>Zaproś klubowiczów</Link>.</>,
+  error: <>Nie udało się pobrać biegów Twojego klubu. Odśwież stronę.</>,
+}
+
 export default function Kalendarz() {
   useSeo({
     title: 'Kalendarz biegów w Polsce',
@@ -122,9 +130,28 @@ export default function Kalendarz() {
   const debounceRef = useRef(null)
 
   const { user, loading: authLoading } = useAuth()
-  const { clubCounts, ready: favoritesReady } = useFavorites()
+  const { clubCounts, ready: favoritesReady, failed: favoritesFailed } = useFavorites()
   const [clubOnly, setClubOnly] = useState(searchParams.has('club'))
-  const clubFilter = clubFilterStatus({ requested: clubOnly, authLoading, user, favoritesReady })
+  // The cached user is up to a day old, and a club may have let them in since: ask once
+  // before saying they are in no club.
+  const [clubCheck, setClubCheck] = useState('idle')
+  const clubFilter = clubFilterStatus({
+    requested: clubOnly, authLoading, user, clubCheck, favoritesReady, favoritesFailed,
+    hasClubStars: Object.keys(clubCounts).length > 0,
+  })
+  const mustCheckClub = clubOnly && !authLoading && !!user && !user.club && clubCheck === 'idle'
+  useEffect(() => {
+    if (!mustCheckClub) return
+    setClubCheck('running')
+    refreshUser()
+      .then((u) => {
+        if (!u?.club) return null
+        clearFavoritesCache() // read before they were in the club
+        return refreshFavorites()
+      })
+      .catch(() => {})
+      .finally(() => setClubCheck('done'))
+  }, [mustCheckClub])
 
   const [userLocation, setUserLocation] = useState(() => {
     const stored = sessionStorage.getItem('leszy_location')
@@ -182,11 +209,14 @@ export default function Kalendarz() {
 
   // Every race comes from one static file written at build time (lib/calendarData.js);
   // these are the filters Supabase used to apply. Nothing here queries the database.
+  const fetchRun = useRef(0)
   const fetchEvents = useCallback(async () => {
+    const run = ++fetchRun.current
     setLoading(true)
     if (clubFilter === 'pending') return
     try {
       const all = await loadCalendarEvents()
+      if (run !== fetchRun.current) return // the filters changed meanwhile
       const [startDate, endDate] = getDateRange(filters.timeRange)
       const data = filterCalendarEvents(all, {
         startDate,
@@ -195,11 +225,12 @@ export default function Kalendarz() {
         search: filters.search,
         types: filters.type,
         voivodeships: filters.voivodeship,
-        ids: clubFilter === 'on' ? Object.keys(clubCounts) : null,
+        ids: clubFilter === 'on' || clubFilter === 'empty' ? Object.keys(clubCounts) : null,
       })
       const deduped = dedup(data)
       setRawData({ data: deduped, count: deduped.length })
     } catch (err) {
+      if (run !== fetchRun.current) return
       console.error('Calendar fetch failed:', err)
       setRawData({ data: [], count: 0 })
     }
@@ -397,15 +428,9 @@ export default function Kalendarz() {
           )}
         </div>
 
-        {(clubFilter === 'login' || clubFilter === 'no-club') && (
+        {CLUB_FILTER_HINTS[clubFilter] && (
           <div className="max-w-[1200px] mx-auto px-6 pb-2">
-            <p data-testid="club-filter-hint" className="font-sans text-sm text-apex-text">
-              {clubFilter === 'login' ? (
-                <><Link to={`/login?from=${encodeURIComponent('/kalendarz?club')}`} className="text-apex-yellow underline">Zaloguj się</Link>, aby zobaczyć biegi obserwowane w Twoim klubie.</>
-              ) : (
-                <>Nie należysz jeszcze do klubu. <Link to="/profil/klub" className="text-apex-yellow underline">Załóż klub lub dołącz</Link>, aby zobaczyć biegi obserwowane przez klubowiczów.</>
-              )}
-            </p>
+            <p data-testid="club-filter-hint" className="font-sans text-sm text-apex-text">{CLUB_FILTER_HINTS[clubFilter]}</p>
           </div>
         )}
 
