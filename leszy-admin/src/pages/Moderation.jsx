@@ -1,17 +1,40 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api.js'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { useOnce } from '../lib/useOnce.js'
+import { VOIVODESHIPS } from '../lib/eventFields.js'
+import { mobileButton, mobileInput } from '../components/buttons.js'
+import LoadError from '../components/LoadError.jsx'
 
 const btnBase = 'font-display font-bold text-[11px] tracking-widest uppercase px-3 py-1.5 transition-all'
 const inputClass = 'w-full bg-apex-surface border border-apex-yellow-dim text-apex-text-bright text-sm py-1.5 px-2.5 outline-none'
 const labelClass = 'text-[10px] text-apex-dim uppercase mb-0.5'
 
-const VOIVODESHIPS = [
-  'Dolnośląskie', 'Kujawsko-Pomorskie', 'Łódzkie', 'Lubelskie', 'Lubuskie',
-  'Małopolskie', 'Mazowieckie', 'Opolskie', 'Podkarpackie', 'Podlaskie',
-  'Pomorskie', 'Śląskie', 'Świętokrzyskie', 'Warmińsko-Mazurskie',
-  'Wielkopolskie', 'Zachodniopomorskie',
-]
+// The buttons and fields of both layouts. One set of components, so a form that
+// is open when a tablet is turned keeps what was typed.
+const DESKTOP = {
+  input: inputClass,
+  label: labelClass,
+  plain: `${btnBase} border border-apex-border text-apex-muted hover:text-apex-text-bright`,
+  cancel: `${btnBase} border border-apex-border text-apex-muted`,
+  primary: `${btnBase} bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright`,
+  accent: `${btnBase} border border-apex-yellow text-apex-yellow hover:bg-apex-yellow/10`,
+  danger: `${btnBase} border border-apex-red text-apex-red hover:bg-apex-red hover:text-white`,
+  dangerSoft: `${btnBase} border border-apex-red/50 text-apex-red hover:bg-apex-red hover:text-white`,
+  confirm: `${btnBase} bg-apex-red text-white`,
+}
+const MOBILE = {
+  input: mobileInput,
+  label: 'text-xs text-apex-text uppercase mb-1',
+  plain: `${mobileButton.plain} flex-1`,
+  cancel: `${mobileButton.plain} flex-1`,
+  primary: `${mobileButton.primary} flex-1`,
+  accent: `${mobileButton.accent} flex-1`,
+  danger: `${mobileButton.danger} flex-1`,
+  dangerSoft: `${mobileButton.danger} flex-1`,
+  confirm: `${mobileButton.danger} flex-1 bg-apex-red/20`,
+}
 
 const EVENT_TYPES = ['uliczny', 'trail', 'ultra', 'nordic', 'ocr', 'nocny', 'charytatywny', 'dzieci']
 
@@ -19,6 +42,10 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState({ ...event })
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const isDesktop = useIsDesktop()
+  const ui = isDesktop ? DESKTOP : MOBILE
+  // What is typed, commas included: the parsed list alone would eat each one.
+  const [distancesText, setDistancesText] = useState((event.distances || []).join(', '))
 
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }))
 
@@ -48,30 +75,30 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
   if (!editing) {
     return (
       <div className="bg-apex-surface border border-apex-border p-4">
-        <div className="flex justify-between items-start mb-3">
+        <div className={isDesktop ? 'flex justify-between items-start mb-3' : 'flex flex-col gap-3 mb-3'}>
           <div>
             <div className="font-display font-bold text-base tracking-wide uppercase text-apex-text-bright">{event.name}</div>
             <div className="text-sm text-apex-muted mt-0.5">{event.date} &middot; {event.location || '—'} &middot; {event.voivodeship || '—'}</div>
           </div>
-          <div className="flex gap-2">
-            <button onClick={() => setEditing(true)} className={`${btnBase} border border-apex-border text-apex-muted hover:text-apex-text-bright`}>Edytuj</button>
-            <button onClick={() => onApprove(event.id)} className={`${btnBase} bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright`}>Zatwierdź</button>
+          <div className={isDesktop ? 'flex gap-2' : 'flex flex-wrap gap-2'}>
+            <button onClick={() => setEditing(true)} className={ui.plain}>Edytuj</button>
+            <button onClick={() => onApprove(event.id)} className={ui.primary}>Zatwierdź</button>
             {confirmDelete ? (
               <>
-                <button onClick={() => { onDelete(event.id); setConfirmDelete(false) }} className={`${btnBase} bg-apex-red text-white`}>Potwierdź</button>
-                <button onClick={() => setConfirmDelete(false)} className={`${btnBase} border border-apex-border text-apex-muted`}>Anuluj</button>
+                <button onClick={() => { onDelete(event.id); setConfirmDelete(false) }} className={ui.confirm}>Potwierdź</button>
+                <button onClick={() => setConfirmDelete(false)} className={ui.cancel}>Anuluj</button>
               </>
             ) : (
-              <button onClick={() => setConfirmDelete(true)} className={`${btnBase} border border-apex-red text-apex-red hover:bg-apex-red hover:text-white`}>Usuń</button>
+              <button onClick={() => setConfirmDelete(true)} className={ui.danger}>Usuń</button>
             )}
           </div>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
-          {event.distances?.length > 0 && <div><span className="text-apex-dim">Dystanse:</span> <span className="text-apex-text">{event.distances.join(', ')}</span></div>}
-          {event.event_type?.length > 0 && <div><span className="text-apex-dim">Typ:</span> <span className="text-apex-text">{event.event_type.join(', ')}</span></div>}
-          {event.registration_url && <div className="col-span-2"><span className="text-apex-dim">URL:</span> <a href={event.registration_url} target="_blank" rel="noopener" className="text-apex-cyan hover:underline">{event.registration_url}</a></div>}
+        <div className={isDesktop ? 'grid grid-cols-2 md:grid-cols-4 gap-2 text-xs' : 'grid grid-cols-1 gap-2 text-sm break-words min-w-0'}>
+          {event.distances?.length > 0 && <div><span className={isDesktop ? 'text-apex-dim' : 'text-apex-text'}>Dystanse:</span> <span className="text-apex-text">{event.distances.join(', ')}</span></div>}
+          {event.event_type?.length > 0 && <div><span className={isDesktop ? 'text-apex-dim' : 'text-apex-text'}>Typ:</span> <span className="text-apex-text">{event.event_type.join(', ')}</span></div>}
+          {event.registration_url && <div className={isDesktop ? 'col-span-2' : 'break-all'}><span className={isDesktop ? 'text-apex-dim' : 'text-apex-text'}>URL:</span> <a href={event.registration_url} target="_blank" rel="noopener" className="text-apex-cyan hover:underline">{event.registration_url}</a></div>}
           <div>
-            <span className="text-apex-dim">Geo:</span>{' '}
+            <span className={isDesktop ? 'text-apex-dim' : 'text-apex-text'}>Geo:</span>{' '}
             {event.lat != null && event.lng != null ? (
               <a href={`https://www.google.com/maps?q=${event.lat},${event.lng}`} target="_blank" rel="noopener" className="text-apex-cyan hover:underline">
                 {event.lat.toFixed(4)}, {event.lng.toFixed(4)}
@@ -89,54 +116,54 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
     <div className="bg-apex-surface border border-apex-yellow-dim p-4">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
         <div>
-          <div className={labelClass}>Nazwa</div>
-          <input value={form.name || ''} onChange={e => set('name', e.target.value)} className={inputClass} />
+          <div className={ui.label}>Nazwa</div>
+          <input value={form.name || ''} onChange={e => set('name', e.target.value)} className={ui.input} />
         </div>
         <div>
-          <div className={labelClass}>Data</div>
-          <input type="date" value={form.date || ''} onChange={e => set('date', e.target.value)} className={inputClass} />
+          <div className={ui.label}>Data</div>
+          <input type="date" value={form.date || ''} onChange={e => set('date', e.target.value)} className={ui.input} />
         </div>
         <div>
-          <div className={labelClass}>Miasto</div>
-          <input value={form.location || ''} onChange={e => set('location', e.target.value)} className={inputClass} />
+          <div className={ui.label}>Miasto</div>
+          <input value={form.location || ''} onChange={e => set('location', e.target.value)} className={ui.input} />
         </div>
         <div>
-          <div className={labelClass}>Województwo</div>
-          <select value={form.voivodeship || ''} onChange={e => set('voivodeship', e.target.value)} className={`${inputClass} appearance-none cursor-pointer`}>
+          <div className={ui.label}>Województwo</div>
+          <select value={form.voivodeship || ''} onChange={e => set('voivodeship', e.target.value)} className={`${ui.input} appearance-none cursor-pointer`}>
             <option value="">—</option>
             {VOIVODESHIPS.map(v => <option key={v} value={v}>{v}</option>)}
           </select>
         </div>
         <div>
-          <div className={labelClass}>Dystanse (oddzielone przecinkami, np. "5 km, 10 km")</div>
-          <input value={(form.distances || []).join(', ')} onChange={e => set('distances', e.target.value.split(',').map(s => s.trim()).filter(Boolean))} className={inputClass} />
+          <div className={ui.label}>Dystanse (oddzielone przecinkami, np. "5 km, 10 km")</div>
+          <input value={distancesText} onChange={e => { setDistancesText(e.target.value); set('distances', e.target.value.split(',').map(s => s.trim()).filter(Boolean)) }} className={ui.input} />
         </div>
         <div>
-          <div className={labelClass}>Link do wydarzenia</div>
-          <input type="url" value={form.registration_url || ''} onChange={e => set('registration_url', e.target.value)} className={inputClass} />
+          <div className={ui.label}>Link do wydarzenia</div>
+          <input type="url" value={form.registration_url || ''} onChange={e => set('registration_url', e.target.value)} className={ui.input} />
         </div>
         <div className="md:col-span-2">
-          <div className={labelClass}>Typ wydarzenia</div>
+          <div className={ui.label}>Typ wydarzenia</div>
           <div className="flex flex-wrap gap-1.5">
             {EVENT_TYPES.map(t => (
               <button key={t} type="button" onClick={() => toggleType(t)}
-                className={`font-mono text-[10px] font-semibold px-2 py-1 border transition-all ${(form.event_type || []).includes(t) ? 'border-apex-cyan text-apex-cyan bg-apex-cyan/10' : 'border-apex-border text-apex-muted'}`}>
+                className={`font-mono ${isDesktop ? 'text-[10px] font-semibold px-2 py-1' : 'text-sm font-semibold min-h-11 px-3'} border transition-all ${(form.event_type || []).includes(t) ? 'border-apex-cyan text-apex-cyan bg-apex-cyan/10' : 'border-apex-border text-apex-muted'}`}>
                 {t}
               </button>
             ))}
           </div>
         </div>
       </div>
-      <div className="flex gap-2">
+      <div className={isDesktop ? 'flex gap-2' : 'flex flex-wrap gap-2'}>
         {showSaveOnly ? (
-          <button onClick={handleSave} className={`${btnBase} bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright`}>Zapisz</button>
+          <button onClick={handleSave} className={ui.primary}>Zapisz</button>
         ) : (
           <>
-            <button onClick={handleSave} className={`${btnBase} border border-apex-yellow text-apex-yellow hover:bg-apex-yellow/10`}>Zapisz</button>
-            <button onClick={async () => { await handleSave(); onApprove(event.id) }} className={`${btnBase} bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright`}>Zapisz i zatwierdź</button>
+            <button onClick={handleSave} className={ui.accent}>Zapisz</button>
+            <button onClick={async () => { await handleSave(); onApprove(event.id) }} className={ui.primary}>Zapisz i zatwierdź</button>
           </>
         )}
-        <button onClick={() => { setForm({ ...event }); setEditing(false) }} className={`${btnBase} border border-apex-border text-apex-muted`}>Anuluj</button>
+        <button onClick={() => { setForm({ ...event }); setDistancesText((event.distances || []).join(', ')); setEditing(false) }} className={ui.cancel}>Anuluj</button>
       </div>
     </div>
   )
@@ -159,8 +186,10 @@ function getRelativeTime(dateStr) {
   return `${days} dni temu`
 }
 
-function FeedbackItem({ item, onReview, onDismiss }) {
+function FeedbackItem({ item, onReview, onDismiss, busy }) {
   const [note, setNote] = useState('')
+  const isDesktop = useIsDesktop()
+  const ui = isDesktop ? DESKTOP : MOBILE
   const badge = CATEGORY_BADGES[item.category] || CATEGORY_BADGES.other
   const ago = getRelativeTime(item.created_at)
 
@@ -176,31 +205,34 @@ function FeedbackItem({ item, onReview, onDismiss }) {
             href={`https://www.leszy.run/u/${item.profiles.username}`}
             target="_blank"
             rel="noopener"
-            className="font-mono text-[10px] text-apex-cyan hover:underline ml-auto"
+            className={isDesktop ? 'font-mono text-[10px] text-apex-cyan hover:underline ml-auto' : 'font-mono text-xs text-apex-cyan break-all min-w-0'}
             title={item.profiles.email}
           >
             @{item.profiles.username}
             {item.profiles.display_name ? ` (${item.profiles.display_name})` : ''}
           </a>
         ) : item.email ? (
-          <a href={`mailto:${item.email}`} className="font-mono text-[10px] text-apex-cyan hover:underline ml-auto">{item.email}</a>
+          <a href={`mailto:${item.email}`} className={isDesktop ? 'font-mono text-[10px] text-apex-cyan hover:underline ml-auto' : 'font-mono text-xs text-apex-cyan break-all min-w-0'}>{item.email}</a>
         ) : (
           <span className="font-mono text-[10px] text-apex-muted ml-auto">anon</span>
         )}
+        {!isDesktop && item.profiles?.email && (
+          <a href={`mailto:${item.profiles.email}`} className="font-mono text-xs text-apex-cyan break-all">{item.profiles.email}</a>
+        )}
       </div>
-      <p className="text-sm text-apex-text mb-3 whitespace-pre-wrap">{item.message}</p>
-      <div className="flex items-center gap-2">
+      <p className={isDesktop ? 'text-sm text-apex-text mb-3 whitespace-pre-wrap' : 'text-base leading-snug text-apex-text-bright mb-3 whitespace-pre-wrap break-words'}>{item.message}</p>
+      <div className={isDesktop ? 'flex items-center gap-2' : 'flex flex-wrap gap-2'}>
         <input
           type="text"
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="Notatka (opcjonalnie)"
-          className="flex-1 bg-apex-bg border border-apex-border text-apex-text-bright text-xs py-1.5 px-2.5 outline-none focus:border-apex-yellow-dim"
+          className={isDesktop ? 'flex-1 bg-apex-bg border border-apex-border text-apex-text-bright text-xs py-1.5 px-2.5 outline-none focus:border-apex-yellow-dim' : mobileInput}
         />
-        <button onClick={() => onReview(item.id, note)} className={`${btnBase} bg-apex-yellow text-apex-ink hover:bg-apex-yellow-bright`}>
+        <button disabled={busy} onClick={() => onReview(item.id, note)} className={ui.primary}>
           Przeczytane
         </button>
-        <button onClick={() => onDismiss(item.id, note)} className={`${btnBase} border border-apex-red/50 text-apex-red hover:bg-apex-red hover:text-white`}>
+        <button disabled={busy} onClick={() => onDismiss(item.id, note)} className={ui.dangerSoft}>
           Odrzuć
         </button>
       </div>
@@ -227,14 +259,17 @@ export function useFeedbackQuery() {
 
 export function ReportsTab() {
   const queryClient = useQueryClient()
-  const { data, isLoading, error } = useReportsQuery()
+  const { data, isLoading, error, refetch } = useReportsQuery()
+  const isDesktop = useIsDesktop()
+  const ui = isDesktop ? DESKTOP : MOBILE
   const reports = data || []
   const [editingEventId, setEditingEventId] = useState(null)
   const [saveError, setSaveError] = useState(null)
+  const { once, busy } = useOnce()
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: reportsQueryKey })
     queryClient.invalidateQueries({ queryKey: ['calendar-events-admin'] })
+    return queryClient.invalidateQueries({ queryKey: reportsQueryKey })
   }
 
   const updateEvent = useMutation({
@@ -249,29 +284,36 @@ export function ReportsTab() {
     mutationFn: (id) => api.patch(`/calendar-event-reports/${id}/reject`),
   })
 
-  const saveReportEvent = async (eventId, updates) => {
+  const saveReportEvent = (eventId, updates) => once(eventId, async () => {
     if (Object.keys(updates).length > 0) {
-      await updateEvent.mutateAsync({ id: eventId, updates })
+      try {
+        await updateEvent.mutateAsync({ id: eventId, updates })
+      } catch (e) {
+        setSaveError(e.message)
+        throw e // keeps the form open
+      }
     }
     const eventReports = reports.filter(r => r.calendar_event_id === eventId)
     // Each report is accepted on its own: one the server refuses (an empty value, a link
     // that is not http(s)) must not leave the others pending or the panel stuck.
     const outcomes = await Promise.allSettled(eventReports.map(r => acceptReport.mutateAsync(r.id)))
     const failed = outcomes.filter(o => o.status === 'rejected')
-    invalidate()
+    const refreshed = invalidate()
     if (failed.length) {
       setSaveError(failed.map(o => o.reason?.message || 'Błąd').join(' · '))
       return
     }
     setSaveError(null)
     setEditingEventId(null)
-  }
+    await refreshed
+  })
 
-  const rejectReportGroup = async (eventId) => {
+  const rejectReportGroup = (eventId) => once(eventId, async () => {
     const eventReports = reports.filter(r => r.calendar_event_id === eventId)
-    await Promise.all(eventReports.map(r => rejectReport.mutateAsync(r.id)))
-    invalidate()
-  }
+    const outcomes = await Promise.allSettled(eventReports.map(r => rejectReport.mutateAsync(r.id)))
+    setSaveError(outcomes.find(o => o.status === 'rejected')?.reason.message ?? null)
+    await invalidate()
+  })
 
   const reportsByEvent = reports.reduce((acc, r) => {
     const eventId = r.calendar_event_id
@@ -281,6 +323,7 @@ export function ReportsTab() {
   }, {})
 
   if (isLoading) return <div className="text-apex-muted py-8">Ładowanie...</div>
+  if (!isDesktop && error) return <LoadError onRetry={refetch} />
   if (error) return <div className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{error.message}</div>
 
   return (
@@ -295,22 +338,22 @@ export function ReportsTab() {
             ) : (
               <span className="text-apex-text-bright">{event?.name || 'Nieznane wydarzenie'}</span>
             )}
-            <span className="text-apex-muted font-mono text-[10px] font-normal ml-2">{event?.date}</span>
+            <span className={`text-apex-muted font-mono text-[10px] font-normal ml-2${isDesktop ? '' : ' whitespace-nowrap'}`}>{event?.date}</span>
           </div>
           <div className="space-y-2 mb-4">
             {evReports.map(r => (
               <div key={r.id} className="border border-apex-border bg-apex-bg p-3">
                 <div className="flex items-center gap-3 mb-1 flex-wrap">
                   <span className="font-mono text-[10px] font-semibold tracking-widest uppercase text-apex-yellow-dim">{r.field}</span>
-                  <span className="text-sm text-apex-muted">{r.old_value || '—'}</span>
-                  <span className="text-apex-dim">&rarr;</span>
-                  <span className="text-sm text-apex-text-bright">{r.suggested_value || '—'}</span>
+                  <span className={isDesktop ? 'text-sm text-apex-muted' : 'text-base text-apex-text min-w-0 break-words [overflow-wrap:anywhere]'}>{r.old_value || '—'}</span>
+                  <span className={isDesktop ? 'text-apex-dim' : 'text-apex-text'}>&rarr;</span>
+                  <span className={isDesktop ? 'text-sm text-apex-text-bright' : 'text-base text-apex-text-bright min-w-0 [overflow-wrap:anywhere]'}>{r.suggested_value || '—'}</span>
                   {r.profiles ? (
                     <a
                       href={`https://www.leszy.run/u/${r.profiles.username}`}
                       target="_blank"
                       rel="noopener"
-                      className="font-mono text-[10px] text-apex-cyan hover:underline ml-auto"
+                      className={isDesktop ? 'font-mono text-[10px] text-apex-cyan hover:underline ml-auto' : 'font-mono text-xs text-apex-cyan break-all'}
                       title={r.profiles.email}
                     >
                       @{r.profiles.username}
@@ -318,14 +361,17 @@ export function ReportsTab() {
                   ) : (
                     <span className="font-mono text-[10px] text-apex-muted ml-auto">anon</span>
                   )}
+                  {!isDesktop && r.profiles?.email && (
+                    <a href={`mailto:${r.profiles.email}`} className="font-mono text-xs text-apex-cyan break-all">{r.profiles.email}</a>
+                  )}
                 </div>
                 {r.source_url && (
-                  <div className="text-[10px]">
-                    <span className="text-apex-dim">Źródło: </span>
+                  <div className={isDesktop ? 'text-[10px]' : 'text-sm break-all'}>
+                    <span className={isDesktop ? 'text-apex-dim' : 'text-apex-text'}>Źródło: </span>
                     <a href={r.source_url} target="_blank" rel="noopener" className="text-apex-cyan hover:underline">{r.source_url}</a>
                   </div>
                 )}
-                {r.note && <div className="text-[10px] text-apex-muted">Notatka: {r.note}</div>}
+                {r.note && <div className={isDesktop ? 'text-[10px] text-apex-muted' : 'text-sm text-apex-text break-words'}>Notatka: {r.note}</div>}
               </div>
             ))}
           </div>
@@ -340,8 +386,8 @@ export function ReportsTab() {
             />
           ) : (
             <div className="flex gap-2">
-              <button onClick={() => setEditingEventId(eventId)} className={`${btnBase} border border-apex-border text-apex-muted hover:text-apex-text-bright`}>Edytuj wydarzenie</button>
-              <button onClick={() => rejectReportGroup(eventId)} className={`${btnBase} border border-apex-red/50 text-apex-red hover:bg-apex-red hover:text-white`}>Odrzuć</button>
+              <button onClick={() => setEditingEventId(eventId)} className={ui.plain}>Edytuj wydarzenie</button>
+              <button disabled={!isDesktop && busy.has(eventId)} onClick={() => rejectReportGroup(eventId)} className={ui.dangerSoft}>Odrzuć</button>
             </div>
           )}
         </div>
@@ -352,8 +398,10 @@ export function ReportsTab() {
 
 export function FeedbackTab() {
   const queryClient = useQueryClient()
-  const { data, isLoading, error } = useFeedbackQuery()
+  const { data, isLoading, error, refetch } = useFeedbackQuery()
+  const isDesktop = useIsDesktop()
   const feedback = data || []
+  const { once, busy } = useOnce()
 
   const reviewMutation = useMutation({
     mutationFn: ({ id, adminNote }) => api.patch(`/website-feedback/${id}/review`, { admin_note: adminNote || null }),
@@ -366,17 +414,22 @@ export function FeedbackTab() {
   })
 
   if (isLoading) return <div className="text-apex-muted py-8">Ładowanie...</div>
+  if (!isDesktop && error) return <LoadError onRetry={refetch} />
   if (error) return <div className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{error.message}</div>
+
+  const failed = !isDesktop && (reviewMutation.error || dismissMutation.error)
 
   return (
     <div className="space-y-3">
+      {failed && <div role="alert" className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{failed.message}</div>}
       {feedback.length === 0 && <div className="text-apex-muted py-8 text-center">Brak sugestii do przejrzenia.</div>}
       {feedback.map(f => (
         <FeedbackItem
           key={f.id}
           item={f}
-          onReview={(id, adminNote) => reviewMutation.mutate({ id, adminNote })}
-          onDismiss={(id, adminNote) => dismissMutation.mutate({ id, adminNote })}
+          busy={!isDesktop && busy.has(f.id)}
+          onReview={(id, adminNote) => once(id, () => reviewMutation.mutateAsync({ id, adminNote })).catch(() => {})}
+          onDismiss={(id, adminNote) => once(id, () => dismissMutation.mutateAsync({ id, adminNote })).catch(() => {})}
         />
       ))}
     </div>

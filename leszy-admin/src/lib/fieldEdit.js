@@ -1,0 +1,45 @@
+// The save rules of a calendar event's fields, shared by the desktop cells and
+// the mobile edit sheet. Saving a field locks it on the server, an empty one
+// included: that is how „brak” is recorded.
+
+const NUMERIC_FIELDS = new Set(['price_from', 'price_to'])
+const ARRAY_FIELDS = new Set(['event_type', 'distances'])
+
+export const hasValue = (v) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0)
+
+export const isNumericField = (field) => NUMERIC_FIELDS.has(field)
+
+// The Polish keypad of a phone types a comma.
+const toNumber = (text) => Number(text.replace(',', '.'))
+
+/** A price that is not a number, which would otherwise be saved as „brak”. */
+export const isBadNumber = (field, text) =>
+  NUMERIC_FIELDS.has(field) && text.trim() !== '' && !Number.isFinite(toNumber(text.trim()))
+
+/** The text an edit starts from. */
+export function fieldText(event, field) {
+  const v = event[field]
+  if (!hasValue(v)) return ''
+  return Array.isArray(v) ? v.join(', ') : String(v)
+}
+
+/**
+ * The PATCH body for an edited field, or null when nothing changed.
+ * @param {object} event
+ * @param {string} field
+ * @param {string} text
+ */
+export function fieldUpdate(event, field, text) {
+  if (ARRAY_FIELDS.has(field)) {
+    const list = text.split(',').map(s => s.trim()).filter(Boolean)
+    return { [field]: list.length > 0 ? list : null }
+  }
+  const trimmed = text.trim()
+  if (trimmed === fieldText(event, field)) return null
+  if (trimmed === '') return { [field]: null }
+  if (NUMERIC_FIELDS.has(field)) {
+    const n = toNumber(trimmed)
+    return { [field]: Number.isFinite(n) ? n : null }
+  }
+  return { [field]: trimmed }
+}

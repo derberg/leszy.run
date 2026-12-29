@@ -5,12 +5,17 @@ import { ReportsTab, FeedbackTab, useReportsQuery, useFeedbackQuery } from './Mo
 import { isReadyToAccept, isIncomplete } from '@leszyrun/ui/eventCompleteness'
 import { API_URL } from '../lib/apiOrigin.js'
 import { undoRequest, UNDO_MS } from '../lib/reviewUndo.js'
+import { fieldText, fieldUpdate, hasValue } from '../lib/fieldEdit.js'
+import { fieldVerdicts } from '../lib/fieldVerdicts.js'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { useOnce } from '../lib/useOnce.js'
+import EventCard from '../components/EventCard.jsx'
+import { useFieldSheet } from '../components/FieldSheet.jsx'
+import LoadError from '../components/LoadError.jsx'
+import MobileTabs from '../components/MobileTabs.jsx'
+import { mobileButton } from '../components/buttons.js'
 
 const inputClass = 'w-full bg-apex-surface border border-apex-border text-apex-text-bright font-sans text-sm py-1.5 px-2 outline-none focus:border-apex-yellow-dim'
-
-const NUMERIC_FIELDS = new Set(['price_from', 'price_to'])
-
-const hasValue = (v) => v !== null && v !== undefined && v !== ''
 
 function InlineEdit({ event, field, onSave }) {
   const [editing, setEditing] = useState(false)
@@ -21,22 +26,13 @@ function InlineEdit({ event, field, onSave }) {
   const isLocked = (event.locked_fields || []).includes(field)
 
   const startEdit = () => {
-    setValue(filled ? String(current) : '')
+    setValue(fieldText(event, field))
     setEditing(true)
   }
 
   const save = () => {
-    const trimmed = value.trim()
-    const currentStr = filled ? String(current) : ''
-    if (trimmed !== currentStr) {
-      let payload
-      if (trimmed === '') payload = null
-      else if (NUMERIC_FIELDS.has(field)) {
-        const n = Number(trimmed)
-        payload = Number.isFinite(n) ? n : null
-      } else payload = trimmed
-      onSave(event.id, { [field]: payload })
-    }
+    const updates = fieldUpdate(event, field, value)
+    if (updates) onSave(event.id, updates)
     setEditing(false)
   }
 
@@ -108,8 +104,7 @@ function InlineArrayEdit({ event, field, onSave }) {
   const [value, setValue] = useState(arr.join(', '))
 
   const save = () => {
-    const newArr = value.split(',').map(s => s.trim()).filter(Boolean)
-    onSave(event.id, { [field]: newArr.length > 0 ? newArr : null })
+    onSave(event.id, fieldUpdate(event, field, value))
     setEditing(false)
   }
 
@@ -147,10 +142,8 @@ function DuplicateUrlField({ event, field, onSave }) {
   const startEdit = () => { setValue(current || ''); setEditing(true) }
 
   const save = () => {
-    const trimmed = value.trim()
-    if (trimmed !== (current || '')) {
-      onSave(event.id, { [field]: trimmed || null })
-    }
+    const updates = fieldUpdate(event, field, value)
+    if (updates) onSave(event.id, updates)
     setEditing(false)
   }
 
@@ -238,8 +231,8 @@ function UrlCell({ event, field, onSave }) {
 
   const startEdit = () => { setValue(current || ''); setEditing(true) }
   const save = () => {
-    const trimmed = value.trim()
-    if (trimmed !== (current || '')) onSave(event.id, { [field]: trimmed || null })
+    const updates = fieldUpdate(event, field, value)
+    if (updates) onSave(event.id, updates)
     setEditing(false)
   }
   const markEmpty = (e) => { e.stopPropagation(); onSave(event.id, { [field]: null }) }
@@ -311,13 +304,7 @@ function UrlCell({ event, field, onSave }) {
 // same question was asked again the next night. The answer belongs here, on the
 // row, next to the column it explains.
 function FieldVerdicts({ event }) {
-  const verdicts = event.field_verdicts
-  if (!verdicts) return null
-  const entries = Object.entries(verdicts).filter(([field]) => {
-    const value = event[field]
-    const empty = value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)
-    return empty && !(event.locked_fields || []).includes(field)
-  })
+  const entries = fieldVerdicts(event)
   if (entries.length === 0) return null
 
   return (
@@ -625,10 +612,28 @@ function DuplicateGroup({ group, onDelete, onDismiss, onSave }) {
   )
 }
 
+// The same group on a phone or tablet: the entries as cards, side by side from 640 px.
+function DuplicateGroupMobile({ group, onDelete, onDismiss, onEdit, isBusy }) {
+  return (
+    <section className="mb-6">
+      <div className="flex items-center justify-between gap-3 mb-2">
+        <span className="font-mono text-xs uppercase text-apex-text-bright">{group[0].date} &middot; {group.length} wpisy</span>
+        <button type="button" disabled={group.some(e => isBusy(e.id))} onClick={() => onDismiss(group.map(e => e.id))} className={mobileButton.plain}>Nie duplikat</button>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {group.map(ev => (
+          <EventCard key={ev.id} event={ev} busy={isBusy(ev.id)} onEdit={onEdit} onDelete={() => onDelete(ev.id)} showGeo />
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function DuplicatesView() {
   const queryClient = useQueryClient()
+  const isDesktop = useIsDesktop()
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['calendar-events-duplicates'],
     queryFn: async () => {
       const res = await fetch(`${API_URL}/api/calendar-events/duplicates`)
@@ -640,15 +645,15 @@ function DuplicatesView() {
   const deleteMutation = useMutation({
     mutationFn: (id) => api.del(`/calendar-events/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['calendar-events-duplicates'] })
       queryClient.invalidateQueries({ queryKey: ['calendar-events-admin'] })
+      return queryClient.invalidateQueries({ queryKey: ['calendar-events-duplicates'] })
     },
   })
 
   const dismissMutation = useMutation({
     mutationFn: (eventIds) => api.post('/calendar-events/dismiss-duplicates', { eventIds }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['calendar-events-duplicates'] })
+      return queryClient.invalidateQueries({ queryKey: ['calendar-events-duplicates'] })
     },
   })
 
@@ -660,12 +665,25 @@ function DuplicatesView() {
   })
 
   const handleSave = (id, updates) => saveMutation.mutate({ id, updates })
+  // The sheet closes on fresh data, so the card never shows the old value.
+  const { openField, sheet } = useFieldSheet(async (id, updates) => {
+    await saveMutation.mutateAsync({ id, updates })
+    await queryClient.invalidateQueries({ queryKey: ['calendar-events-duplicates'] })
+  })
+  const { once, busy } = useOnce()
+  const handleDelete = (id) => once(id, () => deleteMutation.mutateAsync(id)).catch(() => {})
+  const handleDismiss = (ids) => once(ids.join(), () => dismissMutation.mutateAsync(ids)).catch(() => {})
+  const failed = deleteMutation.error || dismissMutation.error
 
   const groups = data || []
   const totalDupes = groups.reduce((sum, g) => sum + g.length - 1, 0)
 
+  if (!isDesktop && error && !data) return <LoadError onRetry={refetch} />
+
   return (
     <div>
+      {sheet}
+      {!isDesktop && failed && <p role="alert" className="border border-apex-red text-apex-red px-3 py-2 mt-0">{failed.message}</p>}
       {isLoading && <div className="text-apex-muted py-8">Szukanie duplikatów...</div>}
 
       {!isLoading && groups.length === 0 && (
@@ -678,12 +696,22 @@ function DuplicatesView() {
         </div>
       )}
 
-      {groups.map((group, i) => (
+      {!isDesktop && groups.map(group => (
+        <DuplicateGroupMobile
+          key={group.map(e => e.id).join()}
+          group={group}
+          isBusy={id => busy.has(id) || busy.has(group.map(e => e.id).join())}
+          onDelete={handleDelete}
+          onDismiss={handleDismiss}
+          onEdit={openField}
+        />
+      ))}
+      {isDesktop && groups.map((group, i) => (
         <DuplicateGroup
           key={i}
           group={group}
-          onDelete={(id) => deleteMutation.mutate(id)}
-          onDismiss={(ids) => dismissMutation.mutate(ids)}
+          onDelete={handleDelete}
+          onDismiss={handleDismiss}
           onSave={handleSave}
         />
       ))}
@@ -695,6 +723,7 @@ const PAGE_SIZE = 50
 
 export default function CalendarEventsList() {
   const queryClient = useQueryClient()
+  const isDesktop = useIsDesktop()
   const [filter, setFilter] = useState('review')
   // sub-filter applied inside the "Wszystkie" view: 'all' | 'incomplete'
   const [allSubFilter, setAllSubFilter] = useState('all')
@@ -703,17 +732,17 @@ export default function CalendarEventsList() {
   // Reset to first page when switching tabs or sub-filters
   useEffect(() => { setPage(1) }, [filter, allSubFilter])
 
-  const { data: pendingEvents, isLoading: pendingLoading } = useQuery({
+  const { data: pendingEvents, isLoading: pendingLoading, error: pendingError } = useQuery({
     queryKey: ['calendar-events-admin', 'pending'],
     queryFn: () => api.get('/calendar-events?limit=2000&status=pending'),
   })
 
-  const { data: snoozedEvents, isLoading: snoozedLoading } = useQuery({
+  const { data: snoozedEvents, isLoading: snoozedLoading, error: snoozedError } = useQuery({
     queryKey: ['calendar-events-admin', 'snoozed'],
     queryFn: () => api.get('/calendar-events?limit=2000&status=pending&snoozed=1'),
   })
 
-  const { data: activeEvents, isLoading: activeLoading } = useQuery({
+  const { data: activeEvents, isLoading: activeLoading, error: activeError } = useQuery({
     queryKey: ['calendar-events-admin', 'active'],
     queryFn: () => api.get('/calendar-events?limit=2000&status=active'),
   })
@@ -777,9 +806,28 @@ export default function CalendarEventsList() {
     setLastChange(change)
     undoTimer.current = setTimeout(() => setLastChange(null), UNDO_MS)
   }
-  const act = (mutation, kind, event) => mutation.mutate(event.id, {
-    onSuccess: () => remember({ id: event.id, name: event.name, kind, prevStatus: event.status }),
-  })
+  // An event acted on stays blocked until its row leaves the list, so a double
+  // tap sends one request. The ref answers a second tap that beats the render.
+  const acted = useRef(new Map()) // event id -> the list it was acted on in
+  const [actedIds, setActedIds] = useState(new Set())
+  const setActed = (change) => { change(acted.current); setActedIds(new Set(acted.current.keys())) }
+  useEffect(() => {
+    const lists = { review: pendingEvents, snoozed: snoozedEvents, all: activeEvents }
+    const gone = [...acted.current].filter(([id, view]) => lists[view] && !lists[view].some(e => e.id === id))
+    if (gone.length > 0) setActed(m => gone.forEach(([id]) => m.delete(id)))
+  }, [pendingEvents, snoozedEvents, activeEvents])
+
+  const act = (mutation, kind, event) => {
+    if (acted.current.has(event.id)) return
+    setActed(m => m.set(event.id, filter))
+    mutation.mutate(event.id, {
+      onSuccess: () => remember({ id: event.id, name: event.name, kind, prevStatus: event.status }),
+      onError: (e) => {
+        setActed(m => m.delete(event.id))
+        if (!isDesktop) remember({ kind: 'failed', name: e.message })
+      },
+    })
+  }
   const undoMutation = useMutation({
     mutationFn: (change) => {
       const req = undoRequest(change)
@@ -795,7 +843,8 @@ export default function CalendarEventsList() {
   const undo = () => {
     if (!lastChange) return
     clearTimeout(undoTimer.current)
-    undoMutation.mutate(lastChange)
+    const { id } = lastChange
+    undoMutation.mutate(lastChange, { onSuccess: () => setActed(m => m.delete(id)) })
     setLastChange(null)
   }
 
@@ -808,6 +857,14 @@ export default function CalendarEventsList() {
     }
     updateMutation.mutate({ id, updates })
   }
+
+  // The mobile edit sheet waits for the answer and puts the saved row in the
+  // lists at once: the refetch of three long lists is slow on a phone.
+  const { openField, sheet } = useFieldSheet(async (id, updates) => {
+    const row = await updateMutation.mutateAsync({ id, updates })
+    queryClient.setQueriesData({ queryKey: ['calendar-events-admin'] },
+      list => list?.map(e => (e.id === id ? { ...e, ...row } : e)))
+  })
 
   const pending = pendingEvents || []
   const active = activeEvents || []
@@ -830,6 +887,23 @@ export default function CalendarEventsList() {
   const clampedPage = Math.min(page, totalPages)
   const displayed = fullList.slice((clampedPage - 1) * PAGE_SIZE, clampedPage * PAGE_SIZE)
 
+  const loadError = !isDesktop && (
+    (filter === 'review' && pendingError && !pendingEvents) ||
+    (filter === 'snoozed' && snoozedError && !snoozedEvents) ||
+    (filter === 'all' && activeError && !activeEvents))
+
+  const goToPage = (n) => { setPage(n); window.scrollTo(0, 0) }
+  const goToTab = (key) => { setFilter(key); window.scrollTo(0, 0) }
+  const count = (n) => (n > 0 ? n : undefined)
+  const tabs = [
+    { key: 'review', label: 'Do przeglądu', count: count(pending.length) },
+    ...(snoozed.length > 0 || filter === 'snoozed' ? [{ key: 'snoozed', label: 'Odłożone', count: snoozed.length }] : []),
+    { key: 'all', label: 'Wszystkie', count: active.length },
+    { key: 'duplicates', label: 'Duplikaty', count: count(dupGroups.length) },
+    { key: 'reports', label: 'Zgłoszenia', count: count(reportsCount) },
+    { key: 'feedback', label: 'Sugestie', count: count(feedbackCount) },
+  ]
+
   const btnClass = (active) =>
     `font-sans text-xs font-semibold tracking-wide uppercase px-4 py-2 border transition-all ${active ? 'bg-apex-yellow text-apex-bg border-apex-yellow' : 'bg-apex-surface border-apex-border text-apex-muted hover:text-apex-text-bright'}`
 
@@ -837,8 +911,15 @@ export default function CalendarEventsList() {
     `font-mono text-[11px] tracking-wider uppercase px-3 py-1 border transition-all ${active ? 'bg-apex-yellow text-apex-bg border-apex-yellow' : 'bg-apex-surface border-apex-border text-apex-muted hover:text-apex-text-bright'}`
 
   return (
-    <div className="p-6">
-      <div className="flex items-center justify-between mb-6 gap-4">
+    <div className={isDesktop ? 'p-6' : ''}>
+      {sheet}
+      {!isDesktop && (
+        <div className="sticky top-0 z-20 -mt-4 mb-4 -mx-3 px-3 py-2 bg-apex-bg border-b border-apex-border">
+          <h1 className="sr-only">Wydarzenia w kalendarzu</h1>
+          <MobileTabs label="Widok" tabs={tabs} active={filter} onChange={goToTab} />
+        </div>
+      )}
+      {isDesktop && <div className="flex items-center justify-between mb-6 gap-4">
         <div>
           <h1 className="font-display text-3xl font-extrabold tracking-wider uppercase text-apex-text-bright mb-1">
             Wydarzenia w kalendarzu
@@ -884,9 +965,19 @@ export default function CalendarEventsList() {
             Sugestie{feedbackCount > 0 ? ` (${feedbackCount})` : ''}
           </button>
         </div>
-      </div>
+      </div>}
 
-      {filter === 'all' && (
+      {!isDesktop && filter === 'all' && (
+        <div className="mb-4">
+          <MobileTabs
+            label="Filtruj"
+            tabs={[{ key: 'all', label: 'Wszystkie', count: active.length }, { key: 'incomplete', label: 'Niekompletne', count: incomplete.length }]}
+            active={allSubFilter}
+            onChange={setAllSubFilter}
+          />
+        </div>
+      )}
+      {isDesktop && filter === 'all' && (
         <div className="flex gap-2 mb-4 items-center">
           <span className="font-mono text-[10px] tracking-widest uppercase text-apex-muted">Filtruj:</span>
           <button onClick={() => setAllSubFilter('all')} className={chipClass(allSubFilter === 'all')}>
@@ -907,8 +998,30 @@ export default function CalendarEventsList() {
       ) : (
         <>
           {isLoading && <div className="text-apex-muted">Ładowanie...</div>}
+          {loadError && <LoadError onRetry={() => queryClient.refetchQueries({ queryKey: ['calendar-events-admin'] })} />}
 
-          <div className="overflow-x-auto">
+          {!isDesktop && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {displayed.map(event => (
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  verdicts={fieldVerdicts(event)}
+                  busy={actedIds.has(event.id)}
+                  onEdit={openField}
+                  onDelete={filter === 'all' ? () => act(deleteMutation, 'reject', event) : undefined}
+                  review={filter === 'all' ? undefined : {
+                    onApprove: () => act(approveMutation, 'approve', event),
+                    onReject: () => act(rejectMutation, 'reject', event),
+                    onLater: () => (filter === 'snoozed' ? act(unsnoozeMutation, 'unsnooze', event) : act(snoozeMutation, 'snooze', event)),
+                    laterLabel: filter === 'snoozed' ? 'Wróć' : 'Odłóż',
+                  }}
+                />
+              ))}
+            </div>
+          )}
+
+          {isDesktop && <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-apex-border text-left">
@@ -944,9 +1057,9 @@ export default function CalendarEventsList() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
 
-          {!isLoading && fullList.length === 0 && (
+          {!isLoading && !loadError && fullList.length === 0 && (
             <div className="text-apex-muted text-center py-12">
               {filter === 'review' ? 'Brak wydarzeń do przeglądu!'
                 : filter === 'snoozed' ? 'Brak odłożonych wydarzeń.'
@@ -955,7 +1068,14 @@ export default function CalendarEventsList() {
             </div>
           )}
 
-          {!isLoading && fullList.length > PAGE_SIZE && (
+          {!isDesktop && fullList.length > PAGE_SIZE && (
+            <div className="flex items-center justify-center gap-4 mt-4">
+              <button type="button" aria-label="Poprzednia strona" onClick={() => goToPage(clampedPage - 1)} disabled={clampedPage === 1} className={mobileButton.icon}>‹</button>
+              <span className="font-mono text-sm text-apex-text-bright">{clampedPage}/{totalPages}</span>
+              <button type="button" aria-label="Następna strona" onClick={() => goToPage(clampedPage + 1)} disabled={clampedPage === totalPages} className={mobileButton.icon}>›</button>
+            </div>
+          )}
+          {isDesktop && !isLoading && fullList.length > PAGE_SIZE && (
             <div className="flex items-center justify-between mt-4 py-3 border-t border-apex-border">
               <div className="font-mono text-[11px] tracking-wider uppercase text-apex-muted">
                 Strona {clampedPage} z {totalPages} · wyświetlono {((clampedPage - 1) * PAGE_SIZE) + 1}–{Math.min(clampedPage * PAGE_SIZE, fullList.length)} z {fullList.length}
@@ -971,11 +1091,20 @@ export default function CalendarEventsList() {
         </>
       )}
 
-      {lastChange && (
+      {lastChange && !isDesktop && (
+        <div role="status" className="fixed inset-x-3 bottom-above-nav z-50 sm:max-w-lg sm:mx-auto flex items-center gap-3 min-h-14 bg-apex-surface-2 border border-apex-border-bright px-3 py-1.5">
+          <span className="flex-1 min-w-0">
+            <span className={`block font-mono text-[11px] uppercase ${lastChange.kind === 'error' || lastChange.kind === 'failed' ? 'text-apex-red' : 'text-apex-text'}`}>{CHANGE_LABEL[lastChange.kind]}</span>
+            <span className="block text-apex-text-bright truncate">{lastChange.name}</span>
+          </span>
+          {lastChange.id && <button type="button" onClick={undo} className={mobileButton.accent}>Cofnij</button>}
+        </div>
+      )}
+      {lastChange && isDesktop && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 bg-apex-surface border border-apex-border-bright px-4 py-2 max-w-[calc(100vw-2rem)]">
           <span className="font-mono text-[11px] tracking-wider uppercase text-apex-muted whitespace-nowrap">{CHANGE_LABEL[lastChange.kind]}</span>
           <span className="text-apex-text-bright truncate max-w-[40ch]">{lastChange.name}</span>
-          {lastChange.kind !== 'error' && <button
+          {lastChange.id && <button
             onClick={undo}
             className="rounded-none border border-apex-yellow text-apex-yellow hover:bg-apex-yellow hover:text-apex-bg px-3 py-1 font-mono text-[11px] tracking-wider uppercase whitespace-nowrap"
           >
@@ -987,4 +1116,4 @@ export default function CalendarEventsList() {
   )
 }
 
-const CHANGE_LABEL = { approve: 'Zatwierdzono', reject: 'Odrzucono', snooze: 'Odłożono', unsnooze: 'Przywrócono', error: 'Nie cofnięto' }
+const CHANGE_LABEL = { approve: 'Zatwierdzono', reject: 'Odrzucono', snooze: 'Odłożono', unsnooze: 'Przywrócono', error: 'Nie cofnięto', failed: 'Nie zapisano' }
