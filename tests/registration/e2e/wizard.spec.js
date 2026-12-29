@@ -5,6 +5,7 @@ import { test, expect, ACTOR_EMAILS } from './fixtures.js'
 import { admin, localEnv, sessionFor } from '../helpers/stack.js'
 import { callFn, createPublishedFreeEvent, createPublishedPaidEvent, makeClub } from '../helpers/registrationFixtures.js'
 import { clearMessages, messagesTo } from '../helpers/emailCapture.js'
+import { fetchEdge } from '../helpers/retiredWorkerRetry.js'
 
 // Plan 2 task 8: the organizer wizard. W-25 (owner: every step, reloads, the
 // checklist, the runner preview and publish), W-26 (admin edits, member reads,
@@ -67,7 +68,7 @@ test.describe.configure({ mode: 'serial' })
 async function acceptAgreement() {
   const { cookie } = await sessionFor(ACTOR_EMAILS.owner)
   const call = async (fn, body) => {
-    const res = await fetch(`${localEnv().functionsUrl}/${fn}`, {
+    const res = await fetchEdge(`${localEnv().functionsUrl}/${fn}`, {
       method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body),
     })
     return res.json()

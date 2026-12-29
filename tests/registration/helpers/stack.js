@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { lastCodeFor } from './emailCapture.js'
 import { REPO_ROOT, slotWorkdir } from './slot.js'
+import { fetchEdge } from './retiredWorkerRetry.js'
 
 let cached
 export function localEnv() {
@@ -59,7 +60,7 @@ export async function sessionFor(email) {
 /** Real login: auth-request-code -> captured email -> auth-verify-code. Returns "leszy_session=...". */
 export async function loginViaEmail(email) {
   const { functionsUrl } = localEnv()
-  const post = (fn, body) => fetch(`${functionsUrl}/${fn}`, {
+  const post = (fn, body) => fetchEdge(`${functionsUrl}/${fn}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   })
   const r1 = await post('auth-request-code', { email })
