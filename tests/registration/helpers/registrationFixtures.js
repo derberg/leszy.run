@@ -5,6 +5,7 @@
 import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { admin, localEnv, EDGE_PROXY } from './stack.js'
+import { fetchEdge } from './retiredWorkerRetry.js'
 
 // Loaded lazily so the Playwright specs can import this file: Playwright loads
 // the Deno-side modules as CommonJS and cannot parse them. Specs therefore never
@@ -77,7 +78,7 @@ export async function makeClub({ slug, enabled = true, agreement = true }) {
 
 /** POST an edge function as the given session ({ cookie }) or anonymously. */
 export async function callFn(fn, session, body) {
-  const res = await fetch(`${localEnv().functionsUrl}/${fn}`, {
+  const res = await fetchEdge(`${localEnv().functionsUrl}/${fn}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',

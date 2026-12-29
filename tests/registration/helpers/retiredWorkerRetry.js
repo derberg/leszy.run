@@ -2,12 +2,24 @@ import { PassThrough } from 'node:stream'
 import { gunzipSync } from 'node:zlib'
 
 const MAX_RETRIES = 3
+const RETIRED = 'WorkerAlreadyRetired'
 
 // `supabase functions serve` retires a function's worker after a time limit or a CPU limit. A request
 // that reaches a worker just then gets a 500 naming WorkerAlreadyRetired, before the function runs, so
-// sending it again is safe. Only the e2e Vite config uses this wrapper.
-// Every other answer goes to the page unchanged: a function's own 500, and the gateway's 502 for a
+// sending it again is safe (measured on edge-runtime 1.73.13).
+// Every other answer goes to the caller unchanged: a function's own 500, and the gateway's 502 for a
 // connection cut mid-request, where the function may already have written something.
+
+/** fetch() for a test that calls a function directly. The body must be a string or a buffer. */
+export async function fetchEdge(url, init, { log = console.warn } = {}) {
+  for (let retries = 1; ; retries++) {
+    const res = await fetch(url, init)
+    if (res.status !== 500 || retries > MAX_RETRIES || !(await res.clone().text()).includes(RETIRED)) return res
+    log(`[e2e] ${new URL(url).pathname}: the worker was retiring, retry ${retries}`)
+  }
+}
+
+/** The same for the browser's requests: wraps the options of a Vite proxy entry. */
 export function withRetiredWorkerRetry(options, { log = console.warn } = {}) {
   return {
     ...options,
@@ -37,7 +49,7 @@ export function withRetiredWorkerRetry(options, { log = console.warn } = {}) {
         try {
           const body = Buffer.concat(await proxyRes.toArray())
           const entry = sent.get(req)
-          if (isRetiredWorker(proxyRes, body) && entry.retries < MAX_RETRIES) {
+          if (entry?.retries < MAX_RETRIES && isRetiredWorker(proxyRes, body)) {
             entry.retries++
             log(`[e2e] ${req.url}: the worker was retiring, retry ${entry.retries}`)
             entry.replay = new PassThrough()
@@ -58,7 +70,8 @@ function copyHeaders(from, to) {
   for (const [name, value] of Object.entries(from.headers)) to.setHeader(name, value)
 }
 
+// The local server answers Chromium with gzip.
 function isRetiredWorker(proxyRes, body) {
   const text = proxyRes.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body
-  return text.includes('WorkerAlreadyRetired')
+  return text.includes(RETIRED)
 }

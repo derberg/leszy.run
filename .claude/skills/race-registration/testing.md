@@ -10,8 +10,9 @@ tests read it with `messagesTo` / `lastCodeFor` from `helpers/emailCapture.js`).
 talk to a mock on `:54398` (`helpers/dpayMock.js`). `sessionFor(email)` logs a test user in without email. Playwright
 actors (`tests/registration/e2e/`) drive the public app against the same stack. Their Vite server
 (`e2e/vite.config.js`) sends an `/edge` request again when it met a local worker that was shutting down
-(a 500 naming `WorkerAlreadyRetired`, `helpers/retiredWorkerRetry.js`); a longer timeout never fixes that failure,
-and node tests that call the functions directly do not have the retry. Needs Docker and the
+(a 500 naming `WorkerAlreadyRetired`; a longer timeout never fixes that failure). `callFn` and `loginViaEmail`
+do the same through `fetchEdge` (`helpers/retiredWorkerRetry.js`): use it, not `fetch`, for a direct call to a
+function in a new test. Node tests with a `fetch` of their own do not have the retry. Needs Docker and the
 Supabase CLI. Full instructions: [tests/registration/README.md](../../../tests/registration/README.md).
 
 ```bash
