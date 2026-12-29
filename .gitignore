@@ -46,3 +46,6 @@ public/public/events/.manifest.json
 # Admin e2e (frontend/e2e): Playwright reports
 frontend/playwright-report/
 frontend/test-results/
+
+# leszy.run admin e2e (leszy-admin/e2e): Playwright output
+leszy-admin/test-results/

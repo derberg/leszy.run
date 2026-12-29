@@ -1,0 +1,43 @@
+name: leszy-admin e2e
+
+# Playwright tests of the leszy.run admin on phone and tablet (leszy-admin/e2e/).
+# Every /api answer is mocked in the page: no backend, no Supabase, no secrets.
+on:
+  pull_request:
+    paths:
+      - 'leszy-admin/**'
+      - 'packages/ui/**'
+      - 'backend/src/app/tailnet.js'
+      - 'package-lock.json'
+      - '.github/workflows/leszy-admin-e2e.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  playwright:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Playwright browser
+        working-directory: leszy-admin
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Mobile tests
+        working-directory: leszy-admin
+        run: npm run test:e2e

@@ -101,6 +101,23 @@ h1, h2, h3, h4 {
   color: #C4C2D8;  /* headings get the brighter value */
 }
 
+/* Mobile layout (below 1024 px): the page gutter keeps clear of a notch, and
+   everything above the bottom menu starts from the same height. */
+@utility px-gutter {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+@utility pb-above-nav {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+@utility bottom-above-nav {
+  bottom: calc(4.25rem + env(safe-area-inset-bottom));
+}
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
 /* Corner accent for cards — diagonal yellow notch */
 .apex-corner::after {
   content: '';

@@ -2,6 +2,9 @@ import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import { ADMIN_ROUTES } from './adminRoutes.js'
 import { registerApi } from './registerApi.js'
+import { isLocalRequest, tailnetAllowed } from './tailnet.js'
+
+export { isLoopbackHost } from './tailnet.js'
 
 // Only the leszy-admin UI may call the admin API from a browser: exactly its
 // own origins, not every page on loopback (another dev server on localhost:5173
@@ -17,24 +20,12 @@ export function uiOrigins(env) {
   const list = (env || '').split(',').map(s => s.trim().replace(/\/$/, '')).filter(Boolean)
   return new Set(list.length ? list : DEFAULT_UI_ORIGINS)
 }
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
-
-/** @param {string} host a bind address or a Host header's name part */
-export function isLoopbackHost(host) {
-  return LOOPBACK_HOSTS.has(String(host).toLowerCase())
-}
-
-/** The name part of a Host header ("127.0.0.1:3004" → "127.0.0.1", "[::1]:3004" → "[::1]"). */
-function hostName(header) {
-  const h = String(header || '')
-  if (h.startsWith('[')) return h.slice(0, h.indexOf(']') + 1)
-  return h.split(':')[0]
-}
 
 /**
  * The leszy.run admin API (calendar, clubs, stats, scrapers). No local
  * database, no MQTT, no WebSocket, no sync workers: it reads Supabase only.
- * @param {{ logger?: object | boolean, uiOrigins?: string }} [opts]
+ * @param {{ logger?: object | boolean, uiOrigins?: string, tailnet?: { host: string, user: string } | null }} [opts]
+ *   tailnet: this Mac in the tailnet (readTailnet()); without it only loopback gets in
  */
 export async function buildAdminApp(opts = {}) {
   const allowed = uiOrigins(opts.uiOrigins ?? process.env.ADMIN_UI_ORIGINS)
@@ -44,8 +35,10 @@ export async function buildAdminApp(opts = {}) {
   // CORS alone only withholds the response: a simple POST (the scraper
   // triggers have no body, so no preflight) from any page open in the browser
   // would still run. Refuse it outright, and refuse a Host that is not
-  // loopback, which is what a DNS-rebinding page sends.
+  // loopback, which is what a DNS-rebinding page sends. The one other way in
+  // is the operator's own phone through `tailscale serve` (tailnet.js).
   fastify.addHook('onRequest', async (request, reply) => {
+    if (tailnetAllowed(request.headers, opts.tailnet)) return
     const origin = request.headers.origin
     if (origin && !originOk(origin)) {
       return reply.code(403).send({ error: 'Origin not allowed' })
@@ -53,7 +46,7 @@ export async function buildAdminApp(opts = {}) {
     if (!origin && request.headers['sec-fetch-site'] === 'cross-site') {
       return reply.code(403).send({ error: 'Cross-site request not allowed' })
     }
-    if (!isLoopbackHost(hostName(request.headers.host))) {
+    if (!isLocalRequest(request.headers)) {
       return reply.code(403).send({ error: 'Host not allowed' })
     }
   })
