@@ -42,6 +42,13 @@
   box-sizing: border-box;
 }
 
+/* Phone and tablet: lib/keepPlace.js does this, in Safari too. */
+@media (max-width: 1023.98px) {
+  html {
+    overflow-anchor: none;
+  }
+}
+
 body {
   font-family: 'Rajdhani', sans-serif;
   font-weight: 500;
@@ -145,4 +152,28 @@ h1, h2, h3, h4 {
 ::selection {
   background: #BBDD00;
   color: #0A0A10;
+}
+
+/* Phone and tablet layout (lib/useIsDesktop.js): fields that are not the shared Input. Under
+   16 px iOS zooms the page into the field; date fields ignore a narrower column there. */
+@media (width < 1024px) {
+  /* Read outdoors: the desktop greys are too faint on a phone in daylight. */
+  :root {
+    --color-apex-muted: #918EA8;
+    --color-apex-dim: #6B6880;
+  }
+  input, select, textarea { color-scheme: dark; }
+  input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea {
+    font-size: 16px;
+    min-height: 44px;
+    min-width: 0;
+  }
+  input[type='checkbox'], input[type='radio'] {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    accent-color: #BBDD00;
+  }
+  input[type='range'] { min-height: 44px; }
+  button, a, label, summary { touch-action: manipulation; }
 }

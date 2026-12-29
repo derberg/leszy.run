@@ -3,6 +3,11 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { api } from '../../lib/api.js'
 import { useWsEvent } from '../../lib/ws.js'
 import ReviewPanel from './ReviewPanel.jsx'
+import { SightingCards, SightingResult } from './VisionCards.jsx'
+import { useIsDesktop } from '../../lib/useIsDesktop.js'
+import { cn } from '../../lib/utils.js'
+import { ChipRow } from '../ui/chips.jsx'
+import { MoreMenu } from '../ui/more-menu.jsx'
 import { Card, CardHeader, CardTitle, CardContent } from '../ui/card.jsx'
 import { Button } from '../ui/button.jsx'
 import { Input } from '../ui/input.jsx'
@@ -107,6 +112,7 @@ function NoSession() {
 // ─── session chooser + start/stop ───────────────────────────────────────────
 
 function SessionBar({ eventId, sessions, active, onPick, onChanged }) {
+  const isDesktop = useIsDesktop()
   // Until the operator types, offer the folder of the latest session.
   const [typedDir, setQueueDir] = useState(null)
   const queueDir = typedDir ?? sessions[0]?.queueDir ?? DEFAULT_QUEUE_DIR
@@ -146,7 +152,11 @@ function SessionBar({ eventId, sessions, active, onPick, onChanged }) {
                   <Square size={13} className="mr-1.5" />Zatrzymaj
                 </Button>
               )}
-            <Button
+            {!isDesktop && <MoreMenu items={[{
+              label: 'Usuń sesję z listy', icon: Trash2, danger: true, onSelect: () => remove.mutate(active.id),
+              confirm: { title: 'Usunąć sesję z listy?', text: 'Klatki i wycinki na dysku zostają nietknięte.', action: 'Usuń' },
+            }]} />}
+            {isDesktop && <Button
               size="sm"
               variant="outline"
               className="border-apex-red/50 text-apex-red hover:border-apex-red"
@@ -157,7 +167,7 @@ function SessionBar({ eventId, sessions, active, onPick, onChanged }) {
               }}
             >
               <Trash2 size={13} />
-            </Button>
+            </Button>}
           </div>
         )}
       </CardHeader>
@@ -168,11 +178,11 @@ function SessionBar({ eventId, sessions, active, onPick, onChanged }) {
               <button
                 key={s.id}
                 onClick={() => onPick(s.id)}
-                className={`border px-3 py-1.5 text-xs font-mono transition-colors ${
+                className={cn('border px-3 py-1.5 text-xs font-mono transition-colors',
                   active?.id === s.id
                     ? 'border-apex-yellow text-apex-yellow'
-                    : 'border-apex-border text-apex-muted hover:border-apex-border-mid'
-                }`}
+                    : 'border-apex-border text-apex-muted hover:border-apex-border-mid',
+                  !isDesktop && 'min-h-11')}
               >
                 {s.label || s.queueDir.split('/').pop()}
                 <span className="ml-2 opacity-60">{clockTime(s.startedAt)}</span>
@@ -194,13 +204,13 @@ function SessionBar({ eventId, sessions, active, onPick, onChanged }) {
               className="font-mono text-xs"
             />
           </div>
-          <div className="w-40">
+          <div className={isDesktop ? 'w-40' : 'w-full sm:w-40'}>
             <label className="block text-[10px] font-bold uppercase tracking-widest text-apex-muted mb-1">
               Nazwa (opcjonalnie)
             </label>
             <Input value={label} onChange={e => setLabel(e.target.value)} placeholder="meta" className="text-xs" />
           </div>
-          <Button onClick={() => create.mutate()} disabled={create.isPending || !queueDir}>
+          <Button className={isDesktop ? undefined : 'w-full sm:w-auto'} onClick={() => create.mutate()} disabled={create.isPending || !queueDir}>
             <Play size={13} className="mr-1.5" />Obserwuj
           </Button>
         </div>
@@ -213,6 +223,7 @@ function SessionBar({ eventId, sessions, active, onPick, onChanged }) {
 // ─── one session: health, stats, reads ──────────────────────────────────────
 
 function SessionView({ session }) {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
   const [filter, setFilter] = useState('all')
   const [bib, setBib] = useState('')
@@ -261,7 +272,8 @@ function SessionView({ session }) {
       <HealthStrip verdict={verdict} health={health} session={detail ?? session} />
       {stats && <Stats stats={stats} />}
 
-      <div className="flex gap-2">
+      {!isDesktop && <ChipRow label="Widok" options={[['reads', 'Odczyty'], ['review', 'Weryfikacja']]} value={view} onChange={setView} />}
+      {isDesktop && <div className="flex gap-2">
         {[['reads', 'Odczyty'], ['review', 'Weryfikacja']].map(([key, text]) => (
           <button
             key={key}
@@ -275,14 +287,20 @@ function SessionView({ session }) {
             {text}
           </button>
         ))}
-      </div>
+      </div>}
 
       {view === 'review' && <ReviewPanel sessionId={session.id} />}
 
       {view === 'reads' && <Card>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle>Odczyty</CardTitle>
-          <div className="flex flex-wrap items-center gap-2">
+          {!isDesktop && (
+            <div className="flex w-full min-w-0 items-center gap-2">
+              <Input value={bib} onChange={e => { setBib(e.target.value); setPage(0) }} placeholder="nr" inputMode="numeric" aria-label="Numer" className="w-20 shrink-0 font-mono" />
+              <ChipRow label="Pokaż" className="min-w-0 flex-1" options={FILTERS} value={filter} onChange={key => { setFilter(key); setPage(0) }} />
+            </div>
+          )}
+          {isDesktop && <div className="flex flex-wrap items-center gap-2">
             {FILTERS.map(([key, text]) => (
               <button
                 key={key}
@@ -302,9 +320,9 @@ function SessionView({ session }) {
               placeholder="nr"
               className="w-20 text-xs font-mono"
             />
-          </div>
+          </div>}
         </CardHeader>
-        <CardContent className="p-0">
+        <CardContent className="p-0" data-keep={isDesktop ? undefined : `${filter} ${bib} ${page}`}>
           <SightingTable
             sightings={sightings}
             sessionId={session.id}
@@ -530,7 +548,7 @@ function Pager({ page, total, onPage }) {
   const from = page * PAGE_SIZE + 1
   const to = Math.min(total, (page + 1) * PAGE_SIZE)
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-apex-border px-3 py-2">
+    <div className="flex items-center justify-between gap-3 border-t border-apex-border px-3 py-2 max-lg:flex-wrap">
       <span className="font-mono text-xs text-apex-muted">{from}–{to} z {total}</span>
       <div className="flex items-center gap-2">
         <Button size="sm" variant="outline" onClick={() => onPage(0)} disabled={page === 0}>
@@ -552,9 +570,11 @@ function Pager({ page, total, onPage }) {
 }
 
 function SightingTable({ sightings, sessionId, onOpenFrame }) {
+  const isDesktop = useIsDesktop()
   if (!sightings.length) {
     return <p className="px-4 py-8 text-center text-sm text-apex-muted">Brak odczytów.</p>
   }
+  if (!isDesktop) return <SightingCards sightings={sightings} sessionId={sessionId} clockTime={clockTime} onOpenFrame={onOpenFrame} />
 
   return (
     <div className="overflow-x-auto">
@@ -582,9 +602,6 @@ function SightingTable({ sightings, sessionId, onOpenFrame }) {
 }
 
 function SightingRow({ s, sessionId, onOpenFrame }) {
-  const unreadable = s.bibNumber == null
-  const unmatched = !unreadable && s.participantId == null
-
   return (
     <tr className="border-b border-apex-border/50 hover:bg-apex-surface-2">
       <td className="px-3 py-2 font-mono text-xs text-apex-muted whitespace-nowrap">
@@ -613,21 +630,7 @@ function SightingRow({ s, sessionId, onOpenFrame }) {
       </td>
       <td className="px-3 py-2 text-right font-mono text-xs text-apex-muted">{s.frameCount}</td>
       <td className="px-3 py-2">
-        {unreadable && (
-          <Badge className="border-apex-border-mid text-apex-muted">Nieodczytany</Badge>
-        )}
-        {unmatched && (
-          <Badge className="border-apex-red text-apex-red">Spoza rosteru</Badge>
-        )}
-        {s.suspect?.reason === 'neighbour' && (
-          <Badge className="border-amber-500 text-amber-400">Może {s.suspect.bib}?</Badge>
-        )}
-        {s.suspect?.reason === 'dns' && (
-          <Badge className="border-amber-500 text-amber-400">DNS</Badge>
-        )}
-        {!unreadable && !unmatched && !s.suspect && (
-          <Badge className="border-green-700 text-green-400">OK</Badge>
-        )}
+        <SightingResult s={s} />
       </td>
       <td className="px-3 py-2 text-right">
         {s.bestFrameTs != null && (

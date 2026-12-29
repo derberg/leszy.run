@@ -1,6 +1,6 @@
 import { useParams, Link } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, useRef, useMemo } from 'react'
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
+import { useState, useRef } from 'react'
 import { teamLabels, teamLabelText } from '../lib/teamGroups.js'
 import { batonTagClashes } from '../lib/batons.js'
 import { api } from '../lib/api.js'
@@ -11,13 +11,64 @@ import { Button } from '../components/ui/button.jsx'
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../components/ui/dialog.jsx'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs.jsx'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { useRowSaves } from '../lib/useRowSaves.js'
+import { useHeldOrder } from '../lib/useHeldOrder.js'
+import { clockParts } from '../lib/timeInput.js'
+import { fullName } from '../components/TeamLaps/lapLabels.js'
+import { DialogError, ErrorBar } from '../components/ui/error-bar.jsx'
+import { Tooltip } from '../components/ui/tooltip.jsx'
+import RaceCardMobile from '../components/RaceControl/RaceCardMobile.jsx'
+import ManualFinish from '../components/RaceControl/ManualFinish.jsx'
+import AuditCards from '../components/RaceControl/AuditCards.jsx'
 import { Radio, Flag, Square, RotateCcw, AlertTriangle, Trophy, UserCheck } from 'lucide-react'
 
 const MAX_FEED = 50
 
 const GATE_LABEL = { start: 'START', finish: 'META' }
 
+// The seconds before the gun, in the three start dialogs.
+function CountdownPicker({ value, onChange }) {
+  const isDesktop = useIsDesktop()
+  return (
+    <div>
+      <span className="text-xs font-semibold uppercase tracking-wider text-apex-muted mb-2 block">Czas odliczania</span>
+      <div className="flex gap-2">
+        {[3, 5, 10, 30].map(s => (
+          <button
+            key={s}
+            onClick={() => onChange(s)}
+            className={cn(
+              `px-3 py-1.5 text-sm font-semibold border transition-colors ${value === s ? 'border-apex-yellow bg-apex-yellow text-black' : 'border-apex-border-mid text-apex-muted hover:border-apex-yellow hover:text-apex-yellow'}`,
+              !isDesktop && 'h-11 flex-1',
+            )}
+          >
+            {s}s
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// Waits for every category: a retry after a failure must know which ones did start.
+async function startCategories(cats) {
+  const failed = (await Promise.allSettled(cats.map(cat => api.races.start(cat.id)))).find(r => r.status === 'rejected')
+  if (failed) throw failed.reason
+}
+
+// Drops the message of an attempt that is over; a request still under way keeps its own.
+const forget = (mutation) => { if (mutation.error) mutation.reset() }
+
+// A start button is off from the click until its dialog is opened again: a second click must not
+// start a second run while the dialog closes.
+const sentOff = (mutation) => mutation.isPending || mutation.isSuccess
+const anew = (mutation) => { if (!mutation.isPending) mutation.reset() }
+// The second click of a fast double click comes before the button is drawn as off.
+const mutateOnce = (qc, mutation, mutationKey) => { if (!qc.isMutating({ mutationKey })) mutation.mutate() }
+
 export default function RaceControl() {
+  const isDesktop = useIsDesktop()
   const { id } = useParams()
   const qc = useQueryClient()
   const [feed, setFeed] = useState([])
@@ -70,21 +121,35 @@ export default function RaceControl() {
   const participantMap = Object.fromEntries(participants.map(p => [p.id, p]))
   const epcMap = Object.fromEntries(participants.filter(p => p.rfidEpc).map(p => [p.rfidEpc, p]))
 
-  // Fetch audit data for ALL active/finished races
-  const activeRaceIds = useMemo(() => {
-    const relevant = races.filter(r => r.status === 'active' || r.status === 'finished')
-    return relevant.map(r => r.id)
-  }, [races])
+  // The current run of each category: a category that was stopped and resumed has older ones.
+  const raceByCategory = {}
+  for (const race of races) {
+    const existing = raceByCategory[race.categoryId]
+    if (!existing || new Date(race.createdAt) > new Date(existing.createdAt)) {
+      raceByCategory[race.categoryId] = race
+    }
+  }
+
+  // Fetch audit data for the active and finished races. An older run is left out: META there would
+  // go to a result nobody looks at any more.
+  const activeRaceIds = races
+    .filter(r => (r.status === 'active' || r.status === 'finished') && raceByCategory[r.categoryId] === r)
+    .map(r => r.id)
 
   const { data: allAuditData = [] } = useQuery({
     queryKey: ['audit', ...activeRaceIds],
     queryFn: () => Promise.all(activeRaceIds.map(id => api.races.audit(id).then(d => ({ ...d, raceRunId: id })))),
     enabled: activeRaceIds.length > 0,
     refetchInterval: 30000,
+    // Another category starts: the rows of the running one stay on the screen meanwhile.
+    placeholderData: keepPreviousData,
   })
 
-  const gunStartFallback = allAuditData.flatMap(d => d.gunStartFallback ?? [])
-  const missingStart = allAuditData.flatMap(d => d.missingStart ?? [])
+  // Every row carries its race run: each write goes there, whatever else is running.
+  const auditRows = (list) => allAuditData.filter(d => activeRaceIds.includes(d.raceRunId))
+    .flatMap(d => (d[list] ?? []).map(r => ({ ...r, raceRunId: d.raceRunId })))
+  const gunStartFallback = auditRows('gunStartFallback')
+  const missingStart = auditRows('missingStart')
   const unresolvedCount = gunStartFallback.filter(r => r.startTimeSource === 'gun').length + missingStart.length
 
   useWsEvent('rfid:crossing', (payload) => {
@@ -113,14 +178,6 @@ export default function RaceControl() {
     qc.invalidateQueries({ queryKey: ['audit'] })
   })
 
-  const raceByCategory = {}
-  for (const race of races) {
-    const existing = raceByCategory[race.categoryId]
-    if (!existing || new Date(race.createdAt) > new Date(existing.createdAt)) {
-      raceByCategory[race.categoryId] = race
-    }
-  }
-
   // "Start all" logic — starts all categories where at least 1 participant is checked in
   const [startAllDialog, setStartAllDialog] = useState(false)
   const [startAllCountdown, setStartAllCountdown] = useState(null)
@@ -135,13 +192,16 @@ export default function RaceControl() {
   })
 
   const startAllMutation = useMutation({
-    mutationFn: () => Promise.all(startableCategories.map(cat => api.races.start(cat.id))),
+    mutationKey: ['start-all', id],
+    mutationFn: () => startCategories(startableCategories),
     onSuccess: () => {
       setStartAllDialog(false)
       qc.invalidateQueries({ queryKey: ['races', id] })
     },
+    onError: () => { setStartAllCountdown(null); return qc.invalidateQueries({ queryKey: ['races', id] }) },
   })
 
+  const openStartAll = () => { setStartAllCountdown(null); anew(startAllMutation); setStartAllDialog(true) }
   const beginStartAllCountdown = () => {
     setStartAllCountdown(startAllDuration)
     let current = startAllDuration
@@ -161,6 +221,7 @@ export default function RaceControl() {
     clearInterval(startAllIntervalRef.current)
     setStartAllDialog(false)
     setStartAllCountdown(null)
+    forget(startAllMutation)
   }
 
   // "Resume all" logic — restarts all finished/cancelled categories with checked-in participants
@@ -176,13 +237,16 @@ export default function RaceControl() {
   })
 
   const resumeAllMutation = useMutation({
-    mutationFn: () => Promise.all(resumableCategories.map(cat => api.races.start(cat.id))),
+    mutationKey: ['resume-all', id],
+    mutationFn: () => startCategories(resumableCategories),
     onSuccess: () => {
       setResumeAllDialog(false)
       qc.invalidateQueries({ queryKey: ['races', id] })
     },
+    onError: () => { setResumeAllCountdown(null); return qc.invalidateQueries({ queryKey: ['races', id] }) },
   })
 
+  const openResumeAll = () => { setResumeAllCountdown(null); anew(resumeAllMutation); setResumeAllDialog(true) }
   const beginResumeAllCountdown = () => {
     setResumeAllCountdown(resumeAllDuration)
     let current = resumeAllDuration
@@ -202,20 +266,32 @@ export default function RaceControl() {
     clearInterval(resumeAllIntervalRef.current)
     setResumeAllDialog(false)
     setResumeAllCountdown(null)
+    forget(resumeAllMutation)
   }
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      {!isDesktop && (startableCategories.length > 1 || resumableCategories.length > 1) && (
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row [&>button]:sm:flex-1">
+          {startableCategories.length > 1 && (
+            <Button size="lg" onClick={openStartAll}><Flag size={18} /> Startuj wszystkie ({startableCategories.length})</Button>
+          )}
+          {resumableCategories.length > 1 && (
+            <Button variant="outline" onClick={openResumeAll}><RotateCcw size={16} /> Wznów wszystkie ({resumableCategories.length})</Button>
+          )}
+        </div>
+      )}
+      {!startAllDialog && !resumeAllDialog && <ErrorBar failures={[['Nie wystartowano', startAllMutation], ['Nie wznowiono', resumeAllMutation]]} />}
+      {isDesktop && <div className="flex items-center justify-between mb-6">
         <h1 className="font-display text-4xl uppercase tracking-widest text-apex-text-bright">Sterowanie wyścigiem</h1>
         <div className="flex items-center gap-3">
           {startableCategories.length > 1 && (
-            <Button size="sm" onClick={() => setStartAllDialog(true)}>
+            <Button size="sm" onClick={openStartAll}>
               <Flag size={13} /> Startuj wszystkie ({startableCategories.length})
             </Button>
           )}
           {resumableCategories.length > 1 && (
-            <Button size="sm" variant="outline" onClick={() => setResumeAllDialog(true)}>
+            <Button size="sm" variant="outline" onClick={openResumeAll}>
               <RotateCcw size={13} /> Wznów wszystkie ({resumableCategories.length})
             </Button>
           )}
@@ -227,11 +303,11 @@ export default function RaceControl() {
             <Button variant="outline" size="sm"><Trophy size={13} /> Wyniki na żywo</Button>
           </Link>
         </div>
-      </div>
+      </div>}
 
       {/* Start All Dialog */}
       <Dialog open={startAllDialog} onOpenChange={(o) => { if (!o) closeStartAllDialog() }}>
-        <DialogContent>
+        <DialogContent {...keepCountdown(!isDesktop && startAllCountdown !== null)}>
           <DialogHeader>
             <DialogTitle>Start wszystkich kategorii</DialogTitle>
           </DialogHeader>
@@ -260,28 +336,16 @@ export default function RaceControl() {
               </div>
             ) : (
               <div className="space-y-3">
-                <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-apex-muted mb-2 block">Czas odliczania</span>
-                  <div className="flex gap-2">
-                    {[3, 5, 10, 30].map(s => (
-                      <button
-                        key={s}
-                        onClick={() => setStartAllDuration(s)}
-                        className={`px-3 py-1.5 text-sm font-semibold border transition-colors ${startAllDuration === s ? 'border-apex-yellow bg-apex-yellow text-black' : 'border-apex-border-mid text-apex-muted hover:border-apex-yellow hover:text-apex-yellow'}`}
-                      >
-                        {s}s
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <CountdownPicker value={startAllDuration} onChange={setStartAllDuration} />
                 <Button className="w-full" onClick={beginStartAllCountdown}>Rozpocznij odliczanie</Button>
               </div>
             )}
           </DialogBody>
+          <DialogError failures={[['Nie wystartowano', startAllMutation]]} />
           <DialogFooter>
             <Button variant="outline" onClick={closeStartAllDialog}>Anuluj</Button>
             {startAllCountdown === null && (
-              <Button onClick={() => startAllMutation.mutate()} disabled={startAllMutation.isPending}>
+              <Button onClick={() => mutateOnce(qc, startAllMutation, ['start-all', id])} disabled={sentOff(startAllMutation)}>
                 {startAllMutation.isPending ? 'Startowanie...' : 'Startuj teraz (bez odliczania)'}
               </Button>
             )}
@@ -291,7 +355,7 @@ export default function RaceControl() {
 
       {/* Resume All Dialog */}
       <Dialog open={resumeAllDialog} onOpenChange={(o) => { if (!o) closeResumeAllDialog() }}>
-        <DialogContent>
+        <DialogContent {...keepCountdown(!isDesktop && resumeAllCountdown !== null)}>
           <DialogHeader>
             <DialogTitle>Wznów wszystkie kategorie</DialogTitle>
           </DialogHeader>
@@ -320,28 +384,16 @@ export default function RaceControl() {
               </div>
             ) : (
               <div className="space-y-3">
-                <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-apex-muted mb-2 block">Czas odliczania</span>
-                  <div className="flex gap-2">
-                    {[3, 5, 10, 30].map(s => (
-                      <button
-                        key={s}
-                        onClick={() => setResumeAllDuration(s)}
-                        className={`px-3 py-1.5 text-sm font-semibold border transition-colors ${resumeAllDuration === s ? 'border-apex-yellow bg-apex-yellow text-black' : 'border-apex-border-mid text-apex-muted hover:border-apex-yellow hover:text-apex-yellow'}`}
-                      >
-                        {s}s
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <CountdownPicker value={resumeAllDuration} onChange={setResumeAllDuration} />
                 <Button className="w-full" onClick={beginResumeAllCountdown}>Rozpocznij odliczanie</Button>
               </div>
             )}
           </DialogBody>
+          <DialogError failures={[['Nie wznowiono', resumeAllMutation]]} />
           <DialogFooter>
             <Button variant="outline" onClick={closeResumeAllDialog}>Anuluj</Button>
             {resumeAllCountdown === null && (
-              <Button onClick={() => resumeAllMutation.mutate()} disabled={resumeAllMutation.isPending}>
+              <Button onClick={() => mutateOnce(qc, resumeAllMutation, ['resume-all', id])} disabled={sentOff(resumeAllMutation)}>
                 {resumeAllMutation.isPending ? 'Startowanie...' : 'Wznów teraz (bez odliczania)'}
               </Button>
             )}
@@ -349,8 +401,8 @@ export default function RaceControl() {
         </DialogContent>
       </Dialog>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="space-y-3">
+      <div className={cn('grid grid-cols-1 lg:grid-cols-2 gap-4', !isDesktop && 'grid-cols-[minmax(0,1fr)]')}>
+        <div className={isDesktop ? 'space-y-3' : 'grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2'}>
           {categories.map(cat => (
             <div key={cat.id} className="space-y-1">
               {cat.teamMode === 'relay_free' && missingBatons(cat.id).length > 0 && (
@@ -434,7 +486,12 @@ export default function RaceControl() {
                             : <span className="text-apex-muted font-mono">{ev.epc}</span>
                           }
                         </span>
-                        {belowThreshold && (
+                        {belowThreshold && !isDesktop && (
+                          <Tooltip content="Odczyt słabszy niż próg eventu — ignorowany przez detekcję przejść">
+                            <span className="shrink-0 px-1 py-1 uppercase text-apex-text">filtr</span>
+                          </Tooltip>
+                        )}
+                        {belowThreshold && isDesktop && (
                           <span className="text-apex-muted shrink-0 uppercase tracking-widest text-[10px]" title="Odczyt słabszy niż próg eventu — ignorowany przez detekcję przejść">filtr</span>
                         )}
                         <span className={cn('ml-auto shrink-0', belowThreshold ? 'text-apex-muted' : 'text-apex-yellow')}>{ev.rssi}</span>
@@ -449,8 +506,7 @@ export default function RaceControl() {
               <AuditPanel
                 gunStartFallback={gunStartFallback}
                 missingStart={missingStart}
-                raceRunId={activeRaceIds[0]}
-                raceRun={races.find(r => r.id === activeRaceIds[0])}
+                races={races.filter(r => activeRaceIds.includes(r.id))}
                 onCorrect={() => qc.invalidateQueries({ queryKey: ['audit'] })}
               />
             </TabsContent>
@@ -461,7 +517,11 @@ export default function RaceControl() {
   )
 }
 
+// Phone and tablet: a tap beside the dialog must not call off a running countdown unseen.
+const keepCountdown = (running) => (running ? { onInteractOutside: (e) => e.preventDefault() } : {})
+
 function RaceCard({ category, race, participants, onRefresh }) {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
   const [startDialog, setStartDialog] = useState(false)
   const [stopDialog, setStopDialog] = useState(false)
@@ -484,8 +544,10 @@ function RaceCard({ category, race, participants, onRefresh }) {
   })
 
   const start = useMutation({
+    mutationKey: ['start', category.id],
     mutationFn: () => api.races.start(category.id),
     onSuccess: () => { setStartDialog(false); onRefresh() },
+    onError: () => setCountdown(null),
   })
 
   const stop = useMutation({
@@ -494,11 +556,11 @@ function RaceCard({ category, race, participants, onRefresh }) {
   })
 
   const [manualFinishOpen, setManualFinishOpen] = useState(false)
-  const [bibSearch, setBibSearch] = useState('')
+  const [openings, setOpenings] = useState(0)
 
-  const manualFinish = useMutation({
-    mutationFn: (resultId) => api.results.update(resultId, { finishTime: new Date().toISOString() }),
-    onSuccess: () => {
+  const finishes = useRowSaves({
+    queryKey: ['results', race?.id],
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ['results', race?.id] })
       onRefresh()
     },
@@ -511,14 +573,10 @@ function RaceCard({ category, race, participants, onRefresh }) {
   const isPending = !race || race.status === 'pending'
 
   const onCourseResults = results.filter(r => r.status === 'started' && !r.finishTime)
-  const filteredOnCourse = bibSearch.trim()
-    ? onCourseResults.filter(r => {
-        const q = bibSearch.trim().toLowerCase()
-        return String(r.participant?.bibNumber).includes(q)
-          || r.participant?.lastName?.toLowerCase().includes(q)
-          || r.participant?.firstName?.toLowerCase().includes(q)
-      })
-    : onCourseResults
+  const finishNow = (r) => {
+    const finishTime = new Date().toISOString()
+    finishes.run(r.id, fullName(r.participant), () => api.results.update(r.id, { finishTime }))
+  }
 
   const beginCountdown = () => {
     setCountdown(countdownDuration)
@@ -539,11 +597,24 @@ function RaceCard({ category, race, participants, onRefresh }) {
     clearInterval(intervalRef.current)
     setStartDialog(false)
     setCountdown(null)
+    forget(start)
   }
+
+  // A start by countdown leaves it at 0, „Startowanie...”: it must not be there at the next „Wznów”.
+  const openStart = () => { setCountdown(null); anew(start); setStartDialog(true) }
+  const openStop = () => { setSliderVal(0); forget(stop); setStopDialog(true) }
+  const openManualFinish = () => { setManualFinishOpen(true); setOpenings(n => n + 1); finishes.forgetFailures() }
 
   return (
     <>
-      <Card className={isActive ? 'border-terrain-green' : ''}>
+      {!isDesktop ? <>
+        <RaceCardMobile
+          category={category} race={race} total={participants.length} checkedIn={checkedIn} results={results} onCourse={onCourseResults.length}
+          onStart={openStart}
+          onStop={openStop}
+          onManualFinish={openManualFinish}
+        />
+      </> : <Card className={isActive ? 'border-terrain-green' : ''}>
         <CardHeader className="py-2.5 flex flex-row items-center justify-between">
           <CardTitle className="text-lg">{category.name}</CardTitle>
           <Badge className={statusColor(race?.status || 'pending')}>{statusLabel(race?.status || 'pending')}</Badge>
@@ -572,24 +643,24 @@ function RaceCard({ category, race, participants, onRefresh }) {
 
           <div className="flex items-center gap-2">
             {isPending && (
-              <Button size="sm" onClick={() => setStartDialog(true)} disabled={checkedIn === 0} title={checkedIn === 0 ? 'Brak zameldowanych uczestników' : undefined}>
+              <Button size="sm" onClick={openStart} disabled={checkedIn === 0} title={checkedIn === 0 ? 'Brak zameldowanych uczestników' : undefined}>
                 <Flag size={13} /> Rozpocznij wyścig
               </Button>
             )}
             {isActive && (
               <>
-                <Button size="sm" variant="destructive" onClick={() => setStopDialog(true)}>
+                <Button size="sm" variant="destructive" onClick={openStop}>
                   <Square size={13} /> Zatrzymaj wyścig
                 </Button>
                 {onCourseResults.length > 0 && (
-                  <Button size="sm" variant="outline" onClick={() => { setManualFinishOpen(true); setBibSearch('') }}>
+                  <Button size="sm" variant="outline" onClick={openManualFinish}>
                     <UserCheck size={13} /> Ręczna meta ({onCourseResults.length})
                   </Button>
                 )}
               </>
             )}
             {(race?.status === 'finished' || race?.status === 'cancelled') && (
-              <Button size="sm" variant="outline" onClick={() => setStartDialog(true)} disabled={checkedIn === 0} title={checkedIn === 0 ? 'Brak zameldowanych uczestników' : undefined}>
+              <Button size="sm" variant="outline" onClick={openStart} disabled={checkedIn === 0} title={checkedIn === 0 ? 'Brak zameldowanych uczestników' : undefined}>
                 <RotateCcw size={13} /> Wznów
               </Button>
             )}
@@ -598,11 +669,15 @@ function RaceCard({ category, race, participants, onRefresh }) {
             )}
           </div>
         </CardContent>
-      </Card>
+      </Card>}
+
+      {!startDialog && !stopDialog && !manualFinishOpen && (
+        <ErrorBar failures={[['Nie wystartowano', start], ['Nie zatrzymano', stop], ...finishes.failures('Nie zapisano mety')]} />
+      )}
 
       {/* Dialog startu */}
       <Dialog open={startDialog} onOpenChange={(o) => { if (!o) closeStartDialog() }}>
-        <DialogContent>
+        <DialogContent {...keepCountdown(!isDesktop && countdown !== null)}>
           <DialogHeader>
             <DialogTitle>Start — {category.name}</DialogTitle>
           </DialogHeader>
@@ -635,28 +710,16 @@ function RaceCard({ category, race, participants, onRefresh }) {
               </div>
             ) : (
               <div className="space-y-3">
-                <div>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-apex-muted mb-2 block">Czas odliczania</span>
-                  <div className="flex gap-2">
-                    {[3, 5, 10, 30].map(s => (
-                      <button
-                        key={s}
-                        onClick={() => setCountdownDuration(s)}
-                        className={`px-3 py-1.5 text-sm font-semibold border transition-colors ${countdownDuration === s ? 'border-apex-yellow bg-apex-yellow text-black' : 'border-apex-border-mid text-apex-muted hover:border-apex-yellow hover:text-apex-yellow'}`}
-                      >
-                        {s}s
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <CountdownPicker value={countdownDuration} onChange={setCountdownDuration} />
                 <Button className="w-full" onClick={beginCountdown} disabled={checkedIn === 0}>Rozpocznij odliczanie</Button>
               </div>
             )}
           </DialogBody>
+          <DialogError failures={[['Nie wystartowano', start]]} />
           <DialogFooter>
             <Button variant="outline" onClick={closeStartDialog}>Anuluj</Button>
             {countdown === null && (
-              <Button onClick={() => start.mutate()} disabled={start.isPending || checkedIn === 0}>
+              <Button onClick={() => mutateOnce(qc, start, ['start', category.id])} disabled={sentOff(start) || checkedIn === 0}>
                 {start.isPending ? 'Startowanie...' : 'Startuj teraz (bez odliczania)'}
               </Button>
             )}
@@ -665,7 +728,7 @@ function RaceCard({ category, race, participants, onRefresh }) {
       </Dialog>
 
       {/* Dialog zatrzymania */}
-      <Dialog open={stopDialog} onOpenChange={setStopDialog}>
+      <Dialog open={stopDialog} onOpenChange={o => { setStopDialog(o); forget(stop) }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Zatrzymaj — {category.name}</DialogTitle></DialogHeader>
           <DialogBody>
@@ -688,52 +751,23 @@ function RaceCard({ category, race, participants, onRefresh }) {
               </Button>
             )}
           </DialogBody>
+          <DialogError failures={[['Nie zatrzymano', stop]]} />
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setStopDialog(false); setSliderVal(0) }}>Anuluj</Button>
+            <Button variant="outline" onClick={() => { setStopDialog(false); setSliderVal(0); forget(stop) }}>Anuluj</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Dialog ręcznej mety */}
-      <Dialog open={manualFinishOpen} onOpenChange={setManualFinishOpen}>
+      <Dialog open={manualFinishOpen} onOpenChange={o => { setManualFinishOpen(o); finishes.forgetFailures() }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Ręczna meta — {category.name}</DialogTitle>
           </DialogHeader>
-          <DialogBody>
-            <input
-              type="text"
-              placeholder="Numer startowy lub nazwisko..."
-              value={bibSearch}
-              onChange={e => setBibSearch(e.target.value)}
-              autoFocus
-              className="w-full bg-apex-surface border border-apex-border text-apex-text px-3 py-2 text-sm font-mono focus:outline-none focus:border-apex-yellow mb-3"
-            />
-            <div className="border border-apex-border max-h-64 overflow-y-auto">
-              {filteredOnCourse.length === 0 && (
-                <div className="py-4 text-center text-xs text-apex-muted">
-                  {bibSearch.trim() ? 'Brak wyników' : 'Brak zawodników na trasie'}
-                </div>
-              )}
-              {filteredOnCourse.map(r => (
-                <div key={r.id} className="flex items-center gap-2 px-3 py-2 border-b border-apex-border last:border-0">
-                  <span className="font-mono text-apex-muted w-10 shrink-0">#{r.participant?.bibNumber}</span>
-                  <span className="flex-1 text-sm text-apex-text truncate">
-                    {r.participant?.firstName} {r.participant?.lastName}
-                  </span>
-                  <button
-                    className="border border-apex-yellow text-apex-yellow px-3 py-1 text-xs font-bold uppercase tracking-wider hover:bg-apex-yellow hover:text-black transition-colors disabled:opacity-50"
-                    onClick={() => manualFinish.mutate(r.id)}
-                    disabled={manualFinish.isPending}
-                  >
-                    META
-                  </button>
-                </div>
-              ))}
-            </div>
-          </DialogBody>
+          <ManualFinish key={`${race?.id} ${openings}`} results={results} isActive={isActive} busy={finishes.busy} onFinish={finishNow} />
+          <DialogError over failures={finishes.failures('Nie zapisano mety')} />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setManualFinishOpen(false)}>Zamknij</Button>
+            <Button variant="outline" onClick={() => { setManualFinishOpen(false); finishes.forgetFailures() }}>Zamknij</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -741,37 +775,101 @@ function RaceCard({ category, race, participants, onRefresh }) {
   )
 }
 
-function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorrect }) {
+// Why a runner has the gun time instead of a start of their own.
+function startReason(r) {
+  if (r.startTimeSource === 'manual') return 'poprawiono ręcznie'
+  if (r.startTimeTrigger === 'finish_crossing') return 'brak startu RFID (meta)'
+  if (r.startTimeTrigger === 'auto_backfill') return 'brak startu RFID (auto)'
+  if (!r.startTimeTrigger?.startsWith('checkpoint:')) return 'brak startu RFID'
+  return r.checkpointName ? `brak startu RFID (pkt ${r.checkpointName})` : 'brak startu RFID (usunięty punkt)'
+}
+
+function AuditPanel({ gunStartFallback, missingStart, races, onCorrect }) {
+  const isDesktop = useIsDesktop()
   const [editingId, setEditingId] = useState(null)
   const [timeInput, setTimeInput] = useState('')
 
-  const correctMutation = useMutation({
-    mutationFn: ({ resultId, startTime }) => api.results.update(resultId, { startTime }),
-    onSuccess: () => {
-      setEditingId(null)
-      setTimeInput('')
-      onCorrect()
-    },
-  })
+  const [badTime, setBadTime] = useState(false)
 
-  const finishMutation = useMutation({
-    mutationFn: (resultId) => api.results.update(resultId, { finishTime: new Date().toISOString() }),
-    onSuccess: () => onCorrect(),
-  })
+  const starts = useRowSaves({ queryKey: ['audit'], onSettled: onCorrect })
+  const finishes = useRowSaves({ queryKey: ['audit'], onSettled: onCorrect })
+  const guns = useRowSaves({ queryKey: ['audit'], onSettled: onCorrect }) // by gunKey, and by race run for a whole category
+  const gunKey = (p) => `${p.raceRunId} ${p.participantId}`
+  const gunBusy = (p) => guns.busy(p.raceRunId) || guns.busy(gunKey(p))
+  const raceOf = (r) => races.find(x => x.id === r.raceRunId)
 
-  const assignGunMutation = useMutation({
-    mutationFn: (participantIds) => api.races.assignGunStart(raceRunId, participantIds),
-    onSuccess: () => onCorrect(),
-  })
+  // Phone and tablet: a saved runner moves to the other list or down this one. `toFinish` and
+  // `toStart`: who had no finish and no start of their own at the first tap, to mark what was done.
+  const lists = useHeldOrder({
+    fallback: gunStartFallback.map(r => r.resultId),
+    missing: missingStart.map(gunKey),
+    toFinish: gunStartFallback.filter(r => !r.finishTime).map(r => r.resultId),
+    toStart: gunStartFallback.filter(r => r.startTimeSource !== 'manual').map(r => r.resultId),
+  }, { busy: starts.anyBusy || finishes.anyBusy || guns.anyBusy, runs: races.map(r => r.id) })
+  const { held } = lists
+  const fallbackCards = !held ? gunStartFallback : held.fallback
+    .map(id => gunStartFallback.find(r => r.resultId === id)).filter(Boolean)
+    .map(r => ({
+      ...r,
+      finishedNow: held.toFinish.includes(r.resultId) && !!r.finishTime,
+      correctedNow: held.toStart.includes(r.resultId) && r.startTimeSource === 'manual',
+    }))
+  // Given the gun start, a runner is in the other list of the data.
+  const missingCards = !held ? missingStart : held.missing.map(key => {
+    const p = missingStart.find(x => gunKey(x) === key)
+    const given = !p && gunStartFallback.find(r => gunKey(r) === key)
+    return p ?? (given ? { ...given, startedNow: true } : null)
+  }).filter(Boolean)
 
-  function parseTime(hhmmss, gunStartTime) {
-    // Parse HH:MM:SS relative to the race start date
-    const [h, m, s] = hhmmss.split(':').map(Number)
-    if ([h, m, s].some(isNaN)) return null
+  const finishNow = (r) => {
+    const finishTime = new Date().toISOString()
+    if (!isDesktop) lists.hold()
+    finishes.run(r.resultId, fullName(r), () => api.results.update(r.resultId, { finishTime }))
+  }
+  const assignGun = (p) => {
+    if (!isDesktop) lists.hold()
+    guns.run(gunKey(p), fullName(p), () => api.races.assignGunStart(p.raceRunId, [p.participantId]))
+  }
+  // „…wszystkim” leaves the relays out: a leg waiting for its handover would start, and its next
+  // read at the gate would be a finish. There the operator picks the runner.
+  const forAll = (people) => people.filter(p => !raceOf(p)?.category?.teamMode)
+  // One request for each race run, so one that fails names its category and the others are saved.
+  const assignGunAll = (people) => {
+    if (!isDesktop) lists.hold()
+    for (const race of races) {
+      const ids = people.filter(p => p.raceRunId === race.id).map(p => p.participantId)
+      if (ids.length) guns.run(race.id, `${race.category?.name ?? ''} (${ids.length})`, () => api.races.assignGunStart(race.id, ids))
+    }
+  }
+  const openEditor = (r) => { setEditingId(r.resultId); setTimeInput(''); setBadTime(false) }
+  const closeEditor = () => { setEditingId(null); setTimeInput(''); setBadTime(false) }
+
+  // HH:MM:SS or HH:MM on the day of the race's start, the rule of the finish field.
+  function parseTime(text, gunStartTime) {
+    const parts = clockParts(text)
+    if (!parts) return null
     const base = new Date(gunStartTime)
-    base.setHours(h, m, s, 0)
+    base.setHours(...parts, 0)
     return base.toISOString()
   }
+
+  const saveStart = (r) => {
+    const race = raceOf(r)
+    if (!race?.startedAt) return
+    const iso = parseTime(timeInput, race.startedAt)
+    if (!iso) { setBadTime(true); return }
+    if (!isDesktop) lists.hold()
+    starts.run(r.resultId, fullName(r), async () => {
+      await api.results.update(r.resultId, { startTime: iso })
+      // The card keeps the height of its editor until the list settles. On the desktop only this
+      // runner's editor closes: another one may have been opened meanwhile.
+      if (isDesktop) setEditingId(id => (id === r.resultId ? null : id))
+    })
+  }
+
+  const failures = [
+    ...starts.failures('Nie zapisano startu'), ...finishes.failures('Nie zapisano mety'), ...guns.failures('Nie nadano czasu strzałki'),
+  ]
 
   if (!gunStartFallback.length && !missingStart.length) {
     return (
@@ -781,8 +879,36 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
     )
   }
 
+  if (!isDesktop) {
+    return (
+      <>
+        <AuditCards
+          gunStartFallback={fallbackCards}
+          missingStart={missingCards}
+          reasonOf={startReason}
+          editingId={editingId}
+          timeInput={timeInput}
+          onTime={setTimeInput}
+          onEdit={openEditor}
+          onCancel={closeEditor}
+          onSave={saveStart}
+          onFinish={finishNow}
+          onGun={assignGun}
+          onGunAll={assignGunAll}
+          forAll={forAll}
+          onTouch={lists.touch}
+          startBusy={r => starts.busy(r.resultId)}
+          finishBusy={r => finishes.busy(r.resultId)}
+          gunBusy={gunBusy}
+        />
+        <ErrorBar failures={failures} />
+      </>
+    )
+  }
+
   return (
     <div className="space-y-4">
+      <ErrorBar failures={failures} />
       {/* Section: gun start fallback */}
       <div>
         <div className="flex items-center gap-2 mb-2">
@@ -808,17 +934,7 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
           </div>
 
           {gunStartFallback.map(r => {
-            const reason = r.startTimeSource === 'manual'
-              ? 'poprawiono ręcznie'
-              : r.startTimeTrigger === 'finish_crossing'
-                ? 'brak startu RFID (meta)'
-                : r.startTimeTrigger === 'auto_backfill'
-                  ? 'brak startu RFID (auto)'
-                  : r.startTimeTrigger?.startsWith('checkpoint:')
-                    ? r.checkpointName
-                      ? `brak startu RFID (pkt ${r.checkpointName})`
-                      : 'brak startu RFID (usunięty punkt)'  // checkpoint deleted
-                    : 'brak startu RFID'
+            const reason = startReason(r)
 
             const nettoLabel = r.durationMs ? formatDuration(r.durationMs) : '—'
             const bruttoLabel = r.gunDurationMs ? formatDuration(r.gunDurationMs) : '—'
@@ -850,8 +966,8 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
                   {!r.finishTime && (
                     <button
                       className="border border-apex-yellow text-apex-yellow px-2 py-0.5 text-xs font-bold uppercase tracking-wider hover:bg-apex-yellow hover:text-black transition-colors disabled:opacity-50"
-                      onClick={() => finishMutation.mutate(r.resultId)}
-                      disabled={finishMutation.isPending}
+                      onClick={() => finishNow(r)}
+                      disabled={finishes.busy(r.resultId)}
                     >
                       META
                     </button>
@@ -859,35 +975,31 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
                   {isResolved ? (
                     <span className="text-apex-muted italic">poprawiono ✓</span>
                   ) : editingId === r.resultId ? (
-                    <div className="flex gap-1 items-center">
+                    <div className={cn('flex gap-1 items-center', badTime && 'flex-wrap')}>
                       <input
                         type="text"
                         placeholder="HH:MM:SS"
                         value={timeInput}
-                        onChange={e => setTimeInput(e.target.value)}
+                        onChange={e => { setTimeInput(e.target.value); setBadTime(false) }}
                         className="bg-apex-surface border border-apex-border text-apex-text px-1.5 py-0.5 w-20 text-xs font-mono focus:outline-none focus:border-apex-yellow"
                       />
                       <button
                         className="border border-apex-border px-2 py-0.5 text-xs text-apex-text hover:border-apex-yellow hover:text-apex-yellow"
-                        onClick={() => {
-                          if (!raceRun?.startedAt) return
-                          const iso = parseTime(timeInput, raceRun.startedAt)
-                          if (!iso) return
-                          correctMutation.mutate({ resultId: r.resultId, startTime: iso })
-                        }}
-                        disabled={correctMutation.isPending}
+                        onClick={() => saveStart(r)}
+                        disabled={starts.busy(r.resultId)}
                       >
                         OK
                       </button>
                       <button
                         className="text-apex-muted text-xs hover:text-apex-text"
-                        onClick={() => { setEditingId(null); setTimeInput('') }}
+                        onClick={closeEditor}
                       >✕</button>
+                      {badTime && <span role="alert" className="w-full text-apex-red">HH:MM:SS lub HH:MM</span>}
                     </div>
                   ) : (
                     <button
                       className="border border-apex-border px-2 py-0.5 text-xs text-apex-text hover:border-apex-yellow hover:text-apex-yellow"
-                      onClick={() => { setEditingId(r.resultId); setTimeInput('') }}
+                      onClick={() => openEditor(r)}
                     >
                       Podaj czas startu
                     </button>
@@ -924,7 +1036,7 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
             </div>
 
             {missingStart.map(p => (
-              <div key={p.participantId} className="grid grid-cols-[2fr_1fr_1fr] gap-2 px-3 py-2 border-b border-apex-border last:border-0 text-xs items-center">
+              <div key={gunKey(p)} className="grid grid-cols-[2fr_1fr_1fr] gap-2 px-3 py-2 border-b border-apex-border last:border-0 text-xs items-center">
                 <span className="text-apex-text truncate">
                   {p.emoji && <span className="mr-1">{p.emoji}</span>}
                   {p.firstName} {p.lastName}
@@ -933,8 +1045,8 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
                 <span className="font-mono text-apex-muted truncate">{p.rfidEpc}</span>
                 <button
                   className="border border-apex-border px-2 py-0.5 text-xs text-apex-text hover:border-apex-yellow hover:text-apex-yellow disabled:opacity-50"
-                  onClick={() => assignGunMutation.mutate([p.participantId])}
-                  disabled={assignGunMutation.isPending}
+                  onClick={() => assignGun(p)}
+                  disabled={gunBusy(p)}
                 >
                   Nadaj czas strzałki
                 </button>
@@ -942,13 +1054,13 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
             ))}
           </div>
 
-          {missingStart.length > 1 && (
+          {forAll(missingStart).length > 1 && (
             <button
               className="mt-2 border border-apex-border px-3 py-1 text-xs text-apex-text hover:border-apex-yellow hover:text-apex-yellow disabled:opacity-50"
-              onClick={() => assignGunMutation.mutate(missingStart.map(p => p.participantId))}
-              disabled={assignGunMutation.isPending}
+              onClick={() => assignGunAll(forAll(missingStart))}
+              disabled={forAll(missingStart).some(gunBusy)}
             >
-              Nadaj czas strzałki wszystkim ({missingStart.length})
+              Nadaj czas strzałki wszystkim ({forAll(missingStart).length})
             </button>
           )}
         </div>

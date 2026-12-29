@@ -40,6 +40,28 @@ Logs: `/tmp/e2e-admin-stack/`.
 - Tag EPCs are unique per seed: earlier tests' races stay active, and a shared
   tag would be timed in all of them.
 
+## Phone and tablet
+
+`mobile.spec.js` runs at 390x844 with touch: editing a runner found by bib, check-in, starting
+a race with a double tap, a finish appearing on an open page, correcting it, turning a tablet
+during an edit, double taps at the same spot of the screen, failed actions shown on top of an open
+dialog, and the page width of every route at 360, 390, 768 and 820 px. A new route or
+tab goes into its list.
+
+`steady-lists.spec.js` runs with scroll anchoring off, as in Safari: whatever changes above a list to
+tap, its buttons stay where they are on the screen, and two taps in a row reach two runners.
+
+`two-categories.spec.js` runs two races side by side, on a phone and at 1440 px: each write goes to
+the run of its runner, and a failure is named even after its dialog was closed.
+
+`manual-finish.spec.js` runs on a phone and at 1440 px with a mouse: two runners who cross the line
+together both get their own finish time, also on a slow link, and one of them failing is named. It
+presses the places the rows had before the first tap, because that is what a hand does. It also
+stops and resumes a race, closes and opens „Ręczna meta” again and lets finishes arrive from
+elsewhere: META must always go to a runner of the current run who has no finish yet.
+
+The other specs run at 1440 px and cover the desktop layout.
+
 ## Exploring
 
 To look for what no test covers, drive the panel on the same stack with

@@ -5,6 +5,7 @@ import { useWsEvent } from '../lib/ws.js'
 import { api } from '../lib/api.js'
 import { formatDuration, cn } from '../lib/utils.js'
 import { Podium, CheckpointTrackingTable, estimatePositions } from '@leszyrun/ui'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
 import { QRCodeSVG } from 'qrcode.react'
 import PartnerLogosBanner from '../components/PartnerLogosBanner.jsx'
 
@@ -118,6 +119,7 @@ const GENDER_VIEWS = [
 ]
 
 export default function PodiumPage() {
+  const isDesktop = useIsDesktop()
   const { id: eventId, categoryId } = useParams()
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -274,7 +276,7 @@ export default function PodiumPage() {
   const visibleCategoryId = categoryId || currentSlot?.category?.id
 
   return (
-    <div className="h-screen flex flex-col bg-apex-bg text-apex-text-bright relative overflow-hidden">
+    <div className={cn('h-screen flex flex-col bg-apex-bg text-apex-text-bright relative overflow-hidden', !isDesktop && 'h-auto min-h-screen overflow-visible pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]')}>
       {/* Noise overlay */}
       <div className="absolute inset-0 opacity-5 pointer-events-none" style={{
         backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E")`
@@ -286,10 +288,10 @@ export default function PodiumPage() {
       </div>
 
       {/* Header */}
-      <div className="relative z-10 flex items-center justify-between px-6 pt-8 pb-4 shrink-0">
-        <div className="flex-1" />
-        <div className="text-center">
-          <div className="font-display text-5xl tracking-widest uppercase text-white mb-1">
+      <div className={cn('relative z-10 flex items-center justify-between px-6 pt-8 pb-4 shrink-0', !isDesktop && 'gap-4 px-4 pt-4')}>
+        {isDesktop && <div className="flex-1" />}
+        <div className={isDesktop ? 'text-center' : 'min-w-0 flex-1'}>
+          <div className={cn('font-display text-5xl tracking-widest uppercase text-white mb-1', !isDesktop && 'break-words text-2xl leading-tight tracking-wider sm:text-3xl')}>
             {event?.name || '—'}
           </div>
           {event?.location && (
@@ -298,7 +300,7 @@ export default function PodiumPage() {
             </div>
           )}
         </div>
-        <div className="flex-1 flex justify-end">
+        <div className={isDesktop ? 'flex-1 flex justify-end' : 'hidden shrink-0 sm:block'}>
           {event?.slug && (
             <div className="bg-white p-2 rounded">
               <QRCodeSVG value={`https://www.leszy.run/events/${event.slug}/results`} size={80} />
@@ -363,13 +365,13 @@ export default function PodiumPage() {
       </div>
 
       {/* Content area */}
-      <div className="relative z-10 flex-1 min-h-0 overflow-hidden">
+      <div className={cn('relative z-10 flex-1 min-h-0 overflow-hidden', !isDesktop && 'overflow-visible')}>
 
         {/* Auto-rotate OR single-category view — both render the same full-screen layout */}
         {!isLoading && activeCategory && (
-          <div className="h-full overflow-y-auto">
-            <div className="px-6 py-8">
-              <div className="font-display text-4xl tracking-widest uppercase text-white text-center mb-1">
+          <div className={isDesktop ? 'h-full overflow-y-auto' : undefined}>
+            <div className={isDesktop ? 'px-6 py-8' : 'px-4 py-6'}>
+              <div className={cn('font-display text-4xl tracking-widest uppercase text-white text-center mb-1', !isDesktop && 'break-words text-3xl tracking-wider')}>
                 {activeCategory.name}
               </div>
               {activeGenderLabel && (

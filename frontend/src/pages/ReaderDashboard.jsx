@@ -5,9 +5,12 @@ import { useWsEvent } from '../lib/ws.js'
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card.jsx'
 import { Button } from '../components/ui/button.jsx'
 import { Input } from '../components/ui/input.jsx'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { cn } from '../lib/utils.js'
 import { Wifi, WifiOff, Play, Square, Settings, RefreshCw, Eye, EyeOff, Info, ChevronDown } from 'lucide-react'
 
 export default function ReaderDashboard() {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
   const { data: config } = useQuery({ queryKey: ['reader-config'], queryFn: () => api.reader.getConfig() })
   const [configOpen, setConfigOpen] = useState(false)
@@ -20,11 +23,11 @@ export default function ReaderDashboard() {
 
   return (
     <div>
-      <div className="flex items-start justify-between mb-6 gap-4">
-        <h1 className="font-display text-4xl uppercase tracking-widest text-apex-text-bright">Stan czytnika RFID</h1>
+      <div className={cn('flex items-start justify-between mb-6 gap-4', !isDesktop && 'mb-4 flex-wrap items-center gap-3')}>
+        <h1 className={cn('font-display text-4xl uppercase tracking-widest text-apex-text-bright', !isDesktop && 'text-2xl')}>Stan czytnika RFID</h1>
         <button
           onClick={() => setConfigOpen(v => !v)}
-          className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-apex-muted hover:text-apex-text border border-apex-border-mid hover:border-apex-yellow px-3 py-2 shrink-0 transition-colors"
+          className={cn('flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-apex-muted hover:text-apex-text border border-apex-border-mid hover:border-apex-yellow px-3 py-2 shrink-0 transition-colors', !isDesktop && 'h-11 w-full justify-center text-apex-text sm:w-auto')}
         >
           <Settings size={13} />
           Konfiguracja adresów
@@ -40,7 +43,7 @@ export default function ReaderDashboard() {
 
       <MqttBrokerBanner />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 max-lg:grid-cols-[minmax(0,1fr)]">
         <ReaderPanel role="main" label="Czytnik główny (start)" />
         {config?.finishIp && <ReaderPanel role="finish" label="Czytnik mety" />}
       </div>
@@ -83,9 +86,25 @@ function MqttBrokerBanner() {
   )
 }
 
+// A preset field under its name on a phone and a tablet; the desktop has a header row instead.
+function PresetCell({ label, children }) {
+  const isDesktop = useIsDesktop()
+  if (isDesktop) return children
+  return <label className="block min-w-0"><span className="mb-1 block text-apex-text">{label}</span>{children}</label>
+}
+
+const PRESET_FIELDS = [
+  ['transmitPowerCdbm', 'Moc TX (dBm)'],
+  ['inventorySession', 'Sesja'],
+  ['inventorySearchMode', 'Tryb wyszukiwania'],
+  ['estimatedTagPopulation', 'Populacja'],
+  ['rfMode', 'RF Mode'],
+]
+
 // ─── Reader IP + MQTT host config ─────────────────────────────────────────────
 
 function ReaderConfig() {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
   const { data: config } = useQuery({
     queryKey: ['reader-config'],
@@ -179,7 +198,7 @@ function ReaderConfig() {
     <Card>
       <CardHeader><CardTitle>Konfiguracja adresów</CardTitle></CardHeader>
       <CardContent className="space-y-3">
-        <div className="grid grid-cols-[1fr_1fr] gap-3">
+        <div className={isDesktop ? 'grid grid-cols-[1fr_1fr] gap-3' : 'grid gap-3 sm:grid-cols-2'}>
           <label className="block">
             <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-1 block">Adres czytnika głównego</span>
             <Input value={form.mainIp} onChange={e => set('mainIp', e.target.value)} placeholder="impinj-xx-xx-xx.local" />
@@ -197,7 +216,7 @@ function ReaderConfig() {
             <button
               type="button"
               onClick={() => setShowMqttHelp(h => !h)}
-              className="text-xs text-apex-muted hover:text-apex-muted underline"
+              className={cn('text-xs text-apex-muted hover:text-apex-muted underline', !isDesktop && 'min-h-11 px-2')}
             >
               {showMqttHelp ? 'ukryj' : 'jak znaleźć?'}
             </button>
@@ -205,7 +224,7 @@ function ReaderConfig() {
           <Input value={form.mqttHost} onChange={e => set('mqttHost', e.target.value)} placeholder="192.168.1.2" className="max-w-64" />
           <p className="text-xs text-apex-muted mt-1">IP twojego Maca na karcie sieciowej podłączonej do czytnika</p>
           {showMqttHelp && (
-            <div className="mt-2 text-xs text-apex-muted border border-apex-border bg-apex-surface-2 px-3 py-2 space-y-2">
+            <div className="mt-2 text-xs text-apex-muted border border-apex-border bg-apex-surface-2 px-3 py-2 space-y-2 max-lg:break-words">
               <p>
                 Wpisz tu IP Maca na tym interfejsie sieciowym, którym Mac jest połączony z czytnikiem.
                 Nazwy interfejsów (<code>en0</code>, <code>en8</code>…) różnią się między Macami — znajdź
@@ -233,7 +252,7 @@ function ReaderConfig() {
             </div>
           )}
         </label>
-        <div className="grid grid-cols-[1fr_1fr] gap-3">
+        <div className={isDesktop ? 'grid grid-cols-[1fr_1fr] gap-3' : 'grid gap-3 sm:grid-cols-2'}>
           <label className="block">
             <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-1 block">Login czytnika</span>
             <Input value={form.readerUsername} onChange={e => set('readerUsername', e.target.value)} placeholder="root" />
@@ -241,15 +260,15 @@ function ReaderConfig() {
           <label className="block">
             <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-1 block">Hasło czytnika</span>
             <div className="relative">
-              <Input type={showPassword ? 'text' : 'password'} value={form.readerPassword} onChange={e => set('readerPassword', e.target.value)} placeholder="(puste jeśli brak)" className="pr-8" />
-              <button type="button" onClick={() => setShowPassword(v => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-apex-muted hover:text-apex-muted">
+              <Input type={showPassword ? 'text' : 'password'} value={form.readerPassword} onChange={e => set('readerPassword', e.target.value)} placeholder="(puste jeśli brak)" className={isDesktop ? 'pr-8' : 'pr-11'} />
+              <button type="button" onClick={() => setShowPassword(v => !v)} aria-label={isDesktop ? undefined : 'Pokaż hasło'} className={cn('absolute right-2 top-1/2 -translate-y-1/2 text-apex-muted hover:text-apex-muted', !isDesktop && 'right-0 flex h-11 w-11 items-center justify-center')}>
                 {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
             </div>
           </label>
         </div>
         <p className="text-xs text-apex-muted">Dane logowania do REST API czytnika. Domyślnie: login <code className="font-mono">root</code>, hasło puste.</p>
-        <div className="grid grid-cols-[1fr_1fr_1fr] gap-3 items-end">
+        <div className={isDesktop ? 'grid grid-cols-[1fr_1fr_1fr] gap-3 items-end' : 'grid gap-3 sm:grid-cols-3 sm:items-end'}>
           <label className="block">
             <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-1 block">Temat MQTT (główny)</span>
             <Input value={form.mqttTopicMain} onChange={e => set('mqttTopicMain', e.target.value)} placeholder="leszyrun" />
@@ -281,15 +300,9 @@ function ReaderConfig() {
           <div className="pt-3 border-t border-stone-100">
             <span className="text-xs font-bold uppercase tracking-widest text-apex-muted mb-2 block">Preset anten (wysyłany do czytnika)</span>
             <div className="border border-apex-border divide-y divide-apex-border">
-              <div className="grid grid-cols-[3rem_1fr_1fr_1fr_1fr_1fr] gap-x-2 px-2 py-1 bg-apex-surface-2 text-xs font-bold uppercase tracking-widest text-apex-muted">
-                <span>Port</span>
-                {[
-                  ['transmitPowerCdbm', 'Moc TX (dBm)'],
-                  ['inventorySession', 'Sesja'],
-                  ['inventorySearchMode', 'Tryb wyszukiwania'],
-                  ['estimatedTagPopulation', 'Populacja'],
-                  ['rfMode', 'RF Mode'],
-                ].map(([field, label]) => (
+              <div className={cn('grid grid-cols-[3rem_1fr_1fr_1fr_1fr_1fr] gap-x-2 px-2 py-1 bg-apex-surface-2 text-xs font-bold uppercase tracking-widest text-apex-muted', !isDesktop && 'flex flex-wrap gap-x-4 px-3 [&>button]:min-h-11')}>
+                {isDesktop && <span>Port</span>}
+                {PRESET_FIELDS.map(([field, label]) => (
                   <button
                     key={field}
                     type="button"
@@ -316,14 +329,17 @@ function ReaderConfig() {
                 </div>
               )}
               {presetForm.map(a => (
-                <div key={a.antennaPort} className="grid grid-cols-[3rem_1fr_1fr_1fr_1fr_1fr] gap-x-2 px-2 py-1.5 items-center text-xs">
-                  <span className="font-semibold text-apex-muted">{a.antennaPort}</span>
+                <div key={a.antennaPort} className={cn('grid grid-cols-[3rem_1fr_1fr_1fr_1fr_1fr] gap-x-2 px-2 py-1.5 items-center text-xs', !isDesktop && 'grid-cols-2 items-end gap-3 p-3 text-sm sm:grid-cols-3')}>
+                  <span className={cn('font-semibold text-apex-muted', !isDesktop && 'col-span-full text-base text-apex-text-bright')}>{isDesktop ? a.antennaPort : `Port ${a.antennaPort}`}</span>
+                  <PresetCell label="Moc TX (dBm)">
                   <input
                     type="number" step="0.1" min="10" max="33"
                     value={(a.transmitPowerCdbm / 100).toFixed(1)}
                     onChange={e => setAntennaField(a.antennaPort, 'transmitPowerCdbm', e.target.value)}
                     className="w-full border border-apex-border px-1.5 py-1 font-mono text-xs rounded-none focus:outline-none focus:border-stone-400"
                   />
+                  </PresetCell>
+                  <PresetCell label="Sesja">
                   <select
                     value={a.inventorySession}
                     onChange={e => setAntennaField(a.antennaPort, 'inventorySession', e.target.value)}
@@ -331,6 +347,8 @@ function ReaderConfig() {
                   >
                     {[0, 1, 2, 3].map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
+                  </PresetCell>
+                  <PresetCell label="Tryb wyszukiwania">
                   <select
                     value={a.inventorySearchMode}
                     onChange={e => setAntennaField(a.antennaPort, 'inventorySearchMode', e.target.value)}
@@ -340,22 +358,27 @@ function ReaderConfig() {
                     <option value="dual-target">dual-target</option>
                     <option value="single-target-with-suppression">single-target-suppression</option>
                   </select>
+                  </PresetCell>
+                  <PresetCell label="Populacja">
                   <input
                     type="number" min="1"
                     value={a.estimatedTagPopulation}
                     onChange={e => setAntennaField(a.antennaPort, 'estimatedTagPopulation', e.target.value)}
                     className="w-full border border-apex-border px-1.5 py-1 font-mono text-xs rounded-none focus:outline-none focus:border-stone-400"
                   />
+                  </PresetCell>
+                  <PresetCell label="RF Mode">
                   <input
                     type="number" min="1"
                     value={a.rfMode}
                     onChange={e => setAntennaField(a.antennaPort, 'rfMode', e.target.value)}
                     className="w-full border border-apex-border px-1.5 py-1 font-mono text-xs rounded-none focus:outline-none focus:border-stone-400"
                   />
+                  </PresetCell>
                 </div>
               ))}
             </div>
-            <div className="flex items-center gap-3 mt-2">
+            <div className={cn('flex items-center gap-3 mt-2', !isDesktop && 'flex-wrap')}>
               {readerOnline ? (
                 <Button size="sm" onClick={() => savePreset.mutate()} disabled={!isPresetDirty || savePreset.isPending}>
                   {savePreset.isPending ? 'Zapisywanie...' : 'Zapisz preset'}
@@ -393,6 +416,7 @@ const DIAG_ACCENT = {
 }
 
 function DiagTile({ label, value, sub, accent = 'neutral', mono = false, tooltip }) {
+  const isDesktop = useIsDesktop()
   const [open, setOpen] = useState(false)
   return (
     <div className={`border px-2.5 py-2 ${DIAG_ACCENT[accent]}`}>
@@ -402,7 +426,8 @@ function DiagTile({ label, value, sub, accent = 'neutral', mono = false, tooltip
           <button
             type="button"
             onClick={() => setOpen(v => !v)}
-            className="text-apex-muted hover:text-apex-muted ml-1 shrink-0"
+            aria-label={isDesktop ? undefined : `Wyjaśnienie: ${label}`}
+            className={cn('text-apex-muted hover:text-apex-muted ml-1 shrink-0', !isDesktop && '-my-2 -mr-2.5 ml-0 flex h-11 w-11 items-center justify-center')}
           >
             <Info size={11} />
           </button>
@@ -424,6 +449,7 @@ function DiagTile({ label, value, sub, accent = 'neutral', mono = false, tooltip
 // ─── Per-reader management panel ─────────────────────────────────────────────
 
 function ReaderPanel({ role, label }) {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
 
   const { data: config } = useQuery({ queryKey: ['reader-config'], queryFn: () => api.reader.getConfig() })
@@ -527,11 +553,11 @@ function ReaderPanel({ role, label }) {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className={cn('flex items-center justify-between', !isDesktop && 'flex-wrap gap-x-3')}>
           <CardTitle>{label}</CardTitle>
-          <div className="flex items-center gap-1.5 text-xs text-apex-muted">
+          <div className={cn('flex items-center gap-1.5 text-xs text-apex-muted', !isDesktop && 'min-w-0 break-all')}>
             {hasIp && (
-              <button onClick={() => { refetchStatus(); refetchAntennas() }} className="hover:text-apex-muted">
+              <button onClick={() => { refetchStatus(); refetchAntennas() }} aria-label={isDesktop ? undefined : 'Odśwież'} className={cn('hover:text-apex-muted', !isDesktop && 'flex h-11 w-11 shrink-0 items-center justify-center')}>
                 <RefreshCw size={12} className={statusFetching ? 'animate-spin' : ''} />
               </button>
             )}
@@ -705,7 +731,7 @@ function ReaderPanel({ role, label }) {
             )}
 
             {/* Action buttons */}
-            <div className="flex gap-2 flex-wrap pt-1 border-t border-stone-100">
+            <div className={cn('flex gap-2 flex-wrap pt-1 border-t border-stone-100', !isDesktop && 'pt-3 [&>button]:flex-auto')}>
               <Button
                 size="sm"
                 variant="outline"

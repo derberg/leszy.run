@@ -128,7 +128,9 @@ start (`seedStatus` returns null), not in the detector start list (`startListFor
 restarted host reloads its active races in `lib/reloadActiveRaces.js`), SMS lists, roster, audit,
 gun-time backfill and manual `assign-gun-start` (reported in `skipped`), vision, checkpoint bib lookups or
 `epcMap`. Participant counts exclude them, and `POST`/`DELETE /participants/:id/withdraw` of one answer 409
-(`PATCH /participants/:id` has no such guard). An event with `events.club_id`
+(`PATCH /participants/:id` has no such guard). `assign-gun-start` answers 400 and writes nobody when one of the runners is not in the
+category of the race run, and the audit's `missingStart` leaves out DNS, DNF and DSQ. „Nadaj czas strzałki wszystkim” sends one
+request per race run and leaves relay categories out: a leg waiting for its handover must not start with the gun. An event with `events.club_id`
 set is a registration event (`isRegistrationEvent` in `backend/src/lib/registrationGuards.js`): deleting it,
 its categories or its participants answers 409 locally. The authority is the Supabase trigger
 `trg_refuse_registration_event_deletes` (function `refuse_registration_event_deletes()`,

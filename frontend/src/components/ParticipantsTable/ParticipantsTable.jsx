@@ -11,6 +11,15 @@ import { Input } from '../ui/input.jsx'
 import { Badge } from '../ui/badge.jsx'
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from '../ui/alert-dialog.jsx'
 import RfidAssignDialog from './RfidAssignDialog.jsx'
+import ParticipantsCards from './ParticipantsCards.jsx'
+import ParticipantSheet from './ParticipantSheet.jsx'
+import { DialogError, ErrorBar } from '../ui/error-bar.jsx'
+import { Overlay } from '../ui/overlay.jsx'
+import { useIsDesktop } from '../../lib/useIsDesktop.js'
+import { searchPeople } from '../../lib/participantSearch.js'
+import { useOpening } from '../../lib/useOpening.js'
+import { useRowSaves } from '../../lib/useRowSaves.js'
+import { fullName } from '../TeamLaps/lapLabels.js'
 import { takenTags } from '../../lib/batons.js'
 import { tagHolders, nextByBib } from '../../lib/rfidAssign.js'
 import { useConsentPending, useConsentGate } from '../Checkin/ConsentCheckinDialog.jsx'
@@ -18,8 +27,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFoo
 import { Trash2, Wifi, UserCheck, UserX, Plus, X, MessageSquare, Send, Check, RotateCcw, Ban, Users, Pencil, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { Tooltip } from '../ui/tooltip.jsx'
 
-export default function ParticipantsTable({ eventId, categories }) {
+// `importSection`: the CSV import, which the phone and tablet layout opens from the list's menu
+// (on the desktop EventDetail shows it under the table).
+export default function ParticipantsTable({ eventId, categories, importSection }) {
   const qc = useQueryClient()
+  const isDesktop = useIsDesktop()
+  const [search, setSearch] = useState('')
+  const [sheet, setSheet] = useState(null) // { id, draft } of the runner being edited in the sheet
+  const [importOpen, setImportOpen] = useState(false)
   const [editingCell, setEditingCell] = useState(null) // { rowId, columnId }
   const [rfidTarget, setRfidTarget] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
@@ -106,19 +121,24 @@ export default function ParticipantsTable({ eventId, categories }) {
     onSettled: () => qc.invalidateQueries({ queryKey: ['participants', eventId] }),
   })
 
-  const deletePart = useMutation({
-    mutationFn: api.participants.delete,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['participants', eventId] }); setDeleteTarget(null) },
-  })
+  // Saves of a dialog: it may be closed and another one open when they end, so each closes only its
+  // own and a failure is named by its runner.
+  const ofPeople = { queryKey: ['participants', eventId], onSettled: () => qc.invalidateQueries({ queryKey: ['participants', eventId] }) }
+  const deletes = useRowSaves(ofPeople)
+  const deletePart = async (p) => {
+    if (await deletes.run(p.id, fullName(p), () => api.participants.delete(p.id))) setDeleteTarget(cur => (cur?.id === p.id ? null : cur))
+  }
 
+  const addOpening = useOpening(addOpen)
   const addPart = useMutation({
     mutationFn: (body) => api.participants.create(eventId, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['participants', eventId] }); setAddOpen(false); setAddForm({ firstName: '', lastName: '', email: '', phone: '', club: '', gender: '', birthDate: '', categoryId: '', tshirtSize: '' }); setEmailError('') },
+    onMutate: () => addOpening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['participants', eventId] }); if (own !== addOpening.current) return; setAddOpen(false); setAddForm({ firstName: '', lastName: '', email: '', phone: '', club: '', gender: '', birthDate: '', categoryId: '', tshirtSize: '' }); setEmailError('') },
   })
 
   const sendSms = useMutation({
     mutationFn: (participantIds) => api.sms.sendToParticipants(eventId, participantIds),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['participants', eventId] }); setSendingSmsFor(null) },
+    onSuccess: (_, [id]) => { qc.invalidateQueries({ queryKey: ['participants', eventId] }); setSendingSmsFor(cur => (cur === id ? null : cur)) },
   })
 
   const sendAllSms = useMutation({
@@ -126,12 +146,17 @@ export default function ParticipantsTable({ eventId, categories }) {
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['participants', eventId] }); setBulkSmsOpen(false) },
   })
 
-  const [checkinError, setCheckinError] = useState(null)
   const checkinMutation = useMutation({
     mutationFn: ({ participantId, documents }) => api.participants.checkin(participantId, documents),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['participants', eventId] }); setMinorCheckinTarget(null); setMinorDocChecks({}); setTshirtConfirmed(false); setCheckinError(null) },
-    onError: (err) => setCheckinError(err.message),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['participants', eventId] }),
   })
+
+  // The check-in dialog, and on a phone and a tablet the cards tapped one after another.
+  const checkins = useRowSaves(ofPeople)
+  const checkinFromDialog = async (p, documents) => {
+    if (await checkins.run(p.id, fullName(p), () => api.participants.checkin(p.id, documents))) setMinorCheckinTarget(cur => (cur?.id === p.id ? null : cur))
+  }
+  const closeCheckin = () => { checkins.forget(minorCheckinTarget?.id); setMinorCheckinTarget(null) }
 
   const uncheckinMutation = useMutation({
     mutationFn: (participantId) => api.participants.uncheckin(participantId),
@@ -139,15 +164,17 @@ export default function ParticipantsTable({ eventId, categories }) {
   })
 
   const [withdrawTarget, setWithdrawTarget] = useState(null)
-  const withdraw = useMutation({
-    mutationFn: (participantId) => api.participants.withdraw(participantId),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['participants', eventId] }); setWithdrawTarget(null) },
-  })
+  const withdraws = useRowSaves(ofPeople)
+  const withdraw = async (p) => {
+    if (await withdraws.run(p.id, fullName(p), () => api.participants.withdraw(p.id))) setWithdrawTarget(cur => (cur?.id === p.id ? null : cur))
+  }
+  const withdrawError = withdraws.errorOf(withdrawTarget?.id)
+  const closeWithdraw = () => { withdraws.forget(withdrawTarget?.id); setWithdrawTarget(null) }
   const unwithdraw = useMutation({
     mutationFn: (participantId) => api.participants.unwithdraw(participantId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['participants', eventId] }),
   })
-  const openWithdraw = (p) => { withdraw.reset(); setWithdrawTarget(p) }
+  const openWithdraw = (p) => { withdraws.forget(p.id); setWithdrawTarget(p) }
 
   const catMap = Object.fromEntries((categories || []).map(c => [c.id, c.name]))
   // A leg number means something only in a fixed-order relay; 'relay_free' runs in any order.
@@ -164,6 +191,13 @@ export default function ParticipantsTable({ eventId, categories }) {
     : bibSort
       ? sortByBib(participants, bibSort)
       : sortParticipants(participants, categories)
+
+  // The cards' choice of order, over the same state as the table's header buttons.
+  const cardSort = showTeamsOnly ? 'teams' : bibSort ?? 'name'
+  const setCardSort = (key) => {
+    setTeamsOnly(key === 'teams')
+    setBibSort(key === 'asc' || key === 'desc' ? key : null)
+  }
 
   const isMinor = (p) => {
     if (!p?.birthDate) return false
@@ -185,9 +219,10 @@ export default function ParticipantsTable({ eventId, categories }) {
       setMinorCheckinTarget(p)
       setMinorDocChecks({})
       setTshirtConfirmed(false)
-      setCheckinError(null)
+      checkins.forget(p.id)
     } else {
-      checkinMutation.mutate({ participantId: p.id })
+      if (isDesktop) checkinMutation.mutate({ participantId: p.id })
+      else checkins.run(p.id, fullName(p), () => api.participants.checkin(p.id))
     }
   })
 
@@ -257,8 +292,40 @@ export default function ParticipantsTable({ eventId, categories }) {
   }
 
 
+  const sheetTarget = sheet && participants.find(p => p.id === sheet.id)
+
   return (
     <div>
+      {!isDesktop ? (
+        <ParticipantsCards
+          participants={participants}
+          rows={search.trim() ? searchPeople(sortedParticipants, search) : sortedParticipants}
+          search={search}
+          onSearch={setSearch}
+          sort={cardSort}
+          onSort={setCardSort}
+          hasTeams={hasTeams}
+          teamCount={teamCount}
+          labels={labels}
+          catMap={catMap}
+          checkinBusy={p => checkins.busy(p.id)}
+          act={{
+            add: () => setAddOpen(true),
+            smsAll: () => setBulkSmsOpen(true),
+            import: () => setImportOpen(true),
+            edit: (p) => setSheet({ id: p.id, draft: {} }),
+            checkin: handleCheckinClick,
+            uncheckin: (p) => uncheckinMutation.mutate(p.id),
+            chip: setRfidTarget,
+            unassignChip: (p) => update.mutate({ id: p.id, rfidEpc: null }),
+            sms: (p) => { setSendingSmsFor(p.id); sendSms.mutate([p.id]) },
+            emoji: (p) => regenEmoji.mutate(p.id),
+            withdraw: openWithdraw,
+            unwithdraw: (p) => unwithdraw.mutate(p.id),
+            remove: setDeleteTarget,
+          }}
+        />
+      ) : <>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         {(() => {
           const counts = checkinCounts(participants)
@@ -522,6 +589,54 @@ export default function ParticipantsTable({ eventId, categories }) {
           <div className="py-8 text-center text-apex-muted text-sm">Brak uczestników. Dodaj powyżej lub zaimportuj z CSV.</div>
         )}
       </div>
+      </>}
+
+      {isDesktop && <ErrorBar failures={[
+        ...checkins.failures('Nie zameldowano', minorCheckinTarget?.id),
+        ...withdraws.failures('Nie zapisano „nie startuje”', withdrawTarget?.id),
+        ...deletes.failures('Nie usunięto uczestnika'),
+      ]} />}
+      {!isDesktop && !addOpen && !bulkSmsOpen && (
+        <ErrorBar failures={[
+          ['Nie zapisano zmiany', update],
+          ['Nie zapisano nazwy drużyny', renameTeam],
+          ['Nie cofnięto „nie startuje”', unwithdraw],
+          ...checkins.failures('Nie zameldowano', minorCheckinTarget?.id),
+          ...withdraws.failures('Nie zapisano „nie startuje”', withdrawTarget?.id),
+          ['Nie cofnięto zameldowania', uncheckinMutation],
+          ['Nie wysłano SMS', sendSms],
+          ['Nie wysłano SMS do wszystkich', sendAllSms],
+          ...deletes.failures('Nie usunięto uczestnika'),
+          ['Nie dodano uczestnika', addPart],
+          ['Nie zmieniono emoji', regenEmoji],
+        ]} />
+      )}
+
+      {sheetTarget && (
+        <ParticipantSheet
+          key={sheetTarget.id}
+          participant={sheetTarget}
+          draft={sheet.draft}
+          onDraft={draft => setSheet({ id: sheetTarget.id, draft })}
+          participants={participants}
+          categories={categories || []}
+          labels={labels}
+          teamCats={teamCats}
+          fixedLegCats={fixedLegCats}
+          onSave={update.mutateAsync}
+          onRenameTeam={renameTeam.mutateAsync}
+          onClose={() => { update.reset(); renameTeam.reset(); setSheet(null) }}
+        />
+      )}
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import CSV</DialogTitle>
+          </DialogHeader>
+          <DialogBody>{importSection}</DialogBody>
+        </DialogContent>
+      </Dialog>
 
       {rfidTarget && (() => {
         // Read the target from the list, so its chip is current after a save.
@@ -533,7 +648,7 @@ export default function ParticipantsTable({ eventId, categories }) {
             takenEpcs={takenTags(participants, batons, target.rfidEpc)}
             currentEpc={target.rfidEpc}
             holders={tagHolders(participants, batons)}
-            onAssign={async (epc) => { await update.mutateAsync({ id: target.id, rfidEpc: epc }); setRfidTarget(null) }}
+            onAssign={async (epc) => { await update.mutateAsync({ id: target.id, rfidEpc: epc }); setRfidTarget(cur => (cur?.id === target.id ? null : cur)) }}
             onAssignNext={next ? async (epc) => {
               if (epc) await update.mutateAsync({ id: target.id, rfidEpc: epc })
               // Closed meanwhile (Anuluj is disabled while saving, but Escape or a re-render may close it): stay closed.
@@ -545,7 +660,7 @@ export default function ParticipantsTable({ eventId, categories }) {
         )
       })()}
 
-      <Dialog open={!!withdrawTarget} onOpenChange={o => { if (!o) setWithdrawTarget(null) }}>
+      <Dialog open={!!withdrawTarget} onOpenChange={o => { if (!o) closeWithdraw() }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Nie startuje</DialogTitle>
@@ -555,16 +670,16 @@ export default function ParticipantsTable({ eventId, categories }) {
               <strong className="text-apex-text-bright">#{withdrawTarget?.bibNumber} {withdrawTarget?.firstName} {withdrawTarget?.lastName}</strong>
               {withdrawTarget?.categoryId && catMap[withdrawTarget.categoryId] ? ` (${catMap[withdrawTarget.categoryId]})` : ''} nie wystartuje.
             </p>
-            {withdraw.error ? (
-              <p className="text-sm text-apex-red mt-2">{withdraw.error.message}</p>
+            {withdrawError ? (
+              <p className="text-sm text-apex-red mt-2">{withdrawError.message}</p>
             ) : (
               <p className="text-sm text-apex-muted mt-2">Po starcie biegu dostanie status DNS, a odczyty chipa będą ignorowane.</p>
             )}
           </DialogBody>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setWithdrawTarget(null)}>{withdraw.error ? 'Zamknij' : 'Anuluj'}</Button>
-            {!withdraw.error && (
-              <Button onClick={() => withdraw.mutate(withdrawTarget.id)} disabled={withdraw.isPending}>Nie startuje</Button>
+            <Button variant="outline" onClick={closeWithdraw}>{withdrawError ? 'Zamknij' : 'Anuluj'}</Button>
+            {!withdrawError && (
+              <Button onClick={() => withdraw(withdrawTarget)} disabled={withdraws.busy(withdrawTarget?.id)}>Nie startuje</Button>
             )}
           </DialogFooter>
         </DialogContent>
@@ -580,15 +695,14 @@ export default function ParticipantsTable({ eventId, categories }) {
           <AlertDialogFooter>
             <AlertDialogCancel asChild><Button variant="outline">Anuluj</Button></AlertDialogCancel>
             <AlertDialogAction asChild>
-              <Button variant="destructive" onClick={() => deletePart.mutate(deleteTarget.id)}>Usuń</Button>
+              <Button variant="destructive" onClick={() => deletePart(deleteTarget)}>Usuń</Button>
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
       {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-apex-surface border border-apex-border-mid w-full max-w-md shadow-xl">
+        <Overlay label="Dodaj uczestnika">
             <div className="border-b border-apex-border px-5 py-4">
               <h2 className="font-display text-2xl uppercase tracking-wider">Dodaj uczestnika</h2>
             </div>
@@ -647,20 +761,21 @@ export default function ParticipantsTable({ eventId, categories }) {
               </label>
             </div>
             <div className="flex justify-end gap-2 border-t border-apex-border px-5 py-4">
-              <Button variant="outline" onClick={() => { setAddOpen(false); setEmailError('') }}>Anuluj</Button>
+              <Button variant="outline" onClick={() => { setAddOpen(false); setEmailError(''); if (addPart.error) addPart.reset() }}>Anuluj</Button>
               <Button
                 onClick={() => addPart.mutate({ ...addForm, birthDate: addForm.birthDate || null, categoryId: addForm.categoryId || null, phone: addForm.phone || null, tshirtSize: addForm.tshirtSize || null })}
                 disabled={!addForm.firstName || !addForm.lastName || !!emailError || addPart.isPending}
               >
                 Dodaj
               </Button>
+              {/* Last in a footer that wraps upwards: above the buttons. */}
+              {!isDesktop && <DialogError className="w-full border-t-0 bg-transparent px-0 py-0" failures={[['Nie dodano uczestnika', addPart]]} />}
             </div>
-          </div>
-        </div>
+        </Overlay>
       )}
 
       {/* Bulk SMS dialog */}
-      <Dialog open={bulkSmsOpen} onOpenChange={setBulkSmsOpen}>
+      <Dialog open={bulkSmsOpen} onOpenChange={o => { setBulkSmsOpen(o); if (sendAllSms.error) sendAllSms.reset() }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Wyślij SMS do wszystkich</DialogTitle>
@@ -686,8 +801,9 @@ export default function ParticipantsTable({ eventId, categories }) {
               )
             })()}
           </DialogBody>
+          {!isDesktop && <DialogError failures={[['Nie wysłano SMS', sendAllSms]]} />}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkSmsOpen(false)}>Anuluj</Button>
+            <Button variant="outline" onClick={() => { setBulkSmsOpen(false); if (sendAllSms.error) sendAllSms.reset() }}>Anuluj</Button>
             <Button
               onClick={() => sendAllSms.mutate()}
               disabled={sendAllSms.isPending || participants.filter(p => p.phone && !p.smsSentAt).length === 0}
@@ -701,7 +817,7 @@ export default function ParticipantsTable({ eventId, categories }) {
       {/* Check-in confirmation dialog — minor docs and/or t-shirt */}
       {consentDialog}
 
-      <Dialog open={!!minorCheckinTarget} onOpenChange={o => { if (!o) { setMinorCheckinTarget(null); setMinorDocChecks({}); setTshirtConfirmed(false) } }}>
+      <Dialog open={!!minorCheckinTarget} onOpenChange={o => { if (!o) closeCheckin() }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{isMinor(minorCheckinTarget) && minorProvideDocs.length > 0 ? 'Zamelduj nieletniego' : 'Zamelduj uczestnika'}</DialogTitle>
@@ -737,20 +853,19 @@ export default function ParticipantsTable({ eventId, categories }) {
               </div>
             )}
           </DialogBody>
-          {checkinError && (
-            <p className="text-sm text-apex-red px-6 pb-2">Błąd: {checkinError}</p>
+          {checkins.errorOf(minorCheckinTarget?.id) && (
+            <p className="text-sm text-apex-red px-6 pb-2">Błąd: {checkins.errorOf(minorCheckinTarget.id).message}</p>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setMinorCheckinTarget(null); setMinorDocChecks({}); setTshirtConfirmed(false); setCheckinError(null) }}>Anuluj</Button>
+            <Button variant="outline" onClick={closeCheckin}>Anuluj</Button>
             <Button
               onClick={() => {
-                setCheckinError(null)
                 const docs = minorProvideDocs.map(d => ({ documentId: d.id, completed: !!minorDocChecks[d.id] }))
-                checkinMutation.mutate({ participantId: minorCheckinTarget.id, documents: docs })
+                checkinFromDialog(minorCheckinTarget, docs)
               }}
-              disabled={checkinMutation.isPending || (isMinor(minorCheckinTarget) && minorProvideDocs.length > 0 && minorProvideDocs.some(d => !minorDocChecks[d.id])) || (minorCheckinTarget?.tshirtSize && !tshirtConfirmed)}
+              disabled={checkins.busy(minorCheckinTarget?.id) || (isMinor(minorCheckinTarget) && minorProvideDocs.length > 0 && minorProvideDocs.some(d => !minorDocChecks[d.id])) || (minorCheckinTarget?.tshirtSize && !tshirtConfirmed)}
             >
-              {checkinMutation.isPending ? 'Zameldowywanie...' : 'Zamelduj'}
+              {checkins.busy(minorCheckinTarget?.id) ? 'Zameldowywanie...' : 'Zamelduj'}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api.js'
-import { formatDate } from '../lib/utils.js'
+import { cn, formatDate } from '../lib/utils.js'
+import { useOpening } from '../lib/useOpening.js'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
 import { Card, CardContent } from '../components/ui/card.jsx'
 import { Button } from '../components/ui/button.jsx'
 import { Input } from '../components/ui/input.jsx'
@@ -12,6 +14,7 @@ import { CalendarDays, MapPin, Users, Tag, Plus, ArrowRight, Pencil, Trash2 } fr
 const EMPTY_FORM = { name: '', description: '', date: '', location: '', eventUrl: '' }
 
 export default function Events() {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
@@ -33,19 +36,24 @@ export default function Events() {
   const pastCount = rows.filter(isPast).length
   const visibleRows = rows.filter(r => (showPast ? isPast(r) : !isPast(r)))
 
+  // One dialog at a time, and a save closes only the one it was sent from.
+  const opening = useOpening(open ? 'new' : (editEvent?.id ?? (deleteEvent && `delete ${deleteEvent.id}`)))
   const create = useMutation({
     mutationFn: api.events.create,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['events'] }); setOpen(false); setForm(EMPTY_FORM) },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['events'] }); if (own !== opening.current) return; setOpen(false); setForm(EMPTY_FORM) },
   })
 
   const update = useMutation({
     mutationFn: ({ id, body }) => api.events.update(id, body),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['events'] }); setEditEvent(null) },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['events'] }); if (own !== opening.current) return; setEditEvent(null) },
   })
 
   const remove = useMutation({
     mutationFn: (id) => api.events.delete(id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['events'] }); setDeleteEvent(null); setDeleteConfirm('') },
+    onMutate: () => opening.current,
+    onSuccess: (_, __, own) => { qc.invalidateQueries({ queryKey: ['events'] }); if (own !== opening.current) return; setDeleteEvent(null); setDeleteConfirm('') },
   })
 
   const openEdit = (e, event) => {
@@ -64,7 +72,7 @@ export default function Events() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className={cn('flex items-center justify-between mb-6', !isDesktop && 'flex-wrap gap-3 mb-4')}>
         <h1 className="font-display text-4xl tracking-widest uppercase text-apex-text-bright">Zawody</h1>
         <div className="flex items-center gap-2">
           <Button variant={showPast ? 'default' : 'outline'} onClick={() => setShowPast(p => !p)}>
@@ -84,28 +92,29 @@ export default function Events() {
 
       {isLoading && <div className="text-apex-muted text-sm">Ładowanie...</div>}
 
-      <div className="grid gap-3">
+      <div className={cn('grid gap-3', !isDesktop && 'grid-cols-[minmax(0,1fr)] sm:grid-cols-2')}>
         {visibleRows.map(({ event, categoryCount, participantCount }) => (
           <Link key={event.id} to={`/events/${event.id}`} className="block">
-            <Card className="hover:border-apex-border-bright transition-colors cursor-pointer">
-              <CardContent className="flex items-center justify-between py-3">
+            <Card className={cn('hover:border-apex-border-bright transition-colors cursor-pointer', !isDesktop && 'h-full')}>
+              <CardContent className={cn('flex items-center justify-between py-3', !isDesktop && 'pl-4 pr-1')}>
                 <div className="flex-1 min-w-0">
-                  <div className="font-display text-xl uppercase tracking-wider text-apex-text mb-1">{event.name}</div>
-                  <div className="flex items-center gap-4 text-xs text-apex-muted">
+                  <div className={cn('font-display text-xl uppercase tracking-wider text-apex-text mb-1', !isDesktop && 'leading-tight break-words')}>{event.name}</div>
+                  <div className={cn('flex items-center gap-4 text-xs text-apex-muted', !isDesktop && 'flex-wrap gap-x-4 gap-y-1 text-sm text-apex-text')}>
                     {event.date && <span className="flex items-center gap-1"><CalendarDays size={11} />{formatDate(event.date)}</span>}
                     {event.location && <span className="flex items-center gap-1"><MapPin size={11} />{event.location}</span>}
                     <span className="flex items-center gap-1"><Tag size={11} />{Number(categoryCount)} kategorii</span>
                     <span className="flex items-center gap-1"><Users size={11} />{Number(participantCount)} uczestników</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0 ml-4">
+                <div className={cn('flex items-center gap-2 shrink-0 ml-4', !isDesktop && 'ml-1')}>
                   <button
                     onClick={(e) => openEdit(e, event)}
-                    className="p-1.5 text-apex-muted hover:text-apex-text transition-colors"
+                    className={cn('p-1.5 text-apex-muted hover:text-apex-text transition-colors', !isDesktop && 'h-11 w-11 flex items-center justify-center text-apex-text')}
+                    aria-label={isDesktop ? undefined : 'Edytuj zawody'}
                   >
-                    <Pencil size={14} />
+                    <Pencil size={isDesktop ? 14 : 18} />
                   </button>
-                  <ArrowRight size={16} className="text-apex-muted" />
+                  {isDesktop && <ArrowRight size={16} className="text-apex-muted" />}
                 </div>
               </CardContent>
             </Card>
@@ -192,7 +201,7 @@ export default function Events() {
             </label>
           </DialogBody>
           <DialogFooter>
-            <button onClick={openDelete} className="mr-auto text-red-500 hover:text-red-400 transition-colors p-1.5">
+            <button onClick={openDelete} className={cn('mr-auto text-red-500 hover:text-red-400 transition-colors p-1.5', !isDesktop && 'h-11 w-11 !flex-none flex items-center justify-center')} aria-label={isDesktop ? undefined : 'Usuń zawody'}>
               <Trash2 size={16} />
             </button>
             <Button variant="outline" onClick={() => setEditEvent(null)}>Anuluj</Button>

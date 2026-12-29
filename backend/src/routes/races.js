@@ -214,12 +214,15 @@ export async function racesRoutes(fastify) {
       const existingResults = await db.select({
         participantId: results.participantId,
         startTime: results.startTime,
+        status: results.status,
       })
         .from(results)
         .where(eq(results.raceRunId, raceRunId))
 
-      const startedIds = new Set(existingResults.filter(r => r.startTime).map(r => r.participantId))
-      missingStart = checkedIn.filter(p => !startedIds.has(p.participantId))
+      // A DNS, DNF or DSQ is decided: the gun time would put the runner back on course.
+      const settled = new Set(existingResults
+        .filter(r => r.startTime || ['dns', 'dnf', 'dsq'].includes(r.status)).map(r => r.participantId))
+      missingStart = checkedIn.filter(p => !settled.has(p.participantId))
     }
 
     return { data: { gunStartFallback, missingStart } }
@@ -238,11 +241,24 @@ export async function racesRoutes(fastify) {
     const gunStartTime = new Date(run.startedAt)
     let assigned = 0
 
+    const people = await db.select({
+      id: participants.id, categoryId: participants.categoryId, removedAt: participants.removedAt,
+      bibNumber: participants.bibNumber, firstName: participants.firstName, lastName: participants.lastName,
+    }).from(participants).where(inArray(participants.id, participantIds))
+
     // A participant removed online never gets a result row.
-    const removedRows = await db.select({ id: participants.id }).from(participants)
-      .where(and(inArray(participants.id, participantIds), isNotNull(participants.removedAt)))
-    const skipped = removedRows.map(r => r.id)
+    const skipped = people.filter(p => p.removedAt).map(p => p.id)
     const removedIds = new Set(skipped)
+
+    // A runner of another category would get a start, and later a place, in a race they are not in.
+    // Nobody is written then: the caller mixed up the runs.
+    const allowed = new Set(people.filter(p => p.removedAt || p.categoryId === run.categoryId).map(p => p.id))
+    const strangers = participantIds.filter(id => !allowed.has(id))
+    if (strangers.length) {
+      const names = strangers.map(id => people.find(p => p.id === id))
+        .map((p, i) => (p ? `#${p.bibNumber ?? '—'} ${p.firstName} ${p.lastName}` : strangers[i]))
+      return reply.code(400).send({ error: `Spoza kategorii tego biegu: ${names.join(', ')}` })
+    }
 
     for (const participantId of participantIds) {
       if (removedIds.has(participantId)) continue

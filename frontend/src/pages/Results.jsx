@@ -1,6 +1,6 @@
 import { useParams, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../lib/api.js'
 import { formatDuration, formatDateTime, statusLabel, statusColor, cn } from '../lib/utils.js'
 import { Badge } from '../components/ui/badge.jsx'
@@ -15,7 +15,15 @@ import { volunteerFinishAt, volunteerFinishCheck } from '../lib/volunteerFinish.
 import { chipTies, chipTieCount, chipTieSpreadMs, finishToLeadGroup, sessionAt } from '../lib/chipTie.js'
 import TieFramesDialog from '../components/TieFramesDialog.jsx'
 import TeamLapsPanel from '../components/TeamLaps/TeamLapsPanel.jsx'
+import OverviewCards from '../components/Results/OverviewCards.jsx'
+import { ErrorBar } from '../components/ui/error-bar.jsx'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { searchPeople } from '../lib/participantSearch.js'
+import { clockParts, finishFromClock, clockText } from '../lib/timeInput.js'
 import { sortOverviewRows, overviewGroup } from '../lib/overviewOrder.js'
+import { useRowSaves } from '../lib/useRowSaves.js'
+import { useHeldOrder, FINISH_IDLE_MS } from '../lib/useHeldOrder.js'
+import { fullName } from '../components/TeamLaps/lapLabels.js'
 
 const GENDER_VIEWS = [
   { key: null, label: 'Open' },
@@ -156,10 +164,11 @@ function ManualFinishPanel({ categories }) {
 }
 
 function RaceOverview({ eventId, categories }) {
+  const isDesktop = useIsDesktop()
   const [search, setSearch] = useState('')
   const [editingFinish, setEditingFinish] = useState(null) // resultId being edited
   const [finishInput, setFinishInput] = useState('')
-  const [statusRow, setStatusRow] = useState(null)
+  const [statusOf, setStatusOf] = useState(null) // resultId whose status dialog is open
   const [tieOpen, setTieOpen] = useState(null) // resultId whose tie popover is open
   const [tieFrames, setTieFrames] = useState(null) // { session, group } shown in the frame viewer
   const qc = useQueryClient()
@@ -185,10 +194,12 @@ function RaceOverview({ eventId, categories }) {
   const raceRuns = categories.flatMap(c =>
     (c.raceRuns || []).filter(r => r.status === 'active' || r.status === 'finished').map(r => ({ ...r, categoryName: c.name }))
   )
-  const allResults = categories.flatMap(c => {
+  const shownRuns = categories.flatMap(c => {
     const run = (c.raceRuns || []).find(r => r.status === 'active' || r.status === 'finished')
-    return run ? (run.results || []).map(r => ({ ...r, categoryName: c.name })) : []
+    return run ? [{ ...run, categoryName: c.name }] : []
   })
+  const allResults = shownRuns.flatMap(run => (run.results || []).map(r => ({ ...r, categoryName: run.categoryName })))
+  const runs = shownRuns.map(run => run.id)
 
   // Fetch observations for all active races
   const { data: allObservations = [] } = useQuery({
@@ -203,15 +214,26 @@ function RaceOverview({ eventId, categories }) {
     qc.invalidateQueries({ queryKey: ['event-results', eventId] })
   })
 
-  const manualFinish = useMutation({
-    mutationFn: (resultId) => api.results.update(resultId, { finishTime: new Date().toISOString() }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['event-results', eventId] }),
+  const finishes = useRowSaves({
+    queryKey: ['event-results', eventId],
+    onSettled: () => qc.invalidateQueries({ queryKey: ['event-results', eventId] }),
   })
+  const finishNow = (r) => {
+    const finishTime = new Date().toISOString()
+    finishes.run(r.id, fullName(r.participant), () => api.results.update(r.id, { finishTime }))
+  }
 
-  const updateFinish = useMutation({
-    mutationFn: ({ resultId, finishTime }) => api.results.update(resultId, { finishTime }),
-    onSuccess: () => { setEditingFinish(null); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) },
-  })
+  // The editor of a finish and the status dialog: another runner's may be open when a save ends, so
+  // each closes only its own, and a failure left behind is named in the bar.
+  const saving = { queryKey: ['event-results', eventId], onSettled: () => qc.invalidateQueries({ queryKey: ['event-results', eventId] }) }
+  const edits = useRowSaves(saving)
+  const statuses = useRowSaves(saving)
+  const updateFinish = async (r, finishTime) => {
+    if (await edits.run(r.id, fullName(r.participant), () => api.results.update(r.id, { finishTime }))) setEditingFinish(id => (id === r.id ? null : id))
+  }
+  const saveStatus = async (r, body) => {
+    if (await statuses.run(r.id, fullName(r.participant), () => api.results.update(r.id, body))) setStatusOf(id => (id === r.id ? null : id))
+  }
 
   // Build observation lookup: `${participantId}:${checkpointId}` → observedAt
   const obsLookup = {}
@@ -225,7 +247,7 @@ function RaceOverview({ eventId, categories }) {
   const rows = allResults
   const ties = chipTies(allResults)
 
-  const filtered = search.trim()
+  const filtered = !isDesktop ? searchPeople(rows, search, r => r.participant) : search.trim()
     ? rows.filter(r => {
         const q = search.trim().toLowerCase()
         return String(r.participant?.bibNumber).includes(q)
@@ -235,6 +257,16 @@ function RaceOverview({ eventId, categories }) {
     : rows
 
   const sorted = sortOverviewRows(filtered, sortedCps, obsLookup)
+  // The table: a finisher moves up only a moment after META, see OverviewCards for the cards.
+  const table = useHeldOrder(sorted.map(r => r.id), { busy: finishes.anyBusy, runs, scope: search, idle: FINISH_IDLE_MS })
+  const tableRows = table.held ? table.held.map(id => rows.find(r => r.id === id)).filter(Boolean) : sorted
+  // The columns stay too: the first finish time widens its column and pushes every META aside.
+  const tableRef = useRef(null)
+  const [colWidths, setColWidths] = useState([])
+  const holdTable = () => {
+    if (!table.held) setColWidths([...tableRef.current.tHead.rows[0].cells].map(c => c.getBoundingClientRect().width))
+    table.hold()
+  }
 
   const groupCount = (g) => rows.filter(r => overviewGroup(r) === g).length
   const onCourse = groupCount(1)
@@ -248,6 +280,88 @@ function RaceOverview({ eventId, categories }) {
   const fmtTime = (iso) => {
     if (!iso) return null
     return new Date(iso).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  }
+
+  const editFinish = (r, iso) => {
+    setTieOpen(null)
+    edits.forget(r.id)
+    setEditingFinish(r.id)
+    setFinishInput(clockText(iso))
+  }
+  const saveFinish = (r) => updateFinish(r, finishFromClock(finishInput, r))
+  const obsAt = (r, cpId) => obsLookup[`${r.participantId}:${cpId}`]
+    || (r.participant?.bibNumber != null ? obsLookup[`bib${r.participant.bibNumber}:${cpId}`] : undefined)
+  // The volunteer flag wins the cell: its fix is a different time, not an order.
+  const flagsOf = (r) => {
+    const volunteer = volunteerFinishCheck(r.finishTime, volunteerFinishAt(sortedCps, cpId => obsAt(r, cpId)))
+    return { volunteer, tie: !volunteer ? ties.get(r.id) : undefined }
+  }
+
+  // An open dialog shows its own.
+  const failures = [
+    ...finishes.failures('Nie zapisano mety'),
+    ...edits.failures('Nie zapisano poprawki mety', isDesktop ? null : editingFinish),
+    ...statuses.failures('Nie zapisano statusu', statusOf),
+  ]
+  const statusRow = statusOf && rows.find(r => r.id === statusOf)
+  const dialogs = (
+    <>
+      {tieFrames && (
+        <TieFramesDialog session={tieFrames.session} group={tieFrames.group} onClose={() => setTieFrames(null)} />
+      )}
+      {statusRow && (
+        <StatusDialog
+          result={statusRow}
+          key={statusRow.id}
+          saving={statuses.busy(statusRow.id)}
+          error={statuses.errorOf(statusRow.id)}
+          onSave={body => saveStatus(statusRow, body)}
+          onClose={() => { statuses.forget(statusRow.id); setStatusOf(null) }}
+        />
+      )}
+    </>
+  )
+
+  if (!isDesktop) {
+    const tieRow = tieOpen && rows.find(r => r.id === tieOpen)
+    const openTie = tieRow && ties.get(tieRow.id) ? { r: tieRow, tie: ties.get(tieRow.id) } : null
+    const sessionOf = (tie) => sessionAt(visionSessions, Date.parse(tie[0].finishTime))
+    return (
+      <div>
+        <OverviewCards
+          rows={sorted.map(r => ({
+            r, ...flagsOf(r),
+            times: [['Start', r.startTime], ...sortedCps.map(cp => [cp.name, obsAt(r, cp.id)])],
+          }))}
+          counts={{ all: rows.length, 0: finished, 1: onCourse, 2: notStarted, 3: closed.dnf, 4: closed.dsq, 5: closed.dns, tie: tieCount }}
+          search={search}
+          onSearch={setSearch}
+          onMeta={finishNow}
+          metaBusy={r => finishes.busy(r.id)}
+          anyMetaBusy={finishes.anyBusy}
+          statusOpen={!!statusRow}
+          onStatus={r => setStatusOf(r.id)}
+          runs={runs}
+          onEditFinish={editFinish}
+          editing={editingFinish && rows.find(r => r.id === editingFinish)}
+          finishInput={finishInput}
+          onFinishInput={setFinishInput}
+          onSaveFinish={saveFinish}
+          onCancelEdit={() => { edits.forget(editingFinish); setEditingFinish(null) }}
+          finishFailure={{ error: edits.errorOf(editingFinish) }}
+          saving={r => edits.busy(r.id)}
+          anySaving={edits.anyBusy}
+          openTie={openTie}
+          onOpenTie={r => setTieOpen(r.id)}
+          onCloseTie={() => setTieOpen(null)}
+          onLeadTie={(t, finishTime) => { setTieOpen(null); updateFinish(t, finishTime) }}
+          hasFrames={tie => !!sessionOf(tie)}
+          onTieFrames={tie => { setTieOpen(null); setTieFrames({ session: sessionOf(tie), group: tie }) }}
+        />
+        <ErrorBar failures={failures} />
+        {dialogs}
+      </div>
+    )
   }
 
   return (
@@ -271,7 +385,8 @@ function RaceOverview({ eventId, categories }) {
         />
       </div>
       <div className="border border-apex-border bg-apex-surface overflow-auto flex-1 min-h-0">
-        <table className="w-full text-sm">
+        <table ref={tableRef} className={cn('w-full text-sm', table.held && 'table-fixed')}>
+          {table.held && <colgroup>{colWidths.map((width, i) => <col key={i} style={{ width }} />)}</colgroup>}
           <thead className="sticky top-0 z-10">
             <tr className="border-b border-apex-border bg-apex-surface-2">
               <th className="text-left px-2 py-1.5 text-xs font-bold uppercase tracking-wider text-apex-muted w-10">Nr</th>
@@ -291,22 +406,14 @@ function RaceOverview({ eventId, categories }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-apex-border">
-            {sorted.map(r => {
+            {tableRows.map(r => {
               const p = r.participant
               const isFinished = !!r.finishTime
               const isClosed = overviewGroup(r) >= 3
-              const obsAt = (cpId) => obsLookup[`${r.participantId}:${cpId}`]
-                || (p?.bibNumber != null ? obsLookup[`bib${p.bibNumber}:${cpId}`] : undefined)
-              const volunteer = volunteerFinishCheck(r.finishTime, volunteerFinishAt(sortedCps, obsAt))
+              const { volunteer, tie } = flagsOf(r)
               const volunteerTitle = volunteer
                 ? `Wolontariusz: ${fmtTime(volunteer.volunteerAt)}${volunteer.diffMs != null ? ` (chip ${volunteer.diffMs > 0 ? '+' : '−'}${formatDuration(Math.abs(volunteer.diffMs))})` : ''}`
                 : undefined
-              // The volunteer flag wins the cell: its fix is a different time, not an order.
-              const tie = !volunteer ? ties.get(r.id) : undefined
-              const editFinish = (iso) => {
-                setEditingFinish(r.id)
-                setFinishInput(new Date(iso).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }))
-              }
               return (
                 <tr key={r.id} className={cn('transition-colors', isClosed ? 'opacity-50' : isFinished ? 'bg-green-950/10' : '')}>
                   <td className="px-2 py-1.5 font-mono text-xs">{p?.bibNumber}</td>
@@ -314,8 +421,7 @@ function RaceOverview({ eventId, categories }) {
                   <td className="px-2 py-1.5 text-xs text-apex-muted">{r.categoryName}</td>
                   <td className="px-2 py-1.5 font-mono text-xs text-apex-muted">{fmtTime(r.startTime)}</td>
                   {sortedCps.map(cp => {
-                    const t = obsLookup[`${r.participantId}:${cp.id}`]
-                      || (p?.bibNumber != null && obsLookup[`bib${p.bibNumber}:${cp.id}`])
+                    const t = obsAt(r, cp.id)
                     return (
                       <td key={cp.id} className={cn('text-center px-2 py-1.5 font-mono text-xs', t ? 'text-cyan-400' : 'text-apex-border')}>
                         {t ? fmtTime(t) : '—'}
@@ -335,17 +441,8 @@ function RaceOverview({ eventId, categories }) {
                         />
                         <button
                           className="text-green-400 text-xs font-bold px-1 hover:text-green-300"
-                          onClick={() => {
-                            if (!finishInput) return
-                            const [h, m, s] = finishInput.split(':').map(Number)
-                            const d = new Date(r.startTime || Date.now())
-                            // The input holds whole seconds. An unchanged second keeps the
-                            // stored milliseconds, which order a chip tie.
-                            const prev = r.finishTime ? new Date(r.finishTime) : null
-                            const sameSecond = prev && prev.getHours() === h && prev.getMinutes() === m && prev.getSeconds() === (s || 0)
-                            d.setHours(h, m, s || 0, sameSecond ? prev.getMilliseconds() : 0)
-                            updateFinish.mutate({ resultId: r.id, finishTime: d.toISOString() })
-                          }}
+                          disabled={edits.busy(r.id)}
+                          onClick={() => { if (clockParts(finishInput)) saveFinish(r) }}
                         >OK</button>
                         <button className="text-apex-muted text-xs hover:text-apex-text" onClick={() => setEditingFinish(null)}>x</button>
                       </div>
@@ -366,8 +463,8 @@ function RaceOverview({ eventId, categories }) {
                               {tie.map((t, i) => (
                                 <button
                                   key={t.id}
-                                  disabled={updateFinish.isPending}
-                                  onClick={() => { setTieOpen(null); updateFinish.mutate({ resultId: t.id, finishTime: finishToLeadGroup(tie, t) }) }}
+                                  disabled={tie.some(x => edits.busy(x.id))}
+                                  onClick={() => { setTieOpen(null); updateFinish(t, finishToLeadGroup(tie, t)) }}
                                   className={cn('flex-1 border border-cyan-400 px-1.5 py-1 font-sans text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50', i === 0 ? 'bg-cyan-400 text-black' : 'text-cyan-400 hover:bg-cyan-400 hover:text-black')}
                                 >
                                   #{t.participant?.bibNumber} {t.participant?.gender === 'K' ? 'pierwsza' : 'pierwszy'}
@@ -375,7 +472,7 @@ function RaceOverview({ eventId, categories }) {
                               ))}
                             </div>
                             <div className="mt-2 flex items-center justify-between gap-3 font-sans">
-                              <button className="text-xs text-apex-muted hover:text-apex-text" onClick={() => { setTieOpen(null); editFinish(r.finishTime) }}>Edytuj czas</button>
+                              <button className="text-xs text-apex-muted hover:text-apex-text" onClick={() => editFinish(r, r.finishTime)}>Edytuj czas</button>
                               {sessionAt(visionSessions, Date.parse(tie[0].finishTime)) && (
                                 <button
                                   className="flex items-center gap-1 text-xs text-cyan-400 hover:text-cyan-300"
@@ -393,19 +490,19 @@ function RaceOverview({ eventId, categories }) {
                     ) : isFinished ? (
                       <span
                         className={cn('cursor-pointer hover:underline', volunteer ? 'text-amber-400' : 'text-green-400')}
-                        onClick={() => editFinish(volunteer ? volunteer.volunteerAt : r.finishTime)}
+                        onClick={() => editFinish(r, volunteer ? volunteer.volunteerAt : r.finishTime)}
                       >{fmtTime(r.finishTime)}{volunteer && <span className="ml-1 text-amber-400/80">W {fmtTime(volunteer.volunteerAt)}</span>}</span>
                     ) : volunteer ? (
                       <button
-                        onClick={() => editFinish(volunteer.volunteerAt)}
+                        onClick={() => editFinish(r, volunteer.volunteerAt)}
                         className="border border-amber-500 text-amber-400 px-2 py-0.5 text-xs font-bold tracking-wider hover:bg-amber-500 hover:text-black transition-colors"
                       >
                         W {fmtTime(volunteer.volunteerAt)}
                       </button>
                     ) : r.startTime && !isClosed ? (
                       <button
-                        onClick={() => manualFinish.mutate(r.id)}
-                        disabled={manualFinish.isPending}
+                        onClick={() => { holdTable(); finishNow(r) }}
+                        disabled={finishes.busy(r.id)}
                         className="border border-apex-yellow text-apex-yellow px-2 py-0.5 text-xs font-bold uppercase tracking-wider hover:bg-apex-yellow hover:text-black transition-colors disabled:opacity-50"
                       >
                         META
@@ -416,7 +513,7 @@ function RaceOverview({ eventId, categories }) {
                     {r.durationMs ? formatDuration(r.durationMs) : r.gunDurationMs ? <span className="text-amber-400">{formatDuration(r.gunDurationMs)}</span> : '—'}
                   </td>
                   <td className="px-2 py-1.5">
-                    <button onClick={() => setStatusRow(r)} title={r.statusNote || undefined}>
+                    <button onClick={() => setStatusOf(r.id)} title={r.statusNote || undefined}>
                       <Badge className={cn('cursor-pointer', statusColor(r.status))}>{statusLabel(r.status)}</Badge>
                     </button>
                   </td>
@@ -429,16 +526,8 @@ function RaceOverview({ eventId, categories }) {
           <div className="py-8 text-center text-xs text-apex-muted">Brak zawodników</div>
         )}
       </div>
-      {tieFrames && (
-        <TieFramesDialog session={tieFrames.session} group={tieFrames.group} onClose={() => setTieFrames(null)} />
-      )}
-      {statusRow && (
-        <StatusDialog
-          result={statusRow}
-          onClose={() => setStatusRow(null)}
-          onSaved={() => { setStatusRow(null); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) }}
-        />
-      )}
+      <ErrorBar failures={failures} />
+      {dialogs}
     </div>
   )
 }
@@ -450,15 +539,11 @@ function timedStatus(r) {
   return 'registered'
 }
 
-function StatusDialog({ result, onClose, onSaved }) {
+function StatusDialog({ result, saving, error, onSave, onClose }) {
   const p = result.participant || {}
   const [pickDsq, setPickDsq] = useState(result.status === 'dsq')
   const [note, setNote] = useState(result.statusNote || '')
-  const save = useMutation({
-    mutationFn: (body) => api.results.update(result.id, body),
-    onSuccess: onSaved,
-  })
-  const set = (status, statusNote = null) => save.mutate({ status, statusNote })
+  const set = (status, statusNote = null) => onSave({ status, statusNote })
   const isClosed = ['dns', 'dnf', 'dsq'].includes(result.status)
 
   return (
@@ -470,25 +555,25 @@ function StatusDialog({ result, onClose, onSaved }) {
         <DialogBody className="space-y-3">
           <div className="flex gap-2">
             {['dns', 'dnf'].map(s => (
-              <Button key={s} variant="outline" className={cn('flex-1', result.status === s && statusColor(s))} disabled={save.isPending} onClick={() => set(s)}>
+              <Button key={s} variant="outline" className={cn('flex-1', result.status === s && statusColor(s))} disabled={saving} onClick={() => set(s)}>
                 {statusLabel(s)}
               </Button>
             ))}
-            <Button variant="outline" className={cn('flex-1', pickDsq && statusColor('dsq'))} disabled={save.isPending} onClick={() => setPickDsq(true)}>
+            <Button variant="outline" className={cn('flex-1', pickDsq && statusColor('dsq'))} disabled={saving} onClick={() => setPickDsq(true)}>
               DSQ
             </Button>
           </div>
           {pickDsq && (
             <div className="flex gap-2">
               <Input value={note} onChange={e => setNote(e.target.value)} placeholder="Powód dyskwalifikacji" autoFocus className="flex-1" />
-              <Button disabled={!note.trim() || save.isPending} onClick={() => set('dsq', note.trim())}>Zapisz</Button>
+              <Button disabled={!note.trim() || saving} onClick={() => set('dsq', note.trim())}>Zapisz</Button>
             </div>
           )}
-          {save.isError && <p className="text-xs text-apex-red">{save.error.message}</p>}
+          {error && <p className="text-xs text-apex-red">{error.message}</p>}
         </DialogBody>
         <DialogFooter>
           {isClosed && (
-            <Button variant="outline" disabled={save.isPending} onClick={() => set(timedStatus(result))}>
+            <Button variant="outline" disabled={saving} onClick={() => set(timedStatus(result))}>
               Cofnij {statusLabel(result.status)}
             </Button>
           )}
@@ -500,6 +585,7 @@ function StatusDialog({ result, onClose, onSaved }) {
 }
 
 export default function Results() {
+  const isDesktop = useIsDesktop()
   const { id } = useParams()
   const qc = useQueryClient()
 
@@ -518,7 +604,7 @@ export default function Results() {
   return (
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between mb-3 shrink-0">
-        <h1 className="font-display text-4xl uppercase tracking-widest text-apex-text-bright">Wyniki</h1>
+        <h1 className={cn('font-display text-4xl uppercase tracking-widest text-apex-text-bright', !isDesktop && 'text-2xl')}>Wyniki</h1>
         <Link to={`/events/${id}/podium`} target="_blank">
           <Button variant="outline" size="sm"><ExternalLink size={12} /> Widok publiczny</Button>
         </Link>
@@ -526,7 +612,7 @@ export default function Results() {
 
       {categories.filter(c => c.teamMode === 'relay_free').map(c => {
         const run = (c.raceRuns || []).find(r => r.status === 'active' || r.status === 'finished')
-        return run ? <TeamLapsPanel key={c.id} category={c} run={run} /> : null
+        return run ? <TeamLapsPanel key={run.id} category={c} run={run} /> : null
       })}
 
       {/* A relay-in-any-order runner never gets a start or a finish of their own, so the overview
