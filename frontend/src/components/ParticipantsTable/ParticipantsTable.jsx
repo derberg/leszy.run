@@ -13,7 +13,7 @@ import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescripti
 import RfidAssignDialog from './RfidAssignDialog.jsx'
 import ParticipantsCards from './ParticipantsCards.jsx'
 import ParticipantSheet from './ParticipantSheet.jsx'
-import { ErrorBar } from '../ui/error-bar.jsx'
+import { DialogError, ErrorBar } from '../ui/error-bar.jsx'
 import { Overlay } from '../ui/overlay.jsx'
 import { useIsDesktop } from '../../lib/useIsDesktop.js'
 import { searchPeople } from '../../lib/participantSearch.js'
@@ -575,7 +575,7 @@ export default function ParticipantsTable({ eventId, categories, importSection }
       </div>
       </>}
 
-      {!isDesktop && (
+      {!isDesktop && !addOpen && !bulkSmsOpen && (
         <ErrorBar failures={[
           ['Nie zapisano zmiany', update],
           ['Nie zapisano nazwy drużyny', renameTeam],
@@ -583,6 +583,10 @@ export default function ParticipantsTable({ eventId, categories, importSection }
           ['Nie zameldowano', checkinMutation],
           ['Nie cofnięto zameldowania', uncheckinMutation],
           ['Nie wysłano SMS', sendSms],
+          ['Nie wysłano SMS do wszystkich', sendAllSms],
+          ['Nie usunięto uczestnika', deletePart],
+          ['Nie dodano uczestnika', addPart],
+          ['Nie zmieniono emoji', regenEmoji],
         ]} />
       )}
 
@@ -735,19 +739,21 @@ export default function ParticipantsTable({ eventId, categories, importSection }
               </label>
             </div>
             <div className="flex justify-end gap-2 border-t border-apex-border px-5 py-4">
-              <Button variant="outline" onClick={() => { setAddOpen(false); setEmailError('') }}>Anuluj</Button>
+              <Button variant="outline" onClick={() => { setAddOpen(false); setEmailError(''); if (addPart.error) addPart.reset() }}>Anuluj</Button>
               <Button
                 onClick={() => addPart.mutate({ ...addForm, birthDate: addForm.birthDate || null, categoryId: addForm.categoryId || null, phone: addForm.phone || null, tshirtSize: addForm.tshirtSize || null })}
                 disabled={!addForm.firstName || !addForm.lastName || !!emailError || addPart.isPending}
               >
                 Dodaj
               </Button>
+              {/* Last in a footer that wraps upwards: above the buttons. */}
+              {!isDesktop && <DialogError className="w-full border-t-0 bg-transparent px-0 py-0" failures={[['Nie dodano uczestnika', addPart]]} />}
             </div>
         </Overlay>
       )}
 
       {/* Bulk SMS dialog */}
-      <Dialog open={bulkSmsOpen} onOpenChange={setBulkSmsOpen}>
+      <Dialog open={bulkSmsOpen} onOpenChange={o => { setBulkSmsOpen(o); if (sendAllSms.error) sendAllSms.reset() }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Wyślij SMS do wszystkich</DialogTitle>
@@ -773,8 +779,9 @@ export default function ParticipantsTable({ eventId, categories, importSection }
               )
             })()}
           </DialogBody>
+          {!isDesktop && <DialogError failures={[['Nie wysłano SMS', sendAllSms]]} />}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkSmsOpen(false)}>Anuluj</Button>
+            <Button variant="outline" onClick={() => { setBulkSmsOpen(false); if (sendAllSms.error) sendAllSms.reset() }}>Anuluj</Button>
             <Button
               onClick={() => sendAllSms.mutate()}
               disabled={sendAllSms.isPending || participants.filter(p => p.phone && !p.smsSentAt).length === 0}

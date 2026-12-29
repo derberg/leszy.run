@@ -114,8 +114,8 @@ export function LapCard({ lap, team, reason, members, act, decide, sameLap, mayb
         <div className="flex gap-2">
           <Button variant="outline" size="sm" className="flex-1" onClick={() => act.reject(lap)}><Trash2 size={15} /> Odrzuć</Button>
           {candidate
-            ? <Button size="sm" className="flex-1" onClick={() => act.count(lap)}><Check size={15} /> Zalicz</Button>
-            : !lap.reviewedAt && <Button size="sm" className="flex-1" onClick={() => act.review(lap)}><Check size={15} /> Zatwierdź</Button>}
+            ? <Button key="count" size="sm" className="flex-1" onClick={() => act.count(lap)}><Check size={15} /> Zalicz</Button>
+            : !lap.reviewedAt && <Button key="review" size="sm" className="flex-1" onClick={() => act.review(lap)}><Check size={15} /> Zatwierdź</Button>}
         </div>
       )}
     </div>

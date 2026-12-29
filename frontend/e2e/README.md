@@ -44,7 +44,8 @@ Logs: `/tmp/e2e-admin-stack/`.
 
 `mobile.spec.js` runs at 390x844 with touch: editing a runner found by bib, check-in, starting
 a race with a double tap, a finish appearing on an open page, correcting it, turning a tablet
-during an edit, and the page width of every route at 360, 390, 768 and 820 px. A new route or
+during an edit, double taps at the same spot of the screen, failed actions shown on top of an open
+dialog, and the page width of every route at 360, 390, 768 and 820 px. A new route or
 tab goes into its list. The other specs run at 1440 px and cover the desktop layout.
 
 ## Exploring

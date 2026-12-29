@@ -1,5 +1,5 @@
 import { useParams, Link } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, useIsMutating } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../lib/api.js'
 import { formatDuration, formatDateTime, statusLabel, statusColor, cn } from '../lib/utils.js'
@@ -228,6 +228,8 @@ function RaceOverview({ eventId, categories }) {
     if (bibKey) obsLookup[bibKey] = obs.observedAt
   }
 
+  const statusSaving = useIsMutating({ mutationKey: ['result-status'] }) > 0
+
   const rows = allResults
   const ties = chipTies(allResults)
 
@@ -258,6 +260,7 @@ function RaceOverview({ eventId, categories }) {
 
   const editFinish = (r, iso) => {
     setTieOpen(null)
+    if (updateFinish.error) updateFinish.reset()
     setEditingFinish(r.id)
     setFinishInput(clockText(iso))
   }
@@ -306,7 +309,10 @@ function RaceOverview({ eventId, categories }) {
           finishInput={finishInput}
           onFinishInput={setFinishInput}
           onSaveFinish={saveFinish}
-          onCancelEdit={() => setEditingFinish(null)}
+          onCancelEdit={() => { setEditingFinish(null); if (updateFinish.error) updateFinish.reset() }}
+          finishFailure={updateFinish}
+          listKey={['event-results', eventId]}
+          statusSaving={statusSaving}
           saving={updateFinish.isPending || manualFinish.isPending}
           openTie={openTie}
           onOpenTie={r => setTieOpen(r.id)}
@@ -315,7 +321,7 @@ function RaceOverview({ eventId, categories }) {
           hasFrames={tie => !!sessionOf(tie)}
           onTieFrames={tie => { setTieOpen(null); setTieFrames({ session: sessionOf(tie), group: tie }) }}
         />
-        <ErrorBar failures={[['Nie zapisano mety', manualFinish], ['Nie zapisano mety', updateFinish]]} />
+        {!editingFinish && <ErrorBar failures={[['Nie zapisano mety', manualFinish], ['Nie zapisano poprawki mety', updateFinish]]} />}
         {dialogs}
       </div>
     )
@@ -498,6 +504,7 @@ function StatusDialog({ result, onClose, onSaved }) {
   const [pickDsq, setPickDsq] = useState(result.status === 'dsq')
   const [note, setNote] = useState(result.statusNote || '')
   const save = useMutation({
+    mutationKey: ['result-status'],
     mutationFn: (body) => api.results.update(result.id, body),
     onSuccess: onSaved,
   })

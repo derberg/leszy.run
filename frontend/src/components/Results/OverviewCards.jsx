@@ -6,6 +6,7 @@ import { chipTieSpreadMs, finishToLeadGroup } from '../../lib/chipTie.js'
 import { clockParts, clockText } from '../../lib/timeInput.js'
 import { useTapGuard } from '../../lib/useTapGuard.js'
 import { Button } from '../ui/button.jsx'
+import { DialogError } from '../ui/error-bar.jsx'
 import { ChipRow } from '../ui/chips.jsx'
 import { TimeField } from '../ui/time-field.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
@@ -24,11 +25,12 @@ const name = (p) => `${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim()
 export default function OverviewCards({
   rows, counts, search, onSearch, onMeta, onStatus, onEditFinish,
   editing, finishInput, onFinishInput, onSaveFinish, onCancelEdit, saving,
+  finishFailure, listKey, statusSaving,
   openTie, onOpenTie, onCloseTie, onLeadTie, onTieFrames, hasFrames,
 }) {
   const [group, setGroup] = useState('all')
-  // One guard for the list: after META the cards move and the next one is under the finger.
-  const guard = useTapGuard()
+  // One guard for the list: after META or a status the cards move and the next one is under the finger.
+  const guard = useTapGuard({ saving: saving || statusSaving, queryKey: listKey })
   const shown = group === 'all' ? rows
     : group === 'tie' ? rows.filter(x => x.tie)
     : rows.filter(x => overviewGroup(x.r) === group)
@@ -65,6 +67,7 @@ export default function OverviewCards({
                 <TimeField value={finishInput} onChange={onFinishInput} aria-label="Czas mety" autoFocus />
               </form>
             </DialogBody>
+            <DialogError failures={[['Nie zapisano mety', finishFailure]]} />
             <DialogFooter>
               <Button variant="outline" onClick={onCancelEdit}>Anuluj</Button>
               <Button type="submit" form="finish-form" disabled={saving || !clockParts(finishInput)}>Zapisz</Button>
@@ -155,21 +158,21 @@ function OverviewCard({ r, times, volunteer, tie, saving, onMeta, onStatus, onEd
 function Finish({ r, volunteer, tie, isClosed, saving, onMeta, onEditFinish, onOpenTie }) {
   const cls = 'min-w-0 flex-[3] px-2 font-mono text-sm'
   if (tie) return (
-    <Button size="sm" variant="outline" className={cn(cls, 'border-cyan-400 text-cyan-400')} onClick={onOpenTie} aria-label={`Remis: ${clockText(r.finishTime)}`}>
+    <Button key="tie" size="sm" variant="outline" className={cn(cls, 'border-cyan-400 text-cyan-400')} onClick={onOpenTie} aria-label={`Remis: ${clockText(r.finishTime)}`}>
       {clockText(r.finishTime)} <ArrowDownUp size={14} /> {chipTieSpreadMs(tie)} ms
     </Button>
   )
   if (r.finishTime) return (
-    <Button size="sm" variant="outline" className={cn(cls, volunteer ? 'border-amber-500 text-amber-400' : 'text-green-400')}
+    <Button key="edit" size="sm" variant="outline" className={cn(cls, volunteer ? 'border-amber-500 text-amber-400' : 'text-green-400')}
       aria-label={`Meta ${clockText(r.finishTime)}, zmień`} onClick={() => onEditFinish(volunteer ? volunteer.volunteerAt : r.finishTime)}>
       {clockText(r.finishTime)} <Pencil size={14} />
     </Button>
   )
   if (volunteer) return (
-    <Button size="sm" variant="outline" className={cn(cls, 'border-amber-500 text-amber-400')} onClick={() => onEditFinish(volunteer.volunteerAt)}>
+    <Button key="volunteer" size="sm" variant="outline" className={cn(cls, 'border-amber-500 text-amber-400')} onClick={() => onEditFinish(volunteer.volunteerAt)}>
       W {clockText(volunteer.volunteerAt)}
     </Button>
   )
-  if (r.startTime && !isClosed) return <Button size="sm" className={cn(cls, 'font-bold')} disabled={saving} onClick={onMeta}>META</Button>
+  if (r.startTime && !isClosed) return <Button key="meta" size="sm" className={cn(cls, 'font-bold')} disabled={saving} onClick={onMeta}>META</Button>
   return null
 }

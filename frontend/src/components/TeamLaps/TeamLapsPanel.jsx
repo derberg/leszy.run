@@ -12,6 +12,7 @@ import { LapCard, ManualPassCard, TeamCards } from './LapCards.jsx'
 import { ChipRow } from '../ui/chips.jsx'
 import { ErrorBar } from '../ui/error-bar.jsx'
 import { TimeField } from '../ui/time-field.jsx'
+import { useTapGuard } from '../../lib/useTapGuard.js'
 import { useIsDesktop } from '../../lib/useIsDesktop.js'
 import { VIEWS, TIPS, REASONS, SOURCE_TIPS, STATE_TIPS, SOURCE, stateOf, STATE_CLASS, FLAG_TIPS, clock, clockTenths, fullName } from './lapLabels.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
@@ -80,6 +81,10 @@ export default function TeamLapsPanel({ category, run }) {
   const create = useMutation({ mutationFn: (body) => api.teamLaps.create(run.id, body), onSuccess: () => { done(); setDialog(null) }, onError: (e) => setError(e.message) })
   const update = useMutation({ mutationFn: ({ id, ...body }) => api.teamLaps.update(id, body), onSuccess: () => { done(); setDialog(null) }, onError: (e) => setError(e.message) })
 
+  // Phone and tablet: one guard for every lap in the panel, whichever view it is in.
+  const guard = useTapGuard({ saving: create.isPending || update.isPending, queryKey: key })
+  const once = (fn) => (isDesktop ? fn : (lap) => guard(() => fn(lap)))
+
   const results = (run.results || []).filter(r => r.participant?.teamId && !r.participant.removedAt)
   const teams = computeTeamResults({
     mode: 'relay_free', results, laps, gunStartedAt: run.startedAt,
@@ -101,19 +106,19 @@ export default function TeamLapsPanel({ category, run }) {
   const act = {
     setRunner: (lap, participantId) => update.mutate({ id: lap.id, participantId }),
     editTime: (lap) => setDialog({ teamId: lap.teamId, lap: { ...lap, lapId: lap.id } }),
-    review: (lap) => update.mutate({ id: lap.id, reviewed: !lap.reviewedAt }),
+    review: once((lap) => update.mutate({ id: lap.id, reviewed: !lap.reviewedAt })),
     // A counted lap is a lap of the standings: removing it asks first.
-    reject: (lap) => lap.status === 'counted'
+    reject: once((lap) => lap.status === 'counted'
       ? setConfirm({
         title: 'Odrzucić okrążenie?',
         lines: [lapLine(lap)],
         actions: [{ label: 'Odrzuć', run: () => update.mutate({ id: lap.id, deleted: true }) }],
       })
-      : update.mutate({ id: lap.id, deleted: true }),
-    restore: (lap) => update.mutate({ id: lap.id, deleted: false }),
+      : update.mutate({ id: lap.id, deleted: true })),
+    restore: once((lap) => update.mutate({ id: lap.id, deleted: false })),
     // Approving a candidate: other candidates of the team within the min lap time are the same
     // lap; they are rejected only once the operator confirms the list.
-    count: (lap) => {
+    count: once((lap) => {
       const others = sameLapNeighbours(lap, laps, sameLapMs).filter(l => l.status === 'candidate')
       if (!others.length) return update.mutate({ id: lap.id, status: 'counted' })
       setConfirm({
@@ -129,7 +134,7 @@ export default function TeamLapsPanel({ category, run }) {
           } },
         ],
       })
-    },
+    }),
   }
   const runnerOf = (lap) => results.find(r => r.participantId === lap.participantId)?.participant
   const lapLine = (lap) => `${clock(lap.closedAt)} · ${lap.participantId ? fullName(runnerOf(lap)) : 'bez biegacza'}`
@@ -184,7 +189,7 @@ export default function TeamLapsPanel({ category, run }) {
             )}
           </div>
         )}
-        {!isDesktop && !dialog && <ErrorBar failures={[['Nie zapisano okrążenia', update]]} />}
+        {!isDesktop && !dialog && !confirm && <ErrorBar failures={[['Nie zapisano okrążenia', update]]} />}
         {isDesktop && error && <div className="px-3 py-2 text-xs text-apex-red border-b border-apex-border">{error}</div>}
         {pending.length > 0 && (
           <div className="border-b border-apex-border">

@@ -72,6 +72,19 @@ export async function checkIn(eventId, people) {
   }
 }
 
+/** Laps the detector was not sure of, two minutes apart, straight into the scratch database. */
+export async function addCandidateLaps(raceRunId, teamId, participantId, count) {
+  const sql = postgres(SCRATCH_DB, { max: 1 })
+  try {
+    for (let i = 1; i <= count; i++) {
+      await sql`INSERT INTO team_laps (race_run_id, team_id, participant_id, closed_at, source, status)
+        VALUES (${raceRunId}, ${teamId}, ${participantId}, ${new Date(Date.now() + i * 120_000)}, 'chip', 'candidate')`
+    }
+  } finally {
+    await sql.end()
+  }
+}
+
 export const participantsOf = (eventId) => api.get(`/events/${eventId}/participants`)
 export const resultsOf = (raceRunId) => api.get(`/races/${raceRunId}/results`)
 

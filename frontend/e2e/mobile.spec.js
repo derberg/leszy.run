@@ -1,6 +1,6 @@
 // The panel on a phone and a tablet. The desktop layout (from 1024 px) is covered by the other specs.
 import { test, expect } from '@playwright/test'
-import { api, seedEvent, checkIn, publishReads, pass, participantsOf, resultsOf } from './lib/stack.js'
+import { api, seedEvent, checkIn, addCandidateLaps, publishReads, pass, participantsOf, resultsOf } from './lib/stack.js'
 
 const PHONE = { width: 390, height: 844 }
 test.use({ viewport: PHONE, hasTouch: true, isMobile: true })
@@ -159,4 +159,258 @@ test('no page is wider than the screen', async ({ page }) => {
       expect.soft(scroll, `${path} at ${width} px`).toBeLessThanOrEqual(width)
     }
   }
+})
+
+// Double taps and failures. A double tap is two quick taps on one spot of the screen: what
+// matters is what lies there at the second one, so these tap coordinates, not elements.
+
+const doubleTap = async (page, locator, gap) => {
+  await locator.scrollIntoViewIfNeeded()
+  const box = await locator.boundingBox()
+  const at = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.touchscreen.tap(...at)
+  await page.waitForTimeout(gap)
+  await page.touchscreen.tap(...at)
+}
+
+/** The alert is what a finger would touch at its place: not under a dialog, not off the screen. */
+const expectOnTop = async (page, text) => {
+  const alert = page.getByRole('alert').filter({ hasText: text })
+  await expect(alert).toBeVisible()
+  await expect.poll(() => alert.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const top = document.elementFromPoint(r.left + r.width / 3, r.top + r.height / 2)
+    return el.contains(top)
+  })).toBe(true)
+}
+
+const failOnce = async (page, url, method) => {
+  let failed = false
+  await page.route(url, (route) => {
+    if (failed || route.request().method() !== method) return route.fallback()
+    failed = true
+    return route.fulfill({ status: 500, json: { error: 'Baza nie odpowiada' } })
+  })
+}
+
+/** A relay whose team has `count` laps waiting in „Do decyzji”, far enough apart to be separate. */
+async function relayWithCandidates(count) {
+  const { event } = await seedEvent({ name: 'E2E okrążenia', minFinishSeconds: 5 })
+  const relay = await api.post(`/events/${event.id}/categories`, { name: 'Sztafeta', slug: 'sztafeta', teamMode: 'relay_free' })
+  const teamId = crypto.randomUUID()
+  const members = []
+  for (const [firstName, lastName] of [['Daria', 'Sosna'], ['Emil', 'Świerk']]) {
+    const p = await api.post(`/events/${event.id}/participants`, { firstName, lastName, categoryId: relay.id })
+    members.push(await api.patch(`/participants/${p.id}`, { teamId }))
+  }
+  await checkIn(event.id, members)
+  const run = await api.post(`/categories/${relay.id}/races`)
+  await addCandidateLaps(run.id, teamId, members[0].id, count)
+  return { event, run }
+}
+const lapsOf = (runId) => api.get(`/races/${runId}/team-laps`)
+const pendingCards = (page) => page.getByRole('button', { name: 'Zalicz' })
+
+for (const gap of [150, 300]) {
+  for (const [label, touched] of [['Zalicz', (l) => l.status === 'counted'], ['Odrzuć', (l) => l.deletedAt]]) {
+    test(`a double tap (${gap} ms) on „${label}” touches one lap`, async ({ page }) => {
+      const { event, run } = await relayWithCandidates(4)
+      await page.goto(`/events/${event.id}/results`)
+      await expect(pendingCards(page)).toHaveCount(4)
+      await doubleTap(page, page.getByRole('button', { name: label }).first(), gap)
+      await expect(pendingCards(page)).toHaveCount(3)
+      await page.waitForTimeout(700)
+      expect((await lapsOf(run.id)).filter(touched)).toHaveLength(1)
+    })
+  }
+}
+
+test('a triple tap touches one lap; a tap on the next card 700 ms later counts it too', async ({ page }) => {
+  const { event, run } = await relayWithCandidates(4)
+  const counted = async () => (await lapsOf(run.id)).filter((l) => l.status === 'counted').length
+  await page.goto(`/events/${event.id}/results`)
+  await expect(pendingCards(page)).toHaveCount(4)
+  const box = await pendingCards(page).first().boundingBox()
+  const at = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.touchscreen.tap(...at)
+  for (const gap of [300, 300]) { await page.waitForTimeout(gap); await page.touchscreen.tap(...at) }
+  await page.waitForTimeout(700)
+  expect(await counted()).toBe(1)
+  await page.touchscreen.tap(...at)
+  await expect.poll(counted).toBe(2)
+})
+
+test('an impatient second tap after a slow save does not reach the next lap', async ({ page }) => {
+  const { event, run } = await relayWithCandidates(4)
+  await page.route('**/api/team-laps/*', async (route) => { await new Promise((ok) => setTimeout(ok, 900)); await route.fallback() })
+  await page.goto(`/events/${event.id}/results`)
+  await expect(pendingCards(page)).toHaveCount(4)
+  const first = pendingCards(page).first()
+  const box = await first.boundingBox()
+  const at = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.touchscreen.tap(...at)
+  // On the frame it happens: expect() looks up to a second late.
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Zalicz').length === 3, null, { polling: 'raf' })
+  await page.waitForTimeout(100) // the next card has just slid under the finger
+  await page.touchscreen.tap(...at)
+  await page.waitForTimeout(1500)
+  expect((await lapsOf(run.id)).filter((l) => l.status === 'counted')).toHaveLength(1)
+  // It lets go again.
+  await pendingCards(page).first().tap()
+  await expect.poll(async () => (await lapsOf(run.id)).filter((l) => l.status === 'counted').length).toBe(2)
+})
+
+test('a double tap on „Nadaj czas strzałki” sends one request, and a start time of HH:MM saves', async ({ page }) => {
+  const { event, category, people } = await seedEvent({ name: 'E2E audyt', runners: RUNNERS })
+  await checkIn(event.id, people)
+  const run = await api.post(`/categories/${category.id}/races`)
+  const calls = []
+  page.on('request', (r) => { if (r.url().includes('assign-gun-start')) calls.push(r.postDataJSON()) })
+  await page.goto(`/events/${event.id}/race`)
+  await page.getByRole('tab', { name: /Audit/ }).tap()
+  const gun = page.getByRole('button', { name: 'Nadaj czas strzałki', exact: true })
+  await expect(gun).toHaveCount(3)
+  await doubleTap(page, gun.first(), 150)
+  await expect(gun).toHaveCount(2)
+  await page.waitForTimeout(700)
+  expect(calls).toHaveLength(1)
+  const started = (await resultsOf(run.id)).filter((r) => r.startTime)
+  expect(started).toHaveLength(1)
+
+  await page.getByRole('button', { name: 'Podaj czas startu' }).tap()
+  await page.getByRole('textbox', { name: 'Czas startu' }).fill('0815')
+  await page.getByRole('button', { name: 'Zapisz' }).tap()
+  await expect.poll(async () => (await resultsOf(run.id)).find((r) => r.id === started[0].id).startTimeSource).toBe('manual')
+  const saved = new Date((await resultsOf(run.id)).find((r) => r.id === started[0].id).startTime)
+  expect([saved.getHours(), saved.getMinutes(), saved.getSeconds()]).toEqual([8, 15, 0])
+})
+
+test('two deliberate check-ins 700 ms apart both go through', async ({ page }) => {
+  const { event, people } = await seedEvent({ name: 'E2E biuro szybko', runners: RUNNERS })
+  const ids = []
+  await page.route('**/api/participants/*/checkin', async (route) => {
+    const id = route.request().url().split('/').at(-2)
+    ids.push(id)
+    await checkIn(event.id, people.filter((p) => p.id === id))
+    await route.fulfill({ json: { data: {} } })
+  })
+  await page.goto(`/events/${event.id}?tab=participants`)
+  const first = await card(page, 'Borowik').getByRole('button', { name: 'Zamelduj' }).boundingBox()
+  const second = await card(page, 'Dąbek').getByRole('button', { name: 'Zamelduj' }).boundingBox()
+  await page.touchscreen.tap(first.x + 20, first.y + 20)
+  await page.waitForTimeout(700)
+  await page.touchscreen.tap(second.x + 20, second.y + 20)
+  await expect(page.getByText(/Zameldowany \d/)).toHaveCount(2)
+  expect(ids).toEqual([people[0].id, people[2].id])
+})
+
+test('a double tap on a menu item does not reach the card below', async ({ page }) => {
+  const { event, people } = await seedEvent({ name: 'E2E menu', runners: RUNNERS })
+  const writes = []
+  page.on('request', (r) => { if (r.method() !== 'GET') writes.push(new URL(r.url()).pathname) })
+  await page.route('**/regenerate-emoji', (route) => route.fulfill({ json: { data: {} } }))
+  await page.goto(`/events/${event.id}?tab=participants`)
+  await page.getByRole('button', { name: 'Więcej: Anna Borowik' }).tap()
+  await doubleTap(page, page.getByRole('menuitem', { name: 'Zmień emoji' }), 200)
+  await page.waitForTimeout(500)
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toContain(people[0].id)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('a failed countdown start says so on top and can be retried', async ({ page }) => {
+  const { event, people } = await seedEvent({ name: 'E2E błąd startu', runners: RUNNERS })
+  await checkIn(event.id, people)
+  await failOnce(page, '**/api/categories/*/races', 'POST')
+  await page.goto(`/events/${event.id}/race`)
+  await page.getByRole('button', { name: 'Rozpocznij wyścig' }).tap()
+  await page.getByRole('dialog').getByRole('button', { name: 'Rozpocznij odliczanie' }).tap()
+  await expectOnTop(page, 'Baza nie odpowiada')
+  await expect(page.getByText('Startowanie...')).toHaveCount(0)
+  expect(await racesOf(event.id)).toHaveLength(0)
+  await page.getByRole('dialog').getByRole('button', { name: /Startuj teraz/ }).tap()
+  await expect(page.getByRole('button', { name: 'Zatrzymaj wyścig' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(await racesOf(event.id)).toHaveLength(1)
+})
+
+test('starting all: after one category fails, the retry starts only that one', async ({ page }) => {
+  const { event, people } = await seedEvent({ name: 'E2E błąd wszystkich', runners: RUNNERS })
+  await checkIn(event.id, people)
+  const other = await api.post(`/events/${event.id}/categories`, { name: '5 km', slug: '5km' })
+  await checkIn(event.id, [await api.post(`/events/${event.id}/participants`, { firstName: 'Ewa', lastName: 'Lis', categoryId: other.id })])
+  await failOnce(page, `**/api/categories/${other.id}/races`, 'POST')
+  await page.goto(`/events/${event.id}/race`)
+  await page.getByRole('button', { name: 'Startuj wszystkie (2)' }).tap()
+  await page.getByRole('dialog').getByRole('button', { name: 'Rozpocznij odliczanie' }).tap()
+  await expectOnTop(page, 'Baza nie odpowiada')
+  await page.getByRole('dialog').getByRole('button', { name: /Startuj teraz/ }).tap()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await racesOf(event.id)).map((r) => r.categoryId).sort()).toEqual([people[0].categoryId, other.id].sort())
+})
+
+test('a failed manual finish, stop and finish correction say so on top and can be retried', async ({ page }) => {
+  const { event, category, people } = await seedEvent({ name: 'E2E błąd mety', runners: RUNNERS })
+  await checkIn(event.id, people)
+  const run = await api.post(`/categories/${category.id}/races`)
+  await api.post(`/races/${run.id}/assign-gun-start`, { participantIds: people.map((p) => p.id) })
+
+  await failOnce(page, '**/api/results/*', 'PATCH')
+  await page.goto(`/events/${event.id}/race`)
+  await page.getByRole('button', { name: /Ręczna meta/ }).tap()
+  const meta = page.getByRole('dialog').getByRole('button', { name: 'META' })
+  await meta.first().tap()
+  await expectOnTop(page, 'Baza nie odpowiada')
+  await page.waitForTimeout(450)
+  await meta.first().tap()
+  await expect(meta).toHaveCount(2)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect((await resultsOf(run.id)).filter((r) => r.finishTime)).toHaveLength(1)
+
+  await page.goto(`/events/${event.id}/results`)
+  await failOnce(page, '**/api/results/*', 'PATCH')
+  await page.getByRole('button', { name: /^Meta .*zmień/ }).tap()
+  await page.getByRole('textbox', { name: 'Czas mety' }).fill('235959')
+  await page.getByRole('dialog').getByRole('button', { name: 'Zapisz' }).tap()
+  await expectOnTop(page, 'Baza nie odpowiada')
+  await page.getByRole('dialog').getByRole('button', { name: 'Zapisz' }).tap()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Meta 23:59:59, zmień' })).toBeVisible()
+
+  await page.goto(`/events/${event.id}/race`)
+  await failOnce(page, '**/api/races/*', 'PATCH')
+  await page.getByRole('button', { name: 'Zatrzymaj wyścig' }).tap()
+  await page.getByRole('slider').press('End')
+  await page.getByRole('dialog').getByRole('button', { name: 'Zatrzymaj wyścig' }).tap()
+  await expectOnTop(page, 'Baza nie odpowiada')
+  await page.getByRole('dialog').getByRole('button', { name: 'Zatrzymaj wyścig' }).tap()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await racesOf(event.id))[0].status).toBe('finished')
+})
+
+test('failures on the participants tab are shown', async ({ page }) => {
+  const { event } = await seedEvent({ name: 'E2E błędy listy', runners: RUNNERS })
+  await page.route('**/api/**', (route) => route.request().method() === 'GET'
+    ? route.fallback() : route.fulfill({ status: 500, json: { error: 'Baza nie odpowiada' } }))
+  await page.goto(`/events/${event.id}?tab=participants`)
+
+  await page.getByRole('button', { name: 'Więcej: Anna Borowik' }).tap()
+  await page.getByRole('menuitem', { name: 'Zmień emoji' }).tap()
+  await expectOnTop(page, 'Nie zmieniono emoji')
+  await page.getByRole('alert').getByRole('button', { name: 'Zamknij' }).tap()
+
+  await page.getByRole('button', { name: 'Więcej: Anna Borowik' }).tap()
+  await page.getByRole('menuitem', { name: 'Usuń uczestnika' }).tap()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Usuń' }).tap()
+  await expectOnTop(page, 'Nie usunięto uczestnika')
+  await page.getByRole('alert').getByRole('button', { name: 'Zamknij' }).tap()
+
+  await page.getByRole('button', { name: 'Dodaj uczestnika' }).tap()
+  await page.getByRole('dialog').getByLabel('Imię *').fill('Jan')
+  await page.getByRole('dialog').getByLabel('Nazwisko *').fill('Lis')
+  await page.getByRole('dialog').getByRole('button', { name: 'Dodaj' }).tap()
+  await expectOnTop(page, 'Nie dodano uczestnika')
+  await expect(page.getByRole('dialog').getByLabel('Imię *')).toHaveValue('Jan')
+  await page.getByRole('dialog').getByRole('button', { name: 'Anuluj' }).tap()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
