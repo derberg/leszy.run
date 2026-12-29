@@ -1031,6 +1031,24 @@ def stamp_enriched(config: Config, event_id: str):
     }).eq("id", event_id).execute()
 
 
+def _unload_llm(config: Config):
+    """Drop the model from Ollama's memory, which every call pins with keep_alive=-1.
+
+    A failure only prints a warning: the run's result is already decided.
+    """
+    import click
+    import httpx
+    try:
+        with httpx.Client(timeout=30) as client:
+            client.post(
+                f"{config.ollama_url}/api/generate",
+                json={"model": config.ollama_model, "keep_alive": 0},
+            ).raise_for_status()
+        click.echo("LLM unloaded.")
+    except Exception as e:
+        click.echo(f"LLM not unloaded ({e}). Free the memory with: ollama stop {config.ollama_model}")
+
+
 async def run_pipeline(
     config: Config,
     limit: Optional[int],
@@ -1074,21 +1092,33 @@ async def run_pipeline(
         )
     click.echo("Browser ready.")
 
-    # Pre-warm the LLM: unload any other loaded models first so the swap is fast,
-    # then load the enricher model with keep_alive=-1 so it stays resident.
-    click.echo(f"Warming up LLM ({config.ollama_model})...")
-    import httpx as _httpx
     try:
-        with _httpx.Client(timeout=900) as _client:
-            _client.post(
-                f"{config.ollama_url}/api/generate",
-                json={"model": config.ollama_model, "prompt": "hi", "stream": False, "think": False,
-                      "keep_alive": -1, "options": {"num_predict": 1, "num_ctx": 8192}},
-            ).raise_for_status()
-        click.echo("LLM ready.")
-    except Exception as _e:
-        raise click.ClickException(f"LLM warm-up failed, aborting: {_e}")
+        # Pre-warm the LLM: unload any other loaded models first so the swap is fast,
+        # then load the enricher model with keep_alive=-1 so it stays resident
+        # until _unload_llm at the end of the run.
+        click.echo(f"Warming up LLM ({config.ollama_model})...")
+        import httpx as _httpx
+        try:
+            with _httpx.Client(timeout=900) as _client:
+                _client.post(
+                    f"{config.ollama_url}/api/generate",
+                    json={"model": config.ollama_model, "prompt": "hi", "stream": False, "think": False,
+                          "keep_alive": -1, "options": {"num_predict": 1, "num_ctx": 8192}},
+                ).raise_for_status()
+            click.echo("LLM ready.")
+        except Exception as _e:
+            raise click.ClickException(f"LLM warm-up failed, aborting: {_e}")
 
+        await _process_events(config, events, dry_run, log_dir)
+    finally:
+        _unload_llm(config)
+
+
+async def _process_events(config: Config, events: list[dict], dry_run: bool, log_dir: str):
+    """Process each event, write its results, and raise if the run failed."""
+    import click
+
+    total = len(events)
     logger = RunLogger(log_dir=log_dir)
     enriched_count = 0
     skipped_count = 0
