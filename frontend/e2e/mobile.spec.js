@@ -161,6 +161,51 @@ test('no page is wider than the screen', async ({ page }) => {
   }
 })
 
+test('every section of an event opens from the bottom menu, at its top', async ({ page }) => {
+  const { event, people } = await seedEvent({ name: 'E2E telefon menu', runners: Array.from({ length: 14 }, (_, i) => ({ firstName: 'Ola', lastName: `Buk${i}` })) })
+  await checkIn(event.id, people)
+  await page.goto(`/events/${event.id}`)
+  const nav = page.getByRole('navigation', { name: 'Menu główne' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Kategorie' })).toBeVisible()
+  await expect(page.getByRole('tab')).toHaveCount(0)
+
+  const sections = {
+    Kategorie: 'categories', Zespoły: 'teams', 'Punkty kontrolne': 'checkpoints', 'Ustawienia RFID': 'rfid',
+    'Audyt kamery': 'camera', Dokumenty: 'documents', Partnerzy: 'partners', Ustawienia: 'settings',
+  }
+  for (const [label, tab] of Object.entries(sections)) {
+    await nav.getByRole('link', { name: 'Uczestnicy' }).tap()
+    await expect(page.getByRole('heading', { level: 1, name: 'Uczestnicy' })).toBeVisible()
+    await expect(card(page, 'Buk13')).toBeAttached()
+    await page.evaluate(() => window.scrollTo(0, 600))
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(300)
+    await page.waitForTimeout(550) // a tap this soon after the last one, in the same place, is a stray one
+    await nav.getByRole('button', { name: 'Więcej' }).tap()
+    const item = page.getByRole('dialog').getByRole('link', { name: label, exact: true })
+    await expect(item).toBeInViewport({ ratio: 1 })
+    await page.waitForTimeout(550)
+    await item.tap()
+    await expect(page).toHaveURL(new RegExp(`tab=${tab}$`))
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: label, exact: true }), 'one title').toHaveCount(1)
+    expect(await page.evaluate(() => window.scrollY), label).toBe(0)
+  }
+  await nav.getByRole('button', { name: 'Więcej' }).tap()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('dialog'), 'back closes the menu too').toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1, name: 'Uczestnicy' })).toBeVisible()
+  await page.goForward()
+  await expect(page).toHaveURL(/tab=settings$/)
+  await expect(page.getByRole('dialog'), 'and it does not come back by itself').toHaveCount(0)
+
+  await nav.getByRole('button', { name: 'Więcej' }).tap()
+  await page.waitForTimeout(550)
+  await page.getByRole('dialog').getByRole('link', { name: 'Czytnik' }).tap()
+  await expect(page).toHaveURL(/\/reader$/)
+  await expect(nav.getByRole('link', { name: 'Zawody' })).toBeVisible()
+})
+
 // Double taps and failures. A double tap is two quick taps on one spot of the screen: what
 // matters is what lies there at the second one, so these tap coordinates, not elements.
 

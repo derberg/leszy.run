@@ -14,15 +14,14 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '.
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from '../components/ui/alert-dialog.jsx'
 import { useOpening } from '../lib/useOpening.js'
 import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { EVENT_TABS, eventTabOf } from '../lib/eventTabs.js'
 import { MoreMenu } from '../components/ui/more-menu.jsx'
 import ParticipantsTable from '../components/ParticipantsTable/ParticipantsTable.jsx'
 import ImportSection from '../components/ImportWizard/ImportSection.jsx'
 import TeamsTab from '../components/Teams/TeamsTab.jsx'
 import VisionAudit from '../components/VisionAudit/VisionAudit.jsx'
 import LinkQrButton from '../components/LinkQrButton.jsx'
-import { Flag, Users, UsersRound, Tag, Settings, Plus, Trash2, Pencil, ExternalLink, Copy, FileText, RefreshCw, ClipboardCopy, Eye, EyeOff, Handshake, Upload, X, Terminal, Info, ChevronDown, Camera } from 'lucide-react'
-
-const VALID_TABS = ['categories', 'participants', 'teams', 'rfid', 'camera', 'checkpoints', 'settings', 'documents', 'partners']
+import { Flag, Plus, Trash2, Pencil, ExternalLink, Copy, RefreshCw, ClipboardCopy, Eye, EyeOff, Upload, X, Terminal, Info, ChevronDown } from 'lucide-react'
 
 // Legend for CheckpointAgentBadge below — keep classes in exact sync with that
 // component so the swatches shown here match the real badges pixel-for-pixel.
@@ -94,7 +93,8 @@ export default function EventDetail() {
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
 
-  const activeTab = VALID_TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'categories'
+  const activeTab = eventTabOf(searchParams)
+  const section = EVENT_TABS.find(t => t.value === activeTab)
   const setTab = (tab) => setSearchParams({ tab }, { replace: true })
 
   const { data: event } = useQuery({ queryKey: ['events', id], queryFn: () => api.events.get(id) })
@@ -265,17 +265,16 @@ export default function EventDetail() {
       </div>}
 
       <Tabs value={activeTab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value="categories"><Tag size={13} className="mr-1.5" />Kategorie</TabsTrigger>
-          <TabsTrigger value="participants"><Users size={13} className="mr-1.5" />Uczestnicy</TabsTrigger>
-          <TabsTrigger value="teams"><UsersRound size={13} className="mr-1.5" />Zespoły</TabsTrigger>
-          <TabsTrigger value="checkpoints"><Flag size={13} className="mr-1.5" />Punkty kontrolne</TabsTrigger>
-          <TabsTrigger value="rfid"><Settings size={13} className="mr-1.5" />Ustawienia RFID</TabsTrigger>
-          <TabsTrigger value="camera"><Camera size={13} className="mr-1.5" />Audyt kamery</TabsTrigger>
-          <TabsTrigger value="documents"><FileText size={13} className="mr-1.5" />Dokumenty</TabsTrigger>
-          <TabsTrigger value="partners"><Handshake size={13} className="mr-1.5" />Partnerzy</TabsTrigger>
-          <TabsTrigger value="settings"><Settings size={13} className="mr-1.5" />Ustawienia</TabsTrigger>
-        </TabsList>
+        {/* On a phone the sections are in the bottom menu; the page only says which one is open. */}
+        {isDesktop ? (
+          <TabsList>
+            {EVENT_TABS.map(({ value, label, Icon }) => (
+              <TabsTrigger key={value} value={value}><Icon size={13} className="mr-1.5" />{label}</TabsTrigger>
+            ))}
+          </TabsList>
+        ) : !section.ownTitle && (
+          <h1 className="font-display text-2xl uppercase tracking-wider text-apex-text-bright">{section.label}</h1>
+        )}
 
         {/* Kategorie */}
         <TabsContent value="categories">
