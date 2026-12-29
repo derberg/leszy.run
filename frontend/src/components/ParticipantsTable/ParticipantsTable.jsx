@@ -11,6 +11,11 @@ import { Input } from '../ui/input.jsx'
 import { Badge } from '../ui/badge.jsx'
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from '../ui/alert-dialog.jsx'
 import RfidAssignDialog from './RfidAssignDialog.jsx'
+import ParticipantsCards from './ParticipantsCards.jsx'
+import ParticipantSheet from './ParticipantSheet.jsx'
+import { Overlay } from '../ui/overlay.jsx'
+import { useIsDesktop } from '../../lib/useIsDesktop.js'
+import { searchPeople } from '../../lib/participantSearch.js'
 import { takenTags } from '../../lib/batons.js'
 import { tagHolders, nextByBib } from '../../lib/rfidAssign.js'
 import { useConsentPending, useConsentGate } from '../Checkin/ConsentCheckinDialog.jsx'
@@ -18,8 +23,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFoo
 import { Trash2, Wifi, UserCheck, UserX, Plus, X, MessageSquare, Send, Check, RotateCcw, Ban, Users, Pencil, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { Tooltip } from '../ui/tooltip.jsx'
 
-export default function ParticipantsTable({ eventId, categories }) {
+// `importSection`: the CSV import, which the phone and tablet layout opens from the list's menu
+// (on the desktop EventDetail shows it under the table).
+export default function ParticipantsTable({ eventId, categories, importSection }) {
   const qc = useQueryClient()
+  const isDesktop = useIsDesktop()
+  const [search, setSearch] = useState('')
+  const [sheet, setSheet] = useState(null) // { id, draft } of the runner being edited in the sheet
+  const [importOpen, setImportOpen] = useState(false)
   const [editingCell, setEditingCell] = useState(null) // { rowId, columnId }
   const [rfidTarget, setRfidTarget] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
@@ -165,6 +176,13 @@ export default function ParticipantsTable({ eventId, categories }) {
       ? sortByBib(participants, bibSort)
       : sortParticipants(participants, categories)
 
+  // The cards' choice of order, over the same state as the table's header buttons.
+  const cardSort = showTeamsOnly ? 'teams' : bibSort ?? 'name'
+  const setCardSort = (key) => {
+    setTeamsOnly(key === 'teams')
+    setBibSort(key === 'asc' || key === 'desc' ? key : null)
+  }
+
   const isMinor = (p) => {
     if (!p?.birthDate) return false
     const birth = new Date(p.birthDate)
@@ -257,8 +275,49 @@ export default function ParticipantsTable({ eventId, categories }) {
   }
 
 
+  const sheetTarget = sheet && participants.find(p => p.id === sheet.id)
+  const errors = [
+    update.error && `Nie zapisano zmiany: ${update.error.message}`,
+    renameTeam.error && `Nie zapisano nazwy drużyny: ${renameTeam.error.message}`,
+    unwithdraw.error && `Nie udało się cofnąć „nie startuje”: ${unwithdraw.error.message}`,
+    uncheckinMutation.error && `Nie cofnięto zameldowania: ${uncheckinMutation.error.message}`,
+    !minorCheckinTarget && checkinError && `Nie zameldowano: ${checkinError}`,
+    sendSms.error && `Nie wysłano SMS: ${sendSms.error.message}`,
+  ].filter(Boolean)
+
   return (
     <div>
+      {!isDesktop ? (
+        <ParticipantsCards
+          participants={participants}
+          rows={search.trim() ? searchPeople(sortedParticipants, search) : sortedParticipants}
+          search={search}
+          onSearch={setSearch}
+          sort={cardSort}
+          onSort={setCardSort}
+          hasTeams={hasTeams}
+          teamCount={teamCount}
+          labels={labels}
+          catMap={catMap}
+          checkinBusy={checkinMutation.isPending}
+          errors={errors}
+          act={{
+            add: () => setAddOpen(true),
+            smsAll: () => setBulkSmsOpen(true),
+            import: () => setImportOpen(true),
+            edit: (p) => setSheet({ id: p.id, draft: {} }),
+            checkin: handleCheckinClick,
+            uncheckin: (p) => uncheckinMutation.mutate(p.id),
+            chip: setRfidTarget,
+            unassignChip: (p) => update.mutate({ id: p.id, rfidEpc: null }),
+            sms: (p) => { setSendingSmsFor(p.id); sendSms.mutate([p.id]) },
+            emoji: (p) => regenEmoji.mutate(p.id),
+            withdraw: openWithdraw,
+            unwithdraw: (p) => unwithdraw.mutate(p.id),
+            remove: setDeleteTarget,
+          }}
+        />
+      ) : <>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         {(() => {
           const counts = checkinCounts(participants)
@@ -522,6 +581,33 @@ export default function ParticipantsTable({ eventId, categories }) {
           <div className="py-8 text-center text-apex-muted text-sm">Brak uczestników. Dodaj powyżej lub zaimportuj z CSV.</div>
         )}
       </div>
+      </>}
+
+      {sheetTarget && (
+        <ParticipantSheet
+          key={sheetTarget.id}
+          participant={sheetTarget}
+          draft={sheet.draft}
+          onDraft={draft => setSheet({ id: sheetTarget.id, draft })}
+          participants={participants}
+          categories={categories || []}
+          labels={labels}
+          teamCats={teamCats}
+          fixedLegCats={fixedLegCats}
+          onSave={update.mutateAsync}
+          onRenameTeam={renameTeam.mutateAsync}
+          onClose={() => { update.reset(); renameTeam.reset(); setSheet(null) }}
+        />
+      )}
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Import CSV</DialogTitle>
+          </DialogHeader>
+          <DialogBody>{importSection}</DialogBody>
+        </DialogContent>
+      </Dialog>
 
       {rfidTarget && (() => {
         // Read the target from the list, so its chip is current after a save.
@@ -587,8 +673,7 @@ export default function ParticipantsTable({ eventId, categories }) {
       </AlertDialog>
 
       {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-apex-surface border border-apex-border-mid w-full max-w-md shadow-xl">
+        <Overlay label="Dodaj uczestnika">
             <div className="border-b border-apex-border px-5 py-4">
               <h2 className="font-display text-2xl uppercase tracking-wider">Dodaj uczestnika</h2>
             </div>
@@ -655,8 +740,7 @@ export default function ParticipantsTable({ eventId, categories }) {
                 Dodaj
               </Button>
             </div>
-          </div>
-        </div>
+        </Overlay>
       )}
 
       {/* Bulk SMS dialog */}

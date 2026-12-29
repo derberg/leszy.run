@@ -12,6 +12,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card.
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../components/ui/dialog.jsx'
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../components/ui/select.jsx'
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from '../components/ui/alert-dialog.jsx'
+import { useIsDesktop } from '../lib/useIsDesktop.js'
 import ParticipantsTable from '../components/ParticipantsTable/ParticipantsTable.jsx'
 import ImportSection from '../components/ImportWizard/ImportSection.jsx'
 import TeamsTab from '../components/Teams/TeamsTab.jsx'
@@ -87,6 +88,7 @@ const TEAM_MODE_LABEL = { relay_free: 'Sztafeta · dowolna kolejność', relay: 
 
 export default function EventDetail() {
   const { id } = useParams()
+  const isDesktop = useIsDesktop()
   const [searchParams, setSearchParams] = useSearchParams()
   const qc = useQueryClient()
 
@@ -220,9 +222,20 @@ export default function EventDetail() {
 
   if (!event) return <div className="text-apex-muted text-sm py-8">Ładowanie...</div>
 
+  const participantsImport = (
+    <ImportSection
+      title="Importuj uczestników z CSV"
+      description="CSV z kolumnami: first_name, last_name, email, gender, birth_year, club, category_id"
+      example={"first_name,last_name,email,gender,birth_year,club,category_id\nJan,Kowalski,jan@example.com,M,1990,KS Biega,bieg-5km"}
+      onImport={(fd) => api.participants.importCsv(id, fd)}
+      invalidateKey={['participants', id]}
+    />
+  )
+
   return (
     <div>
-      <div className="flex items-start justify-between mb-6">
+      {/* On a phone the same three things are in the top bar and the bottom menu. */}
+      {isDesktop && <div className="flex items-start justify-between mb-6">
         <div>
           <h1 className="font-display text-4xl uppercase tracking-widest text-apex-text-bright">{event.name}</h1>
           {event.location && <p className="text-apex-muted text-sm mt-1">{event.location} · {event.date}</p>}
@@ -231,7 +244,7 @@ export default function EventDetail() {
           <Link to={`/events/${id}/race`}><Button variant="secondary"><Flag size={14} /> Sterowanie</Button></Link>
           <Link to={`/events/${id}/results`}><Button variant="outline"><ExternalLink size={14} /> Wyniki</Button></Link>
         </div>
-      </div>
+      </div>}
 
       <Tabs value={activeTab} onValueChange={setTab}>
         <TabsList>
@@ -316,16 +329,8 @@ export default function EventDetail() {
 
         {/* Uczestnicy */}
         <TabsContent value="participants">
-          <ParticipantsTable eventId={id} categories={categories} />
-          <div className="mt-4">
-            <ImportSection
-              title="Importuj uczestników z CSV"
-              description="CSV z kolumnami: first_name, last_name, email, gender, birth_year, club, category_id"
-              example={"first_name,last_name,email,gender,birth_year,club,category_id\nJan,Kowalski,jan@example.com,M,1990,KS Biega,bieg-5km"}
-              onImport={(fd) => api.participants.importCsv(id, fd)}
-              invalidateKey={['participants', id]}
-            />
-          </div>
+          <ParticipantsTable eventId={id} categories={categories} importSection={participantsImport} />
+          {isDesktop && <div className="mt-4">{participantsImport}</div>}
         </TabsContent>
 
         <TabsContent value="teams">

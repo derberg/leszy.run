@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react
 import { api } from '../../lib/api.js'
 import { useWsEvent } from '../../lib/ws.js'
 import { Button } from '../ui/button.jsx'
+import { Overlay } from '../ui/overlay.jsx'
 import { Wifi, Signal, Check, AlertTriangle } from 'lucide-react'
 import { tagMatch } from '../../lib/rfidAssign.js'
 
@@ -127,8 +128,7 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, curren
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-apex-surface border border-apex-border-mid w-full max-w-md shadow-xl">
+    <Overlay label="Przypisz RFID">
         <div className="border-b border-apex-border px-5 py-4">
           <h2 className="font-display text-2xl uppercase tracking-wider">Przypisz RFID</h2>
           <p className="text-sm text-apex-muted mt-0.5">
@@ -266,7 +266,6 @@ export default function RfidAssignDialog({ participant, label, takenEpcs, curren
             </Button>
           )}
         </div>
-      </div>
-    </div>
+    </Overlay>
   )
 }
