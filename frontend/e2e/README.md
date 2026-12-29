@@ -50,7 +50,9 @@ tab goes into its list.
 
 `manual-finish.spec.js` runs on a phone and at 1440 px with a mouse: two runners who cross the line
 together both get their own finish time, also on a slow link, and one of them failing is named. It
-presses the places the rows had before the first tap, because that is what a hand does.
+presses the places the rows had before the first tap, because that is what a hand does. It also
+stops and resumes a race, closes and opens „Ręczna meta” again and lets finishes arrive from
+elsewhere: META must always go to a runner of the current run who has no finish yet.
 
 The other specs run at 1440 px and cover the desktop layout.
 

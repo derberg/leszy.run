@@ -13,7 +13,7 @@ import { ChipRow } from '../ui/chips.jsx'
 import { ErrorBar } from '../ui/error-bar.jsx'
 import { TimeField } from '../ui/time-field.jsx'
 import { useRowSaves } from '../../lib/useRowSaves.js'
-import { useHeldList } from '../../lib/useHeldList.js'
+import { useHeldOrder } from '../../lib/useHeldOrder.js'
 import { clockParts } from '../../lib/timeInput.js'
 import { useIsDesktop } from '../../lib/useIsDesktop.js'
 import { VIEWS, TIPS, REASONS, SOURCE_TIPS, STATE_TIPS, SOURCE, stateOf, STATE_CLASS, FLAG_TIPS, clock, clockTenths, fullName } from './lapLabels.js'
@@ -81,17 +81,15 @@ export default function TeamLapsPanel({ category, run }) {
 
   const done = () => { setError(''); qc.invalidateQueries({ queryKey: key }) }
   const create = useMutation({ mutationFn: (body) => api.teamLaps.create(run.id, body), onSuccess: () => { done(); setDialog(null) }, onError: (e) => setError(e.message) })
-  const update = useMutation({ mutationFn: ({ id, ...body }) => api.teamLaps.update(id, body), onSuccess: () => { done(); setDialog(null) }, onError: (e) => setError(e.message) })
+  const update = useMutation({ mutationFn: ({ id, ...body }) => api.teamLaps.update(id, body), onSuccess: (_, { id }) => { done(); setDialog(d => (d?.lap?.lapId === id ? null : d)) }, onError: (e) => setError(e.message) })
 
   // Phone and tablet: each lap saves by itself, and the cards keep their places (and what they
-  // asked) until the operator's hand rests; `drawn` are the laps as they were at the first tap.
+  // asked) until the operator's hand rests; `drawn` are the laps of now in the state they had at
+  // the first tap. The panel is mounted anew for every race run.
   const saves = useRowSaves({ queryKey: key, onSettled: () => qc.invalidateQueries({ queryKey: key }) })
-  const list = useHeldList(laps, { busy: saves.anyBusy })
+  const list = useHeldOrder(laps.map(({ id, status, deletedAt, reviewedAt }) => ({ id, status, deletedAt, reviewedAt })), { busy: saves.anyBusy, scope: run.id })
   const now = (l) => laps.find(x => x.id === l.id)
-  const drawn = !list.held ? laps : list.list.map(l => {
-    const cur = now(l)
-    return cur ? { ...l, participantId: cur.participantId, closedAt: cur.closedAt } : l
-  })
+  const drawn = !list.held ? laps : list.held.filter(now).map(l => ({ ...now(l), ...l }))
   // What a tap has made of a held lap: its new state, in the place of its buttons.
   const doneOf = (l) => {
     const cur = list.held && now(l)
@@ -165,8 +163,8 @@ export default function TeamLapsPanel({ category, run }) {
   const missedOf = (of) => possiblyMissedLaps(of.map(l => ({ ...l, legMs: legOf.get(l.id)?.legMs })))
   const missed = missedOf(laps)
   const maybeMissed = (lap) => missed.has(lap.id) && !lap.reviewedAt
-  const missedAsked = list.held ? missedOf(list.list) : missed
-  const pending = list.list.filter(l => needsDecision(l, missedAsked))
+  const missedAsked = list.held ? missedOf(drawn) : missed
+  const pending = drawn.filter(l => needsDecision(l, missedAsked))
     .sort((a, b) => new Date(a.closedAt) - new Date(b.closedAt))
   const teamLabel = (teamId) => teamNames[teamId] || membersOf(teamId).map(p => p.lastName).join(' · ')
   const passParticipant = (pass) => results.find(r => r.participantId === pass.participantId)?.participant
@@ -219,7 +217,7 @@ export default function TeamLapsPanel({ category, run }) {
             <div className="px-3 py-2 text-xs font-bold uppercase tracking-widest text-apex-yellow">Do decyzji ({pending.filter(l => !doneOf(l)).length})</div>
             <div className={isDesktop ? 'px-2 pb-2 text-xs' : 'grid gap-2 px-3 pb-3 sm:grid-cols-2'}>
               {pending.map(l => (
-                <LapRow key={l.id} lap={withLeg(drawn.find(x => x.id === l.id))} team={teamLabel(l.teamId)} reason={decisionReason(l, missedAsked)}
+                <LapRow key={l.id} lap={withLeg(l)} team={teamLabel(l.teamId)} reason={decisionReason(l, missedAsked)}
                   members={membersOf(l.teamId)} act={act} sameLap={sameLap(l)}
                   maybeMissed={decisionReason(l, missedAsked) !== 'long' && maybeMissed(l)} decide />
               ))}

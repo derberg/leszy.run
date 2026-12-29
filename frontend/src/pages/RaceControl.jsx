@@ -1,6 +1,6 @@
 import { useParams, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, useRef, useMemo } from 'react'
+import { useState, useRef } from 'react'
 import { teamLabels, teamLabelText } from '../lib/teamGroups.js'
 import { batonTagClashes } from '../lib/batons.js'
 import { api } from '../lib/api.js'
@@ -13,13 +13,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFoo
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs.jsx'
 import { useIsDesktop } from '../lib/useIsDesktop.js'
 import { useRowSaves } from '../lib/useRowSaves.js'
-import { useHeldList } from '../lib/useHeldList.js'
-import { clockParts, clockText } from '../lib/timeInput.js'
+import { useHeldOrder } from '../lib/useHeldOrder.js'
+import { clockParts } from '../lib/timeInput.js'
 import { fullName } from '../components/TeamLaps/lapLabels.js'
-import { searchPeople } from '../lib/participantSearch.js'
 import { DialogError, ErrorBar } from '../components/ui/error-bar.jsx'
 import { Tooltip } from '../components/ui/tooltip.jsx'
 import RaceCardMobile from '../components/RaceControl/RaceCardMobile.jsx'
+import ManualFinish from '../components/RaceControl/ManualFinish.jsx'
 import AuditCards from '../components/RaceControl/AuditCards.jsx'
 import { Radio, Flag, Square, RotateCcw, AlertTriangle, Trophy, UserCheck } from 'lucide-react'
 
@@ -121,11 +121,20 @@ export default function RaceControl() {
   const participantMap = Object.fromEntries(participants.map(p => [p.id, p]))
   const epcMap = Object.fromEntries(participants.filter(p => p.rfidEpc).map(p => [p.rfidEpc, p]))
 
-  // Fetch audit data for ALL active/finished races
-  const activeRaceIds = useMemo(() => {
-    const relevant = races.filter(r => r.status === 'active' || r.status === 'finished')
-    return relevant.map(r => r.id)
-  }, [races])
+  // The current run of each category: a category that was stopped and resumed has older ones.
+  const raceByCategory = {}
+  for (const race of races) {
+    const existing = raceByCategory[race.categoryId]
+    if (!existing || new Date(race.createdAt) > new Date(existing.createdAt)) {
+      raceByCategory[race.categoryId] = race
+    }
+  }
+
+  // Fetch audit data for the active and finished races. An older run is left out: META there would
+  // go to a result nobody looks at any more.
+  const activeRaceIds = races
+    .filter(r => (r.status === 'active' || r.status === 'finished') && raceByCategory[r.categoryId] === r)
+    .map(r => r.id)
 
   const { data: allAuditData = [] } = useQuery({
     queryKey: ['audit', ...activeRaceIds],
@@ -164,14 +173,6 @@ export default function RaceControl() {
     qc.invalidateQueries({ queryKey: ['audit'] })
   })
 
-  const raceByCategory = {}
-  for (const race of races) {
-    const existing = raceByCategory[race.categoryId]
-    if (!existing || new Date(race.createdAt) > new Date(existing.createdAt)) {
-      raceByCategory[race.categoryId] = race
-    }
-  }
-
   // "Start all" logic — starts all categories where at least 1 participant is checked in
   const [startAllDialog, setStartAllDialog] = useState(false)
   const [startAllCountdown, setStartAllCountdown] = useState(null)
@@ -195,7 +196,7 @@ export default function RaceControl() {
     onError: () => { setStartAllCountdown(null); return qc.invalidateQueries({ queryKey: ['races', id] }) },
   })
 
-  const openStartAll = () => { anew(startAllMutation); setStartAllDialog(true) }
+  const openStartAll = () => { setStartAllCountdown(null); anew(startAllMutation); setStartAllDialog(true) }
   const beginStartAllCountdown = () => {
     setStartAllCountdown(startAllDuration)
     let current = startAllDuration
@@ -240,7 +241,7 @@ export default function RaceControl() {
     onError: () => { setResumeAllCountdown(null); return qc.invalidateQueries({ queryKey: ['races', id] }) },
   })
 
-  const openResumeAll = () => { anew(resumeAllMutation); setResumeAllDialog(true) }
+  const openResumeAll = () => { setResumeAllCountdown(null); anew(resumeAllMutation); setResumeAllDialog(true) }
   const beginResumeAllCountdown = () => {
     setResumeAllCountdown(resumeAllDuration)
     let current = resumeAllDuration
@@ -275,7 +276,7 @@ export default function RaceControl() {
           )}
         </div>
       )}
-      {!isDesktop && !startAllDialog && !resumeAllDialog && <ErrorBar failures={[['Nie wystartowano', startAllMutation], ['Nie wznowiono', resumeAllMutation]]} />}
+      {!startAllDialog && !resumeAllDialog && <ErrorBar failures={[['Nie wystartowano', startAllMutation], ['Nie wznowiono', resumeAllMutation]]} />}
       {isDesktop && <div className="flex items-center justify-between mb-6">
         <h1 className="font-display text-4xl uppercase tracking-widest text-apex-text-bright">Sterowanie wyścigiem</h1>
         <div className="flex items-center gap-3">
@@ -500,6 +501,7 @@ export default function RaceControl() {
               <AuditPanel
                 gunStartFallback={gunStartFallback}
                 missingStart={missingStart}
+                runs={activeRaceIds.join(' ')}
                 raceRunId={activeRaceIds[0]}
                 raceRun={races.find(r => r.id === activeRaceIds[0])}
                 onCorrect={() => qc.invalidateQueries({ queryKey: ['audit'] })}
@@ -551,7 +553,7 @@ function RaceCard({ category, race, participants, onRefresh }) {
   })
 
   const [manualFinishOpen, setManualFinishOpen] = useState(false)
-  const [bibSearch, setBibSearch] = useState('')
+  const [openings, setOpenings] = useState(0)
 
   const finishes = useRowSaves({
     queryKey: ['results', race?.id],
@@ -568,27 +570,8 @@ function RaceCard({ category, race, participants, onRefresh }) {
   const isPending = !race || race.status === 'pending'
 
   const onCourseResults = results.filter(r => r.status === 'started' && !r.finishTime)
-  const filteredOnCourse = !isDesktop
-    ? searchPeople(onCourseResults, bibSearch, r => r.participant)
-    : bibSearch.trim()
-    ? onCourseResults.filter(r => {
-        const q = bibSearch.trim().toLowerCase()
-        return String(r.participant?.bibNumber).includes(q)
-          || r.participant?.lastName?.toLowerCase().includes(q)
-          || r.participant?.firstName?.toLowerCase().includes(q)
-      })
-    : onCourseResults
-
-  // From the first META the runners keep their places until the dialog closes or another number is
-  // searched for: two runners cross together, and the second must not move under the finger.
-  const list = useHeldList(filteredOnCourse, { busy: finishes.anyBusy, scope: `${manualFinishOpen} ${bibSearch}`, idle: Infinity })
-  const finishRows = !list.held ? filteredOnCourse : [
-    ...list.list.map(r => results.find(x => x.id === r.id) ?? r),
-    ...filteredOnCourse.filter(r => !list.list.some(x => x.id === r.id)),
-  ]
   const finishNow = (r) => {
     const finishTime = new Date().toISOString()
-    list.hold()
     finishes.run(r.id, fullName(r.participant), () => api.results.update(r.id, { finishTime }))
   }
 
@@ -614,9 +597,10 @@ function RaceCard({ category, race, participants, onRefresh }) {
     forget(start)
   }
 
-  const openStart = () => { anew(start); setStartDialog(true) }
+  // A start by countdown leaves it at 0, „Startowanie...”: it must not be there at the next „Wznów”.
+  const openStart = () => { setCountdown(null); anew(start); setStartDialog(true) }
   const openStop = () => { setSliderVal(0); forget(stop); setStopDialog(true) }
-  const openManualFinish = () => { setManualFinishOpen(true); setBibSearch(''); finishes.forgetFailures() }
+  const openManualFinish = () => { setManualFinishOpen(true); setOpenings(n => n + 1); finishes.forgetFailures() }
 
   return (
     <>
@@ -777,44 +761,7 @@ function RaceCard({ category, race, participants, onRefresh }) {
           <DialogHeader>
             <DialogTitle>Ręczna meta — {category.name}</DialogTitle>
           </DialogHeader>
-          <DialogBody>
-            <input
-              type="text"
-              placeholder="Numer startowy lub nazwisko..."
-              value={bibSearch}
-              onChange={e => setBibSearch(e.target.value)}
-              autoFocus
-              className="w-full bg-apex-surface border border-apex-border text-apex-text px-3 py-2 text-sm font-mono focus:outline-none focus:border-apex-yellow mb-3"
-            />
-            <div className={cn('border border-apex-border max-h-64 overflow-y-auto', !isDesktop && 'max-h-none')}>
-              {finishRows.length === 0 && (
-                <div className="py-4 text-center text-xs text-apex-muted">
-                  {bibSearch.trim() ? 'Brak wyników' : 'Brak zawodników na trasie'}
-                </div>
-              )}
-              {finishRows.map(r => (
-                <div key={r.id} className="flex items-center gap-2 px-3 py-2 border-b border-apex-border last:border-0">
-                  <span className="font-mono text-apex-muted w-10 shrink-0">#{r.participant?.bibNumber}</span>
-                  <span className="flex-1 text-sm text-apex-text truncate">
-                    {r.participant?.firstName} {r.participant?.lastName}
-                  </span>
-                  {r.finishTime || r.status !== 'started' ? (
-                    <span className={cn('border border-transparent py-1 font-mono text-xs text-green-400', !isDesktop && 'flex h-11 items-center text-sm')}>
-                      {r.finishTime ? `✓ ${clockText(r.finishTime)}` : statusLabel(r.status)}
-                    </span>
-                  ) : (
-                    <button
-                      className={cn('border border-apex-yellow text-apex-yellow px-3 py-1 text-xs font-bold uppercase tracking-wider hover:bg-apex-yellow hover:text-black transition-colors disabled:opacity-50', !isDesktop && 'h-11 px-5 text-sm')}
-                      onClick={() => finishNow(r)}
-                      disabled={finishes.busy(r.id)}
-                    >
-                      META
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </DialogBody>
+          <ManualFinish key={`${race?.id} ${openings}`} results={results} isActive={isActive} busy={finishes.busy} onFinish={finishNow} />
           <DialogError over failures={finishes.failures('Nie zapisano mety')} />
           <DialogFooter>
             <Button variant="outline" onClick={() => { setManualFinishOpen(false); finishes.forgetFailures() }}>Zamknij</Button>
@@ -834,7 +781,7 @@ function startReason(r) {
   return r.checkpointName ? `brak startu RFID (pkt ${r.checkpointName})` : 'brak startu RFID (usunięty punkt)'
 }
 
-function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorrect }) {
+function AuditPanel({ gunStartFallback, missingStart, runs, raceRunId, raceRun, onCorrect }) {
   const isDesktop = useIsDesktop()
   const [editingId, setEditingId] = useState(null)
   const [timeInput, setTimeInput] = useState('')
@@ -847,8 +794,28 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
   const ALL = 'all'
   const gunBusy = (p) => guns.busy(ALL) || guns.busy(p.participantId)
 
-  // Phone and tablet: a saved runner moves to the other list or down this one.
-  const lists = useHeldList({ gunStartFallback, missingStart }, { busy: starts.anyBusy || finishes.anyBusy || guns.anyBusy })
+  // Phone and tablet: a saved runner moves to the other list or down this one. `toFinish` and
+  // `toStart`: who had no finish and no start of their own at the first tap, to mark what was done.
+  const lists = useHeldOrder({
+    fallback: gunStartFallback.map(r => r.resultId),
+    missing: missingStart.map(p => p.participantId),
+    toFinish: gunStartFallback.filter(r => !r.finishTime).map(r => r.resultId),
+    toStart: gunStartFallback.filter(r => r.startTimeSource !== 'manual').map(r => r.resultId),
+  }, { busy: starts.anyBusy || finishes.anyBusy || guns.anyBusy, scope: runs })
+  const { held } = lists
+  const fallbackCards = !held ? gunStartFallback : held.fallback
+    .map(id => gunStartFallback.find(r => r.resultId === id)).filter(Boolean)
+    .map(r => ({
+      ...r,
+      finishedNow: held.toFinish.includes(r.resultId) && !!r.finishTime,
+      correctedNow: held.toStart.includes(r.resultId) && r.startTimeSource === 'manual',
+    }))
+  // Given the gun start, a runner is in the other list of the data.
+  const missingCards = !held ? missingStart : held.missing.map(id => {
+    const p = missingStart.find(x => x.participantId === id)
+    const given = !p && gunStartFallback.find(r => r.participantId === id)
+    return p ?? (given ? { ...given, startedNow: true } : null)
+  }).filter(Boolean)
 
   const finishNow = (r) => {
     const finishTime = new Date().toISOString()
@@ -880,8 +847,9 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
     if (!isDesktop) lists.hold()
     starts.run(r.resultId, fullName(r), async () => {
       await api.results.update(r.resultId, { startTime: iso })
-      // The card keeps the height of its editor until the list settles.
-      if (isDesktop) closeEditor()
+      // The card keeps the height of its editor until the list settles. On the desktop only this
+      // runner's editor closes: another one may have been opened meanwhile.
+      if (isDesktop) setEditingId(id => (id === r.resultId ? null : id))
     })
   }
 
@@ -889,7 +857,7 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
     ...starts.failures('Nie zapisano startu'), ...finishes.failures('Nie zapisano mety'), ...guns.failures('Nie nadano czasu strzałki'),
   ]
 
-  if (!lists.list.gunStartFallback.length && !lists.list.missingStart.length) {
+  if (!gunStartFallback.length && !missingStart.length) {
     return (
       <div className="py-8 text-center text-xs text-apex-muted">
         Brak wpisów auditu.
@@ -901,15 +869,8 @@ function AuditPanel({ gunStartFallback, missingStart, raceRunId, raceRun, onCorr
     return (
       <>
         <AuditCards
-          gunStartFallback={lists.list.gunStartFallback.map(was => {
-            const r = gunStartFallback.find(x => x.resultId === was.resultId) ?? was
-            return {
-              ...r,
-              finishedNow: !was.finishTime && !!r.finishTime,
-              correctedNow: was.startTimeSource !== 'manual' && r.startTimeSource === 'manual',
-            }
-          })}
-          missingStart={lists.list.missingStart.map(p => ({ ...p, startedNow: !missingStart.some(x => x.participantId === p.participantId) }))}
+          gunStartFallback={fallbackCards}
+          missingStart={missingCards}
           reasonOf={startReason}
           editingId={editingId}
           timeInput={timeInput}

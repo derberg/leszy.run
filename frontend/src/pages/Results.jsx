@@ -22,7 +22,7 @@ import { searchPeople } from '../lib/participantSearch.js'
 import { clockParts, finishFromClock, clockText } from '../lib/timeInput.js'
 import { sortOverviewRows, overviewGroup } from '../lib/overviewOrder.js'
 import { useRowSaves } from '../lib/useRowSaves.js'
-import { useHeldList, FINISH_IDLE_MS } from '../lib/useHeldList.js'
+import { useHeldOrder, FINISH_IDLE_MS } from '../lib/useHeldOrder.js'
 import { fullName } from '../components/TeamLaps/lapLabels.js'
 
 const GENDER_VIEWS = [
@@ -168,7 +168,7 @@ function RaceOverview({ eventId, categories }) {
   const [search, setSearch] = useState('')
   const [editingFinish, setEditingFinish] = useState(null) // resultId being edited
   const [finishInput, setFinishInput] = useState('')
-  const [statusRow, setStatusRow] = useState(null)
+  const [statusOf, setStatusOf] = useState(null) // resultId whose status dialog is open
   const [tieOpen, setTieOpen] = useState(null) // resultId whose tie popover is open
   const [tieFrames, setTieFrames] = useState(null) // { session, group } shown in the frame viewer
   const qc = useQueryClient()
@@ -194,10 +194,12 @@ function RaceOverview({ eventId, categories }) {
   const raceRuns = categories.flatMap(c =>
     (c.raceRuns || []).filter(r => r.status === 'active' || r.status === 'finished').map(r => ({ ...r, categoryName: c.name }))
   )
-  const allResults = categories.flatMap(c => {
+  const shownRuns = categories.flatMap(c => {
     const run = (c.raceRuns || []).find(r => r.status === 'active' || r.status === 'finished')
-    return run ? (run.results || []).map(r => ({ ...r, categoryName: c.name })) : []
+    return run ? [{ ...run, categoryName: c.name }] : []
   })
+  const allResults = shownRuns.flatMap(run => (run.results || []).map(r => ({ ...r, categoryName: run.categoryName })))
+  const runs = shownRuns.map(run => run.id).join(' ')
 
   // Fetch observations for all active races
   const { data: allObservations = [] } = useQuery({
@@ -223,7 +225,8 @@ function RaceOverview({ eventId, categories }) {
 
   const updateFinish = useMutation({
     mutationFn: ({ resultId, finishTime }) => api.results.update(resultId, { finishTime }),
-    onSuccess: () => { setEditingFinish(null); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) },
+    // Another runner's editor may have been opened meanwhile.
+    onSuccess: (_, { resultId }) => { setEditingFinish(id => (id === resultId ? null : id)); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) },
   })
 
   // Build observation lookup: `${participantId}:${checkpointId}` → observedAt
@@ -249,8 +252,8 @@ function RaceOverview({ eventId, categories }) {
 
   const sorted = sortOverviewRows(filtered, sortedCps, obsLookup)
   // The table: a finisher moves up only a moment after META, see OverviewCards for the cards.
-  const table = useHeldList(sorted, { busy: finishes.anyBusy, scope: search, idle: FINISH_IDLE_MS })
-  const tableRows = table.held ? table.list.map(r => rows.find(x => x.id === r.id) ?? r) : sorted
+  const table = useHeldOrder(sorted.map(r => r.id), { busy: finishes.anyBusy, scope: `${runs} ${search}`, idle: FINISH_IDLE_MS })
+  const tableRows = table.held ? table.held.map(id => rows.find(r => r.id === id)).filter(Boolean) : sorted
   // The columns stay too: the first finish time widens its column and pushes every META aside.
   const tableRef = useRef(null)
   const [colWidths, setColWidths] = useState([])
@@ -288,6 +291,7 @@ function RaceOverview({ eventId, categories }) {
     return { volunteer, tie: !volunteer ? ties.get(r.id) : undefined }
   }
 
+  const statusRow = statusOf && rows.find(r => r.id === statusOf)
   const dialogs = (
     <>
       {tieFrames && (
@@ -296,8 +300,8 @@ function RaceOverview({ eventId, categories }) {
       {statusRow && (
         <StatusDialog
           result={statusRow}
-          onClose={() => setStatusRow(null)}
-          onSaved={() => { setStatusRow(null); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) }}
+          onClose={() => setStatusOf(null)}
+          onSaved={() => { setStatusOf(id => (id === statusRow.id ? null : id)); qc.invalidateQueries({ queryKey: ['event-results', eventId] }) }}
         />
       )}
     </>
@@ -321,7 +325,8 @@ function RaceOverview({ eventId, categories }) {
           metaBusy={r => finishes.busy(r.id)}
           anyMetaBusy={finishes.anyBusy}
           statusOpen={!!statusRow}
-          onStatus={setStatusRow}
+          onStatus={r => setStatusOf(r.id)}
+          runs={runs}
           onEditFinish={editFinish}
           editing={editingFinish && rows.find(r => r.id === editingFinish)}
           finishInput={finishInput}
@@ -491,7 +496,7 @@ function RaceOverview({ eventId, categories }) {
                     {r.durationMs ? formatDuration(r.durationMs) : r.gunDurationMs ? <span className="text-amber-400">{formatDuration(r.gunDurationMs)}</span> : '—'}
                   </td>
                   <td className="px-2 py-1.5">
-                    <button onClick={() => setStatusRow(r)} title={r.statusNote || undefined}>
+                    <button onClick={() => setStatusOf(r.id)} title={r.statusNote || undefined}>
                       <Badge className={cn('cursor-pointer', statusColor(r.status))}>{statusLabel(r.status)}</Badge>
                     </button>
                   </td>
@@ -594,7 +599,7 @@ export default function Results() {
 
       {categories.filter(c => c.teamMode === 'relay_free').map(c => {
         const run = (c.raceRuns || []).find(r => r.status === 'active' || r.status === 'finished')
-        return run ? <TeamLapsPanel key={c.id} category={c} run={run} /> : null
+        return run ? <TeamLapsPanel key={run.id} category={c} run={run} /> : null
       })}
 
       {/* A relay-in-any-order runner never gets a start or a finish of their own, so the overview

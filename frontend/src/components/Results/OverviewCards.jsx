@@ -4,7 +4,7 @@ import { cn, formatDuration, statusColor, statusLabel } from '../../lib/utils.js
 import { overviewGroup } from '../../lib/overviewOrder.js'
 import { chipTieSpreadMs, finishToLeadGroup } from '../../lib/chipTie.js'
 import { clockParts, clockText } from '../../lib/timeInput.js'
-import { useHeldList, FINISH_IDLE_MS } from '../../lib/useHeldList.js'
+import { useHeldOrder, FINISH_IDLE_MS } from '../../lib/useHeldOrder.js'
 import { Button } from '../ui/button.jsx'
 import { DialogError } from '../ui/error-bar.jsx'
 import { ChipRow } from '../ui/chips.jsx'
@@ -20,10 +20,10 @@ const name = (p) => `${p?.firstName ?? ''} ${p?.lastName ?? ''}`.trim()
 
 /**
  * @param {{ rows: Array<{ r: object, times: Array<[string, string|null]>, volunteer?: object, tie?: object[] }> }} props
- *   `rows`: in the overview's order; `times`: label and ISO time of the start and each checkpoint
+ *   `runs`: ids of the race runs the rows belong to; `rows`: in the overview's order; `times`: label and ISO time of the start and each checkpoint
  */
 export default function OverviewCards({
-  rows, counts, search, onSearch, onMeta, onStatus, onEditFinish,
+  runs, rows, counts, search, onSearch, onMeta, onStatus, onEditFinish,
   metaBusy, anyMetaBusy, statusOpen,
   editing, finishInput, onFinishInput, onSaveFinish, onCancelEdit, saving, finishFailure,
   openTie, onOpenTie, onCloseTie, onLeadTie, onTieFrames, hasFrames,
@@ -33,14 +33,13 @@ export default function OverviewCards({
     : group === 'tie' ? rows.filter(x => x.tie)
     : rows.filter(x => overviewGroup(x.r) === group)
   // After META or a status the cards stay where they are, with their new data, until the hand rests.
-  const list = useHeldList(shown, {
+  const list = useHeldOrder({ ids: shown.map(x => x.r.id), toFinish: shown.filter(x => !x.r.finishTime).map(x => x.r.id) }, {
     busy: anyMetaBusy || saving || statusOpen || !!editing || !!openTie,
-    scope: `${group} ${search}`, idle: FINISH_IDLE_MS,
+    scope: `${runs} ${group} ${search}`, idle: FINISH_IDLE_MS,
   })
-  const cards = !list.held ? shown : list.list.map(was => {
-    const x = rows.find(y => y.r.id === was.r.id) ?? was
-    return { ...x, finishedNow: !was.r.finishTime && !!x.r.finishTime }
-  })
+  const cards = !list.held ? shown : list.held.ids
+    .map(id => rows.find(x => x.r.id === id)).filter(Boolean)
+    .map(x => ({ ...x, finishedNow: list.held.toFinish.includes(x.r.id) && !!x.r.finishTime }))
   const chips = [
     ['all', `Razem ${counts.all}`],
     [1, `Na trasie ${counts[1]}`],

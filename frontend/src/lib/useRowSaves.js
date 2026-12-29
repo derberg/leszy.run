@@ -1,5 +1,5 @@
-import { useReducer, useRef } from 'react'
-import { useIsFetching, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useReducer, useRef } from 'react'
+import { matchQuery, useQueryClient } from '@tanstack/react-query'
 
 /**
  * Saves of single rows of a list, side by side: a save under way holds back only its own row.
@@ -13,14 +13,22 @@ import { useIsFetching, useQueryClient } from '@tanstack/react-query'
  */
 export function useRowSaves({ queryKey, onSettled }) {
   const qc = useQueryClient()
-  useIsFetching({ queryKey }) // draws again when the list has been read, also when nothing in it changed
   const saves = useRef(new Map()).current // row key → { label, error?, reads? }
+  const reads = useRef(0) // how many times the list has been read from the host
   const [, redraw] = useReducer((n) => n + 1, 0)
 
-  const reads = () => qc.getQueryCache().findAll({ queryKey }).reduce((n, q) => n + q.state.dataUpdateCount, 0)
+  // Counted here, not taken from the queries: one that is thrown away takes its count along.
+  const hash = JSON.stringify(queryKey)
+  useEffect(() => qc.getQueryCache().subscribe((e) => {
+    if (e.type !== 'updated' || e.action.type !== 'success' || e.action.manual) return
+    if (!matchQuery({ queryKey: JSON.parse(hash) }, e.query)) return
+    reads.current++
+    if (saves.size) redraw()
+  }), [qc, hash, saves])
+
   const busy = (key) => {
     const s = saves.get(key)
-    return !!s && !s.error && (s.reads === undefined || s.reads === reads())
+    return !!s && !s.error && (s.reads === undefined || s.reads === reads.current)
   }
 
   /**
@@ -33,7 +41,7 @@ export function useRowSaves({ queryKey, onSettled }) {
     redraw()
     try {
       await send()
-      saves.set(key, { label, reads: reads() })
+      saves.set(key, { label, reads: reads.current })
     } catch (error) {
       saves.set(key, { label, error })
     }
