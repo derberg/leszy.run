@@ -16,7 +16,7 @@ export function createAuthStore({ fetchUser, readCache, clearCache, revalidateMs
   let user = seeded ? seeded.user ?? null : undefined
   let inflight = null
   let generation = 0
-  // Mounted useAuth hooks: told on every clear(), so a page that stays mounted through a login
+  // Mounted useAuth hooks: told on every clear() and refresh(), so a page that stays mounted through a login
   // (the registration form's code step) re-reads the session instead of keeping the visitor.
   const listeners = new Set()
 
@@ -61,7 +61,16 @@ export function createAuthStore({ fetchUser, readCache, clearCache, revalidateMs
       return needsCheck() ? undefined : user
     },
     load,
-    /** @param {() => void} fn called after every clear(); returns the unsubscribe. */
+    /**
+     * Asks again although the cache is fresh, for something changed on another device (a club
+     * accepted a join request). Keeps the known user when the call fails.
+     */
+    async refresh() {
+      const u = await load()
+      for (const fn of [...listeners]) fn()
+      return u
+    },
+    /** @param {() => void} fn called after every clear() and refresh(); returns the unsubscribe. */
     subscribe(fn) {
       listeners.add(fn)
       return () => listeners.delete(fn)

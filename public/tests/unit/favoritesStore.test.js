@@ -116,3 +116,21 @@ describe('favoritesStore', () => {
     assert.ok(n >= 1)
   })
 })
+
+describe('favorites store: a failed load', () => {
+  it('is ready but marked failed, until a later load succeeds', async () => {
+    let down = true
+    const store = createFavoritesStore({
+      fetchFavorites: async () => { if (down) throw new Error('down'); return { events: [], clubCounts: { e1: 2 } } },
+      toggleFavorite: async () => ({ starred: true }),
+      storage: memoryStorage(),
+    })
+    await store.ensure()
+    assert.equal(store.ready, true)
+    assert.equal(store.failed, true)
+    down = false
+    await store.refresh()
+    assert.equal(store.failed, false)
+    assert.deepEqual(store.clubCounts, { e1: 2 })
+  })
+})

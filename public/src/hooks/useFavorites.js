@@ -33,6 +33,11 @@ export function clearFavoritesCache() {
   store.reset()
 }
 
+/** Asks the server again, e.g. once the user turns out to be in a club. */
+export function refreshFavorites() {
+  return store.refresh()
+}
+
 /**
  * @param {{ fresh?: boolean }} [options] `fresh` re-asks the server when the
  *   component mounts and whenever the tab becomes visible again, so a list of
@@ -58,6 +63,7 @@ export default function useFavorites({ fresh = false } = {}) {
 
   return {
     ready: store.ready,
+    failed: store.failed,
     isStarred: store.isStarred,
     toggle: store.toggle,
     starredEvents: store.events ?? EMPTY_EVENTS,

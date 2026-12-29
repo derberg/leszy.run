@@ -30,6 +30,11 @@ export function clearAuthCache() {
   store.clear()
 }
 
+/** Re-reads the session past the 24 h cache. A failed call keeps the known user. */
+export function refreshUser() {
+  return store.refresh()
+}
+
 /**
  * The user once the session check has answered, for a click that arrives while `loading` is
  * still true. A failed check settles as a visitor (the store does that itself), and so does one
@@ -49,7 +54,9 @@ export default function useAuth() {
   // A login or logout without a page reload (the registration code step) clears the store: read
   // the session again, or this component keeps showing the visitor it rendered for.
   useEffect(() => store.subscribe(() => {
-    store.load().then(setUser)
+    const known = store.knownUser()
+    if (known !== undefined) setUser(known)
+    else store.load().then(setUser)
   }), [])
 
   useEffect(() => {
