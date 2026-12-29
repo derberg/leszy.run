@@ -11,6 +11,7 @@ import LeszyrunBanner from '../components/LeszyrunBanner.jsx'
 import useTheme from '../hooks/useTheme.js'
 import useSeo from '../hooks/useSeo.js'
 import useAuth from '../hooks/useAuth.js'
+import { clubFilterStatus } from '../lib/clubFilter.js'
 import useFavorites from '../hooks/useFavorites.js'
 import { haversineKm } from '../lib/haversine.js'
 import FeedbackModal from '../components/FeedbackModal.jsx'
@@ -120,9 +121,10 @@ export default function Kalendarz() {
   const [page, setPage] = useState(parseInt(searchParams.get('page') || '1', 10))
   const debounceRef = useRef(null)
 
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
   const { clubCounts, ready: favoritesReady } = useFavorites()
-  const [clubOnly, setClubOnly] = useState(false)
+  const [clubOnly, setClubOnly] = useState(searchParams.has('club'))
+  const clubFilter = clubFilterStatus({ requested: clubOnly, authLoading, user, favoritesReady })
 
   const [userLocation, setUserLocation] = useState(() => {
     const stored = sessionStorage.getItem('leszy_location')
@@ -182,6 +184,7 @@ export default function Kalendarz() {
   // these are the filters Supabase used to apply. Nothing here queries the database.
   const fetchEvents = useCallback(async () => {
     setLoading(true)
+    if (clubFilter === 'pending') return
     try {
       const all = await loadCalendarEvents()
       const [startDate, endDate] = getDateRange(filters.timeRange)
@@ -192,7 +195,7 @@ export default function Kalendarz() {
         search: filters.search,
         types: filters.type,
         voivodeships: filters.voivodeship,
-        ids: clubOnly ? Object.keys(clubCounts) : null,
+        ids: clubFilter === 'on' ? Object.keys(clubCounts) : null,
       })
       const deduped = dedup(data)
       setRawData({ data: deduped, count: deduped.length })
@@ -201,7 +204,7 @@ export default function Kalendarz() {
       setRawData({ data: [], count: 0 })
     }
     setLoading(false)
-  }, [filters, clubOnly, clubCounts])
+  }, [filters, clubFilter, clubCounts])
 
   useEffect(() => { fetchEvents() }, [fetchEvents])
 
@@ -288,11 +291,12 @@ export default function Kalendarz() {
     if (filters.price) params.set('price', filters.price)
     if (filters.added) params.set('added', filters.added)
     if (filters.atest) params.set('atest', '1')
+    if (clubOnly) params.set('club', '')
     if (view !== 'list') params.set('view', view)
     if (userLocation && radius !== 50) params.set('r', String(radius))
     if (page > 1) params.set('page', String(page))
     setSearchParams(params, { replace: true })
-  }, [filters, view, page, radius, userLocation, setSearchParams])
+  }, [filters, clubOnly, view, page, radius, userLocation, setSearchParams])
 
   // Debounced filter change
   const handleFilterChange = (newFilters) => {
@@ -392,6 +396,18 @@ export default function Kalendarz() {
             </button>
           )}
         </div>
+
+        {(clubFilter === 'login' || clubFilter === 'no-club') && (
+          <div className="max-w-[1200px] mx-auto px-6 pb-2">
+            <p data-testid="club-filter-hint" className="font-sans text-sm text-apex-text">
+              {clubFilter === 'login' ? (
+                <><Link to={`/login?from=${encodeURIComponent('/kalendarz?club')}`} className="text-apex-yellow underline">Zaloguj się</Link>, aby zobaczyć biegi obserwowane w Twoim klubie.</>
+              ) : (
+                <>Nie należysz jeszcze do klubu. <Link to="/profil/klub" className="text-apex-yellow underline">Załóż klub lub dołącz</Link>, aby zobaczyć biegi obserwowane przez klubowiczów.</>
+              )}
+            </p>
+          </div>
+        )}
 
         {autoExpanded && userLocation && (
           <div className="max-w-[1200px] mx-auto px-6 mt-2">
