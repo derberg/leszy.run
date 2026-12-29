@@ -4,8 +4,12 @@ import { api } from '../../lib/api.js'
 import { teamLabels, teamLabelText } from '../../lib/teamGroups.js'
 import { Button } from '../ui/button.jsx'
 import { cn } from '../../lib/utils.js'
+import TeamMemberCard from './TeamMemberCard.jsx'
+import ParticipantSheet from '../ParticipantsTable/ParticipantSheet.jsx'
+import { MoreMenu } from '../ui/more-menu.jsx'
+import { useIsDesktop } from '../../lib/useIsDesktop.js'
 import RfidAssignDialog from '../ParticipantsTable/RfidAssignDialog.jsx'
-import { Wifi, Printer, ChevronRight, ChevronDown, UserCheck, UserX, Ban, IdCard } from 'lucide-react'
+import { Wifi, Printer, X, ChevronRight, ChevronDown, UserCheck, UserX, Ban, IdCard } from 'lucide-react'
 import { Input } from '../ui/input.jsx'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter } from '../ui/dialog.jsx'
 import { teamCheckinPlan, checkinDocuments, isMinor, minorDocuments, isConfirmed } from '../../lib/teamCheckin.js'
@@ -19,6 +23,8 @@ const shortEpc = (epc) => epc.length > 8 ? `…${epc.slice(-6)}` : epc
 
 export default function TeamsTab({ eventId, eventName, categories }) {
   const qc = useQueryClient()
+  const isDesktop = useIsDesktop()
+  const [sheet, setSheet] = useState(null) // { id, draft } of the runner edited in the sheet (phone and tablet)
   const [target, setTarget] = useState(null) // { teamId, label }
   const [error, setError] = useState(null)
   const [open, setOpen] = useState(() => new Set()) // expanded team ids
@@ -67,6 +73,10 @@ export default function TeamsTab({ eventId, eventName, categories }) {
     mutationFn: ({ id, ...body }) => api.participants.update(id, body),
     onSuccess: () => { setError(null); refreshParticipants() },
     onError: (err) => { setError(err.message); setRefused(n => n + 1); refreshParticipants() },
+  })
+  const renameTeam = useMutation({
+    mutationFn: ({ teamId, name }) => api.participants.setHostTeamName(eventId, teamId, name),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['team-names', eventId] }),
   })
   const uncheckin = useMutation({
     mutationFn: (id) => api.participants.uncheckin(id),
@@ -149,10 +159,10 @@ export default function TeamsTab({ eventId, eventName, categories }) {
             Bez zgody: {withoutConsent}
           </span>
         )}
-        <Button size="sm" variant="outline" className="whitespace-nowrap" disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamCards(eventName || '', roster) ? null : 'Przeglądarka zablokowała nowe okno.')}>
+        <Button size="sm" variant="outline" className={cn('whitespace-nowrap', !isDesktop && 'flex-auto')} disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamCards(eventName || '', roster) ? null : 'Przeglądarka zablokowała nowe okno.')}>
           <IdCard size={13} className="mr-1.5" />Kartki dla kapitanów
         </Button>
-        <Button size="sm" variant="outline" className="whitespace-nowrap" disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamRoster(eventName || '', roster) ? null : 'Przeglądarka zablokowała nowe okno.')}>
+        <Button size="sm" variant="outline" className={cn('whitespace-nowrap', !isDesktop && 'flex-auto')} disabled={namesLoading || captainsLoading} onClick={() => setError(printTeamRoster(eventName || '', roster) ? null : 'Przeglądarka zablokowała nowe okno.')}>
           <Printer size={13} className="mr-1.5" />Lista drużyn
         </Button>
       </div>
@@ -171,13 +181,13 @@ export default function TeamsTab({ eventId, eventName, categories }) {
                 const noConsent = pendingAmong(t.members, consent)
                 return (
                   <li key={t.teamId}>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-                    <button type="button" className="flex shrink-0 items-center gap-1 font-mono text-lg font-bold text-apex-yellow" onClick={() => toggle(t.teamId)} aria-expanded={expanded} title={expanded ? 'Zwiń skład' : 'Pokaż skład'}>
+                  <div className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5', !isDesktop && 'gap-x-3 px-3 py-3')}>
+                    <button type="button" className={cn('flex shrink-0 items-center gap-1 font-mono text-lg font-bold text-apex-yellow', !isDesktop && 'min-h-11')} onClick={() => toggle(t.teamId)} aria-expanded={expanded} title={expanded ? 'Zwiń skład' : 'Pokaż skład'}>
                       {expanded ? <ChevronDown size={14} className="text-apex-muted" /> : <ChevronRight size={14} className="text-apex-muted" />}
                       <span className="w-7 text-left">{t.number}</span>
                     </button>
                     <div className="min-w-0 flex-1 basis-40 cursor-pointer" onClick={() => toggle(t.teamId)}>
-                      <div className="truncate text-sm text-apex-text-bright">{t.text}</div>
+                      <div className={cn('truncate text-sm text-apex-text-bright', !isDesktop && 'whitespace-normal break-words text-base font-semibold')}>{t.text}</div>
                       <div className="truncate text-xs text-apex-text">
                         {t.captain ? <>kpt. {personText(t.captain)} <span className="font-mono">{bibText(t.captain)}</span></> : <span className="text-apex-muted">kapitan nieznany</span>}
                       </div>
@@ -194,7 +204,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
                         <span className="text-apex-red">brak pałki</span>
                       )}
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className={cn('flex flex-wrap gap-2', !isDesktop && 'w-full flex-nowrap [&>:first-child]:flex-auto')}>
                       {plan.pending.length > 0 ? (
                         <Button size="sm" className="whitespace-nowrap" disabled={checkinBlocked} onClick={() => checkinPeople(t.teamId, t.text, t.members)}>
                           <UserCheck size={13} className="mr-1.5" />
@@ -203,13 +213,34 @@ export default function TeamsTab({ eventId, eventName, categories }) {
                       ) : (
                         <span className="flex items-center gap-1 whitespace-nowrap px-2 text-xs text-apex-yellow"><UserCheck size={13} />zameldowani {plan.done}/{starting}</span>
                       )}
-                      <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => setTarget({ teamId: t.teamId, label: t.text })}>Przypisz</Button>
-                      {epc && (
+                      <Button size="sm" variant="outline" className="whitespace-nowrap" onClick={() => setTarget({ teamId: t.teamId, label: t.text })}>{isDesktop ? 'Przypisz' : 'Pałka'}</Button>
+                      {!isDesktop && (
+                        <MoreMenu label={`Więcej: ${t.text}`} items={[epc && { label: 'Usuń pałkę', icon: X, danger: true, disabled: setBaton.isPending, onSelect: () => setBaton.mutate({ teamId: t.teamId, epc: null }) }]} />
+                      )}
+                      {isDesktop && epc && (
                         <Button size="sm" variant="outline" className="whitespace-nowrap" disabled={setBaton.isPending} onClick={() => setBaton.mutate({ teamId: t.teamId, epc: null })}>Usuń</Button>
                       )}
                     </div>
                   </div>
-                  {expanded && (
+                  {expanded && !isDesktop && (
+                    <ul className="grid gap-2 border-t border-apex-border bg-apex-bg/40 p-3 sm:grid-cols-2">
+                      {t.members.map(p => (
+                        <TeamMemberCard
+                          key={p.id}
+                          p={p}
+                          captain={p === t.captain}
+                          consentRole={!p.withdrawnAt && consent.online ? consent.data[p.id]?.role : undefined}
+                          minor={minorDocs.length > 0 && isMinor(p)}
+                          busy={checkingIn === p.id || checkingIn === t.teamId}
+                          blocked={checkinBlocked}
+                          onEdit={() => setSheet({ id: p.id, draft: {} })}
+                          onCheckin={() => checkinPeople(p.id, personText(p), [p])}
+                          onUncheckin={() => uncheckin.mutate(p.id)}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                  {expanded && isDesktop && (
                     <ul className="border-t border-apex-border bg-apex-bg/40">
                       {t.members.map(p => (
                         <MemberRow
@@ -281,6 +312,23 @@ export default function TeamsTab({ eventId, eventName, categories }) {
 
       {consentDialog}
 
+      {sheet && participants.some(p => p.id === sheet.id) && (
+        <ParticipantSheet
+          key={sheet.id}
+          participant={participants.find(p => p.id === sheet.id)}
+          draft={sheet.draft}
+          onDraft={draft => setSheet({ id: sheet.id, draft })}
+          participants={participants}
+          categories={categories || []}
+          labels={labels}
+          teamCats={new Set((categories || []).filter(c => c.teamMode).map(c => c.id))}
+          fixedLegCats={new Set((categories || []).filter(c => c.teamMode === 'relay').map(c => c.id))}
+          onSave={update.mutateAsync}
+          onRenameTeam={renameTeam.mutateAsync}
+          onClose={() => { setError(null); setSheet(null) }}
+        />
+      )}
+
       {target && (
         <RfidAssignDialog
           label={target.label}
@@ -296,7 +344,7 @@ export default function TeamsTab({ eventId, eventName, categories }) {
 
 function Tick({ checked, onChange, children }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm">
+    <label className="flex cursor-pointer items-center gap-2 text-sm max-lg:min-h-11">
       <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} className="h-4 w-4 accent-apex-yellow" />
       <span className="text-apex-text">{children}</span>
     </label>

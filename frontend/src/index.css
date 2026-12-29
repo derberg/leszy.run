@@ -150,6 +150,12 @@ h1, h2, h3, h4 {
 /* Phone and tablet layout (lib/useIsDesktop.js): fields that are not the shared Input. Under
    16 px iOS zooms the page into the field; date fields ignore a narrower column there. */
 @media (width < 1024px) {
+  /* Read outdoors: the desktop greys are too faint on a phone in daylight. */
+  :root {
+    --color-apex-muted: #918EA8;
+    --color-apex-dim: #6B6880;
+  }
+  input, select, textarea { color-scheme: dark; }
   input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea {
     font-size: 16px;
     min-height: 44px;

@@ -8,6 +8,9 @@ import { Badge } from '../ui/badge.jsx'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody,
 } from '../ui/dialog.jsx'
+import { ReviewCards } from './VisionCards.jsx'
+import { useIsDesktop } from '../../lib/useIsDesktop.js'
+import { ChipRow } from '../ui/chips.jsx'
 import { ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react'
 
 const VERDICTS = {
@@ -23,6 +26,7 @@ function clockTime(iso) {
 }
 
 export default function ReviewPanel({ sessionId }) {
+  const isDesktop = useIsDesktop()
   const [filter, setFilter] = useState('unread')
   const [openIndex, setOpenIndex] = useState(null)
 
@@ -43,7 +47,8 @@ export default function ReviewPanel({ sessionId }) {
               kamera odczytała {page.read} z {page.total} · zweryfikowano {page.reviewed}
             </span>
           )}
-          {[['unread', 'Nieodczytani'], ['all', 'Wszyscy']].map(([key, text]) => (
+          {!isDesktop && <ChipRow label="Pokaż" options={[['unread', 'Nieodczytani'], ['all', 'Wszyscy']]} value={filter} onChange={key => { setFilter(key); setOpenIndex(null) }} />}
+          {isDesktop && [['unread', 'Nieodczytani'], ['all', 'Wszyscy']].map(([key, text]) => (
             <button
               key={key}
               onClick={() => { setFilter(key); setOpenIndex(null) }}
@@ -61,6 +66,7 @@ export default function ReviewPanel({ sessionId }) {
       <CardContent className="p-0">
         {rows.length === 0
           ? <p className="px-4 py-8 text-center text-sm text-apex-muted">Brak zawodników do weryfikacji.</p>
+          : !isDesktop ? <ReviewCards rows={rows} verdicts={VERDICTS} clockTime={clockTime} onOpen={setOpenIndex} />
           : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -128,6 +134,7 @@ export default function ReviewPanel({ sessionId }) {
 // pass viewer. A click on the runner marks where they are; with "Numer
 // widoczny" that point and frame become a training label.
 function ReviewDialog({ sessionId, row, onClose, onNext }) {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
   const { data: frames = [], isLoading } = useQuery({
     queryKey: ['vision-review-frames', sessionId, row.participantId],
@@ -226,7 +233,7 @@ function ReviewDialog({ sessionId, row, onClose, onNext }) {
               {point ? 'Zawodnik zaznaczony.' : 'Kliknij zawodnika na zdjęciu, żeby zapisać „Numer widoczny”.'}
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={isDesktop ? 'flex flex-wrap items-center gap-2' : 'flex flex-wrap items-center gap-2 [&>button]:flex-auto'}>
             <Input
               value={bib}
               onChange={e => setBib(e.target.value)}

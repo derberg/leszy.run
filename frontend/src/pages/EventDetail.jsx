@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFoo
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../components/ui/select.jsx'
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from '../components/ui/alert-dialog.jsx'
 import { useIsDesktop } from '../lib/useIsDesktop.js'
+import { MoreMenu } from '../components/ui/more-menu.jsx'
 import ParticipantsTable from '../components/ParticipantsTable/ParticipantsTable.jsx'
 import ImportSection from '../components/ImportWizard/ImportSection.jsx'
 import TeamsTab from '../components/Teams/TeamsTab.jsx'
@@ -220,6 +221,18 @@ export default function EventDetail() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['events', id] }),
   })
 
+  const openCatEdit = (cat) => {
+    setEditingCat(cat)
+    setCatForm({ name: cat.name, slug: cat.slug, untimed: !!cat.untimed, teamMode: cat.teamMode ?? 'none', teamLapCount: cat.teamLapCount ?? '', teamLapMeters: cat.teamLapMeters ?? '' })
+    setSlugManuallyEdited(true)
+    setCatDialog(true)
+  }
+  const openCpEdit = (cp) => {
+    setEditingCp(cp)
+    setCpForm({ name: cp.name, kmMarker: cp.kmMarker ?? '', categoryIds: cp.categoryIds || [], private: cp.private ?? false, isNearFinish: cp.isNearFinish ?? false, isFinish: cp.isFinish ?? false, recordEveryPass: cp.recordEveryPass ?? false })
+    setCpDialog(true)
+  }
+
   if (!event) return <div className="text-apex-muted text-sm py-8">Ładowanie...</div>
 
   const participantsImport = (
@@ -280,13 +293,13 @@ export default function EventDetail() {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1">
-                  <Button variant="ghost" size="icon" className="text-apex-text hover:text-apex-text-bright" onClick={() => {
-                    setEditingCat(cat)
-                    setCatForm({ name: cat.name, slug: cat.slug, untimed: !!cat.untimed, teamMode: cat.teamMode ?? 'none', teamLapCount: cat.teamLapCount ?? '', teamLapMeters: cat.teamLapMeters ?? '' })
-                    setSlugManuallyEdited(true)
-                    setCatDialog(true)
-                  }}>
+                  {!isDesktop && <MoreMenu label={`Więcej: ${cat.name}`} className="-mr-2" items={[
+                    { label: 'Edytuj', icon: Pencil, onSelect: () => openCatEdit(cat) },
+                    { label: 'Usuń', icon: Trash2, danger: true, onSelect: () => deleteCat.mutate(cat.id),
+                      confirm: { title: 'Usuń kategorię', text: <>Usunąć <strong>{cat.name}</strong>? Wszyscy przypisani uczestnicy zostaną usunięci.</>, action: 'Usuń' } },
+                  ]} />}
+                  {isDesktop && <div className="flex items-center gap-1">
+                  <Button variant="ghost" size="icon" className="text-apex-text hover:text-apex-text-bright" onClick={() => openCatEdit(cat)}>
                     <Pencil size={14} />
                   </Button>
                   <AlertDialog>
@@ -308,7 +321,7 @@ export default function EventDetail() {
                       </AlertDialogFooter>
                     </AlertDialogContent>
                   </AlertDialog>
-                  </div>
+                  </div>}
                 </CardContent>
               </Card>
             ))}
@@ -355,11 +368,11 @@ export default function EventDetail() {
         {/* Punkty kontrolne */}
         <TabsContent value="checkpoints">
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className={isDesktop ? 'flex items-center justify-between' : 'flex flex-wrap items-center justify-between gap-3'}>
               <h2 className="font-display text-2xl uppercase tracking-wider text-apex-text-bright">
                 Punkty kontrolne
               </h2>
-              <div className="flex items-center gap-2">
+              <div className={isDesktop ? 'flex items-center gap-2' : 'flex w-full flex-wrap gap-2 sm:w-auto [&>button]:flex-auto'}>
                 {checkpoints.length > 0 && (
                   <Button size="sm" variant="outline" onClick={() => {
                     const text = checkpoints.map(cp =>
@@ -381,7 +394,7 @@ export default function EventDetail() {
                 type="button"
                 onClick={() => setShowAgentLegend(v => !v)}
                 aria-expanded={showAgentLegend}
-                className="w-full flex items-center gap-1.5 px-3 py-2 text-xs font-bold uppercase tracking-widest text-apex-muted hover:text-apex-text-bright transition-colors"
+                className="w-full flex items-center gap-1.5 px-3 py-2 max-lg:min-h-11 text-xs font-bold uppercase tracking-widest text-apex-muted hover:text-apex-text-bright transition-colors"
               >
                 <Info size={12} />
                 Statusy RPi
@@ -415,7 +428,7 @@ export default function EventDetail() {
               {checkpoints.map(cp => {
                 const volunteerUrl = volunteerLink(cp)
                 return (
-                  <div key={cp.id} className="border border-apex-border bg-apex-surface px-4 py-3 flex items-center justify-between gap-4">
+                  <div key={cp.id} className={isDesktop ? 'border border-apex-border bg-apex-surface px-4 py-3 flex items-center justify-between gap-4' : 'space-y-3 border border-apex-border bg-apex-surface p-3'}>
                     <div>
                       <div className="font-semibold text-apex-text-bright">
                         {cp.name}
@@ -436,7 +449,24 @@ export default function EventDetail() {
                         <CheckpointAgentBadge agent={agentsByCheckpoint[cp.id]} />
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    {!isDesktop && (
+                      <div className="flex gap-2">
+                        <Button size="sm" variant="outline" className="flex-1" onClick={() => copyText(volunteerUrl)}><Copy size={15} /> Kopiuj link</Button>
+                        <LinkQrButton
+                          url={volunteerUrl}
+                          title={cp.name}
+                          subtitle={`${cp.kmMarker ? `Km ${cp.kmMarker} · ` : ''}Zeskanuj, aby otworzyć panel wolontariusza`}
+                        />
+                        <MoreMenu label={`Więcej: ${cp.name}`} items={[
+                          { label: 'Otwórz panel wolontariusza', icon: ExternalLink, onSelect: () => window.open(volunteerUrl, '_blank', 'noopener') },
+                          { label: 'Komenda RPi', icon: Terminal, onSelect: () => openRpiDialog(cp) },
+                          { label: 'Edytuj', icon: Pencil, onSelect: () => openCpEdit(cp) },
+                          { label: 'Usuń', icon: Trash2, danger: true, onSelect: () => deleteCheckpoint.mutate(cp.id),
+                            confirm: { title: 'Usuń punkt?', text: 'Usunięcie punktu usunie też wszystkie zarejestrowane przejścia wolontariuszy.', action: 'Usuń' } },
+                        ]} />
+                      </div>
+                    )}
+                    {isDesktop && <div className="flex items-center gap-2 shrink-0">
                       <a href={volunteerUrl} target="_blank" rel="noopener noreferrer">
                         <Button size="sm" variant="outline" title="Otwórz">
                           <ExternalLink size={12} />
@@ -453,11 +483,7 @@ export default function EventDetail() {
                       <Button size="sm" variant="outline" title="Komenda RPi" onClick={() => openRpiDialog(cp)}>
                         <Terminal size={12} /> Komenda RPi
                       </Button>
-                      <Button size="sm" variant="outline" title="Edytuj" onClick={() => {
-                        setEditingCp(cp)
-                        setCpForm({ name: cp.name, kmMarker: cp.kmMarker ?? '', categoryIds: cp.categoryIds || [], private: cp.private ?? false, isNearFinish: cp.isNearFinish ?? false, isFinish: cp.isFinish ?? false, recordEveryPass: cp.recordEveryPass ?? false })
-                        setCpDialog(true)
-                      }}>
+                      <Button size="sm" variant="outline" title="Edytuj" onClick={() => openCpEdit(cp)}>
                         <Pencil size={12} />
                       </Button>
                       <AlertDialog>
@@ -473,7 +499,7 @@ export default function EventDetail() {
                           </AlertDialogFooter>
                         </AlertDialogContent>
                       </AlertDialog>
-                    </div>
+                    </div>}
                   </div>
                 )
               })}
@@ -846,7 +872,7 @@ function MqttStatus() {
       <CardHeader>
         <div className="flex items-center justify-between">
           <CardTitle>Infrastruktura RFID</CardTitle>
-          <Link to="/reader" className="text-xs font-bold uppercase tracking-widest text-apex-muted hover:text-apex-muted border border-apex-border hover:border-apex-border-bright px-2 py-1 transition-colors">
+          <Link to="/reader" className="text-xs font-bold uppercase tracking-widest text-apex-muted hover:text-apex-muted border border-apex-border hover:border-apex-border-bright px-2 py-1 transition-colors max-lg:flex max-lg:min-h-11 max-lg:shrink-0 max-lg:items-center">
             Diagnostyka →
           </Link>
         </div>
@@ -922,6 +948,7 @@ function CheckpointAgentBadge({ agent }) {
 }
 
 function DocumentsManager({ eventId }) {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState({ name: '', type: 'acknowledge', url: '', requiredFor: 'all', sortOrder: 0 })
@@ -984,7 +1011,25 @@ function DocumentsManager({ eventId }) {
         <p className="text-sm text-apex-muted py-4">Brak dokumentów. Dodaj dokumenty wymagane od uczestników.</p>
       )}
 
-      <div className="border border-apex-border bg-apex-surface overflow-x-auto">
+      {!isDesktop && (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {documents.map(doc => (
+            <li key={doc.id} className="flex min-w-0 items-start gap-2 border border-apex-border bg-apex-surface py-2 pl-3 pr-1">
+              <div className="min-w-0 flex-1 space-y-1 py-1 text-sm text-apex-text">
+                <div className="break-words text-base font-semibold text-apex-text-bright">{doc.name}</div>
+                <div>{TYPE_LABELS[doc.type] || doc.type} · {FOR_LABELS[doc.requiredFor] || doc.requiredFor} · kolejność {doc.sortOrder}</div>
+                {doc.url && <a href={doc.url} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center break-all font-mono text-apex-cyan">{doc.url}</a>}
+              </div>
+              <MoreMenu label={`Więcej: ${doc.name}`} items={[
+                { label: 'Edytuj', icon: Pencil, onSelect: () => openEdit(doc) },
+                { label: 'Usuń', icon: Trash2, danger: true, onSelect: () => deleteDoc.mutate(doc.id),
+                  confirm: { title: 'Usuń dokument', text: <>Usunąć <strong>{doc.name}</strong>?</>, action: 'Usuń' } },
+              ]} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {isDesktop && <div className="border border-apex-border bg-apex-surface overflow-x-auto">
         {documents.length > 0 && (
           <table className="w-full text-sm">
             <thead>
@@ -1039,7 +1084,7 @@ function DocumentsManager({ eventId }) {
             </tbody>
           </table>
         )}
-      </div>
+      </div>}
 
       {/* Add/Edit dialog */}
       <Dialog open={addOpen} onOpenChange={o => { if (!o) closeDialog(); else setAddOpen(true) }}>
@@ -1114,11 +1159,13 @@ function PartnerNote({ value, onCommit }) {
 }
 
 function PartnersManager({ eventId }) {
+  const isDesktop = useIsDesktop()
   const qc = useQueryClient()
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState({ name: '', website_url: '', sort_order: 0 })
   const [editingId, setEditingId] = useState(null)
-  const fileRef = useRef()
+  const fileRef = useRef() // the one file field behind „Zmień logo” in the phone and tablet menu
+  const logoFor = useRef(null)
 
   const { data: partners = [] } = useQuery({
     queryKey: ['partners', eventId],
@@ -1212,9 +1259,9 @@ function PartnersManager({ eventId }) {
         <p className="text-sm text-apex-muted py-4">Brak partnerów. Dodaj partnerów i ich logotypy — będą widoczne na stronie wydarzenia i wynikach.</p>
       )}
 
-      <div className="grid gap-3">
+      <div className={isDesktop ? 'grid gap-3' : 'grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2'}>
         {partners.map(p => (
-          <div key={p.id} className="border border-apex-border bg-apex-surface p-4 flex items-center gap-4 group hover:bg-apex-surface-2">
+          <div key={p.id} className={isDesktop ? 'border border-apex-border bg-apex-surface p-4 flex items-center gap-4 group hover:bg-apex-surface-2' : 'flex min-w-0 items-start gap-3 border border-apex-border bg-apex-surface p-3'}>
             <div className="shrink-0 w-24">
             {/* Logo */}
             <div
@@ -1231,7 +1278,9 @@ function PartnersManager({ eventId }) {
                 if (file && file.type.startsWith('image/')) uploadLogo.mutate({ id: p.id, file })
               }}
             >
-              {p.logo_url ? (
+              {p.logo_url && !isDesktop ? (
+                <img src={p.logo_url} alt={p.name} className="max-w-full max-h-full object-contain" />
+              ) : p.logo_url ? (
                 <>
                   <img src={p.logo_url} alt={p.name} className="max-w-full max-h-full object-contain" />
                   <button
@@ -1263,13 +1312,13 @@ function PartnersManager({ eventId }) {
             {/* Info */}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-semibold text-sm text-apex-text-bright">{p.name}</span>
+                <span className="font-semibold text-sm text-apex-text-bright max-lg:min-w-0 max-lg:break-words max-lg:text-base">{p.name}</span>
                 {p.is_public === false && (
                   <span className="border border-apex-border text-apex-muted text-[10px] uppercase tracking-wide px-1.5 py-0.5 whitespace-nowrap">Ukryty</span>
                 )}
               </div>
               {p.website_url && (
-                <a href={p.website_url} target="_blank" rel="noopener" className="text-xs text-apex-cyan hover:underline font-mono truncate block">{p.website_url}</a>
+                <a href={p.website_url} target="_blank" rel="noopener" className="text-xs text-apex-cyan hover:underline font-mono truncate block max-lg:py-3 max-lg:text-sm">{p.website_url}</a>
               )}
               <div className="text-[10px] text-apex-muted font-mono mt-0.5">kolejność: {p.sort_order}</div>
               <PartnerNote
@@ -1277,7 +1326,7 @@ function PartnersManager({ eventId }) {
                 value={p.note ?? ''}
                 onCommit={(note) => patchPartner.mutate({ id: p.id, note: note || null })}
               />
-              <label className="inline-flex items-center gap-2 mt-2 text-xs text-apex-text cursor-pointer whitespace-nowrap">
+              <label className="inline-flex items-center gap-2 mt-2 text-xs text-apex-text cursor-pointer whitespace-nowrap max-lg:min-h-11 max-lg:text-sm">
                 <input
                   type="checkbox"
                   checked={p.is_public !== false}
@@ -1290,7 +1339,7 @@ function PartnersManager({ eventId }) {
             </div>
 
             {/* Replace logo when one exists */}
-            {p.logo_url && (
+            {isDesktop && p.logo_url && (
               <label className="shrink-0 cursor-pointer">
                 <Button variant="ghost" size="sm" className="text-apex-muted hover:text-apex-text-bright pointer-events-none">
                   <Upload size={13} />
@@ -1307,7 +1356,14 @@ function PartnersManager({ eventId }) {
             )}
 
             {/* Actions */}
-            <div className="flex items-center gap-1 shrink-0">
+            {!isDesktop && <MoreMenu label={`Więcej: ${p.name}`} className="-mr-2 -mt-1" items={[
+              { label: 'Edytuj', icon: Pencil, onSelect: () => openEdit(p) },
+              p.logo_url && { label: 'Zmień logo', icon: Upload, onSelect: () => { logoFor.current = p.id; fileRef.current.click() } },
+              p.logo_url && { label: 'Usuń logo', icon: X, danger: true, onSelect: () => deleteLogo.mutate(p.id) },
+              { label: 'Usuń partnera', icon: Trash2, danger: true, onSelect: () => deletePartner.mutate(p.id),
+                confirm: { title: 'Usuń partnera', text: <>Usunąć <strong>{p.name}</strong> i logo?</>, action: 'Usuń' } },
+            ]} />}
+            {isDesktop && <div className="flex items-center gap-1 shrink-0">
               <Button variant="ghost" size="icon" className="text-apex-text hover:text-apex-text-bright" onClick={() => openEdit(p)}>
                 <Pencil size={13} />
               </Button>
@@ -1328,10 +1384,23 @@ function PartnersManager({ eventId }) {
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
-            </div>
+            </div>}
           </div>
         ))}
       </div>
+      {!isDesktop && (
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="hidden"
+          onChange={e => {
+            const file = e.target.files[0]
+            e.target.value = ''
+            if (file) uploadLogo.mutate({ id: logoFor.current, file })
+          }}
+        />
+      )}
 
       {/* Add/Edit dialog */}
       <Dialog open={addOpen} onOpenChange={o => { if (!o) closeDialog(); else setAddOpen(true) }}>
