@@ -45,7 +45,8 @@ function FieldSheet({ event, field, onSave, onClose }) {
     if (isBadNumber(field, text)) return setError('To nie jest liczba')
     // a half-cleared date reads as '', which would be saved as „brak”
     if (dateRef.current?.validity.badInput) return setError('Niepełna data')
-    send(text === initial ? null : fieldUpdate(event, field, text))
+    // the sheet has its own „Brak”, so an empty field left empty changes nothing
+    send(text === '' && initial === '' ? null : fieldUpdate(event, field, text))
   }
 
   const input = {

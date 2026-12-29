@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { API_URL as API } from '../lib/apiOrigin.js'
 import { useIsDesktop } from '../lib/useIsDesktop.js'
@@ -36,20 +36,26 @@ const pln = (grosze) => `${(grosze / 100).toLocaleString('pl-PL', { minimumFract
 const fmt = (m, v) => (m.money ? pln(v) : v.toLocaleString('pl-PL'))
 
 // Hover (or tap) a label to read what it counts. Fixed position, so the
-// table's overflow container cannot clip it. `hoverOnly` leaves the click to
+// table's overflow container cannot clip it. `hoverOnly` leaves a mouse click to
 // the button around it.
 function Tip({ text, children, align = 'left', hoverOnly = false }) {
   const [pos, setPos] = useState(null)
+  const label = useRef(null)
+  const pointer = useRef('mouse') // what is pressing: a click does not say so in every browser
   const show = (e) => {
     const r = e.currentTarget.getBoundingClientRect()
     const width = 256
     const left = align === 'right' ? r.right - width : r.left
     setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(left, window.innerWidth - width - 8)) })
   }
-  // A finger has no hover to leave: the next touch or a scroll closes the tip.
+  // A finger has no hover to leave: the next touch elsewhere or a scroll closes
+  // the tip. A touch on the label itself is left to its click, which toggles.
   useEffect(() => {
     if (!pos) return
-    const close = (e) => { if (e.type === 'scroll' || e.pointerType !== 'mouse') setPos(null) }
+    const onLabel = (target) => label.current?.contains(target) && !target.closest('[role=tooltip]')
+    const close = (e) => {
+      if (e.type === 'scroll' ? pointer.current !== 'mouse' : e.pointerType !== 'mouse' && !onLabel(e.target)) setPos(null)
+    }
     document.addEventListener('pointerdown', close, true)
     document.addEventListener('scroll', close, true)
     return () => {
@@ -59,11 +65,14 @@ function Tip({ text, children, align = 'left', hoverOnly = false }) {
   }, [pos])
   return (
     <span
+      ref={label}
       className={`${hoverOnly ? '' : 'cursor-help'} underline decoration-dotted decoration-apex-dim underline-offset-4`}
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') show(e) }}
       onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPos(null) }}
-      onClick={hoverOnly ? undefined : (e) => {
-        e.stopPropagation() // on a phone the club tile around it opens the list
+      onPointerDown={(e) => { pointer.current = e.pointerType }}
+      onClick={(e) => {
+        if (hoverOnly && pointer.current === 'mouse') return
+        e.stopPropagation() // under a finger the rest of the club tile opens the list
         if (pos) setPos(null)
         else show(e)
       }}

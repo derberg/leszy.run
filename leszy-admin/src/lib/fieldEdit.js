@@ -16,10 +16,19 @@ const toNumber = (text) => Number(text.replace(',', '.'))
 export const isBadNumber = (field, text) =>
   NUMERIC_FIELDS.has(field) && text.trim() !== '' && !Number.isFinite(toNumber(text.trim()))
 
-/** „21,0975 km, 10 km” → two items: a comma between two digits is a decimal one. */
+/**
+ * „21,0975 km, 10 km” → two items: a single comma between digits is a decimal
+ * one. A run of them separates, „5,10,21 km” → three, and nothing in a run is
+ * taken for a decimal: „5,10,21,0975 km” → four.
+ */
 export function splitList(text) {
-  return text.replace(/(\d),(?=\d)/g, '$1\0').split(',').map(s => s.replaceAll('\0', ',').trim()).filter(Boolean)
+  const kept = text.replace(/[\d.]+(?:,[\d.]+)+/g, run => (/^\d+,\d+$/.test(run) ? run.replace(',', '\0') : run))
+  return kept.split(',').map(s => s.replaceAll('\0', ',').trim()).filter(Boolean)
 }
+
+// Distances copied from the race's previous edition: saving them, unchanged
+// too, confirms them. The server then locks the field and clears the marker.
+const isCopied = (event, field) => field === 'distances' && Boolean(event.distances_copied_from)
 
 /** The text an edit starts from. */
 export function fieldText(event, field) {
@@ -31,14 +40,15 @@ export function fieldText(event, field) {
 /**
  * The PATCH body for an edited field, or null when nothing changed. An empty
  * list saved again is a change: it is the desktop cell's only way to say „brak”.
+ * So is an unchanged list still marked as copied from the previous edition.
  * @param {object} event
  * @param {string} field
  * @param {string} text
  */
 export function fieldUpdate(event, field, text) {
   if (ARRAY_FIELDS.has(field)) {
-    const list = splitList(text)
-    if (list.length > 0 && JSON.stringify(list) === JSON.stringify(event[field])) return null
+    const list = hasValue(event[field]) && text === fieldText(event, field) ? event[field] : splitList(text)
+    if (list.length > 0 && !isCopied(event, field) && JSON.stringify(list) === JSON.stringify(event[field])) return null
     return { [field]: list.length > 0 ? list : null }
   }
   const trimmed = text.trim()

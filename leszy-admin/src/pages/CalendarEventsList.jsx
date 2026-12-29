@@ -104,10 +104,13 @@ function InlineEdit({ event, field, onSave }) {
 function InlineArrayEdit({ event, field, onSave }) {
   const [editing, setEditing] = useState(false)
   const arr = event[field] || []
-  const [value, setValue] = useState(arr.join(', '))
+  const [value, setValue] = useState('')
+
+  const startEdit = () => { setValue(fieldText(event, field)); setEditing(true) }
 
   const save = () => {
-    onSave(event.id, fieldUpdate(event, field, value))
+    const updates = fieldUpdate(event, field, value)
+    if (updates) onSave(event.id, updates)
     setEditing(false)
   }
 
@@ -128,7 +131,7 @@ function InlineArrayEdit({ event, field, onSave }) {
   return (
     <span
       className={`cursor-pointer hover:text-apex-yellow-dim ${arr.length === 0 ? 'text-apex-red italic' : ''}`}
-      onClick={() => setEditing(true)}
+      onClick={startEdit}
       title="Kliknij aby edytować"
     >
       {arr.length > 0 ? arr.join(', ') : '—'}

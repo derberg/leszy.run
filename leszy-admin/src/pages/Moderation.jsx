@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api.js'
 import { useIsDesktop } from '../lib/useIsDesktop.js'
@@ -50,9 +50,17 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
   // What is typed, commas included: the parsed list alone would eat each one.
   const [distancesText, setDistancesText] = useState((event.distances || []).join(', '))
 
+  const dateRef = useRef(null)
+  const [dateError, setDateError] = useState(null)
+
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }))
 
+  /** @returns {Promise<boolean>} false when the form has an error and nothing was sent */
   const handleSave = async () => {
+    // a half-cleared date reads as '', which would be saved as an empty one
+    const badDate = Boolean(dateRef.current?.validity.badInput)
+    setDateError(badDate ? 'Niepełna data' : null)
+    if (badDate) return false
     const updates = {}
     if (form.name !== event.name) updates.name = form.name
     if (form.date !== event.date) updates.date = form.date
@@ -68,6 +76,7 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
       await onSave(event.id, updates)
     }
     setEditing(false)
+    return true
   }
 
   const toggleType = (t) => {
@@ -125,7 +134,8 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
         </div>
         <div>
           <div className={ui.label}>Data</div>
-          <input type="date" value={form.date || ''} onChange={e => set('date', e.target.value)} className={ui.input} />
+          <input type="date" ref={dateRef} value={form.date || ''} onChange={e => set('date', e.target.value)} className={ui.input} />
+          {dateError && <p role="alert" className="mt-1 mb-0 text-sm text-apex-red">{dateError}</p>}
         </div>
         <div>
           <div className={ui.label}>Miasto</div>
@@ -164,10 +174,10 @@ function EditableEvent({ event, onSave, onApprove, onDelete, showSaveOnly }) {
         ) : (
           <>
             <button onClick={handleSave} className={ui.accent}>Zapisz</button>
-            <button onClick={async () => { await handleSave(); onApprove(event.id) }} className={ui.primary}>Zapisz i zatwierdź</button>
+            <button onClick={async () => { if (await handleSave()) onApprove(event.id) }} className={ui.primary}>Zapisz i zatwierdź</button>
           </>
         )}
-        <button onClick={() => { setForm({ ...event }); setDistancesText((event.distances || []).join(', ')); setEditing(false) }} className={ui.cancel}>Anuluj</button>
+        <button onClick={() => { setForm({ ...event }); setDistancesText((event.distances || []).join(', ')); setDateError(null); setEditing(false) }} className={ui.cancel}>Anuluj</button>
       </div>
     </div>
   )

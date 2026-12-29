@@ -300,6 +300,84 @@ test('a half-cleared date is not saved, and decimal distances survive', async ({
   expect(calls.at(-1).body).toEqual({ distances: ['21,0975 km', '10 km', '5,5 km'] })
 })
 
+test('„Zapisz” on distances from the previous edition confirms them, with nothing changed', async ({ page }) => {
+  const { calls } = await mockApi(page)
+  await page.goto('/')
+  const confirmCopied = async (name, id) => {
+    const bieg = card(page, name)
+    await expect(bieg.getByText('z poprzedniej edycji')).toBeVisible()
+    await bieg.getByRole('button', { name: /^Dystanse/ }).tap()
+    await button(page, 'Zapisz').tap()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(calls).toEqual([{ method: 'PATCH', path: `/calendar-events/${id}`, body: { distances: ['10 km'] } }])
+    await expect(bieg.getByText('z poprzedniej edycji')).toHaveCount(0)
+    calls.length = 0
+  }
+  await confirmCopied('Kaszubska Dycha', 'p3')
+  await page.getByRole('button', { name: /^Duplikaty/ }).tap()
+  await confirmCopied('Jesienny Bieg', 'd4')
+})
+
+for (const leave of ['Enter', 'blur']) {
+  test(`desktop: a list cell left unchanged closes and sends nothing, unless it confirms a copy (${leave})`, async ({ page }) => {
+    const { calls } = await mockApi(page)
+    const errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto('/')
+    const input = page.locator('main input')
+    const leaveCell = async (scope, text) => {
+      await scope.getByText(text, { exact: true }).first().click()
+      await expect(input).toBeFocused()
+      if (leave === 'Enter') await input.press('Enter')
+      else await page.getByRole('heading', { name: 'Wydarzenia w kalendarzu' }).click()
+      await expect(input).toHaveCount(0)
+      await page.waitForTimeout(100)
+    }
+    const row = (name) => page.getByRole('row').filter({ hasText: name }).first()
+    await leaveCell(row('Bieg Gminny nr 4'), 'uliczny')
+    await leaveCell(row('Bieg Gminny nr 4'), '10 km')
+    await leaveCell(row('Kaszubska Dycha'), 'uliczny') // the marker is about distances only
+    expect(calls).toEqual([])
+    await leaveCell(row('Kaszubska Dycha'), '10 km')
+    expect(calls[0]).toEqual({ method: 'PATCH', path: '/calendar-events/p3', body: { distances: ['10 km'] } })
+    await expect(row('Kaszubska Dycha').getByText('z poprzedniej edycji')).toHaveCount(0)
+    calls.length = 0
+
+    await page.getByRole('button', { name: /^Duplikaty/ }).click()
+    const entry = (name) => page.locator('main div.px-3.py-3').filter({ has: page.getByText(name, { exact: true }) })
+    await leaveCell(entry('Bieg Jesienny'), 'uliczny')
+    await leaveCell(entry('Bieg Jesienny'), '10 km')
+    await leaveCell(entry('Jesienny Bieg'), 'uliczny')
+    expect(calls).toEqual([])
+    await leaveCell(entry('Jesienny Bieg'), '10 km')
+    expect(calls[0]).toEqual({ method: 'PATCH', path: '/calendar-events/d4', body: { distances: ['10 km'] } })
+    await expect(entry('Jesienny Bieg').getByText('z poprzedniej edycji')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+}
+
+for (const width of [390, 1280]) {
+  test(`a half-cleared date in the report form is not saved at ${width} px`, async ({ page }) => {
+    const { calls } = await mockApi(page)
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/')
+    await page.getByRole('button', { name: /^Zgłoszenia/ }).click()
+    await button(page, 'Edytuj wydarzenie').first().click()
+    await button(page, 'Edytuj').click()
+    const date = page.locator('input[type=date]')
+    await date.focus()
+    await page.keyboard.press('Backspace')
+    await button(page, 'Zapisz').click()
+    await expect(page.getByRole('alert')).toHaveText('Niepełna data')
+    expect(calls).toEqual([])
+    await date.fill('2027-05-23')
+    await button(page, 'Zapisz').click()
+    await expect(button(page, 'Edytuj wydarzenie')).toHaveCount(1)
+    expect(calls[0]).toEqual({ method: 'PATCH', path: '/calendar-events/a0', body: { date: '2027-05-23' } })
+  })
+}
+
 test('a failed refresh leaves an open form and a typed note alone', async ({ page }) => {
   const { fail } = await mockApi(page)
   await page.goto('/')
@@ -469,6 +547,41 @@ test('what a mouse shows on hover opens on tap', async ({ page }) => {
   await expect(page.locator('#club-details')).toHaveCount(0)
   await page.getByText('1893').tap()
   await expect(page.locator('#club-details')).toContainText('Aleksandra Przykładowa-Wielonazwiskowa')
+})
+
+for (const width of [390, 1180]) {
+  test(`a tap opens a hint and a second one closes it at ${width} px`, async ({ page }) => {
+    await mockApi(page)
+    await page.setViewportSize({ width, height: 820 })
+    await page.goto('/stats')
+    const tip = page.getByRole('tooltip')
+    for (const label of [page.getByText('Nowe konta').first(), page.getByText('Członkowie klubów')]) {
+      await label.tap()
+      await expect(tip).toBeVisible()
+      await page.waitForTimeout(600)
+      await label.tap()
+      await page.waitForTimeout(100)
+      await expect(tip).toHaveCount(0)
+      await page.waitForTimeout(600)
+    }
+    await expect(page.locator('#club-details')).toHaveCount(0)
+    // from one hint straight to another
+    await page.getByText('Nowe konta').first().tap()
+    await page.getByText('Członkowie klubów').tap()
+    await expect(tip).toHaveCount(1)
+    await page.getByText('1893').tap()
+    await expect(tip).toHaveCount(0)
+    await expect(page.locator('#club-details')).toBeVisible()
+  })
+}
+
+test('desktop: a mouse click on the label of the club tile opens the list, with the hint', async ({ page }) => {
+  await mockApi(page)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/stats')
+  await page.getByText('Członkowie klubów').click()
+  await expect(page.locator('#club-details')).toBeVisible()
+  await expect(page.getByRole('tooltip')).toBeVisible()
 })
 
 const VIEWS = [

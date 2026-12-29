@@ -38,7 +38,7 @@ const snoozed = [ev('s1', { name: 'Odłożony Bieg Górski', price_from: null, s
 const duplicates = [
   [ev('d1', { name: LONG, registration_url: URL_LONG, source: 'example-a', locked_fields: ['name', 'distances', 'registration_url'] }),
     ev('d2', { name: 'Półmaraton Świętokrzyski', lat: null, website: null, regulamin_url: null, source: 'example-b' })],
-  [ev('d3', { name: 'Bieg Jesienny' }), ev('d4', { name: 'Jesienny Bieg' }), ev('d5', { name: 'Bieg Jesienny Dzieci' })],
+  [ev('d3', { name: 'Bieg Jesienny' }), ev('d4', { name: 'Jesienny Bieg', distances_copied_from: 'x' }), ev('d5', { name: 'Bieg Jesienny Dzieci' })],
 ]
 
 const user = { username: 'jan-testowy-biegacz', display_name: 'Jan Testowy', email: 'jan.testowy.biegacz@example.test' }
@@ -108,6 +108,7 @@ export async function mockApi(page, { delay = 0 } = {}) {
       db.duplicates = db.duplicates.filter(g => !body.eventIds.includes(g[0].id))
     } else if (kind === 'calendar-events' && method === 'PATCH' && !action) {
       const row = everywhere().find(e => e.id === id)
+      if (body && 'distances' in body) row.distances_copied_from = null // as withCopyMarkerCleared() does
       return Object.assign(row, body, { locked_fields: [...new Set([...row.locked_fields, ...Object.keys(body)])] })
     } else if (kind === 'calendar-events') {
       if (action === 'revert') { if (last) db.pending.unshift(last) }
