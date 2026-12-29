@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test src/lib/*.test.js"
+    "test": "node --test src/lib/*.test.js",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@leszyrun/ui": "file:../packages/ui",
@@ -17,6 +18,7 @@
     "react-router-dom": "^7.1.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.60.0",
     "@tailwindcss/vite": "^4.0.7",
     "@vitejs/plugin-react": "^4.3.4",
     "tailwindcss": "^4.0.7",
