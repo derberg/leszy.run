@@ -65,6 +65,16 @@ const clubs = {
   duplicates: [{ a_id: 'c1', b_id: 'c2', sim: 0.91 }, { a_id: 'c4', b_id: 'c3', sim: 0.62 }],
 }
 
+const statsClubs = [
+  { id: 'c1', name: CLUB, createdAt: '2026-03-01T10:00:00Z', memberCount: 3, founder: { name: 'Jan Testowy', username: 'jan-testowy-biegacz' },
+    members: [
+      { id: 'm1', name: 'Jan Testowy', username: 'jan-testowy-biegacz', role: 'owner', status: 'active', joinedAt: '2026-03-01T10:00:00Z' },
+      { id: 'm2', name: 'Aleksandra Przykładowa-Wielonazwiskowa', username: 'aleksandra-przykladowa', role: 'admin', status: 'active', joinedAt: '2026-04-11T10:00:00Z' },
+      { id: 'm3', name: 'nowy-biegacz', username: 'nowy-biegacz', role: 'member', status: 'pending', joinedAt: null },
+    ] },
+  { id: 'c3', name: 'KB Testowy', createdAt: '2026-05-01T10:00:00Z', memberCount: 0, founder: null, members: [] },
+]
+
 const METRIC_KEYS = ['users', 'onboarded', 'clubs', 'clubJoins', 'favorites', 'registrationEvents', 'registrations', 'paidOrders', 'paidAmount', 'refundAmount']
 const stats = {
   totals: { users: 12480, onboarded: 9312, clubs: 214, clubMembers: 1893, favorites: 45210, registrationEvents: 37, registrations: 8421, paidOrders: 6120, paidAmount: 48231950, refundAmount: 1250000 },
@@ -119,6 +129,7 @@ export async function mockApi(page, { delay = 0 } = {}) {
     if (path === '/website-feedback') return { data: db.feedback }
     if (path === '/clubs') return db.clubs
     if (path === '/admin/stats') return { data: stats }
+    if (path === '/admin/stats/clubs') return { data: statsClubs }
     if (path === '/admin/stats/email') return { data: email }
     return null
   }

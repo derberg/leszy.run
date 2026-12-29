@@ -187,6 +187,12 @@ test('what a mouse shows on hover opens on tap', async ({ page }) => {
   await expect(page.getByRole('tooltip')).toBeVisible()
   await page.getByRole('heading', { name: 'Statystyki' }).tap()
   await expect(page.getByRole('tooltip')).toHaveCount(0)
+  // the label of a club tile explains it, the rest of the tile opens the list
+  await page.getByText('Członkowie klubów').tap()
+  await expect(page.getByRole('tooltip')).toBeVisible()
+  await expect(page.locator('#club-details')).toHaveCount(0)
+  await page.getByText('1893').tap()
+  await expect(page.locator('#club-details')).toContainText('Aleksandra Przykładowa-Wielonazwiskowa')
 })
 
 const VIEWS = [
@@ -208,6 +214,7 @@ for (const width of [360, 390, 768, 820]) {
         await edit.tap()
         await button(page, 'Edytuj').tap()
       }
+      if (path === '/stats') await page.getByText('1893').tap()
       const bad = await page.evaluate(() => {
         const out = []
         const width = document.documentElement.clientWidth
