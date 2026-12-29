@@ -194,7 +194,7 @@ function FeedbackItem({ item, onReview, onDismiss, busy }) {
   const ago = getRelativeTime(item.created_at)
 
   return (
-    <div className="bg-apex-surface border border-apex-border p-4">
+    <div className={`bg-apex-surface border border-apex-border p-4${isDesktop ? '' : ' min-w-0'}`}>
       <div className="flex items-center gap-3 mb-2 flex-wrap">
         <span className={`font-mono text-[10px] font-semibold px-2 py-0.5 border ${badge.cls}`}>
           {badge.label}
@@ -327,11 +327,11 @@ export function ReportsTab() {
   if (error) return <div className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{error.message}</div>
 
   return (
-    <div className="space-y-4">
-      {saveError && <div className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{saveError}</div>}
-      {Object.keys(reportsByEvent).length === 0 && <div className="text-apex-muted py-8 text-center">Brak zgłoszeń do przejrzenia.</div>}
+    <div className={isDesktop ? 'space-y-4' : 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-start'}>
+      {saveError && <div className={`border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2${isDesktop ? '' : ' col-span-full'}`}>{saveError}</div>}
+      {Object.keys(reportsByEvent).length === 0 && <div className={`text-apex-muted py-8 text-center${isDesktop ? '' : ' col-span-full'}`}>Brak zgłoszeń do przejrzenia.</div>}
       {Object.entries(reportsByEvent).map(([eventId, { event, reports: evReports }]) => (
-        <div key={eventId} className="bg-apex-surface border border-apex-border p-4">
+        <div key={eventId} className={`bg-apex-surface border border-apex-border p-4${isDesktop ? '' : ` min-w-0 ${editingEventId === eventId ? 'sm:col-span-2' : ''}`}`}>
           <div className="font-display font-bold text-sm tracking-wide uppercase mb-3">
             {event?.registration_url ? (
               <a href={event.registration_url} target="_blank" rel="noopener" className="text-apex-cyan hover:underline">{event?.name || 'Nieznane wydarzenie'}</a>
@@ -420,9 +420,9 @@ export function FeedbackTab() {
   const failed = !isDesktop && (reviewMutation.error || dismissMutation.error)
 
   return (
-    <div className="space-y-3">
-      {failed && <div role="alert" className="border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{failed.message}</div>}
-      {feedback.length === 0 && <div className="text-apex-muted py-8 text-center">Brak sugestii do przejrzenia.</div>}
+    <div className={isDesktop ? 'space-y-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3 items-start'}>
+      {failed && <div role="alert" className="col-span-full border border-apex-red bg-apex-red/10 text-apex-red text-sm px-4 py-2">{failed.message}</div>}
+      {feedback.length === 0 && <div className={`text-apex-muted py-8 text-center${isDesktop ? '' : ' col-span-full'}`}>Brak sugestii do przejrzenia.</div>}
       {feedback.map(f => (
         <FeedbackItem
           key={f.id}

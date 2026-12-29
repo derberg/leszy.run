@@ -9,4 +9,4 @@ export const mobileButton = {
   icon: `${base} border-apex-border-bright text-apex-text-bright text-lg w-11 px-0`,
 }
 
-export const mobileInput = 'w-full min-h-11 bg-apex-bg border border-apex-border-bright text-apex-text-bright font-sans text-base py-2 px-3 outline-none focus:border-apex-yellow'
+export const mobileInput = 'w-full min-w-0 min-h-11 [color-scheme:dark] bg-apex-bg border border-apex-border-bright text-apex-text-bright font-sans text-base py-2 px-3 outline-none focus:border-apex-yellow'
