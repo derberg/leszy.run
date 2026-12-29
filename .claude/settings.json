@@ -20,6 +20,15 @@
             "command": "bash .claude/hooks/branch-guard.sh"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/merge-review-gate.mjs\""
+          }
+        ]
       }
     ],
     "Stop": [

@@ -29,7 +29,7 @@ finds it). New area-specific rules go into the topic skill, not here: keep this 
 
 Other skills: `dev-workflow` (any change), `race-day-relay` (live relay monitoring, lap
 threshold, post-race audit), `registration-operator` (enable a club, waitlist, agreement version),
-`resetting-race-test-data` (wipe a test run), `dual-review` (money, RLS, GDPR, legal text before
+`resetting-race-test-data` (wipe a test run), `dual-review` (the review every PR gets before
 merge), `review-calibration` (append to every reviewer prompt), `exploring-admin-ui` (admin e2e stack), `review-preview` (before/after page of e-mails, pages, legal texts).
 
 ## Development workflow (worktree → PR → merge, enforced)
@@ -46,7 +46,8 @@ not a state to leave the repo in.
 - Before editing, and before answering "what does the code do", run `git status -sb`.
   If HEAD is behind `origin/main`, reason about `origin/main`, not the stale tree.
 - Flow: `scripts/worktree.sh new feature/<name>` → edit in `.worktrees/feature-<name>` →
-  `git push -u origin feature/<name>` → `gh pr create --fill --title "<type>(<scope>): …"` →
+  review (`dual-review` skill) → `git push -u origin feature/<name>` →
+  `gh pr create --title "<type>(<scope>): …" --body "…"` with the `Review:` line in the body →
   `gh pr checks <n> --watch` (merge only when it exits 0) → `gh pr merge --squash` → confirm
   `gh pr view --json state` says `MERGED` → `git push origin --delete feature/<name>` →
   `scripts/worktree.sh rm feature/<name>`.
@@ -65,9 +66,12 @@ not a state to leave the repo in.
   skill before the first edit.
 - Code review: every reviewer subagent prompt (superpowers' task and final
   reviews included) gets the block from `.claude/skills/review-calibration/SKILL.md`
-  appended. A branch or text touching runners' money, RLS/grants, GDPR
-  endpoints or legal wording also gets `.claude/skills/dual-review/SKILL.md`
-  after the final review: two independent reviewers must both pass.
+  appended. Every PR is reviewed before merge by `.claude/skills/dual-review/SKILL.md`:
+  code and legal text by two independent reviewers who must both pass, documentation
+  by one, the calendar publish (`public/data-version.json` alone) by none. Blocking
+  findings are fixed and reviewed again without asking, at most three rounds. The PR body
+  records the result for its newest commit. The `review-gate` check and a hook on
+  `gh pr merge` (rule in `scripts/review-gate.mjs`) fail without it.
   `.claude/skills/skill-comply/` measures whether agents follow a skill.
 - Show what a person reads or sees: a change to an e-mail builder, a page of `public/`,
   `frontend/`, `leszy-admin/` or `packages/ui`, or a legal text gets the `review-preview` skill

@@ -256,7 +256,8 @@ published events run to the end on the old terms (handled by hand).
 5. `npm run test:unit --workspace=public` and
    `node --test "tests/registration/unit/*.test.js"`, commit, push,
    `gh pr create --title "feat(registration): organizer agreement <NEW_VERSION>"`,
-   `gh pr merge --squash` once checks pass. The edge functions deploy from
+   `gh pr merge --squash` once checks pass (the `dual-review` skill runs before
+   the PR: legal text needs two reviewers). The edge functions deploy from
    `main` via CI.
 6. Nothing else to do. At the next `registration-jobs` run after the deploy
    (every 15 minutes), the step `agreement_notices` e-mails „Zaktualizowaliśmy umowę organizatora” to

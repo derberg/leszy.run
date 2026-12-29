@@ -63,9 +63,10 @@ directory, which git enforces.
 ```
 scripts/worktree.sh new feature/<short-name>   # 1. fresh worktree off origin/main (main checkout is read-only)
 # open .worktrees/feature-<short-name> and work THERE
-# ... make changes ...
+# ... make changes, commit, run the tests ...
+#    review the commit with the dual-review skill: two reviewers for code, one for docs; fix and repeat
 git push -u origin feature/<short-name>        # 2. push
-# 3. open a PR:  gh pr create --fill --title "<type>(<scope>): <description>"   (Conventional Commits)
+# 3. open a PR:  gh pr create --title "<type>(<scope>): <description>" --body "<changes, then the Review: line>"
 # 4. wait for CI, then merge:  gh pr checks <n> --watch && gh pr merge --squash   (no --delete-branch, see below)
 #    main has no branch protection: gh pr merge goes through with a red check, so merge only when
 #    `gh pr checks` exits 0. #533 was merged with a failing integration shard on 2026-11-26.
@@ -74,6 +75,11 @@ git push -u origin feature/<short-name>        # 2. push
 # 7. run any post-merge steps below, then remove the worktree:
 #    scripts/worktree.sh rm feature/<short-name>
 ```
+
+The `Review gate` check fails until the PR body records a review of the newest commit.
+A commit pushed after the review, a fix for CI included, needs a new review and a new
+`Review:` line. The format and the one exception, a rebase that changed nothing, are in
+the `dual-review` skill.
 
 Never delete the branch before GitHub says `MERGED`. From a worktree,
 `gh pr merge --delete-branch` always ends in an error (`'main' is already used
@@ -152,5 +158,7 @@ wrong base or another topic leaked in.
   STOP. Resolve the stranded commits (PR/merge or abandon) before piling on.
 - branch-guard denied an edit → invoke this skill and follow it; don't just
   `git switch -c` in the main checkout and retry blindly.
+- About to merge with a red `review-gate` check, or to write a `Review:` line for a
+  review that did not run on that commit → STOP. Run the review.
 - Finished coding but never opened a PR / merged → not done. Work stranded on a
   branch is the failure this workflow prevents.
