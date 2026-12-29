@@ -1,4 +1,4 @@
-import { fetchCompetition, fetchClassifications, parseClassifications, statuteUrl, eventCoords, WHITE_LABEL_HOSTS } from './sources/dostartu.js'
+import { fetchCompetition, fetchClassifications, parseClassifications, statuteUrl, uploadedStatute, eventCoords, WHITE_LABEL_HOSTS } from './sources/dostartu.js'
 
 // Domains that share the dostartu API (same -v{id} URL pattern, same api.dostartu.pl):
 // dostartu.pl itself and the operators' white-label hosts (WHITE_LABEL_HOSTS).
@@ -50,7 +50,8 @@ async function enrichFromUrl(event) {
   const registration_deadline = deadlineIso ? deadlineIso.split('T')[0] : null
   // Either statute field can be a bare "statute_files/<id>_pl.pdf" path;
   // statuteUrl makes it absolute, the same way the dostartu scraper does.
-  const regulamin_url = statuteUrl(comp || {})
+  // No address while the file is not uploaded, nor when the scraper has its own.
+  const regulamin_url = event.regulamin_url || await uploadedStatute(statuteUrl(comp || {}))
   const website = comp?.websitePl || null
   const location = comp?.location || null
   // The platform's unmoved default pin is no location (eventCoords).
@@ -68,7 +69,7 @@ async function enrichFromUrl(event) {
     price_from: event.price_from ?? priceFrom,
     price_to: event.price_to ?? priceTo,
     registration_deadline: event.registration_deadline || registration_deadline,
-    regulamin_url: event.regulamin_url || regulamin_url,
+    regulamin_url,
     website: event.website || website,
   }
 }

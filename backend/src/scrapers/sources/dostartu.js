@@ -293,10 +293,11 @@ function absoluteStatute(value) {
 // link from scraper_all, and the upload changed nothing in the API, so nobody looked again:
 // 17814's file came 7 hours after our run (2026-12-26). Emitting the address only once the
 // file is there makes the upload a change of regulamin_url, a knownColumn, which sends the
-// row back through the merge and step 8.1. Without a clear answer the address is kept.
+// row back through the merge and step 8.1. Without a clear answer a known row keeps
+// what it has stored (`stored`), so one timeout never looks like an upload.
 const HOSTED_STATUTE = /^https?:\/\/(www\.)?dostartu\.pl\/statute_files\//i
 
-export async function uploadedStatute(url, fetchImpl = fetch) {
+export async function uploadedStatute(url, { stored = url, fetchImpl = fetch } = {}) {
   if (!url || !HOSTED_STATUTE.test(url)) return url
   try {
     const res = await fetchImpl(url, {
@@ -305,11 +306,13 @@ export async function uploadedStatute(url, fetchImpl = fetch) {
       signal: AbortSignal.timeout(15000),
     })
     if (res.status === 404) return null
-    if (res.ok && /text\/html/i.test(res.headers.get('content-type') || '')) return null
+    const type = res.headers.get('content-type') || ''
+    if (res.ok && type) return /text\/html/i.test(type) ? null : url
+    console.warn(`[dostartu] ${url} not checked: HTTP ${res.status}`)
   } catch (err) {
     console.warn(`[dostartu] ${url} not checked: ${err.message}`)
   }
-  return url
+  return stored
 }
 
 // dostartu drops a new competition's map pin in the middle of Poland, near
@@ -331,7 +334,7 @@ function makeUrl(permaLink, id) {
   return `https://dostartu.pl/permalink-v${id}`
 }
 
-async function scrape({ knownIds = new Set() } = {}) {
+async function scrape({ knownIds = new Set(), knownRows = new Map() } = {}) {
   const results = []
   const dateSince = new Date().toISOString()
 
@@ -386,7 +389,7 @@ async function scrape({ knownIds = new Set() } = {}) {
     // ev.websitePl belongs in `website`, not `registration_url`.
     const eventType = TYPE_MAP[ev.type] || null
     // Prefer external link (real PDF) over dostartu-hosted (often SPA shell)
-    const regulaminUrl = await uploadedStatute(statuteUrl(ev))
+    const regulaminUrl = await uploadedStatute(statuteUrl(ev), { stored: knownRows.get(String(ev.id))?.regulamin_url })
 
     // Registration deadline source preference (ev.endDate is null for ~95% of races):
     //   1. max(classificationPrices.endedTime) — the last paid tier closes registration

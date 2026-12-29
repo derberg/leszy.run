@@ -1226,7 +1226,11 @@ export function changedKnownFields(row, known, knownColumns) {
   // merged_at on every run for every row. An array column (event_types) is
   // compared by value: two equal arrays are never the same object.
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
-  return columns.filter((c) => c !== 'source_id' && !same(row[c], known[c]))
+  // A value the source dropped is stored but queues nothing: the merge skips an empty
+  // value, so the re-merge could not deliver it, only write the other raw fields over
+  // the enriched ones (dostartu's statute address of a file nobody uploaded).
+  const gone = (v) => v == null || v === '' || (Array.isArray(v) && v.length === 0)
+  return columns.filter((c) => c !== 'source_id' && !gone(row[c]) && !same(row[c], known[c]))
 }
 
 // --- Helpers for scraper_all dedup ---
