@@ -18,22 +18,25 @@ A field the agent skips now comes back as `needs-human` rather than as silence.
 
 Findings are then grouped by the file they name, so forty events become about
 ten defects. One fix agent per defect works in its own worktree, writes a
-failing test first, and opens a pull request. A second agent reviews the diff
-without seeing the fixer's reasoning, and only an approval reaches
-`gh pr merge`. The reviewer runs on a different model from the fix agent
-(`REVIEW_MODEL` = fable, `FIX_MODEL` = opus, in `reviewAgents.js`), and it
-approves a diff that is correct, a general rule, tested and breaks no other case
-even when it fixes only part of the reported defect, naming the rest in
-`concerns` (#584 was held back for a place name that needed a migration).
+failing test first, and opens a pull request. Two more agents review the diff
+at the same time, without seeing the fixer's reasoning or each other's answer,
+and only two approvals reach `gh pr merge` (`combineReviews`; a reviewer that
+fails or gives no verdict counts as asking for changes). The merge takes only
+the commit they read (`--match-head-commit`), and the pull request body records
+the result for the `review-gate` check. The reviewers run on a different model
+from the fix agent (`REVIEW_MODEL` = fable, `FIX_MODEL` = opus, in
+`reviewAgents.js`). A reviewer approves a diff that is correct, a general rule,
+tested and breaks no other case even when it fixes only part of the reported
+defect, naming the rest in `concerns` (#584 was held back for a place name that needed a migration).
 See `.claude/skills/auditing-event-data/SKILL.md` for the method
 itself.
 
-A reviewer asking for changes gets one revision round. The concerns go back
-to the fix agent in the worktree it already has, and the diff is reviewed again.
-If it still does not pass, the pull request and its worktree are LEFT IN PLACE
-and named in the closing log line, because deleting the worktree throws away the
-only checkout where the change can be revised. #163 and #164 were orphaned that
-way.
+A reviewer asking for changes gets one revision round. The concerns of both go
+back to the fix agent in the worktree it already has, and two new reviewers read
+the diff again. If it still does not pass, the pull request and its worktree are
+LEFT IN PLACE and named in the closing log line, because deleting the worktree
+throws away the only checkout where the change can be revised. #163 and #164
+were orphaned that way.
 
 A branch name is derived from the defect, so the same defect asks for the same
 branch every run. A defect whose pull request is already open is skipped, not

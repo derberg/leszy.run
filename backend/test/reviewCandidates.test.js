@@ -51,11 +51,12 @@ test('a finding naming a real file still groups', () => {
 // out one branch in two worktrees. On 2026-09-14 that turned an approved pull
 // request into merge-failed.
 test('the merge never asks gh to delete the local branch', () => {
-  const [merge] = mergeCommands(128, 'fix/auto-thing')
-  assert.deepEqual(merge, ['pr', 'merge', '128', '--squash'])
+  const [merge] = mergeCommands(128, 'fix/auto-thing', 'abc1234')
+  assert.ok(!merge.includes('--delete-branch'))
+  assert.deepEqual(merge.slice(0, 4), ['pr', 'merge', '128', '--squash'])
 })
 
 test('the remote branch is deleted by a push, which needs no checkout', () => {
-  const [, cleanup] = mergeCommands(128, 'fix/auto-thing')
+  const [, cleanup] = mergeCommands(128, 'fix/auto-thing', 'abc1234')
   assert.deepEqual(cleanup, ['push', 'origin', '--delete', 'fix/auto-thing'])
 })
