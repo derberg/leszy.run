@@ -178,11 +178,12 @@ export function groupFindings(findings, opts = {}) {
 // deletes the LOCAL branch, and to do that gh checks out the repository's default
 // branch — which git refuses, because this step always runs while main is checked
 // out in the shared main checkout. Merge without the flag and delete the remote
-// branch with a push, which needs no working tree at all. Returns the gh argv and
-// then the git argv.
-export function mergeCommands(pr, branch) {
+// branch with a push, which needs no working tree at all. GitHub refuses the
+// merge unless the branch still ends at `sha`, the commit the reviewers read.
+// Returns the gh argv and then the git argv.
+export function mergeCommands(pr, branch, sha) {
   return [
-    ['pr', 'merge', String(pr), '--squash'],
+    ['pr', 'merge', String(pr), '--squash', '--match-head-commit', sha],
     ['push', 'origin', '--delete', branch],
   ]
 }
@@ -212,12 +213,40 @@ export function parseAgentJson(text) {
   }
 }
 
-// Which model plays which part. The reviewer is the only check before an
-// automatic merge, so it must not be the model that wrote the fix: the same
+// Which model plays which part. The reviewers are the only check before an
+// automatic merge, so they must not be the model that wrote the fix: the same
 // model reviewing its own kind of output shares its blind spots.
 export const DIAGNOSE_MODEL = 'sonnet'
 export const FIX_MODEL = 'opus'
 export const REVIEW_MODEL = 'fable'
+
+// Code needs two independent reviewers who both approve, as in every other pull
+// request (.claude/skills/dual-review/SKILL.md).
+export const REVIEWERS = 2
+
+// One verdict from the reviewers' runAgent results. A reviewer that failed, or
+// answered with anything but a known verdict, asks for changes.
+export function combineReviews(results) {
+  const reviews = results.map((r) => (['approve', 'request-changes', 'reject'].includes(r?.json?.verdict)
+    ? r.json
+    : { verdict: 'request-changes', reasoning: r?.error || 'the reviewer returned no verdict' }))
+  const has = (verdict) => reviews.some((r) => r.verdict === verdict)
+  let verdict = 'request-changes'
+  if (has('reject')) verdict = 'reject'
+  else if (reviews.length >= REVIEWERS && !has('request-changes')) verdict = 'approve'
+  return {
+    verdict,
+    reasoning: reviews.map((r, i) => `Reviewer ${i + 1} (${r.verdict}): ${r.reasoning || '(no reasoning given)'}`).join('\n'),
+    concerns: reviews.flatMap((r) => (Array.isArray(r.concerns) ? r.concerns : [])),
+    breaks_other_cases: reviews.some((r) => r.breaks_other_cases === true),
+  }
+}
+
+// The pull request body with the line the review-gate check reads
+// (scripts/review-gate.mjs).
+export function withReviewRecord(body, { round, sha }) {
+  return `${(body || '').trimEnd()}\n\nReview: dual pass, round ${round}, ${sha}\n`.trimStart()
+}
 
 // `claude -p` in a script has to run without this repository's settings.
 // Otherwise its hooks and its permission rules apply to the subprocess and

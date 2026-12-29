@@ -31,8 +31,9 @@ A mixed change takes the higher number. Deterministic checks (tests, lint,
 build) run first; the review is for what they cannot see.
 
 The pre-publish review agents of the calendar pipeline
-(`backend/scripts/run-prepublish-review.js`) merge their own fixes from a
-script, after one reviewer on another model. This skill does not cover them.
+(`backend/scripts/run-prepublish-review.js`) follow the same rule in a script
+of their own: two reviewers with the script's prompt, one revision, and the
+`Review:` line written before the merge.
 
 ## Which rubric
 

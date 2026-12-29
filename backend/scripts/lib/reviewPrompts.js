@@ -218,7 +218,8 @@ export function reviewPrompt({ group, diff, prNumber }) {
     .join('\n')
 
   return `Review a pull request that an automated agent wrote and that will be merged
-without a person reading it unless you object. You are the only check.
+without a person reading it unless you object. Another reviewer judges it
+separately, and neither of you sees the other's answer. Both must approve.
 
 You did not write this change and you have not seen the reasoning behind it.
 Judge the diff.
@@ -294,10 +295,10 @@ export function revisePrompt({ group, review, branch, prNumber }) {
   const concerns = (review?.concerns || []).map((c, i) => `${i + 1}. ${c}`).join('\n')
 
   return `You wrote the change on branch ${branch} and opened pull request #${prNumber}.
-A reviewer read the diff without seeing your reasoning and asked for changes.
-Address what they said, or explain why they are wrong and change nothing.
+Two reviewers read the diff separately, without seeing your reasoning, and at
+least one asked for changes. Address what they said, or explain why they are wrong and change nothing.
 
-## What the reviewer said
+## What the reviewers said
 
 ${review?.reasoning || '(no reasoning given)'}
 

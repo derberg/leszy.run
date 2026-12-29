@@ -42,6 +42,8 @@ import {
   groupFindings,
   partitionCandidates,
   mergeCommands,
+  combineReviews,
+  withReviewRecord,
   branchSlug,
   planFixAttempt,
   checkDiffPaths,
@@ -57,6 +59,7 @@ import {
   DIAGNOSE_MODEL,
   FIX_MODEL,
   REVIEW_MODEL,
+  REVIEWERS,
 } from './lib/reviewAgents.js'
 import { asConventionalTitle } from './lib/conventionalTitle.js'
 import { diagnosePrompt, fixPrompt, reviewPrompt, revisePrompt } from './lib/reviewPrompts.js'
@@ -325,7 +328,7 @@ function verifyFix(fix) {
   return { ok: problems.length === 0, problems, changedFiles }
 }
 
-// Phase 4. An independent agent reads the diff, then the merge.
+// Phase 4. Two independent agents read the diff, then the merge. Both must approve.
 //
 // A reviewer asking for changes is not the end. The fix agent gets the concerns
 // handed back once, in the worktree it already has, and the diff is reviewed
@@ -357,20 +360,21 @@ async function reviewAndMerge(fixes) {
       }
 
       let diff = ''
+      let sha = ''
       try {
+        sha = sh('git', ['rev-parse', 'HEAD'], { cwd: fix.worktree }).trim()
         diff = sh('git', ['diff', 'origin/main...HEAD'], { cwd: fix.worktree }).slice(0, 60000)
       } catch {
         outcomes.push({ ...record, outcome: 'rejected-by-rails', problems: ['no diff'] })
         break
       }
 
-      const res = await runAgent({
+      const verdict = combineReviews(await Promise.all(Array.from({ length: REVIEWERS }, () => runAgent({
         prompt: reviewPrompt({ group: fix.group, diff, prNumber: pr }),
         cwd: fix.worktree,
         allowedTools: REVIEW_TOOLS,
         model: REVIEW_MODEL,
-      })
-      const verdict = res.json || { verdict: 'request-changes', reasoning: res.error || 'the reviewer returned nothing' }
+      }))))
       record.review = verdict
 
       if (verdict.verdict === 'approve') {
@@ -382,10 +386,13 @@ async function reviewAndMerge(fixes) {
         try {
           // The squash commit takes the title, and this merge does not wait for
           // the PR title check, so the title is made conventional here.
-          const title = sh('gh', ['pr', 'view', String(pr), '--json', 'title', '-q', '.title'], { cwd: fix.worktree }).trim()
-          const conventional = asConventionalTitle(title)
-          if (conventional !== title) sh('gh', ['pr', 'edit', String(pr), '--title', conventional], { cwd: fix.worktree })
-          const [ghArgs, gitArgs] = mergeCommands(pr, fix.branch)
+          const { title, body } = JSON.parse(sh('gh', ['pr', 'view', String(pr), '--json', 'title,body'], { cwd: fix.worktree }))
+          sh('gh', [
+            'pr', 'edit', String(pr),
+            '--title', asConventionalTitle(title.trim()),
+            '--body', withReviewRecord(body, { round: revisions + 1, sha }),
+          ], { cwd: fix.worktree })
+          const [ghArgs, gitArgs] = mergeCommands(pr, fix.branch, sha)
           sh('gh', ghArgs, { cwd: fix.worktree })
           merged++
           // The branch is gone from the remote, but the merge already counted, so
