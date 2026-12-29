@@ -288,7 +288,7 @@ export default function EventDetail() {
                       <span className="ml-3 text-[10px] font-bold uppercase tracking-widest px-1.5 py-0.5 border border-apex-border text-apex-muted">bez pomiaru</span>
                     )}
                     {cat.teamMode && (
-                      <span className="ml-3 text-[10px] font-bold uppercase tracking-widest px-1.5 py-0.5 border border-apex-border text-apex-muted">
+                      <span className="max-lg:inline-block ml-3 text-[10px] font-bold uppercase tracking-widest px-1.5 py-0.5 border border-apex-border text-apex-muted">
                         {TEAM_MODE_LABEL[cat.teamMode]}
                       </span>
                     )}
