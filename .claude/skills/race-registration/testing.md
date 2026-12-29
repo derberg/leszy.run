@@ -8,7 +8,10 @@ Online-registration tests live in `tests/registration/` and run against a local 
 Emails the functions send go to an email capture server on `:54399` (`tests/registration/helpers/emailCaptureServer.js`;
 tests read it with `messagesTo` / `lastCodeFor` from `helpers/emailCapture.js`). dpay is never called: the functions
 talk to a mock on `:54398` (`helpers/dpayMock.js`). `sessionFor(email)` logs a test user in without email. Playwright
-actors (`tests/registration/e2e/`) drive the public app against the same stack. Needs Docker and the
+actors (`tests/registration/e2e/`) drive the public app against the same stack. Their Vite server
+(`e2e/vite.config.js`) sends an `/edge` request again when it met a local worker that was shutting down
+(a 500 naming `WorkerAlreadyRetired`, `helpers/retiredWorkerRetry.js`); a longer timeout never fixes that failure,
+and node tests that call the functions directly do not have the retry. Needs Docker and the
 Supabase CLI. Full instructions: [tests/registration/README.md](../../../tests/registration/README.md).
 
 ```bash
