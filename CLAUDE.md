@@ -122,9 +122,9 @@ Before touching a race Pi or an R700, invoke the `race-devices` skill: credentia
 
 ```
 LeszyRun/
-  backend/      Node.js + Fastify: src/server.js is the race timing API (:3001, every timing host); src/adminServer.js is the leszy.run admin API (127.0.0.1:3004, Mac only)
+  backend/      Node.js + Fastify: src/server.js is the race timing API (:3001, every timing host); src/adminServer.js is the leszy.run admin API (listens on 127.0.0.1:3004, Mac only)
   frontend/     React + Vite (race timing admin UI: events, participants, Sterowanie, Wyniki, Czytnik; runs on the timing hosts)
-  leszy-admin/  React + Vite (leszy.run admin: Kalendarz, Kluby, Statystyki; local only, 127.0.0.1:3003, never on a timing host)
+  leszy-admin/  React + Vite (leszy.run admin: Kalendarz, Kluby, Statystyki; listens on 127.0.0.1:3003, never on a timing host; the operator's phone gets in through the tailnet)
   public/       React + Vite (public-facing: live results, volunteer bib entry, self-service check-in)
   packages/ui/  Shared UI components (@leszyrun/ui)
   scheduler/    Node.js + node-cron daemon: the purges (03:00, 03:20, 03:40), Europe/Warsaw. The weekly digest of watched races runs in Supabase (pg_cron → the `weekly-digest` edge function), not here. Its daily pipeline (08:00) and watchdog (10:00) are off by default (`PIPELINE_CRON` / `WATCHDOG_CRON` = `off` in docker-compose), because Orca automations on the host run the scrape and the data audit. Sends SendGrid alerts on failure.
@@ -184,6 +184,12 @@ cd leszy-admin && npm run dev
 # Public app (landing page + kalendarz, port 3002); fetch-manifests downloads the calendar data first
 cd public && node scripts/fetch-manifests.js --dev && npx vite --port 3002
 ```
+
+Both panels on a phone or tablet: `scripts/phone.sh on` once (`off`, `status`), then the two
+addresses it prints, on a device signed in to the same Tailscale account. It adds ports 8443
+(leszy.run admin) and 8444 (race panel) to `tailscale serve`, never `funnel`. Both leszy.run admin
+servers still listen on loopback and let in only this Mac or a request that serve signed with the
+Mac owner's login (`backend/src/app/tailnet.js`, read once at start: start Tailscale first).
 
 Admin frontend (race timing): http://localhost:3000
 Backend API (race timing): http://localhost:3001

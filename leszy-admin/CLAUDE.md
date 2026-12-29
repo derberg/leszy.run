@@ -1,1 +1,5 @@
-leszy.run admin (Kalendarz, Kluby, Statystyki), local only on 127.0.0.1:3003. Its API is `backend/src/adminServer.js` (127.0.0.1:3004), which refuses any browser origin but this app's. Nothing here runs on a timing host. Calendar rules: the `calendar-pipeline` skill.
+leszy.run admin (Kalendarz, Kluby, Statystyki), listening on 127.0.0.1:3003 only. Its API is `backend/src/adminServer.js` (127.0.0.1:3004), which refuses any browser origin but this app's. The one way in from another device is the operator's phone through `tailscale serve` (`scripts/phone.sh`): the API and the Vite server share the gate in `backend/src/app/tailnet.js`. Nothing here runs on a timing host. Calendar rules: the `calendar-pipeline` skill.
+
+- Two layouts, switched by `useIsDesktop()` (1024 px): render one or the other, never both hidden by CSS. The desktop one is dense by design. Edit state lives above the switch, so turning a tablet loses nothing.
+- Mobile pieces are in `src/components/`; the save rules (`lib/fieldEdit.js`) and requests are shared by both layouts. A button that sends a change goes through `useOnce()` or the `act()` guard, so a double tap sends one request.
+- `npm run test:e2e` runs the mobile Playwright tests on port 3013 with mocked `/api` answers (`e2e/fixtures.js`, invented data). Never point a test at :3003 or :3004, which work on production data.

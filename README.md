@@ -39,9 +39,14 @@ cd frontend && npm run dev
 ```
 
 ```bash
-# leszy.run admin: Kalendarz, Kluby, Statystyki (local only: API http://127.0.0.1:3004, UI http://127.0.0.1:3003)
+# leszy.run admin: Kalendarz, Kluby, Statystyki (API http://127.0.0.1:3004, UI http://127.0.0.1:3003)
 cd backend && npm run dev:admin
 cd leszy-admin && npm run dev
+```
+
+```bash
+# Both panels on a phone or tablet, over Tailscale: run once, open the printed addresses
+scripts/phone.sh on       # scripts/phone.sh off | status
 ```
 
 ```bash
@@ -144,7 +149,7 @@ cd public && node scripts/fetch-manifests.js --dev && npx vite --port 3002
 
 ## Development
 
-Backend and frontend run natively, not in Docker. The backend must see the Mac's real network interfaces to talk to the RFID reader, and native Vite gives instant HMR. `npm run dev` in `backend/` uses `node --watch` (auto-restart on change) and reads `.env` from the repo root; `npm run dev` in `frontend/` is plain Vite HMR on port 3000. The leszy.run admin (Kalendarz, Kluby, Statystyki) is a separate pair that runs on the Mac only, on loopback: `npm run dev:admin` in `backend/` (API, 127.0.0.1:3004) and `npm run dev` in `leszy-admin/` (UI, 127.0.0.1:3003). Timing hosts never run it.
+Backend and frontend run natively, not in Docker. The backend must see the Mac's real network interfaces to talk to the RFID reader, and native Vite gives instant HMR. `npm run dev` in `backend/` uses `node --watch` (auto-restart on change) and reads `.env` from the repo root; `npm run dev` in `frontend/` is plain Vite HMR on port 3000. The leszy.run admin (Kalendarz, Kluby, Statystyki) is a separate pair that runs on the Mac only, on loopback: `npm run dev:admin` in `backend/` (API, 127.0.0.1:3004) and `npm run dev` in `leszy-admin/` (UI, 127.0.0.1:3003). Timing hosts never run it. A phone or tablet opens both panels over Tailscale after `scripts/phone.sh on`: the servers stay on loopback, and the leszy.run admin accepts only the Tailscale login that owns the Mac (`backend/src/app/tailnet.js`). Its phone and tablet screens have Playwright tests against mocked answers: `cd leszy-admin && npm run test:e2e` (own port 3013, no backend).
 
 Docker runs the stateful and background pieces: PostgreSQL, the scheduler, and SearXNG. The compose `backend`/`frontend` services still exist behind the `docker` profile. The scheduler runs each of its jobs as a one-shot backend container (`docker compose --profile docker run --rm backend …`), and `docker compose --profile docker up --build` still brings up the old full-Docker stack if ever needed.
 
