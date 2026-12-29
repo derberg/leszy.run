@@ -70,7 +70,7 @@ test('a race started by a double tap runs once, finishes arrive live and a finis
   await expect(page).toHaveURL(new RegExp(`/events/${event.id}/results`))
   await expect(card(page, 'Borowik')).toBeVisible()
 
-  // No reload from here: the finish has to arrive over the WebSocket.
+  // No reload from here: the open page has to show the finish by itself.
   await publishReads([...pass(anna.rfidEpc, 0), ...pass(anna.rfidEpc, 6000)])
   await expect(card(page, 'Borowik').getByRole('button', { name: /^Meta .*zmień/ })).toBeVisible({ timeout: 15_000 })
 
