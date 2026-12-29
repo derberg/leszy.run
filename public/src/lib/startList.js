@@ -213,7 +213,8 @@ export function startListFilterOptions(view, { categoryId = '' } = {}) {
 /**
  * The entries a viewer's filters keep, in start_list's order. Every empty filter
  * keeps everyone; `club` '__none' keeps those with no club; `q` matches name
- * and club, ignoring case and Polish diacritics. A team stays only with `category`,
+ * and club, ignoring case and Polish diacritics, its words in any order („Łoś Tomasz”) but
+ * all in one name or club. A team stays only with `category`,
  * `gender` and `club` empty, and `q` matches its name and first names. `total` is the
  * whole list.
  * @param {ReturnType<typeof startListView>} view
@@ -221,7 +222,8 @@ export function startListFilterOptions(view, { categoryId = '' } = {}) {
  */
 export function filterStartList(view, { categoryId = '', category = '', gender = '', club = '', q = '' } = {}) {
   const all = view?.entries ?? []
-  const needle = foldPl(q)
+  const words = foldPl(q).split(/\s+/).filter(Boolean)
+  const matches = (field) => { const f = foldPl(field); return words.every((w) => f.includes(w)) }
   const entries = all.filter((e) =>
     (!categoryId || e.categoryId === categoryId)
     && (isTeam(e)
@@ -229,13 +231,13 @@ export function filterStartList(view, { categoryId = '', category = '', gender =
       : (!category || e.category === category)
         && (!gender || e.gender === gender)
         && (!club || (club === NO_CLUB ? !e.club : e.club === club)))
-    && (!needle || (isTeam(e) ? [e.name, ...e.members] : [e.name, e.club]).some((f) => f && foldPl(f).includes(needle))))
+    && (!words.length || (isTeam(e) ? [e.name, ...e.members] : [e.name, e.club]).some(matches)))
   return { entries, total: all.length }
 }
 
-/** How many of the viewer's filters are set (the collapsed „Filtry (N)” toggle). */
-export function activeFilterCount({ categoryId = '', category = '', gender = '', club = '', q = '' } = {}) {
-  return [categoryId, category, gender, club, q.trim()].filter(Boolean).length
+/** How many selects are set (the collapsed „Filtry (N)” toggle); the search is outside the panel. */
+export function activeFilterCount({ categoryId = '', category = '', gender = '', club = '' } = {}) {
+  return [categoryId, category, gender, club].filter(Boolean).length
 }
 
 /**

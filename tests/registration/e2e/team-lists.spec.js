@@ -104,7 +104,7 @@ for (const width of WIDTHS) {
     }
     await noOverflow(viewer)
 
-    if (width === 390) await viewer.getByTestId('filter-toggle').click()
+    // The search is outside the collapsed „Filtry” on a phone.
     await viewer.getByLabel('Szukaj').fill('piotr')
     await expect(entries).toHaveCount(1)
     await viewer.getByLabel('Szukaj').fill('leśny')
