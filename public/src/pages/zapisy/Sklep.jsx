@@ -397,7 +397,7 @@ function Shop({ raw: opened }) {
         )}
 
         {message && (
-          <p ref={showOnScreen} className="scroll-my-24 text-apex-red-text text-base" role="alert" data-testid="shop-message">
+          <p ref={showOnScreen} className="scroll-my-24 text-apex-red-text text-base [overflow-wrap:anywhere]" role="alert" data-testid="shop-message">
             {withOrders(message, myOrders)}
           </p>
         )}

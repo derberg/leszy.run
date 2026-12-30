@@ -8,7 +8,7 @@ import { NOT_FOUND, json, orderThrottles, verifyBuyer } from '../_shared/registr
 import { DPAY_DOWN, PAYMENTS_OFF, startPaymentAttempt } from '../_shared/registration/orderFlow.js'
 import { shopLiveFor } from '../_shared/registration/moneyLive.js'
 import { SERVICE_REGULAMIN_VERSION, validateVoucherBuyer } from '../_shared/registration/giftVouchers.js'
-import { PICKUP_TEXT_VERSION, SHOP_ORDER_REFUSALS, validateShopCart } from '../_shared/registration/shop.js'
+import { PICKUP_TEXT_VERSION, SHOP_ORDER_REFUSALS, shopRefusalText, validateShopCart } from '../_shared/registration/shop.js'
 
 const FIELDS = 'Popraw zaznaczone pola.'
 const ACCEPTANCES = 'Zaznacz oba wymagane pola.'
@@ -19,6 +19,7 @@ const ACCEPTANCES = 'Zaznacz oba wymagane pola.'
 //   shownPickup: { place, hours, date } as the page showed it by the pickup tick. Only compared, never
 //   stored: another pickup in the database → 409 pickup_changed { error, pickup } for a new tick.
 //   displayedTotal: only compared too → 409 price_changed { error, total }.
+//   409 extra_sold_out and extra_unavailable name the product and its variant, as stored.
 // The extras shop: a pending shop order (create_shop_order, which claims the stock) and its dpay
 // transaction, as create-voucher-order does for a voucher and in its order: the shop live (409
 // shop_closed), the total (400 invalid_total), the event (404 for a bad slug, an unknown or draft event,
@@ -109,7 +110,7 @@ Deno.serve(async (req) => {
       }
       const changed = /^price_changed:(\d+)$/.exec(msg)
       if (changed) return refuse('price_changed', { total: Number(changed[1]) })
-      if (Object.hasOwn(SHOP_ORDER_REFUSALS, msg)) return refuse(msg)
+      if (Object.hasOwn(SHOP_ORDER_REFUSALS, msg)) return refuse(msg, { error: shopRefusalText(msg, error.details) })
       throw error
     }
 

@@ -221,8 +221,17 @@ export function validateWithdrawal(input) {
 export const withdrawnAtOf = (withdrawals, lineId) =>
   withdrawals.find((w) => w.items.some((i) => i.lineId === lineId))?.withdrawn_at ?? null
 
+// Why an extra or a variant cannot be removed though nothing of it is sold: an expired or cancelled order,
+// a runner's or a shop one, still names it. EXTRA_SALE_OFF works for both.
+export const EXTRA_ORDERED = 'Tego dodatku lub wariantu nie można usunąć: mają go zamówienia, także wygasłe i anulowane.'
+export const EXTRA_SALE_OFF = 'Możesz wyłączyć sprzedaż: dodatkowi ustaw wczorajszą datę „Zamówienia do”, a wariantowi limit 0.'
+/** Is this database error that refusal (the foreign key of order_lines)? */
+export const extraOrdered = (error) =>
+  error?.code === '23503' && (error.message ?? '').includes('order_lines_extra_variant_id_fkey')
+
 // create-shop-order's answers to create_shop_order's refusals: code → [status, text]. price_changed
-// also carries the new total and pickup_changed the current pickup.
+// also carries the new total and pickup_changed the current pickup. The two about a product name it
+// (shopRefusalText); their text here is for a variant that is not of this race.
 export const SHOP_ORDER_REFUSALS = {
   session_required: [401, 'Wpisz kod wysłany na adres e-mail.'],
   invalid_buyer_email: [422, EMAIL_INVALID_MESSAGE],
@@ -235,4 +244,22 @@ export const SHOP_ORDER_REFUSALS = {
   price_changed: [409, 'Cena się zmieniła. Sprawdź podsumowanie.'],
   pickup_changed: [409, 'Miejsce, godziny lub data odbioru się zmieniły. Sprawdź je i zaznacz pole jeszcze raz.'],
   too_many_pending: [409, 'Masz już dwa nieopłacone zamówienia ze sklepiku na te zawody.'],
+}
+
+const NAMED_REFUSALS = {
+  extra_unavailable: (product) => `Produktu „${product}” nie można już kupić.`,
+  extra_sold_out: (product) => `Wyprzedane: nie ma już tylu sztuk produktu „${product}”.`,
+}
+
+/**
+ * The refusal's text, naming the product and the variant when create_shop_order did.
+ * @param {string} code a key of SHOP_ORDER_REFUSALS
+ * @param {string} [detail] the error's DETAIL: { name, variant } as JSON, or nothing
+ */
+export function shopRefusalText(code, detail) {
+  let product = null
+  try { product = JSON.parse(detail) } catch { /* no name */ }
+  if (!product?.name || !Object.hasOwn(NAMED_REFUSALS, code)) return SHOP_ORDER_REFUSALS[code][1]
+  const { name, variant } = product
+  return NAMED_REFUSALS[code](variant && variant !== name ? `${name}, ${variant}` : name)
 }

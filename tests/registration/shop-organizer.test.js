@@ -190,7 +190,7 @@ test('SH-77 the club cancels an unpaid shop order: the stock comes back, one aud
   const done = await cancel(o.orderId, adminS, { eventId: r.eventId })
   assert.deepEqual([done.status, done.body.data], [200, { cancelled: true }], JSON.stringify(done.body))
   const stored = await orderOf(o.orderId)
-  assert.deepEqual([stored.status, stored.cancelled_reason], ['cancelled', 'organizer'])
+  assert.deepEqual([stored.status, stored.cancelled_reason], ['cancelled', 'organizer_cancelled'])
   assert.equal(await soldOf(r.K.id), 0)
   const audit = await rows('organizer_actions', { event_id: r.eventId, action: 'shop_order_cancelled' })
   assert.deepEqual(audit.map((a) => [a.target, a.payload]), [[o.orderId, null]])

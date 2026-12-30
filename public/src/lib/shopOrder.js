@@ -52,7 +52,7 @@ const TOO_LATE = {
   unavailable: 'Płatność dotarła po terminie, gdy sklepik nie sprzedawał już tych produktów.',
 }
 const CANCELLED = {
-  organizer: 'Organizator anulował to zamówienie.',
+  organizer_cancelled: 'Organizator anulował to zamówienie.',
   buyer_cancelled: 'Zamówienie anulowano na Twoją prośbę.',
 }
 const RETURNING = 'Zwracamy ją w całości.'
@@ -79,7 +79,7 @@ export function shopEndedText({ status, cancelledReason, latePayment }) {
 
 /** Whether the ended order's page names the club's contact: it cancelled, or the money is a question for it. */
 export const endedAsksClub = ({ cancelledReason, latePayment }) =>
-  cancelledReason === 'organizer' || !['none', 'returning'].includes(latePayment)
+  cancelledReason === 'organizer_cancelled' || !['none', 'returning'].includes(latePayment)
 
 /** A row of „Zakupy ze sklepiku” from one of my-registrations' purchases. */
 export const purchaseRow = (p, now = new Date()) => ({

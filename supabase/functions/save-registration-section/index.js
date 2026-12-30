@@ -7,7 +7,7 @@ import { validateSection } from '../_shared/registration/sections.js'
 import { capacityBelowMessage } from '../_shared/registration/capacity.js'
 import { voucherWindowLockedMessage } from '../_shared/registration/giftVouchers.js'
 import { PAYMENTS_OFF_REFUSAL, moneyLiveFor, moneySettingRefused, shopLiveFor } from '../_shared/registration/moneyLive.js'
-import { SHOP_FIELDS, storedShopFor } from '../_shared/registration/shop.js'
+import { EXTRA_ORDERED, EXTRA_SALE_OFF, SHOP_FIELDS, extraOrdered, storedShopFor } from '../_shared/registration/shop.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -47,6 +47,7 @@ function rpcErrorResponse(error, req, competition = null) {
   if (msg === 'consent_locked') {
     return json({ error: 'Tej zgody nie można już usunąć ani zmienić: zaakceptowali ją zapisani. Możesz dodać nową.', code: 'consent_locked' }, 409, req)
   }
+  if (extraOrdered(error)) return json({ error: `${EXTRA_ORDERED} ${EXTRA_SALE_OFF}`, code: 'locked' }, 409, req)
   // A row something else still points at (a foreign key), never a 500.
   if (error?.code === '23503') return json({ error: 'Tych danych nie można już usunąć: korzystają z nich zapisy.', code: 'locked' }, 409, req)
   if (msg === 'immutable') {

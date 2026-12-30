@@ -13,7 +13,7 @@ import { sendBulkEmail } from '../_shared/email.js'
 import { mailTags } from '../_shared/emailTags.js'
 import { clubSender } from '../_shared/registration/organizerSender.js'
 import { allRows } from '../_shared/registration/allRows.js'
-import { SHOP_FIELDS } from '../_shared/registration/shop.js'
+import { EXTRA_ORDERED, EXTRA_SALE_OFF, SHOP_FIELDS, extraOrdered } from '../_shared/registration/shop.js'
 import { capacityBelowMessage } from '../_shared/registration/capacity.js'
 import {
   giftVoucherWarnings, loadGiftVoucherHolds, noticeReachesBuyers, voucherWindowLockedMessage,
@@ -192,6 +192,9 @@ const changeRefusal = (error) => {
   }
   if (msg === 'consent_locked') {
     return [409, { error: 'Nie można opublikować: zgody zaakceptowanej przez zapisanych nie można usunąć ani zmienić. Odrzuć zmiany i dodaj nową zgodę.', code: 'consent_locked' }]
+  }
+  if (extraOrdered(error)) {
+    return [409, { error: `Nie można opublikować. ${EXTRA_ORDERED} Odrzuć zmiany. ${EXTRA_SALE_OFF}`, code: 'locked' }]
   }
   // A row something else still points at (a foreign key): refused, never a 500.
   if (error?.code === '23503') return [409, { error: 'Nie można opublikować: zmiany usuwają dane, z których korzystają zapisy.', code: 'locked' }]

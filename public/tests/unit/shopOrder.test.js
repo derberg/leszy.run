@@ -34,12 +34,12 @@ test('SH-99 the state: a refund counts by the products, never by a second paymen
   assert.equal(shopOrderState(order({ status: 'cancelled' })).state, 'cancelled')
 })
 
-const REASONS = ['organizer', 'buyer_cancelled', 'stock', 'closed', 'unavailable']
+const REASONS = ['organizer_cancelled', 'buyer_cancelled', 'stock', 'closed', 'unavailable']
 const ended = (status, cancelledReason, latePayment) => shopEndedText({ status, cancelledReason, latePayment })
 
 test('SH-100 why an order ended: its own words for every reason, and „Nie odnotowaliśmy wpłaty” only when that is known', () => {
   assert.equal(ended('expired', null, 'none'), 'Nie odnotowaliśmy wpłaty.')
-  assert.equal(ended('cancelled', 'organizer', 'none'), 'Organizator anulował to zamówienie. Nie odnotowaliśmy wpłaty.')
+  assert.equal(ended('cancelled', 'organizer_cancelled', 'none'), 'Organizator anulował to zamówienie. Nie odnotowaliśmy wpłaty.')
   assert.equal(ended('cancelled', 'buyer_cancelled', 'none'), 'Zamówienie anulowano na Twoją prośbę. Nie odnotowaliśmy wpłaty.')
   for (const r of ['dpay_unconfigured', 'attempt_refused', 'create_order_aborted', null]) assert.match(ended('cancelled', r, 'none'), /Nie odnotowaliśmy wpłaty/)
   assert.equal(new Set(REASONS.map((r) => ended('cancelled', r, 'returning'))).size, 5)

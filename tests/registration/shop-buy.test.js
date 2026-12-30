@@ -180,7 +180,7 @@ test('SH-37 every refusal answers its status, code and text, and writes nothing'
     const before = (await ordersOf(target.event)).length
     const r = await call(await buyBody(target, email, over), { session, headers })
     assert.deepEqual([r.status, r.body.code], [status, code], `${code}: ${r.text}`)
-    if (SHOP_ORDER_REFUSALS[code] && code !== 'invalid_cart') assert.equal(r.body.error, SHOP_ORDER_REFUSALS[code][1])
+    if (SHOP_ORDER_REFUSALS[code] && !['invalid_cart', 'extra_sold_out', 'extra_unavailable'].includes(code)) assert.equal(r.body.error, SHOP_ORDER_REFUSALS[code][1])
     assert.ok(r.body.error)
     assert.equal((await ordersOf(target.event)).length, before, `${code} wrote nothing`)
     return r.body
@@ -202,9 +202,16 @@ test('SH-37 every refusal answers its status, code and text, and writes nothing'
   assert.deepEqual((await refused({ shownPickup: shown }, 409, 'pickup_changed')).pickup, now)
   assert.deepEqual((await refused({ shownPickup: undefined }, 409, 'pickup_changed')).pickup, now)
 
-  await refused({ items: [{ variantId: s.M.id, qty: 4 }], displayedTotal: 4 * SHIRT }, 409, 'extra_sold_out')
+  // Which of the products it is, with its name as stored; a variant of another race is not named.
+  const mugAndShirts = { items: [{ variantId: s.K.id, qty: 1 }, { variantId: s.M.id, qty: 4 }], displayedTotal: MUG + 4 * SHIRT }
+  assert.equal((await refused(mugAndShirts, 409, 'extra_sold_out')).error, 'Wyprzedane: nie ma już tylu sztuk produktu „Koszulka, M”.')
+  await refused({ items: [{ variantId: s.K.id, qty: 4 }, { variantId: s.M.id, qty: 1 }], displayedTotal: 4 * MUG + SHIRT }, 409, 'extra_sold_out')
+    .then((b) => assert.equal(b.error, 'Wyprzedane: nie ma już tylu sztuk produktu „Kubek”.'))
   await setExtra(s.shirt.id, { shop_enabled: false })
-  await refused({}, 409, 'extra_unavailable')
+  assert.equal((await refused({}, 409, 'extra_unavailable')).error, 'Produktu „Koszulka, M” nie można już kupić.')
+  const foreign = await shop({ name: 'Cudzy' })
+  const both = { items: [{ variantId: foreign.M.id, qty: 1 }], displayedTotal: SHIRT }
+  assert.equal((await refused(both, 409, 'extra_unavailable')).error, SHOP_ORDER_REFUSALS.extra_unavailable[1])
   await setExtra(s.shirt.id, { shop_enabled: true })
 
   await buyShop(s.event, { email, items: [{ variantId: s.K.id, qty: 1 }] })
@@ -406,7 +413,7 @@ test('SH-110 a late payment whose refund was refused, or has no clear answer, is
       await setOrder(b.orderId, { expires_at: new Date(Date.now() - 30 * 60_000).toISOString() })
     },
     buyer_cancelled: async (b) => assert.equal((await callFn('cancel-my-order', b.session, { orderId: b.orderId })).status, 200),
-    organizer: async (b) => assert.ifError((await rpc('cancel_order', { p_order_id: b.orderId, p_reason: 'organizer' })).error),
+    organizer_cancelled: async (b) => assert.ifError((await rpc('cancel_order', { p_order_id: b.orderId, p_reason: 'organizer_cancelled' })).error),
   }
   const latePayment = async (b) => (await callFn('order-status', b.session, { orderId: b.orderId })).body.data.latePayment
   const orders = []

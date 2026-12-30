@@ -131,8 +131,9 @@ GRANT  EXECUTE ON FUNCTION public.file_shop_withdrawal(uuid, uuid, uuid[], text,
 -- statement when nobody claimed it): no answer, a refusal for now, or a function that died. Unlike a payment
 -- confirmation it may arrive twice: that does no harm, and a missing receipt breaches a duty. `last`: the
 -- statement is 6 hours old, so this try is the last one. Nothing is claimed a day after the statement, so a try
--- that never gets to its stamp cannot repeat without end. p_mail: 'receipt' (to the buyer, never for an erased
--- address) or 'club' (also after the buyer deleted the account: the club still has to answer it).
+-- that never gets to its stamp cannot repeat without end (registration-jobs then gives it up with its alert).
+-- p_mail: 'receipt' (to the buyer, never for an erased address) or 'club' (also after the buyer deleted the
+-- account: the club still has to answer it).
 CREATE FUNCTION public.claim_shop_withdrawal_mails(p_mail text, p_limit integer)
   RETURNS TABLE(withdrawal_id uuid, last boolean)
   LANGUAGE plpgsql

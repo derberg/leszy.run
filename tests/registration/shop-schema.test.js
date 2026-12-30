@@ -80,7 +80,7 @@ test('SH-7 a shop order is extras only: no entry, donation, tier or zero total',
   await refused(insertOrder({ extras_total: 0, total: 0 }), 'orders_shop_check', 'total 0')
   await refused(insertOrder({ tier_id: event.tierId }), 'orders_shop_check', 'a tier')
   await refused(insertOrder({ kind: 'sklep' }), 'orders_kind_check', 'an unknown kind')
-  // Every other kind still exists, and a registration order keeps its donation and tier.
+  // The shop's CHECK leaves the other kinds alone: a registration order keeps its donation and tier.
   const [reg] = await insertOrder({ kind: 'registration', entry_total: 6000, donation: 500, total: 18000, tier_id: event.tierId })
   assert.equal(reg.kind, 'registration')
 })

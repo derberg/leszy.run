@@ -159,6 +159,41 @@ test('SH-12 published: the switch is staged, shown as „Dodatki”, kept by an 
   assert.deepEqual(r.body.blocking, [{ key: 'shop_pickup', label: PICKUP_LABEL }])
 })
 
+test('SH-132 removing an extra or a variant that only expired or cancelled orders name: 409 says that orders use it and how to end its sale', async () => {
+  const event = await createPublishedFreeEvent(owner, { office: OFFICE })
+  ok(await save(event.eventId, { items: [shirt(event, { variants: [{ label: 'M', stock: 10 }, { label: 'L', stock: 10 }] })] }))
+  ok(await publishChanges(event.eventId))
+  const [item] = await oldClientItems(event)
+  const [M, L] = item.variants
+  const setState = (state) => db().from('registration_settings').update({ state }).eq('event_id', event.eventId).throwOnError()
+  const says = (r) => {
+    assert.deepEqual([r.status, r.body.code], [409, 'locked'], JSON.stringify(r.body))
+    assert.match(r.body.error, /zamówienia, także wygasłe i anulowane\..*„Zamówienia do”.*limit 0/)
+  }
+  // A shop order and a runner's, both over: nothing is sold, the lines stay.
+  for (const order of [
+    { kind: 'shop', status: 'expired', entry_total: 0, extras_total: 8000, total: 8000 },
+    { kind: 'registration', status: 'cancelled', entry_total: 6000, extras_total: 8000, total: 14000 },
+  ]) {
+    await db().from('order_lines').delete().eq('extra_variant_id', M.id).throwOnError()
+    const { data } = await db().from('orders').insert({
+      event_id: event.eventId, buyer_email: 'sklep-usun@test.local', donation: 0, expires_at: new Date().toISOString(), ...order,
+    }).select('id').single().throwOnError()
+    await db().from('order_lines').insert({ order_id: data.id, kind: 'extra', extra_variant_id: M.id, qty: 1, amount: 8000 }).throwOnError()
+    for (const items of [[], [{ ...item, variants: [L] }]]) {
+      ok(await save(event.eventId, { items }))
+      says(await publishChanges(event.eventId))
+      await setState('draft')
+      const refused = await save(event.eventId, { items })
+      await setState('published')
+      says(refused)
+    }
+  }
+  // What the message offers is accepted while the order is there.
+  ok(await save(event.eventId, { items: [{ ...item, orderUntil: '2020-01-01', variants: [{ ...M, stock: 0 }, L] }] }))
+  ok(await publishChanges(event.eventId))
+})
+
 /** A published event whose one plain extra is live, and that extra as an old client sends it. */
 async function publishedWithShirt() {
   const event = await createPublishedFreeEvent(owner, { office: OFFICE })

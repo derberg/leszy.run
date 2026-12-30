@@ -25,7 +25,9 @@
 -- p_meta  = { buyerName, ip, userAgent, serviceRegulaminVersion, pickupVersion, shownPickup }
 --   shownPickup is the pickup as the page showed it by the tick; it must equal registration_shop_pickup.
 -- → { orderId, total, expiresAt }
--- Refusals: SHOP_ORDER_REFUSALS (shop.js); price_changed carries the total (price_changed:<grosze>).
+-- Refusals: SHOP_ORDER_REFUSALS (shop.js); price_changed carries the total (price_changed:<grosze>), and
+-- extra_unavailable and extra_sold_out the product as their DETAIL ({ name, variant } as JSON; none for a
+-- variant that is not of this race).
 -- The registration window is not consulted (owner decision 2026-12-30). The live money and shop flags
 -- are JavaScript only: create-shop-order checks them.
 CREATE FUNCTION public.create_shop_order(
@@ -108,7 +110,14 @@ BEGIN
    WHERE e.event_id = p_event_id AND e.shop_enabled
      AND e.order_until >= (now() AT TIME ZONE 'Europe/Warsaw')::date;
   IF v_found <> cardinality(v_vids) THEN
-    RAISE EXCEPTION 'extra_unavailable';
+    RAISE EXCEPTION 'extra_unavailable' USING DETAIL = coalesce((
+      SELECT jsonb_build_object('name', e.name, 'variant', v.label)::text
+        FROM public.extra_variants v
+        JOIN public.extras e ON e.id = v.extra_id
+       WHERE v.id = ANY (v_vids) AND e.event_id = p_event_id
+         AND (e.shop_enabled AND e.order_until >= (now() AT TIME ZONE 'Europe/Warsaw')::date) IS NOT TRUE
+       ORDER BY e.sort_order, e.name, v.sort_order, v.id
+       LIMIT 1), '');
   END IF;
   IF v_total > 99999999 THEN -- dpay's largest amount, as in create_order
     RAISE EXCEPTION 'invalid_cart';
@@ -133,7 +142,11 @@ BEGIN
   -- The stock, in variant-id order (every path's order).
   FOR u IN SELECT i.id, i.qty FROM unnest(v_vids, v_qtys) AS i(id, qty) ORDER BY i.id LOOP
     IF NOT public.claim_extra_stock(u.id, u.qty) THEN
-      RAISE EXCEPTION 'extra_sold_out';
+      RAISE EXCEPTION 'extra_sold_out' USING DETAIL = (
+        SELECT jsonb_build_object('name', e.name, 'variant', v.label)::text
+          FROM public.extra_variants v
+          JOIN public.extras e ON e.id = v.extra_id
+         WHERE v.id = u.id);
     END IF;
   END LOOP;
 

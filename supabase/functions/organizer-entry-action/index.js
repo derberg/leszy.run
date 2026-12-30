@@ -467,7 +467,7 @@ Deno.serve(async (req) => {
       // The event is the order's own; the panel names the one it shows, and another is refused.
       if (body.eventId !== undefined && body.eventId !== target.eventId) return json(NOT_FOUND, 404, req)
       if (target.orderKind !== 'shop') return json({ error: 'To nie jest zamówienie ze sklepiku.', code: 'not_shop_order' }, 409, req)
-      const { data: done, error } = await admin.rpc('cancel_order', { p_order_id: target.orderId, p_reason: 'organizer' })
+      const { data: done, error } = await admin.rpc('cancel_order', { p_order_id: target.orderId, p_reason: 'organizer_cancelled' })
       if (error) throw error
       if (!done) {
         const { status } = await single(admin.from('orders').select('status').eq('id', target.orderId).single())

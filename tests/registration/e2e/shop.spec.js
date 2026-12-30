@@ -326,7 +326,7 @@ test('SH-93 sold out: a variant cannot be picked, a product says „Wyprzedane�
   await pickupTick(page).check()
   await serviceTick(page).check()
   await pay(page).click()
-  await expect(page.getByTestId('shop-message')).toHaveText('Wyprzedane: nie ma już tylu sztuk wybranego produktu.')
+  await expect(page.getByTestId('shop-message')).toHaveText('Wyprzedane: nie ma już tylu sztuk produktu „Koszulka 2027, M”.')
   await expect(shirt.getByTestId('shop-row-hint')).toHaveText('Zostało tylko 1 szt.')
   // Paying again leads to the row, not to the server.
   await pickupTick(page).check()
@@ -347,6 +347,36 @@ test('SH-93 sold out: a variant cannot be picked, a product says „Wyprzedane�
   await page.goto(`/events/${race.slug}`)
   await expect(page.getByTestId('registration-event-page')).toBeVisible()
   await expect(page.getByTestId('shop-link')).toHaveCount(0)
+  await context.close()
+})
+
+test('SH-133 390 px: a product goes off the shop, then another sells out, before the order: the message names it, however long its name', async ({ browser }) => {
+  const race = await shopRace()
+  const long = `Koszulkabardzodługiejnazwy${'y'.repeat(50)}`
+  const bag = await product(race, { name: long, price: 2000, stock: { Worek: 5 }, sort_order: 3 })
+  const email = runnerEmail('sklep')
+  const context = await contextFor(browser, email, { viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.goto(race.shop)
+  await more(page, 'Koszulka 2027, M').click()
+  await more(page, 'Kubek').click()
+  await more(page, long).click()
+  await fillBuyer(page, email)
+  await pickupTick(page).check()
+  await serviceTick(page).check()
+
+  await db().from('extras').update({ shop_enabled: false }).eq('id', race.mug.id).throwOnError()
+  await pay(page).click()
+  const message = page.getByTestId('shop-message')
+  await expect(message).toHaveText('Produktu „Kubek” nie można już kupić.')
+  await expect(message).toBeInViewport({ ratio: 1 })
+
+  await db().from('extra_variants').update({ stock: 0 }).eq('id', bag.variants.Worek).throwOnError()
+  // The page may still show the products as they were; the server's answer is what counts.
+  if (await card(page, 'Kubek').count()) await less(page, 'Kubek').click()
+  await pay(page).click()
+  await expect(message).toHaveText(`Wyprzedane: nie ma już tylu sztuk produktu „${long}, Worek”.`)
+  await fits(page)
   await context.close()
 })
 
@@ -657,7 +687,7 @@ test('SH-105 390 px, paid: the pickup first, the products, the contact and how t
 test('SH-106 the club cancels an unpaid order, and its payment arrives later: each has its own words', async ({ browser }) => {
   const race = await shopRace()
   const order = await placed(race)
-  const { error } = await rpc('cancel_order', { p_order_id: order.orderId, p_reason: 'organizer' })
+  const { error } = await rpc('cancel_order', { p_order_id: order.orderId, p_reason: 'organizer_cancelled' })
   expect(error).toBeNull()
   const { context, page } = await orderPage(browser, order)
   await opensAtTop(page, 'Zamówienie anulowane')

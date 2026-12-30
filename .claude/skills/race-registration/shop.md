@@ -42,7 +42,8 @@ order page, payment, refunds, the jobs and the panel's list.
 
 - `create_shop_order`: checks everything in the database and claims the stock at once. 1–20 variants, 1–10 pieces of
   each, at most 2 unpaid orders per buyer and race. The displayed total and the shown pickup are only compared
-  (`price_changed:<grosze>`, `pickup_changed`). `expires_at` is 24 hours, or the end of the earliest „Zamówienia do” day.
+  (`price_changed:<grosze>`, `pickup_changed`). `extra_unavailable` and `extra_sold_out` carry the product and variant in the
+  error's DETAIL, none for a variant of another race. `expires_at` is 24 hours, or the end of the earliest „Zamówienia do” day.
 - `confirm_order` → `registration_confirm_shop` (outcome `shop_paid`). Until 5 minutes past `expires_at` the club's
   later changes do not matter; an order the expiry job got to first still needs its pieces to be in stock. Later
   the products must also still be on sale. Otherwise the whole payment goes back (`late_refund`: `unavailable`,
@@ -56,7 +57,7 @@ order page, payment, refunds, the jobs and the panel's list.
 ## Edge functions
 
 - `create-shop-order`: the voucher's gate (`verifyBuyer`: session or e-mail code, order throttles). Its refusals are
-  `SHOP_ORDER_REFUSALS`. When dpay refuses, the 502 names the order, which stays payable.
+  `SHOP_ORDER_REFUSALS`; the two about a product name it (`shopRefusalText`). When dpay refuses, the 502 names the order, which stays payable.
 - `pay-order` and `cancel-my-order` have the shop's own refusal texts.
 - `order-status`: `kind: 'shop'`, `closesAt: null` (use `expiresAt`) and `shop: { items, pickup, pickupRemoved, contact }`.
   `amounts.refunded` also counts a second payment given back, so the page adds up `items[].refunded`.
@@ -70,7 +71,7 @@ order page, payment, refunds, the jobs and the panel's list.
 - `expire_orders` (every 5 minutes) gives an unpaid order's pieces back.
 - `registration-jobs`: step 7 re-sends a lost confirmation (`claim_shop_confirmations`, 10 minutes after payment, never
   when everything was refunded); step 7d sends „Zmiana odbioru” (below); step 7e a lost e-mail of a
-  withdrawal; `refund_emails` a lost refund e-mail.
+  withdrawal; `refund_emails` a lost refund e-mail, before step 7d, so many notices never hold it back.
 - No payment reminder: it is for windows longer than 24 hours.
 
 ## Stock
@@ -78,6 +79,8 @@ order page, payment, refunds, the jobs and the panel's list.
 One stock with the runners (`extra_variants.stock` / `sold`). A pending order holds its pieces, an expired or cancelled
 one gives them back. A refund never puts pieces back on sale. `sold` equals the pieces on pending and paid orders;
 `assertStockInvariant` in `tests/registration/helpers/shop.js` checks it.
+An expired or cancelled order, a runner's too, still names its variants, so none of them can be removed (`EXTRA_ORDERED`, 409 `locked`): the
+club ends the sale with „Zamówienia do” or a limit of 0.
 
 ## Refunds
 
@@ -105,7 +108,9 @@ for a reason or a tick.
   one breaches a duty.
   - Step 7e re-sends what was claimed 15 or more minutes ago and never accepted (no answer, a refusal for now, a crash). The job
     runs every 15 minutes, so a re-send comes 15 to 30 minutes after the last try. The first try past 6 hours after the
-    statement is the last one: then `email_failed`. Nothing is claimed a day after the statement, whatever happened.
+    statement is the last one: then `email_failed`. Nothing is claimed a day after the statement, whatever
+    happened: step 2a (`giveUpOldWithdrawalMails`) then gives up, with the same alert, an e-mail neither accepted nor failed. It sends
+    nothing, so it also runs when the run has no time for e-mail.
   - A 4xx other than 401, 403, 408 and 429, or a race with no contact address, is refused for good: `email_failed` at once, no re-send. A
     deleted account's address gets nothing and no alert.
   - `withdraw-shop-order` answers `receipt` for each statement: `sent` (from the sent stamp only), `retry` (it will be sent
@@ -141,7 +146,7 @@ for a reason or a tick.
   keeps the cart. Always noindex. `shopOpen()` opens the page; the race page links to it only while a piece is left
   (`shopSells()`).
 - `ShopOrder.jsx` (from `Zamowienie.jsx`), rules and texts in `public/src/lib/shopOrder.js`: unpaid, past the deadline, paid,
-  withdrawn, refunded, expired, cancelled. Each `cancelled_reason` has its own sentence. „Nie odnotowaliśmy wpłaty.” needs `order-status`'s
+  withdrawn, refunded, expired, cancelled. Each `cancelled_reason` has its own sentence (the club's cancel is `organizer_cancelled`, as for entries). „Nie odnotowaliśmy wpłaty.” needs `order-status`'s
   `latePayment: 'none'` (`latePaymentOf` in `refundedTotals.js`). After a payment that came too late the page says it is
   going back (`returning`), or gives the club's contact when the refund was refused, has no clear answer or is no longer
   retried (`unclear`) or a read failed (`unknown`). Never write that nothing was paid: `none` means only that no
@@ -158,3 +163,17 @@ for a reason or a tick.
 The legal texts are not written yet, and each needs the owner's explicit yes: the organizer agreement (§4b, with §2 and
 §10), the regulamin (§5a), the privacy policy and the ROPA, and the buyers' part of the product safety runbook. The privacy
 policy and the ROPA must name the withdrawal statements (name, e-mail, products, date), passed on to the club.
+
+## The day after switching on (for the operator)
+
+- The two `SHOP_FLAG` copies go live at different moments: the edge functions with the Supabase release, the public app with Vercel.
+  In between the page may be open while buying answers „Sklepik jest teraz zamknięty.”, or the wizard may show the switch while the
+  page is still empty. Test only once both are deployed.
+- Alerts `email_failed` in the operator digest with a `shop_*` template, none of them sent again: `shop_pickup_changed` (the buyer does not
+  know the new pickup), `shop_withdrawal_receipt` and `shop_withdrawal_club`. Write to that person by hand. A lost purchase
+  confirmation is `confirmation_email_failed`, a lost refund e-mail `refund_email_failed`.
+- `shop_withdrawal_club`: the club did not receive a buyer's statement. Pass it on at once, from `shop_withdrawals` by the
+  alert's order; it is also marked in „Zakupy bez zapisu”. A race with no contact address raises this alert at the first try.
+- A withdrawal from race day on is still accepted, but the panel no longer refunds: the club settles with the buyer directly.
+- A refund made in the dpay panel: `backend/scripts/record-external-refund.js` with `--email` refuses a buyer with more than one paid order
+  in the race (an entry and a shop order). Use `--order`, and `--line` when the order has several products.

@@ -339,6 +339,20 @@ test('SH-80 a confirmation that certainly failed leaves the change to the notice
   assert.deepEqual([(await notices(refused.email)).length, (await notices(retried.email)).length, (await notices(lost.email)).length], [1, 1, 0])
 })
 
+test('SH-134 a run sends the refund e-mails before the pickup notices, so many notices never hold a refund back', async () => {
+  const calls = []
+  const nothing = { data: [], error: null, count: 0 }
+  const query = new Proxy(function () {}, { get: (_t, k) => (k === 'then' ? (ok) => ok(nothing) : () => query), apply: () => query })
+  const admin = {
+    from: (table) => { calls.push(table); return query },
+    rpc: (fn) => { calls.push(fn); return query },
+  }
+  // Without dpay settings only the refund_emails step reads `refunds`.
+  await runJobs(admin, null, { site: 'http://x', alertTo: 'x@x.example', budgetMs: 100_000 })
+  const [refunds, notices] = ['refunds', 'claim_shop_pickup_notices'].map((c) => calls.indexOf(c))
+  assert.ok(refunds >= 0 && notices > refunds, JSON.stringify(calls))
+})
+
 test('SH-80 a run that stops at its cap of 200 notices reports the step as deferred', async () => {
   let batches = 0
   // Every other step finds nothing; the claim never runs dry. The orders are unknown, so nothing is sent.

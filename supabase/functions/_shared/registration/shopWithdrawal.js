@@ -1,7 +1,8 @@
 // The two e-mails of a withdrawal from an extras shop order (shop_withdrawals): the buyer's receipt and the
 // statement for the club. withdraw-shop-order sends them right after it stored the statement; registration-jobs
-// sends again whatever SendGrid has not accepted, from 15 minutes after the last try until 6 hours after the
-// statement. The statement never depends on them.
+// sends again whatever SendGrid has not accepted, from 15 minutes after the last try; the first try 6 hours
+// after the statement is the last. Nothing is sent a day after the statement: an e-mail that has no answer by
+// then is given up without a try (giveUpOldWithdrawalMails). The statement never depends on them.
 import { sendEmail } from '../email.js'
 import { mailTags } from '../emailTags.js'
 import { isEmailRetired } from '../deletedEmails.js'
@@ -99,6 +100,29 @@ export async function sendWithdrawalMail(admin, id, mail, { claimed = false, las
     console.error(`shop withdrawal: ${mail} e-mail not sent:`, id, err?.status ?? err?.code ?? '')
     if (!last && !refusedForGood(err)) return 'retry'
     return await giveUp(admin, id, mail, err, () => stamp(stamps.failed)) ? 'failed' : 'retry'
+  }
+}
+
+const DAY_MS = 86_400_000
+
+/**
+ * Gives up, with the same alert, the e-mails that a day after the statement are neither accepted nor given up:
+ * claim_shop_withdrawal_mails hands them out no more. Sends nothing, so it runs also when no e-mail can go
+ * out. An erased or retired buyer address gets no alert.
+ * @param {number} limit of each of the two, a run; the rest waits for the next one
+ */
+export async function giveUpOldWithdrawalMails(admin, limit) {
+  const dayAgo = new Date(Date.now() - DAY_MS).toISOString()
+  for (const [mail, { sent, failed }] of Object.entries(MAILS)) {
+    const query = admin.from('shop_withdrawals').select('id, email')
+      .lte('withdrawn_at', dayAgo).is(sent, null).is(failed, null).order('withdrawn_at').limit(limit)
+    const old = await single(mail === 'receipt' ? query.not('email', 'is', null) : query)
+    for (const { id, email } of old) {
+      const stampFailed = async () => (await single(admin.from('shop_withdrawals').update({ [failed]: new Date().toISOString() })
+        .eq('id', id).is(failed, null).is(sent, null).select('id'))).length > 0
+      if (mail === 'receipt' && await isEmailRetired(admin, email)) await stampFailed()
+      else await giveUp(admin, id, mail, new Error('not accepted within a day of the statement'), stampFailed)
+    }
   }
 }
 

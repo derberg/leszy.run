@@ -42,8 +42,9 @@ function stagedUploadIds(payload) {
 // for mergePending() in public/src/lib/eventPageModel.js; else null. Everyone
 // else, anonymous included, gets 404: the preview must not reveal that a draft
 // exists. With Plan 7's money features off (moneyLiveFor), both are stripped of donations,
-// extras and the gift voucher offer exactly as /api/event strips the public page, so the preview never shows what a runner
-// cannot see (NB-3). The extras shop's fields go through rawForShop, as /api/event's do. `raw.partners` is the event's public partners, as /api/event adds them.
+// extras and the gift voucher offer exactly as /api/event strips the public page, so the preview never
+// shows what a runner cannot see (NB-3). The extras shop's fields go through rawForShop, as /api/event's
+// do. `raw.partners` is the event's public partners, as /api/event adds them.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard

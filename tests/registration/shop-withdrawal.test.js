@@ -19,6 +19,7 @@ import { isoDay } from '../../supabase/functions/_shared/registration/emails.js'
 import { warsawDateTime, warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
 import { sendOrderConfirmation } from '../../supabase/functions/_shared/registration/orderFlow.js'
 import { retireEmail } from '../../supabase/functions/_shared/deletedEmails.js'
+import { runJobs } from '../../supabase/functions/_shared/registration/jobsRun.js'
 import { sendWithdrawalMail } from '../../supabase/functions/_shared/registration/shopWithdrawal.js'
 
 const JOBS_SECRET = readFileSync(new URL('./functions.env', import.meta.url), 'utf8')
@@ -355,7 +356,7 @@ test('SH-118 given up 6 hours after the statement: one last try, one alert each;
   assert.doesNotMatch(JSON.stringify(alerts), /Leśna|@/)
 })
 
-test('SH-118 a day after the statement nothing is sent or promised any more, also when the last try left no trace', async () => {
+test('SH-118 a day after the statement nothing is sent or promised any more; an e-mail with no trace is given up, one alert each', async () => {
   const s = await shop()
   const o = await bought(s)
   await withdraw(o)
@@ -363,14 +364,49 @@ test('SH-118 a day after the statement nothing is sent or promised any more, als
   await notAccepted(w.id)
   const sent = async () => [(await receipts(o.email)).length, (await toClub(s.contact)).length]
   await triedAgo(w.id, 60)
-  await age(w.id, 24 * 60 + 1)
-  assert.deepEqual(receiptOf(await withdraw(o)), ['failed'])
-  await jobs()
-  assert.deepEqual(await sent(), [1, 1])
   await age(w.id, 23 * 60 + 50)
   assert.deepEqual(receiptOf(await withdraw(o)), ['retry'])
   await jobs()
   assert.deepEqual(await sent(), [2, 2])
+  assert.deepEqual(await mailAlerts(o.orderId), [])
+
+  await notAccepted(w.id)
+  await triedAgo(w.id, 60)
+  await age(w.id, 24 * 60 + 1)
+  assert.deepEqual(receiptOf(await withdraw(o)), ['failed'])
+  // A run with no time left for any e-mail still gives them up.
+  for (let i = 0; i < 2; i++) {
+    const data = await runJobs(db(), null, { site: 'http://x', alertTo: 'x@x.example', budgetMs: 11_000 })
+    assert.ok(data.deferred.includes('shop_withdrawal_mails'), JSON.stringify(data))
+  }
+  await jobs()
+  assert.deepEqual(await sent(), [2, 2])
+  const [after] = await statements(o.orderId)
+  assert.ok(after.receipt_failed_at && after.club_failed_at, JSON.stringify(after))
+  assert.deepEqual([after.receipt_sent_at, after.club_sent_at], [null, null])
+  const alerts = await mailAlerts(o.orderId)
+  assert.deepEqual(alerts.map((a) => a.payload.template).sort(), ['shop_withdrawal_club', 'shop_withdrawal_receipt'])
+  assert.doesNotMatch(JSON.stringify(alerts), /Leśna|@/)
+})
+
+test('SH-118 a day after the statement: an accepted e-mail is left alone, and the receipt of an erased or retired address gives no alert', async () => {
+  const s = await shop()
+  const [accepted, erased, retired] = [await bought(s), await bought(s), await bought(s)]
+  const gone = runnerEmail('odstap-konto')
+  await withdraw(accepted)
+  await withdraw(erased)
+  await withdraw(retired, { email: gone })
+  for (const o of [erased, retired]) await notAccepted((await statements(o.orderId))[0].id)
+  await db().from('shop_withdrawals').update({ name: null, email: null }).eq('order_id', erased.orderId).throwOnError()
+  assert.ifError((await retireEmail(db(), gone)).error)
+  for (const o of [accepted, erased, retired]) await age((await statements(o.orderId))[0].id, 24 * 60 + 1)
+  await jobs()
+  const [kept] = await statements(accepted.orderId)
+  assert.deepEqual([kept.receipt_failed_at, kept.club_failed_at, await mailAlerts(accepted.orderId)], [null, null, []])
+  for (const o of [erased, retired]) {
+    assert.deepEqual((await mailAlerts(o.orderId)).map((a) => a.payload.template), ['shop_withdrawal_club'])
+  }
+  assert.ok((await statements(retired.orderId))[0].receipt_failed_at)
 })
 
 test('SH-118 a refusal of our key, our account or a slow request is for now; any other 4xx is for good', async () => {
