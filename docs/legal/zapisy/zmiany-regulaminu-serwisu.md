@@ -151,3 +151,19 @@ Do weryfikacji:
 2. **Wygaśnięcie bez zwrotu (§5 ust. 9).** Czy przepadek ceny niewykorzystanego vouchera, potwierdzony zaznaczeniem oświadczenia przed zapłatą, nie jest klauzulą niedozwoloną (art. 385¹ KC). Łagodzenia: kod może wykorzystać każdy, także Kupujący; przypomnienia 7 i 2 dni wcześniej; ważność co najmniej 7 dni.
 3. **Zwrot do Kupującego (§5 ust. 11).** Czy zwrot ceny vouchera wykorzystanego w zapisie Kupującemu, a nie Uczestnikowi, jest właściwy także przy odwołaniu zawodów.
 4. **Polityka prywatności i informacja o danych zawodnika.** Czy zakup vouchera (dane Kupującego, dedykacja, „Od kogo”) trzeba dopisać jako cel przetwarzania (ROPA pkt 14 już go opisuje).
+
+---
+
+## Zmiana 2026-12-30: bezpieczeństwo produktów (§6, §6a)
+
+**Dotyczy:** `public/src/pages/Regulamin.jsx`, `POLICY_VERSION` 2026-12-22 → 2026-12-31.
+**Podstawa:** art. 22 ust. 1, 2, 4 i 8 rozporządzenia (UE) 2023/988. LESZY.RUN zarejestrowano w Safety Gate 30.12.2026 (kontakt: lukasz@leszy.run, polski i angielski). Zmiana nie ogranicza praw Użytkowników ani nie nakłada na nich obowiązków, więc wystarcza komunikat w Serwisie (§10).
+**Umowa organizatora:** wersja 2026-12-v9, §9a. Data startu sprzedaży voucherów (`GIFT_VOUCHERS_FROM`, 2026-12-22) się nie zmienia.
+
+| Miejsce | Obecnie | Proponowane |
+|---|---|---|
+| §6 ust. 1, ostatnie zdanie | …korespondencja odbywa się w języku polskim. | …korespondencja odbywa się w języku polskim lub angielskim. |
+| §6a ust. 1 (nowy) | — | Produkty oferowane w Serwisie (np. koszulki) sprzedaje Organizator. Usługodawca nie jest ich sprzedawcą ani producentem. |
+| §6a ust. 2 (nowy) | — | Problem z bezpieczeństwem produktu można zgłosić na adres lukasz@leszy.run. Jest to punkt kontaktowy w sprawach bezpieczeństwa produktów dla konsumentów i organów nadzoru rynku (art. 22 rozporządzenia (UE) 2023/988). |
+| §6a ust. 3 (nowy) | — | Usługodawca rozpatruje zgłoszenie w ciągu 3 dni roboczych od jego otrzymania. Może wstrzymać w Serwisie sprzedaż produktu, który może być niebezpieczny, lub usunąć jego ofertę. |
+| Stopka strony | — | odnośnik „Bezpieczeństwo produktów” do §6a |

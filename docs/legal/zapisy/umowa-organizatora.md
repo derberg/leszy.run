@@ -1,6 +1,6 @@
 # Umowa organizatora LESZY.RUN
 
-**Wersja:** 2026-12-v8
+**Wersja:** 2026-12-v9
 **Status:** obowiązująca od akceptacji w Serwisie
 
 Umowę zawiera się w Serwisie: właściciel klubu wybiera „Akceptuję umowę” na ekranie „Klub → Wydarzenia → Umowa”. Serwis zapisuje wersję umowy, nazwę klubu, konto osoby akceptującej, datę i godzinę, adres IP oraz identyfikator przeglądarki (tabela `organizer_agreements`). Bez akceptacji umowy klub nie może utworzyć żadnego wydarzenia, płatnego ani bezpłatnego. Kolejne wersje umowy nie wymagają ponownej akceptacji (§13 ust. 6).
@@ -117,6 +117,14 @@ Organizator:
 10. odpowiada za rozliczenia podatkowe dotyczące Opłat od Uczestników;
 11. odpowiada za zgodność zbierania darowizn z ustawą z dnia 14 marca 2014 r. o zasadach prowadzenia zbiórek publicznych oraz, w zakresie, w jakim mają zastosowanie, z innymi przepisami prawa.
 
+## §9a. Bezpieczeństwo produktów
+
+1. Organizator jest sprzedawcą produktów, które oferuje w Serwisie (np. koszulek). Zobowiązuje się oferować wyłącznie produkty zgodne z rozporządzeniem (UE) 2023/988 w sprawie ogólnego bezpieczeństwa produktów i z innymi przepisami o bezpieczeństwie produktów.
+2. W ofercie każdego produktu Organizator podaje: nazwę, adres pocztowy i adres e-mail producenta, a jeżeli producent ma siedzibę poza Unią Europejską — także osoby odpowiedzialnej w Unii; zdjęcie, rodzaj i inne dane pozwalające zidentyfikować produkt; wymagane ostrzeżenia i informacje o bezpieczeństwie w języku polskim (art. 19 rozporządzenia).
+3. Jeżeli produkt jest sprzedawany pod nazwą lub znakiem (logo) Organizatora, producentem w rozumieniu rozporządzenia jest Organizator, także gdy produkt wykonał ktoś inny (art. 3 pkt 8 i art. 13 rozporządzenia).
+4. Organizator niezwłocznie, najpóźniej następnego dnia roboczego, informuje Usługodawcę na adres lukasz@leszy.run o produkcie, który może być niebezpieczny, odpowiada na pytania Usługodawcy w tej sprawie i współpracuje z nim przy wycofaniu produktu i powiadomieniu osób, które go kupiły.
+5. Usługodawca może wstrzymać sprzedaż produktu w Serwisie lub usunąć jego ofertę, gdy nakaże to organ nadzoru rynku, gdy produkt może być niebezpieczny albo gdy w ofercie brakuje danych z ust. 2. Informuje o tym Organizatora, podając powód.
+
 ## §10. Powierzenie przetwarzania danych osobowych (art. 28 RODO)
 
 1. **Role.** W zakresie danych Uczestników przetwarzanych w związku z Wydarzeniem Organizator jest administratorem, a Usługodawca podmiotem przetwarzającym (art. 4 pkt 7 i 8 RODO). Postanowienia tego paragrafu stanowią umowę powierzenia w rozumieniu art. 28 ust. 3 RODO.
@@ -184,7 +192,7 @@ Organizator:
 2. Usługodawca nie odpowiada za: przebieg, zmianę lub odwołanie Wydarzenia; treść regulaminu Wydarzenia i informacji podanych przez Organizatora; przerwy w działaniu Operatora płatności i innych dostawców niezależne od Usługodawcy; skutki nieprawdziwych danych podanych przez Organizatora lub Uczestników; dane pobrane przez Organizatora z Serwisu.
 3. Odpowiedzialność Usługodawcy wobec Organizatora jest ograniczona do szkody rzeczywistej i do kwoty sumy wynagrodzenia zapłaconego przez Organizatora Usługodawcy w ciągu 12 miesięcy przed zdarzeniem, z którego wynikła szkoda, nie mniej jednak niż 1000 zł. Ograniczenie nie dotyczy szkody wyrządzonej umyślnie (art. 473 § 2 Kodeksu cywilnego), obowiązku wypłaty środków należnych Organizatorowi ani odpowiedzialności wobec osób, których dane dotyczą (art. 82 RODO), i nie ogranicza roszczeń regresowych stron z art. 82 ust. 5 RODO (ust. 4).
 4. Strona, która zapłaciła odszkodowanie Uczestnikowi za szkodę wyrządzoną przetwarzaniem danych, może dochodzić od drugiej strony zwrotu części odszkodowania odpowiadającej jej udziałowi w odpowiedzialności (art. 82 ust. 5 RODO).
-5. Organizator zwalnia Usługodawcę z odpowiedzialności wobec Uczestników i osób trzecich za roszczenia wynikające z przebiegu Wydarzenia lub z naruszenia przez Organizatora §9, i zwraca Usługodawcy uzasadnione koszty obrony.
+5. Organizator zwalnia Usługodawcę z odpowiedzialności wobec Uczestników i osób trzecich za roszczenia wynikające z przebiegu Wydarzenia lub z naruszenia przez Organizatora §9 lub §9a, i zwraca Usługodawcy uzasadnione koszty obrony.
 6. Ust. 3 i 5 nie stosuje się do Organizatora będącego konsumentem (art. 22¹ Kodeksu cywilnego) albo osobą fizyczną, o której mowa w art. 385⁵ Kodeksu cywilnego.
 
 ## §13. Czas trwania i rozwiązanie
@@ -251,3 +259,6 @@ Organizator:
     a) czy sprzedaż Vouchera prezentowego Kupującemu, który sam nie startuje, mieści się w umocowaniu z §4 ust. 1 i w wyłączeniu z art. 6 pkt 2 UUP tak jak opłata startowa;
     b) czy wygaśnięcie niewykorzystanego Vouchera bez zwrotu ceny (§4a ust. 6), zaakceptowane przez Kupującego przed zapłatą i poprzedzone przypomnieniami, nie jest wobec Kupującego-konsumenta klauzulą niedozwoloną (art. 385¹ KC);
     c) czy do Vouchera stosuje się wyłączenie prawa odstąpienia z art. 38 ust. 1 pkt 12 UPK (usługa związana z wydarzeniem sportowym w oznaczonym dniu), jak przyjmuje Regulamin serwisu (§5 ust. 10).
+17. **Bezpieczeństwo produktów (wersja 2026-12-v9, §9a) — podstawa i otwarte pytania:**
+    a) treść §9a opracowano na podstawie rozporządzenia (UE) 2023/988 (art. 3 pkt 8, 13, 19 i 22) i wytycznych Komisji C(2025) 7699; urzędowego wzoru takich postanowień nie znaleziono. Termin „następnego dnia roboczego” (ust. 4) jest umowny: ma pozwolić Usługodawcy dotrzymać 2 dni roboczych na nakaz organu i 3 dni roboczych na zgłoszenie (art. 22 ust. 4 i 8);
+    b) czy klub (stowarzyszenie) sprzedający produkty okazjonalnie jest przedsiębiorcą i podmiotem gospodarczym w rozumieniu rozporządzenia; umowa przyjmuje, że tak.

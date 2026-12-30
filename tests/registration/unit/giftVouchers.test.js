@@ -166,10 +166,11 @@ test('SERVICE_REGULAMIN_VERSION is the regulamin\'s version: POLICY_VERSION', ()
 })
 
 // §5 ust. 6–12 bind only a voucher buyer, accepted at purchase (owner decision 2026-12-21): sales start at
-// Warsaw midnight of the POLICY_VERSION that carries them, and §5 says who they bind instead of a date.
-test('GIFT_VOUCHERS_FROM is Warsaw midnight of POLICY_VERSION', () => {
+// Warsaw midnight of the regulamin version that brought them (2026-12-22; a later version keeps the date), and §5 says who they bind instead of a date.
+test('GIFT_VOUCHERS_FROM is Warsaw midnight of 2026-12-22, whatever the later POLICY_VERSION', () => {
   assert.ok(Number.isFinite(Date.parse(GIFT_VOUCHERS_FROM)), 'parses')
-  assert.equal(new Date(GIFT_VOUCHERS_FROM).getTime(), warsawDayStart(POLICY_VERSION).getTime())
+  assert.equal(new Date(GIFT_VOUCHERS_FROM).getTime(), warsawDayStart('2026-12-22').getTime())
+  assert.ok(POLICY_VERSION >= '2026-12-22', 'the regulamin in force still carries §5 ust. 6–12')
   const regulamin = readFileSync(new URL('../../../public/src/pages/Regulamin.jsx', import.meta.url), 'utf8')
   assert.ok(regulamin.includes('Ust. 6–12 dotyczą wyłącznie zakupu i wykorzystania voucherów'), 'Regulamin §5 says whom ust. 6–12 bind')
 })

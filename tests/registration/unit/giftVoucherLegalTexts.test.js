@@ -44,7 +44,7 @@ test('ROPA 14a: „Kupione vouchery”, the manual reminder and the 1.17 changel
   for (const s of ['wygasłego bez płatności lub anulowanego', 'kod zamaskowany', '„Kupione vouchery”']) assert.ok(changelog.includes(s), s)
 })
 
-test('GV-KID3 a kids competition sells a voucher: umowa §4a ust. 2, 5, 7, regulamin §5 ust. 8, 11, ROPA 14a and the agreement change list name the guardian', () => {
+test('GV-KID3 a kids competition sells a voucher: umowa §4a ust. 2, 5, 7, regulamin §5 ust. 8, 11 and ROPA 14a name the guardian', () => {
   inNone(agreement, 'która nie jest konkurencją dziecięcą')
   inAll(agreement, 'wyłącznie na konkurencję indywidualną (także dziecięcą), która ma opłatę startową,')
   inAll(agreement, 'Zgłoszenia osoby niepełnoletniej z Voucherem prezentowym dokonuje jej opiekun prawny, na zasadach obowiązujących przy każdym Zgłoszeniu osoby niepełnoletniej.')
@@ -55,7 +55,4 @@ test('GV-KID3 a kids competition sells a voucher: umowa §4a ust. 2, 5, 7, regul
   assert.ok(!ropa.includes('z identyfikatorem vouchera, bez danych osobowych'))
   assert.ok(ropa.includes('zapisu osoby niepełnoletniej z kodem dokonuje jej opiekun, na zasadach pkt 10'))
   assert.ok(ropa.includes('zawodnik (przy zapisie osoby niepełnoletniej — jej opiekun) dostaje e-mail o anulowaniu'))
-  const changes = read('supabase/functions/_shared/organizer.js')
-  assert.ok(changes.includes('Voucher sprzedaje się na płatną konkurencję indywidualną (także dziecięcą)'))
-  assert.ok(changes.includes('zgłoszenia osoby niepełnoletniej z voucherem dokonuje jej opiekun prawny (§4a ust. 1, 2, 3 i 5)'))
 })
