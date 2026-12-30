@@ -95,8 +95,30 @@ test('the row holds the server\'s own text and version, never a text the client 
   const p = await newPerson()
   await decideOk(p, 'granted', 'granted', { text: 'Zgadzam się na wszystko', p_text: 'Zgadzam się na wszystko' })
   const [row] = await log(p.profileId)
-  assert.equal(row.text, marketingConsentFullText())
+  assert.equal(row.text, marketingConsentFullText('settings'))
   assert.equal(row.text_version, MARKETING_CONSENT_VERSION)
+})
+
+test('each place files the text it shows: the question on the cards, the label at the checkboxes', async () => {
+  const texts = {
+    registration: 'Chcesz dostawać', profile: 'Chcesz dostawać', onboarding: 'Chcę dostawać', settings: 'Chcę dostawać',
+  }
+  for (const [source, start] of Object.entries(texts)) {
+    for (const decision of ['granted', 'declined']) {
+      const p = await newPerson()
+      await decideOk(p, decision, decision, { source })
+      const [row] = await log(p.profileId)
+      assert.deepEqual([row.decision, row.source, row.text], [decision, source, marketingConsentFullText(source)])
+      assert.ok(row.text.startsWith(start), row.text)
+    }
+  }
+  // The withdrawal, in the settings, keeps the words of the grant given on the profile card.
+  const p = await newPerson()
+  await decideOk(p, 'granted', 'granted', { source: 'profile' })
+  await decideOk(p, 'withdrawn', 'withdrawn')
+  assert.deepEqual((await log(p.profileId)).map((r) => [r.source, r.text]), [
+    ['profile', marketingConsentFullText('profile')], ['settings', marketingConsentFullText('profile')],
+  ])
 })
 
 test('granting an old or missing text version is refused with 409 and stores nothing; a withdrawal from an old page counts', async () => {
@@ -150,8 +172,8 @@ test('granting again files a new row only for another text version, and a withdr
   await decideOk(p, 'withdrawn', 'withdrawn')
   assert.deepEqual((await log(p.profileId)).map((r) => [r.decision, r.text_version, r.text]), [
     ['granted', 'v-old', 'Stara treść'],
-    ['granted', MARKETING_CONSENT_VERSION, marketingConsentFullText()],
-    ['withdrawn', MARKETING_CONSENT_VERSION, marketingConsentFullText()],
+    ['granted', MARKETING_CONSENT_VERSION, marketingConsentFullText('settings')],
+    ['withdrawn', MARKETING_CONSENT_VERSION, marketingConsentFullText('settings')],
   ])
 })
 
@@ -306,7 +328,7 @@ test('the link in the e-mail withdraws the consent without a login; a repeat ans
   }
   assert.deepEqual(await decisions(p.profileId), ['granted/settings', 'withdrawn/email_link'])
   const [, row] = await log(p.profileId)
-  assert.equal(row.text, marketingConsentFullText())
+  assert.equal(row.text, marketingConsentFullText('settings'))
 })
 
 test('a mail client\'s one-click form POST withdraws the consent too', async () => {

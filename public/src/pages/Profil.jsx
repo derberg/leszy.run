@@ -1,8 +1,10 @@
 import { useState, useEffect, Suspense } from 'react'
-import { Outlet, NavLink } from 'react-router-dom'
+import { Outlet, NavLink, useLocation, useMatch } from 'react-router-dom'
 import AuthGuard from '../components/AuthGuard.jsx'
+import MarketingConsentCard from '../components/MarketingConsentCard.jsx'
 import Navbar from '../components/Navbar.jsx'
 import useAuth from '../hooks/useAuth.js'
+import useMarketingConsentStatus from '../hooks/useMarketingConsentStatus.js'
 import { callFunction } from '../lib/auth.js'
 import { ProfilContext } from './profil/context.js'
 
@@ -39,6 +41,10 @@ function ProfilLayout() {
   const [myClubs, setMyClubs] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
+  // Read beside the profile, not after it, so the card is mostly there with the page; the page never
+  // waits for it. The settings have the checkbox, and are read again after: it may have been answered there.
+  const { pathname } = useLocation()
+  const [consent, setConsent] = useMarketingConsentStatus(!useMatch('/profil/ustawienia'))
 
   function loadProfileData() {
     return callFunction('get-profile-data', {})
@@ -164,6 +170,9 @@ function ProfilLayout() {
               </div>
             )}
           </header>
+
+          {/* The key drops the confirmation of an answer on the way to the next section. */}
+          <MarketingConsentCard key={pathname} source="profile" status={consent} onAnswered={setConsent} className="mb-6" />
 
           <div className="flex flex-col md:flex-row gap-6 md:gap-8">
             {/* Section nav: horizontal strip on mobile, left rail on desktop */}

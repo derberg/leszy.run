@@ -102,6 +102,20 @@ Przy wdrożeniu reszty tego projektu akapit z sekcji 1 trzeba połączyć z nowy
 
 Do potwierdzenia: pkt 8–12 listy „Do weryfikacji”.
 
+## Treść zgody marketingowej — wersja tekstu `2026-12-31`
+
+**Status:** treść zatwierdzona przez właściciela 30.12.2026; punkty 9 i 11 z listy „Do weryfikacji” pozostają otwarte.
+**Dotyczy:** `supabase/functions/_shared/marketingConsentText.js`, ROPA pkt 18 (nowe miejsce odpowiedzi: profil). Polityka i `POLICY_VERSION` bez zmian: sekcja 3 opisuje cele, a sekcja 2 podaje miejsce odpowiedzi jako przykład („np. ustawienia profilu”).
+**Miejsca:** karta z pytaniem i dwoma przyciskami jest po zapisie na bieg i, od tej wersji, na górze profilu; pole wyboru jest przy pierwszym logowaniu i w ustawieniach. Rejestr zapisuje treść pokazaną w danym miejscu. Zgody udzielone na tekst `2026-12-30` zachowują swoją treść.
+
+| Element | Było (`2026-12-30`) | Jest (`2026-12-31`) |
+|---|---|---|
+| Karta: nagłówek | Chcę dostawać e-maile o nowościach, biegach i ofertach od LESZY.RUN (nieobowiązkowe) | Chcesz dostawać maile o nowościach, biegach i ofertach od LESZY.RUN? |
+| Karta: przyciski | Zgadzam się / Nie, dziękuję | Tak, chcę / Nie, dziękuję |
+| Pole wyboru | Chcę dostawać e-maile o nowościach, biegach i ofertach od LESZY.RUN (nieobowiązkowe) | Chcę dostawać maile o nowościach, biegach i ofertach od LESZY.RUN (nieobowiązkowe) |
+| Treść pod spodem | LESZY.RUN będzie Ci wysyłać e-maile marketingowe: o nowościach i usługach serwisu, o biegach i o ofertach partnerów. Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili linkiem w mailu albo w ustawieniach profilu. | Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili. |
+| Link | Polityka prywatności | Polityka prywatności |
+
 ---
 
 ## Do weryfikacji
@@ -114,7 +128,7 @@ Do potwierdzenia: pkt 8–12 listy „Do weryfikacji”.
 6. **Wersja angielska** `/privacy-policy` musi dostać te same zmiany.
 7. **Okresy retencji** 30 dni, 5 lat i 6 lat (proponowane dla umowy organizatora) wymagają potwierdzenia.
 8. **Dowód zgody marketingowej** — czy „okres przedawnienia roszczeń” po wycofaniu zgody lub usunięciu konta jest właściwym okresem i jak go liczyć (konkretna liczba lat); to samo dla zapisu odmowy. Automatyczne usuwanie nie jest wdrożone.
-9. **„Partnerzy serwisu” w treści zgody** — czy ogólne określenie, bez listy nazw i branż, jest wystarczająco konkretne dla zgody z art. 6 ust. 1 lit. a RODO i art. 398 Prawa komunikacji elektronicznej.
+9. **„Partnerzy serwisu” w treści zgody** — czy ogólne określenie, bez listy nazw i branż, jest wystarczająco konkretne dla zgody z art. 6 ust. 1 lit. a RODO i art. 398 Prawa komunikacji elektronicznej. Od wersji tekstu `2026-12-31` treść zgody mówi tylko o „ofertach od LESZY.RUN” i o tym, że partnerzy nie dostaną adresu; że chodzi także o oferty partnerów, wprost mówi dopiero sekcja 3 Polityki, do której prowadzi link. Czy zgoda obejmuje wtedy oferty partnerów.
 10. **Kwalifikacja cotygodniowego podsumowania** — czy podsumowanie obserwowanych biegów jest informacją handlową lub marketingiem bezpośrednim w rozumieniu art. 398 Prawa komunikacji elektronicznej (zob. wyrok TSUE C-654/23) i czy podstawa z art. 6 ust. 1 lit. b RODO wystarcza. Polityka tego nie rozstrzyga: mówi tylko, że zgoda marketingowa go nie dotyczy.
 11. **Administrator w treści zgody marketingowej** — treść zgody wymienia tylko nazwę serwisu LESZY.RUN, a Administratora (Wookiee Łukasz Górnicki) wskazuje dopiero sekcja 1 Polityki prywatności, do której prowadzi link przy zgodzie. Czy to wystarcza, żeby zgoda była świadoma (motyw 42 RODO: osoba powinna znać co najmniej tożsamość administratora i cele) i spełniała wymagania art. 398 Prawa komunikacji elektronicznej.
 12. **Podstawa prawna dziennika akceptacji (`consent_log`)** — Polityka (sekcja 3) i ROPA (pkt 1) przyjmują Art. 6(1)(f) RODO (wykazanie akceptacji i zgody), także dla adresu IP i identyfikatora przeglądarki. Czy to właściwa podstawa i czy przechowywanie bezterminowe jest uzasadnione.

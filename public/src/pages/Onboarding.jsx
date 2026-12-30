@@ -9,7 +9,7 @@ import { callFunction } from '../lib/auth.js'
 import useSeo from '../hooks/useSeo.js'
 import { supabase } from '../lib/supabase.js'
 import { logConsentServerSide } from '../lib/logConsent.js'
-import { decideMarketingConsent, getMarketingConsent } from '../lib/marketingConsent.js'
+import { decideMarketingConsent, getMarketingConsent, pauseMarketingCard } from '../lib/marketingConsent.js'
 import useInvitePreview from '../hooks/useInvitePreview.js'
 import { inviteFromPath } from '../lib/inviteLink.js'
 import { safeFromPath } from '../lib/safeFrom.js'
@@ -91,6 +91,7 @@ function OnboardingForm() {
         ...(displayName ? { display_name: displayName } : {}),
       })
       logConsentServerSide('accepted', 'terms') // not awaited: the form does not wait for the log
+      if (askMarketing && !marketing) pauseMarketingCard()
       // Unticked files nothing. A failed or hanging save does not hold up the account, which already
       // exists: the consent can be given later in the settings.
       if (marketing) {

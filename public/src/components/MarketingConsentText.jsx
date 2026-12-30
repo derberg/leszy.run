@@ -1,9 +1,9 @@
 import { MARKETING_CONSENT_BODY, MARKETING_CONSENT_LABEL } from '../../../supabase/functions/_shared/marketingConsentText.js'
 
 // The words of the marketing consent, the same wherever it is asked for. The body is always on the
-// screen beside the question, never behind a click.
+// screen beside the question or the checkbox, never behind a click.
 
-/** The question. */
+/** The checkbox label. */
 export function MarketingConsentLabel() {
   return <>{MARKETING_CONSENT_LABEL} <span className="font-normal">(nieobowiązkowe)</span></>
 }
