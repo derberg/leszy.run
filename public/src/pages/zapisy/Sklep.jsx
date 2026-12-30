@@ -7,7 +7,9 @@ import useOpensAtTop, { showOnScreen } from '../../hooks/useOpensAtTop.js'
 import { reloadPublicRegistrationEvent } from '../../hooks/usePublicRegistrationEvent.js'
 import useSeo from '../../hooks/useSeo.js'
 import { callFunction, requestCode } from '../../lib/auth.js'
-import { shopShareDescription, shopShareImage, shopShareTitle } from '../../lib/eventShareMeta.js'
+import {
+  eventShareDescription, eventShareFields, eventShareTitle, shopShareDescription, shopShareImage, shopShareTitle,
+} from '../../lib/eventShareMeta.js'
 import {
   SHOP_EMPTY, addRow, changeRow, pickupView, shopFailure, shopOpen, shopOrderBody, shopPageModel, shopPath,
 } from '../../lib/shopPage.js'
@@ -142,6 +144,11 @@ function Tick({ id, checked, onChange, error, children }) {
   )
 }
 
+/** A message that ends with the way to the orders already made. */
+const withOrders = (message, myOrders) => (myOrders
+  ? <>{message} <Link to="/profil/zapisy" className="underline whitespace-nowrap">Moje zapisy</Link></>
+  : message)
+
 function EmptyShop({ slug }) {
   useOpensAtTop()
   return (
@@ -180,7 +187,7 @@ function Shop({ raw: opened }) {
   const [honeypot, setHoneypot] = useState('')
   const [fields, setFields] = useState({})
   const [message, setMessage] = useState(null)
-  const [tooMany, setTooMany] = useState(false)
+  const [myOrders, setMyOrders] = useState(false)
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState('form')
   const [code, setCode] = useState('')
@@ -234,7 +241,7 @@ function Shop({ raw: opened }) {
     if (!serviceAccepted) errs.service = 'Zaznacz akceptację regulaminu.'
     const cart = validateShopCart(m.items)
     setFields(errs)
-    setTooMany(false)
+    setMyOrders(false)
     setMessage(cart.error ?? null)
     if (!cart.error && !m.problem && !Object.keys(errs).length) return true
     setRefused((n) => n + 1)
@@ -272,7 +279,9 @@ function Shop({ raw: opened }) {
       if (f.step === 'code') {
         setBusy(false)
         if (step !== 'code') await startCode()
-        setCodeError(f.message)
+        // The lost answer may have opened the session too: „Moje zapisy” needs it read again.
+        if (f.myOrders) settled()
+        setCodeError(withOrders(f.message, f.myOrders))
         return
       }
       if (f.reload) {
@@ -288,7 +297,7 @@ function Shop({ raw: opened }) {
       setBusy(false)
       setStep('form')
       setFields(f.fields)
-      setTooMany(f.tooMany === true)
+      setMyOrders(f.myOrders === true)
       setMessage(f.message)
       if (Object.keys(f.fields).length) setRefused((n) => n + 1)
     }
@@ -408,7 +417,7 @@ function Shop({ raw: opened }) {
 
         {message && (
           <p ref={showOnScreen} className="scroll-my-24 text-apex-red-text text-base" role="alert" data-testid="shop-message">
-            {message}{tooMany && <> <Link to="/profil/zapisy" className="underline whitespace-nowrap">Moje zapisy</Link></>}
+            {withOrders(message, myOrders)}
           </p>
         )}
         {!m.allSoldOut && (
@@ -419,10 +428,14 @@ function Shop({ raw: opened }) {
   )
 }
 
+// As api/event-page.js serves the address: the shop's title only while it sells something, else the race's own.
 function Seo({ raw }) {
+  const race = eventShareFields(raw, null)
   useSeo({
-    title: shopShareTitle(raw.name), path: shopPath(raw.slug), image: shopShareImage(raw.slug),
-    description: shopShareDescription(raw.name), noindex: true,
+    ...(raw.shopPickup
+      ? { title: shopShareTitle(raw.name), description: shopShareDescription(raw.name), path: shopPath(raw.slug) }
+      : { title: eventShareTitle(race), description: eventShareDescription(race), path: eventPath(raw.slug) }),
+    image: shopShareImage(raw.slug), noindex: true,
   })
   return null
 }

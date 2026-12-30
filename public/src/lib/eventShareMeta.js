@@ -98,6 +98,12 @@ export function truncate(s, max) {
   return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s
 }
 
+const shareLead = (fields) => [fields.name, fields.location, polishDate(fields.date)].filter(Boolean).join(' — ')
+/** The event's own preview title (without the site's name) and description; an empty shop's page uses them too. */
+export const eventShareTitle = (fields) => [fields.name, polishDate(fields.date)].filter(Boolean).join(' — ')
+export const eventShareDescription = (fields) =>
+  truncate(`${shareLead(fields)}. ${fields.description || 'Zapisy, lista startowa i wyniki na żywo.'}`, 300)
+
 /**
  * The SPA shell with the event's title, description, canonical, robots and Open Graph tags.
  * `signedUp` is the link a runner shares from the registration page
@@ -106,18 +112,15 @@ export function truncate(s, max) {
  * tags of og:url's page; the canonical stays the plain page.
  */
 export function injectShareMeta(shell, fields, slug, { signedUp = false, voucher = false, shop = false } = {}) {
-  const date = polishDate(fields.date)
   if (voucher) return injectVoucherMeta(shell, fields, slug)
-  if (shop) return injectShopMeta(shell, fields, slug)
+  // An address of a shop that sells nothing now shares as the race, and is never indexed.
+  if (shop) return fields.shopOpen ? injectShopMeta(shell, fields, slug) : injectShareMeta(shell, { ...fields, noindex: true }, slug)
   const title = signedUp
-    ? `Jestem na liście startowej: ${[fields.name, date].filter(Boolean).join(' — ')}`
-    : [fields.name, date].filter(Boolean).join(' — ') + ' — Leszy.run'
-  const lead = [fields.name, fields.location, date].filter(Boolean).join(' — ')
-  const description = truncate(
-    signedUp ? `Zapisz się też! ${lead}.${fields.description ? ` ${fields.description}` : ''}`
-      : fields.description ? `${lead}. ${fields.description}` : `${lead}. Zapisy, lista startowa i wyniki na żywo.`,
-    300,
-  )
+    ? `Jestem na liście startowej: ${eventShareTitle(fields)}`
+    : `${eventShareTitle(fields)} — Leszy.run`
+  const description = signedUp
+    ? truncate(`Zapisz się też! ${shareLead(fields)}.${fields.description ? ` ${fields.description}` : ''}`, 300)
+    : eventShareDescription(fields)
   const url = `${SITE}/events/${slug}`
   const shareUrl = signedUp ? `${url}?z=1` : url
   const image = `${SITE}/api/event-og?slug=${slug}${signedUp ? '&amp;v=z' : ''}`
@@ -203,11 +206,17 @@ function injectSubPageMeta(shell, page) {
   return html
 }
 
-/** The preview fields for one slug, read with the anon key; null when nothing public has it. */
-export async function readEventShareFields(client, slug) {
+/**
+ * The preview fields for one slug, read with the anon key; null when nothing public has it. `shopOpen`
+ * answers whether the registration document's extras shop sells anything (the fields' `shopOpen`).
+ */
+export async function readEventShareFields(client, slug, { shopOpen } = {}) {
   const { data: registration, error } = await client.rpc('registration_public', { p_slug: slug })
   if (error) throw new Error(error.message)
-  if (registration) return eventShareFields(registration, null)
+  if (registration) {
+    const fields = eventShareFields(registration, null)
+    return fields && shopOpen ? { ...fields, shopOpen: shopOpen(registration) } : fields
+  }
   const { data: rows, error: evErr } = await client
     .from('events')
     .select('name, date, location, visibility')

@@ -3,7 +3,7 @@
 import { it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  addRow, changeRow, hoursLabel, pickupView, shopFailure, shopOpen, shopOrderBody, shopPageModel, shopPath,
+  addRow, changeRow, hoursLabel, pickupView, shopFailure, shopOpen, shopOrderBody, shopPageModel, shopPath, shopSells,
 } from '../../src/lib/shopPage.js'
 import { SHOP_ORDER_REFUSALS } from '../../../supabase/functions/_shared/registration/shop.js'
 
@@ -31,6 +31,17 @@ it('SH-83 open only with a pickup and a product on sale until its last Warsaw da
   assert.equal(shopOpen(raw(), new Date('2027-04-01T21:59:00Z')), true)
   assert.equal(shopOpen(raw(), new Date('2027-04-01T22:01:00Z')), false)
   assert.equal(shopOpen(null, NOW), false)
+})
+
+it('SH-83 the race page links only to a shop with a piece left, though the shop still opens', () => {
+  const gone = [shirt({ variants: [variant(1, 'S', 0)] }), mug({ variants: [variant(4, 'Kubek', 0)] })]
+  assert.equal(shopSells(raw(), NOW), true)
+  assert.equal(shopSells(raw({ extras: [gone[0], mug()] }), NOW), true)
+  assert.equal(shopSells(raw({ extras: gone }), NOW), false)
+  assert.equal(shopOpen(raw({ extras: gone }), NOW), true)
+  // A piece left of what the shop does not sell is not the shop's.
+  assert.equal(shopSells(raw({ extras: [gone[0], mug({ shopEnabled: false })] }), NOW), false)
+  assert.equal(shopSells(raw({ shopPickup: null }), NOW), false)
 })
 
 it('SH-84 the pickup in plain Polish: the place, each day with its hours, and the tick', () => {
@@ -118,12 +129,17 @@ it('SH-87 a refusal: the new total or pickup, what to read again, and the step i
   for (const code of ['extra_sold_out', 'extra_unavailable', 'shop_closed']) {
     assert.deepEqual(shopFailure(refusal(code)), { step: 'form', message: SHOP_ORDER_REFUSALS[code][1], fields: {}, reload: true })
   }
-  assert.deepEqual(shopFailure(refusal('too_many_pending')).tooMany, true)
+  assert.deepEqual(shopFailure(refusal('too_many_pending')).myOrders, true)
   assert.equal(shopFailure({ status: 401, code: 'code_required', message: 'x' }).step, 'code')
   assert.equal(shopFailure({ status: 401, message: 'Zły kod.' }, { onCode: true }).step, 'code')
   assert.deepEqual(shopFailure({ status: 403, code: 'email_retired', message: 'r' }).fields, { email: 'r' })
   assert.deepEqual(shopFailure({ status: 422, code: 'fields', message: 'p', fields: { firstName: 'f' } }).fields, { firstName: 'f' })
-  assert.equal(shopFailure({}).message, 'Nie udało się połączyć. Spróbuj ponownie.')
+  // The answer was lost, so the order may have been made: „Moje zapisy” is where it can be paid.
+  for (const onCode of [false, true]) {
+    assert.deepEqual(shopFailure({}, { onCode }), {
+      step: onCode ? 'code' : 'form', message: 'Nie udało się połączyć. Zamówienie mogło już powstać. Sprawdź to, zanim spróbujesz ponownie:', fields: {}, myOrders: true,
+    })
+  }
   // The server's 404 and 500 answer in English.
   assert.equal(shopFailure({ status: 404, message: 'Not found' }).message, 'Nie znaleźliśmy tego sklepiku. Odśwież stronę.')
   assert.equal(shopFailure({ status: 500, message: 'Internal server error' }).message, 'Coś poszło nie tak. Spróbuj ponownie.')

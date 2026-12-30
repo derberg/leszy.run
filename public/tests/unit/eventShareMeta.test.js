@@ -162,7 +162,7 @@ describe('injectShareMeta: the gift voucher page (/events/<slug>/voucher)', () =
 })
 
 describe('SH-88 injectShareMeta: the shop page (/events/<slug>/sklep)', () => {
-  const html = injectShareMeta(shell, { ...eventShareFields(registration, null), noindex: false }, 'niebocross-2027', { shop: true })
+  const html = injectShareMeta(shell, { ...eventShareFields(registration, null), noindex: false, shopOpen: true }, 'niebocross-2027', { shop: true })
 
   it('has the shop title, its own address, the race image and the pickup rule, and is never indexed', () => {
     assert.match(html, /<title>Sklepik — NieboCross 2027 — Leszy\.run<\/title>/)

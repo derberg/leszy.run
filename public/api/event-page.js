@@ -13,15 +13,15 @@
 import { readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import { injectShareMeta, isEventSlug, readEventShareFields } from '../src/lib/eventShareMeta.js'
+import { publicEvent } from '../src/lib/shopFeatures.js'
 import { sendNotFound } from '../src/lib/notFoundPage.js'
 
 // Copied into the function by `includeFiles` in vercel.json.
 const SHELL_URL = new URL('../dist/index.html', import.meta.url)
 
-let shell = null
 let supabase = null
 
-function client() {
+function publicClient() {
   supabase ??= createClient(
     process.env.VITE_SUPABASE_URL?.trim(),
     process.env.VITE_SUPABASE_ANON_KEY?.trim(),
@@ -54,25 +54,36 @@ const CACHED = {
 // The plain shell after an error is never cached: the next request tries again.
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
-export default async function handler(req, res) {
-  shell ??= readFileSync(SHELL_URL, 'utf8')
-  const params = new URL(req.url, 'http://localhost').searchParams
-  const slug = params.get('slug')
-  // ?z=1: the link a runner shares from the registration page.
-  const signedUp = params.get('z') === '1'
-  // /events/<slug>/voucher (vercel.json): the gift voucher page, with its own title and image.
-  const voucher = params.get('voucher') === '1'
-  // /events/<slug>/sklep (vercel.json): the extras shop, titled „Sklepik”, with the event's own image.
-  const shop = params.get('shop') === '1'
-  // An address that names no event gets the app too, which shows its own "not found",
-  // but at HTTP 404: the page must never break because the preview could not be made.
-  if (!isEventSlug(slug)) return sendNotFound(res, shell, NOT_FOUND_CACHE)
-  try {
-    const fields = await readEventShareFields(client(), slug)
-    if (!fields) return sendNotFound(res, shell, NOT_FOUND_CACHE)
-    send(res, injectShareMeta(shell, fields, slug, { signedUp, voucher, shop }), CACHED)
-  } catch (err) {
-    console.error(`[api/event-page] ${slug}: ${err.message}`)
-    send(res, shell, NO_STORE)
+let shell = null
+const shellOnce = () => (shell ??= readFileSync(SHELL_URL, 'utf8'))
+
+/** The handler with its reads injectable, so tests need no build and no network. */
+export function createHandler({ readShell = shellOnce, client = publicClient, env = process.env } = {}) {
+  return async function handler(req, res) {
+    const shell = readShell()
+    const params = new URL(req.url, 'http://localhost').searchParams
+    const slug = params.get('slug')
+    // ?z=1: the link a runner shares from the registration page.
+    const signedUp = params.get('z') === '1'
+    // /events/<slug>/voucher (vercel.json): the gift voucher page, with its own title and image.
+    const voucher = params.get('voucher') === '1'
+    // /events/<slug>/sklep (vercel.json): the extras shop. Titled „Sklepik” only while /api/event
+    // says it sells something (shopPickup); else the event's own preview, noindex.
+    const shop = params.get('shop') === '1'
+    // An address that names no event gets the app too, which shows its own "not found",
+    // but at HTTP 404: the page must never break because the preview could not be made.
+    if (!isEventSlug(slug)) return sendNotFound(res, shell, NOT_FOUND_CACHE)
+    try {
+      const fields = await readEventShareFields(client(), slug, {
+        shopOpen: (registration) => Boolean(publicEvent(registration, env, req.headers?.['x-registration-money'] ?? null).shopPickup),
+      })
+      if (!fields) return sendNotFound(res, shell, NOT_FOUND_CACHE)
+      send(res, injectShareMeta(shell, fields, slug, { signedUp, voucher, shop }), CACHED)
+    } catch (err) {
+      console.error(`[api/event-page] ${slug}: ${err.message}`)
+      send(res, shell, NO_STORE)
+    }
   }
 }
+
+export default createHandler()

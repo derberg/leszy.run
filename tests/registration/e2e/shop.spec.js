@@ -5,7 +5,7 @@ import { png } from './png.js'
 import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
 import { lastCodeFor, messagesTo } from '../helpers/emailCapture.js'
 import { callFn, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
-import { dpayReset, payMock } from '../helpers/dpayControl.js'
+import { dpayMode, dpayReset, payMock } from '../helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from '../helpers/dpayMock.js'
 import { minutesFromNow, one, orderOf, rows, runnerEmail } from '../helpers/orders.js'
 
@@ -343,6 +343,10 @@ test('SH-93 sold out: a variant cannot be picked, a product says „Wyprzedane�
   await page.goto(race.shop)
   await expect(page.getByTestId('shop-sold-out')).toHaveCount(3)
   await expect(pay(page)).toHaveCount(0)
+  // The race page stops leading here.
+  await page.goto(`/events/${race.slug}`)
+  await expect(page.getByTestId('registration-event-page')).toBeVisible()
+  await expect(page.getByTestId('shop-link')).toHaveCount(0)
   await context.close()
 })
 
@@ -355,6 +359,7 @@ test('SH-94 nothing on sale, its last day over, or a closed race: the empty shop
     await expect(page.getByTestId('pickup-box')).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Strona zawodów' })).toHaveAttribute('href', `/events/${race.slug}`)
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, follow')
+    await expect(page).not.toHaveTitle(/Sklepik/)
     await page.goto(`/events/${race.slug}`)
     await expect(page.getByTestId('registration-event-page')).toBeVisible()
     await expect(page.getByTestId('shop-link')).toHaveCount(0)
@@ -411,4 +416,92 @@ test('SH-95 the keyboard alone buys, and a long name, place and note fit 390 px'
   await expect(page).toHaveURL(PAY_PAGE)
   await expect(page.getByTestId('amount')).toHaveText('175.00')
   await context.close()
+})
+
+/** The form of a signed-in buyer at 390 px, one mug in the cart and everything ticked. */
+async function readyToPay(browser, race) {
+  const email = runnerEmail('sklep')
+  const context = await contextFor(browser, email, { viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.goto(race.shop)
+  await more(page, 'Kubek').click()
+  await fillBuyer(page, email)
+  await pickupTick(page).check()
+  await serviceTick(page).check()
+  return { context, page, email }
+}
+
+test('SH-96 dpay refuses the payment: the buyer lands on the order, with the reason and „Zapłać”', async ({ browser }) => {
+  const { context, page, email } = await readyToPay(browser, await shopRace())
+  await dpayMode({ registerFails: true })
+  try {
+    await pay(page).click()
+    await expect(page).toHaveURL(/\/zamowienie\/[0-9a-f-]{36}$/)
+  } finally {
+    await dpayMode({ registerFails: false })
+  }
+  const [order] = await rows('orders', { buyer_email: email })
+  expect(page.url()).toContain(order.id)
+  expect(order.status).toBe('pending')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.getByTestId('order-pay').click()
+  await expect(page).toHaveURL(PAY_PAGE)
+  await context.close()
+})
+
+test('SH-97 a third unpaid order: refused on the screen with a link to „Moje zapisy”, the cart kept', async ({ browser }) => {
+  const race = await shopRace()
+  const { context, page, email } = await readyToPay(browser, race)
+  const session = await sessionFor(email)
+  const { data: raw } = await db().rpc('registration_raw', { p_event_id: race.eventId }).throwOnError()
+  for (let i = 0; i < 2; i++) {
+    const r = await callFn('create-shop-order', session, {
+      slug: race.slug, items: [{ variantId: race.shirt.variants.L, qty: 1 }], buyer: { firstName: 'Ola', lastName: 'Leśna', email },
+      serviceRegulamin: true, pickupOnly: true, shownPickup: raw.shopPickup, displayedTotal: 8000,
+    })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+  }
+  await pay(page).click()
+  const message = page.getByTestId('shop-message')
+  await expect(message).toContainText('Masz już dwa nieopłacone zamówienia ze sklepiku na te zawody.')
+  await expect(message).toBeInViewport({ ratio: 1 })
+  await expect(message.getByRole('link', { name: 'Moje zapisy' })).toHaveAttribute('href', '/profil/zapisy')
+  await expect(card(page, 'Kubek').getByTestId('shop-qty')).toHaveText('1')
+  expect(await rows('orders', { buyer_email: email })).toHaveLength(2)
+  await context.close()
+})
+
+test('SH-98 the answer is lost after the order was made: the message says so and leads to „Moje zapisy”, on the form and on the code step', async ({ browser }) => {
+  const LOST = 'Zamówienie mogło już powstać.'
+  const race = await shopRace()
+  const { context, page, email } = await readyToPay(browser, race)
+  // The request reaches the server; its answer never reaches the browser.
+  const lose = (p) => p.route('**/edge/create-shop-order', async (route) => { await route.fetch(); await route.abort() })
+  await lose(page)
+  await pay(page).click()
+  const message = page.getByTestId('shop-message')
+  await expect(message).toContainText(LOST)
+  await expect(message).toBeInViewport({ ratio: 1 })
+  await expect(message.getByRole('link', { name: 'Moje zapisy' })).toHaveAttribute('href', '/profil/zapisy')
+  expect(await rows('orders', { buyer_email: email })).toHaveLength(1)
+  await fits(page)
+  await context.close()
+
+  const visitor = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const other = await visitor.newPage()
+  const address = runnerEmail('sklep')
+  await lose(other)
+  await other.goto(race.shop)
+  await more(other, 'Kubek').click()
+  await fillBuyer(other, address)
+  await pickupTick(other).check()
+  await serviceTick(other).check()
+  await pay(other).click()
+  let code = null
+  await expect.poll(async () => { code = await lastCodeFor(address); return code }, { timeout: 15_000 }).toBeTruthy()
+  await other.getByLabel('Kod (6 cyfr)').fill(code)
+  await other.getByRole('button', { name: /^Zamawiam i płacę/ }).click()
+  await expect(other.getByTestId('code-error')).toContainText(LOST)
+  await expect(other.getByTestId('code-error').getByRole('link', { name: 'Moje zapisy' })).toBeInViewport({ ratio: 1 })
+  await visitor.close()
 })

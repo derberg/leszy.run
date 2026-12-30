@@ -3,7 +3,7 @@
 // No import from supabase/: a Vercel Function (public/api/*) may not reach outside public/. So the flag
 // and the strip are copied from _shared/registration/shop.js, and public/tests/unit/shopFeatures.test.js
 // fails when a copy differs.
-import { moneyLiveForApi } from './moneyFeatures.js'
+import { moneyLiveForApi, withoutMoneyFeatures } from './moneyFeatures.js'
 
 export const SHOP_FLAG = false
 
@@ -32,4 +32,13 @@ export function withShop(raw, { live, today }) {
   }))
   const onSale = raw.state !== 'closed' && extras.some((x) => x.shopEnabled && Boolean(x.orderUntil) && x.orderUntil >= today)
   return { ...raw, extras, shopPickup: onSale ? (raw.shopPickup ?? null) : null }
+}
+
+/**
+ * registration_public's document as the public may see it now: without the money features or the shop
+ * while they are off. /api/event serves it and the shop's link preview (api/event-page.js) asks it.
+ */
+export function publicEvent(data, env, offHeader) {
+  const shown = moneyLiveForApi(env, offHeader) ? data : withoutMoneyFeatures(data)
+  return withShop(shown, { live: shopLiveForApi(env, offHeader), today: warsawDay() })
 }

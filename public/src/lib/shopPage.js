@@ -14,6 +14,10 @@ export const SHOP_EMPTY = 'W sklepiku nie ma teraz nic do kupienia.'
 export const shopOpen = (raw, now = new Date()) =>
   Boolean(raw?.shopPickup) && shopProducts(raw.extras, warsawToday(now)).length > 0
 
+/** Is there a piece left to buy? The race page links to the shop only then; the shop itself lists what is sold out. */
+export const shopSells = (raw, now = new Date()) =>
+  shopOpen(raw, now) && shopProducts(raw.extras, warsawToday(now)).some((x) => (x.variants ?? []).some((v) => v.left > 0))
+
 // ---------------------------------------------------------------- the pickup
 
 const longDay = new Intl.DateTimeFormat('pl-PL', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
@@ -111,17 +115,21 @@ export function shopOrderBody({ slug, items, buyer, pickup, total, code }) {
   }
 }
 
+// The answer to an order was lost: it may have been made, and then it is paid from „Moje zapisy”.
+const LOST = 'Nie udało się połączyć. Zamówienie mogło już powstać. Sprawdź to, zanim spróbujesz ponownie:'
+
 const RELOAD = new Set(['price_changed', 'extra_sold_out', 'extra_unavailable', 'shop_closed'])
 
 /**
  * Where a refusal of create-shop-order (or of the code inside it) is shown, with the server's own Polish
  * message. On the code step an answer without a code is the code's and stays there.
- * → { step: 'form'|'code', message, fields, total?, pickup?, retick?, reload?, tooMany? }
- *   `retick`: the pickup tick is cleared; `reload`: read the products again.
+ * → { step: 'form'|'code', message, fields, total?, pickup?, retick?, reload?, myOrders? }
+ *   `retick`: the pickup tick is cleared; `reload`: read the products again;
+ *   `myOrders`: the message ends with a link to „Moje zapisy”.
  */
 export function shopFailure(err, { onCode = false } = {}) {
   const out = (step, message, more = {}) => ({ step, message, fields: {}, ...more })
-  if (err?.status == null) return out(onCode ? 'code' : 'form', 'Nie udało się połączyć. Spróbuj ponownie.')
+  if (err?.status == null) return out(onCode ? 'code' : 'form', LOST, { myOrders: true })
   if (err.code === 'code_required') return out('code', err.message)
   if (err.code === 'email_retired') return out('form', err.message, { fields: { email: err.message } })
   if (err.status === 404) return out('form', 'Nie znaleźliśmy tego sklepiku. Odśwież stronę.')
@@ -132,6 +140,6 @@ export function shopFailure(err, { onCode = false } = {}) {
     ...(err.code === 'price_changed' ? { ...(Number.isInteger(err.total) ? { total: err.total } : {}), retick: true } : {}),
     ...(err.code === 'pickup_changed' ? { ...(err.pickup ? { pickup: err.pickup } : {}), retick: true } : {}),
     ...(RELOAD.has(err.code) ? { reload: true } : {}),
-    ...(err.code === 'too_many_pending' ? { tooMany: true } : {}),
+    ...(err.code === 'too_many_pending' ? { myOrders: true } : {}),
   })
 }
