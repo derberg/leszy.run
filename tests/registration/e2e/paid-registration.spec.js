@@ -324,6 +324,8 @@ test('P-61 „Anuluj zgłoszenie”: offered while pending, prominent once full;
   await cancel.click()
   const confirm = page.getByTestId('order-cancel-confirm')
   await expect(confirm).toContainText('Na pewno anulować zgłoszenie?')
+  await expect(confirm).toContainText('Jeśli wpłata jest w drodze, zwrócimy ją w całości.')
+  await expect(confirm).not.toContainText('Nie pobraliśmy')
   await confirm.getByRole('button', { name: 'Nie, zostaw' }).click()
   await expect(confirm).toHaveCount(0)
   expect((await db.from('orders').select('status').eq('id', order.id).single()).data.status).toBe('pending')

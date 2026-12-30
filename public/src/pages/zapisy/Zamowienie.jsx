@@ -290,7 +290,7 @@ const changeLine = (order) => `Dopłata: zmiana z ${order.fromCompetition} na ${
 const SURCHARGE_CANCEL_COPY = {
   label: 'Rezygnuję ze zmiany',
   question: 'Zrezygnować ze zmiany konkurencji?',
-  text: 'Zgłoszenie zostanie w dotychczasowej konkurencji. Nie pobraliśmy żadnej opłaty; jeśli wpłata jest właśnie w drodze, zwrócimy ją w całości.',
+  text: 'Zgłoszenie zostanie w dotychczasowej konkurencji. Jeśli wpłata jest w drodze, zwrócimy ją w całości.',
 }
 
 function SurchargeOrder({ orderId, order, raw, polling, onAgain }) {

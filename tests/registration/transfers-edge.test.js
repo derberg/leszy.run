@@ -11,7 +11,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { localEnv, resetThrottle, sessionFor, EDGE_PROXY, fillThrottle } from './helpers/stack.js'
+import { localEnv, resetThrottle, sessionFor, EDGE_PROXY, fillThrottle, withRetiredListUnreadable } from './helpers/stack.js'
 import { lastCodeFor, messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { attemptFor, confirmOk, consentIds, db, one, orderOf, orderOk, person, profileFor, rows, runnerEmail, setSettings } from './helpers/orders.js'
@@ -302,6 +302,17 @@ test('V-52 accept refusals: no code 401, a bad person 400 invalid_person, a mino
   const refused = await call('transfer-accept', { token: inv.token, sendCode: true, email: retired })
   assert.equal(refused.status, 403)
   assert.equal(refused.body.code, 'email_retired')
+  assert.equal((await transferOf(inv.transferId)).status, 'pending')
+
+  // F-28: the list of retired addresses cannot be read → no code is sent and nobody takes the package.
+  await withRetiredListUnreadable(async () => {
+    const unread = await call('transfer-accept', { token: inv.token, sendCode: true, email: retired })
+    const taken = await call('transfer-accept', {
+      token: inv.token, person: recipientPerson(retired), categoryId: event.categoryIds[0], code: '123456',
+      acceptedConsentIds: await consentIds(event.eventId), serviceRegulamin: true,
+    })
+    assert.deepEqual([unread.status, taken.status], [500, 500])
+  })
   assert.equal((await transferOf(inv.transferId)).status, 'pending')
 })
 

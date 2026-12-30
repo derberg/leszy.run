@@ -8,6 +8,7 @@ import { mailTags } from '../emailTags.js'
 import { isEmailRetired } from '../deletedEmails.js'
 import { publicSite } from './consentRequests.js'
 import { warsawDayStart, warsawToday } from './dates.js'
+import { unconfirmedRefundGrosze } from './entries.js'
 import { orderPageUrl, raiseAlert } from './orderFlow.js'
 import { shopWithdrawalClubEmail, shopWithdrawalReceiptEmail } from './shopMail.js'
 
@@ -31,6 +32,25 @@ function receiptMail({ w, eventId, args, club, settings }) {
     }),
     tags: mailTags({ kind: 'shop_withdrawal_receipt', toRole: 'buyer', eventId, orderId: w.order_id }),
   }
+}
+
+/**
+ * The statement's items as the club must settle them now: `inFlight`, the club's own refund of the product that
+ * dpay has not confirmed, and `givenBack`, what was accepted since the statement (an e-mail sent again later),
+ * both in grosze.
+ */
+async function withRefunds(admin, items) {
+  const ids = items.map((i) => i.lineId)
+  const [refunds, lines] = await Promise.all([
+    single(admin.from('refunds').select('order_line_id, kind, dpay_status, amount').in('order_line_id', ids)),
+    single(admin.from('order_lines').select('id, amount').in('id', ids)),
+  ])
+  return items.map((i) => {
+    const own = refunds.filter((r) => r.order_line_id === i.lineId)
+    const back = own.filter((r) => r.dpay_status === 'accepted').reduce((n, r) => n + r.amount, 0)
+    const left = lines.find((l) => l.id === i.lineId).amount - back
+    return { ...i, inFlight: unconfirmedRefundGrosze({ refunds: own }), givenBack: i.amount - left }
+  })
 }
 
 // No tags, like every notice to a club.
@@ -57,7 +77,8 @@ async function deliverWithdrawalMail(admin, id, mail) {
     .select('name, event_date, contact_email, contact_phone, club_id').eq('event_id', eventId).single())
   const club = await single(admin.from('clubs').select('name, slug').eq('id', settings.club_id).single())
   const args = {
-    event: { name: settings.name }, order: { id: w.order_id }, items: w.items, buyer: { name: w.name, email: w.email }, withdrawnAt: w.withdrawn_at,
+    event: { name: settings.name }, order: { id: w.order_id }, buyer: { name: w.name, email: w.email }, withdrawnAt: w.withdrawn_at,
+    items: mail === 'club' ? await withRefunds(admin, w.items) : w.items,
   }
   const built = MAILS[mail].build({ w, eventId, args, club, settings })
   if (!built || (mail === 'receipt' && await isEmailRetired(admin, w.email))) return false
@@ -120,7 +141,8 @@ export async function giveUpOldWithdrawalMails(admin, limit) {
     for (const { id, email } of old) {
       const stampFailed = async () => (await single(admin.from('shop_withdrawals').update({ [failed]: new Date().toISOString() })
         .eq('id', id).is(failed, null).is(sent, null).select('id'))).length > 0
-      if (mail === 'receipt' && await isEmailRetired(admin, email)) await stampFailed()
+      // Not known: treated as not retired. Nothing is sent here, and the alert names no address.
+      if (mail === 'receipt' && await isEmailRetired(admin, email).catch(() => false)) await stampFailed()
       else await giveUp(admin, id, mail, new Error('not accepted within a day of the statement'), stampFailed)
     }
   }

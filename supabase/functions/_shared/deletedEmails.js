@@ -21,12 +21,18 @@ export async function hashEmail(email) {
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+/**
+ * Whether the address belonged to a deleted account. Throws when the list cannot be read: „not known” is never
+ * „not retired”, so each caller stops there (a function answers 500 and saves no account, order, entry or address; a job sends
+ * nothing, and alerts or tries again).
+ */
 export async function isEmailRetired(supabaseAdmin, email) {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from('deleted_email_hashes')
     .select('email_hash')
     .eq('email_hash', await hashEmail(email))
     .maybeSingle()
+  if (error) throw error
   return Boolean(data)
 }
 

@@ -251,6 +251,28 @@ test('SH-125 the club\'s e-mail: who, what and when, the panel; refund there bef
   assert.doesNotMatch(erased.text + erased.html, /undefined|null/)
 })
 
+test('SH-145 the club\'s e-mail names a refund in flight or made since, and asks only for the rest', () => {
+  const text = (over) => clubMail(over).text.replaceAll('\u00a0', ' ')
+  const [shirt, mug] = ITEMS
+  const mixed = { items: [{ ...shirt, inFlight: 8000 }, { ...mug, givenBack: 1000 }] }
+  const some = text(mixed)
+  assert.ok(some.includes('- Koszulka 2027, L × 2: 160,00 zł. Zwrot 80,00 zł jest już w toku.'), some)
+  assert.ok(some.includes('- Kubek × 1: 35,00 zł. Już zwrócono 10,00 zł.'), some)
+  assert.ok(some.includes('Do zwrotu zostaje 105,00 zł.') && some.includes('Zwróć pieniądze w panelu'), some)
+  assert.match(clubMail(mixed).html.replaceAll('\u00a0', ' '), /Zwrot 80,00 zł jest już w toku\./)
+  assert.match(text({ ...mixed, refundUntil: null }), /Do zwrotu zostaje 105,00 zł\..*rozlicz się z kupującym bezpośrednio/)
+
+  // Nothing left to send: never „Zwróć pieniądze”, nor a settlement on the spot.
+  for (const refundUntil of ['2027-03-06', null]) {
+    const flying = text({ items: [{ ...shirt, inFlight: 16000 }], refundUntil })
+    assert.match(flying, /Nie zwracaj tych pieniędzy drugi raz\. .*sprawdź w panelu.*czy zwrot się udał/i)
+    const back = text({ items: [{ ...shirt, givenBack: 16000 }], refundUntil })
+    assert.match(back, /Pieniądze za te produkty są już zwrócone\./)
+    for (const t of [flying, back]) assert.doesNotMatch(t, /Zwróć pieniądze|Do zwrotu zostaje|Od dnia zawodów|Nic nie zwraca się samo/)
+  }
+  assert.doesNotMatch(text(), /w toku|zwrócono|Do zwrotu zostaje/)
+})
+
 test('SH-125 both e-mails escape the name, the address, the products and the race', () => {
   const evil = '<img src=x onerror=alert(1)>&"'
   const over = { event: { name: evil }, buyer: { name: evil, email: 'a&b@test.example' }, items: [{ ...ITEMS[0], name: evil }] }

@@ -83,6 +83,8 @@ Read the file for the area you touch (same directory):
   called from `_shared/requestCode.js` and `_shared/verifyCode.js`). Code verification and
   session opening live in `_shared/verifyCode.js` (`verifyCodeAndOpenSession`); any form that logs a person
   in on the way must use it, not a copy.
+  `isEmailRetired` throws when it cannot read the list: a new caller stops there (500, or no e-mail and an alert),
+  and never takes „not known” for „not retired” (matrix F-28).
 
 
 ## Race registration (overview of Plans 1–7)

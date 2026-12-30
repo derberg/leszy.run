@@ -663,6 +663,18 @@ export default [
     }],
   },
   {
+    id: 'shopWithdrawalClubEmail/refund-in-flight',
+    title: 'Extras shop — a withdrawal, to the club, with a refund of a product already in flight',
+    module: 'registration/shopMail.js',
+    export: 'shopWithdrawalClubEmail',
+    args: [{
+      event: EVENT, order: { id: PAID_ORDER.id }, withdrawnAt: '2027-05-10T09:15:00Z',
+      items: SHOP_ITEMS.map((item, i) => (i === 0 ? { ...item, inFlight: item.amount } : item)),
+      buyer: { name: 'Anna Testowa', email: 'anna@example.com' }, refundUntil: '2027-05-14',
+      panelUrl: 'https://www.leszy.run/klub/klub-testowy/wydarzenia/00000000-0000-4000-8000-000000000001/zgloszenia',
+    }],
+  },
+  {
     id: 'shopWithdrawalClubEmail/race-day',
     title: 'Extras shop — a withdrawal, to the club, from race day on, of a deleted account',
     module: 'registration/shopMail.js',
