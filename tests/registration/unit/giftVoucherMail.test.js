@@ -81,6 +81,9 @@ test('the refund e-mail has a sentence for every late refund reason and for the 
     seen.add(m.text)
   }
   assert.equal(seen.size, 9, 'each reason its own wording')
+  // executeRefund (orderFlow.js) names a double payment 'double'.
+  const twice = (reason) => giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason })
+  assert.deepEqual(twice('double'), twice('double_payment'))
   assert.throws(() => giftVoucherRefundedEmail({ event: EVENT, order: ORDER, amount: 6000, reason: 'nope' }))
 })
 

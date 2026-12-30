@@ -2,12 +2,14 @@ import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
 import { admin, localEnv, resetThrottle, sessionFor } from '../helpers/stack.js'
+import { lastCodeFor } from '../helpers/emailCapture.js'
 import { callFn, createPublishedFreeEvent, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
 import { orderOf, orderOk, person as entrant } from '../helpers/orders.js'
 import { payMock } from '../helpers/dpayControl.js'
 
-// MC-1…MC-11: the marketing e-mail consent where the public app asks for it (first login, after a free
-// or paid registration, the settings) and the page its withdrawal link opens. The server side is
+// MC-1…MC-13: the marketing e-mail consent where the public app asks for it (first login, after a free
+// or paid registration, the top of the profile, the settings), the link /zgoda-maile that leads there and
+// the page its withdrawal link opens. The server side is
 // tests/registration/marketing-consent.test.js.
 
 const ZT = '00000000-0000-4000-8000-0000000000c1'
@@ -17,7 +19,7 @@ const shared = (file, expression, ...args) => {
   const script = `const m = await import(${JSON.stringify(href)}); const args = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(await (${expression})))`
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(args)], { encoding: 'utf8' }))
 }
-const { MARKETING_CONSENT_BODY, MARKETING_CONSENT_LABEL, MARKETING_CONSENT_VERSION } = shared('marketingConsentText.js', '({ ...m })')
+const { MARKETING_CONSENT_BODY, MARKETING_CONSENT_CARD_NOTE, MARKETING_CONSENT_LABEL, MARKETING_CONSENT_QUESTION, MARKETING_CONSENT_VERSION } = shared('marketingConsentText.js', '({ ...m })')
 const SERVER_ERROR = 'Nie udało się zapisać zgody. Spróbuj ponownie za chwilę.'
 
 let event // one published free event for the whole file
@@ -69,7 +71,7 @@ const answer = async (person, decision) => {
 const grant = (person) => answer(person, 'granted')
 
 const card = (page) => page.getByTestId('marketing-consent-card')
-const yes = (page) => card(page).getByRole('button', { name: 'Zgadzam się', exact: true })
+const yes = (page) => card(page).getByRole('button', { name: 'Tak, chcę', exact: true })
 const no = (page) => card(page).getByRole('button', { name: 'Nie, dziękuję', exact: true })
 const box = (page) => page.getByRole('checkbox', { name: `${MARKETING_CONSENT_LABEL} (nieobowiązkowe)`, exact: true })
 
@@ -95,6 +97,7 @@ const loseDecisions = (page, how) => page.route('**/edge/marketing-consent', (ro
     : { status: 502, contentType: 'application/json', body: '{"message":"An invalid response was received from the upstream server"}' })
 })
 
+const top = (l) => l.evaluate((el) => el.getBoundingClientRect().top)
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 /** The label fits on one line inside the button. */
 const singleLine = (button) => button.evaluate((el) => {
@@ -103,10 +106,25 @@ const singleLine = (button) => button.evaluate((el) => {
   return range.getClientRects().length === 1 && el.scrollWidth <= el.clientWidth
 })
 
-async function fullTextShown(page, scope) {
+/** The note about the weekly digest is on the card only. */
+async function fullTextShown(scope, { note = false } = {}) {
   await expect(scope.getByText(MARKETING_CONSENT_BODY)).toBeVisible()
-  await expect(scope.getByText('(nieobowiązkowe)')).toBeVisible()
+  await expect(scope.getByText(MARKETING_CONSENT_CARD_NOTE)).toHaveCount(note ? 1 : 0)
   await expect(scope.getByRole('link', { name: 'Polityka prywatności', exact: true })).toHaveAttribute('href', '/polityka-prywatnosci')
+}
+/** The card asks a question with two answers of the same look, each on one line. */
+async function cardShown(page) {
+  await expect(card(page).getByRole('heading', { name: MARKETING_CONSENT_QUESTION, exact: true })).toBeVisible()
+  await expect(card(page).getByText('(nieobowiązkowe)')).toHaveCount(0)
+  await fullTextShown(card(page), { note: true })
+  const look = (b) => b.evaluate((el) => {
+    const c = getComputedStyle(el)
+    return [c.color, c.backgroundColor, c.borderColor, c.borderWidth, c.fontSize, c.fontWeight, Math.round(el.getBoundingClientRect().width)]
+  })
+  expect(await look(yes(page))).toEqual(await look(no(page)))
+  expect(await singleLine(yes(page))).toBe(true)
+  expect(await singleLine(no(page))).toBe(true)
+  expect(await noOverflow(page)).toBe(true)
 }
 
 for (const width of [390, 1280]) {
@@ -116,22 +134,13 @@ for (const width of [390, 1280]) {
     const done = await register(person)
 
     await page.goto(done)
-    await fullTextShown(page, card(page))
+    await cardShown(page)
     // After „Co dalej”, not before it.
     const [actionsY, cardY] = await Promise.all([
       page.getByTestId('calendar-ics').evaluate((el) => el.getBoundingClientRect().top),
       card(page).evaluate((el) => el.getBoundingClientRect().top),
     ])
     expect(cardY).toBeGreaterThan(actionsY)
-    // Neither answer is the louder one.
-    const look = (b) => b.evaluate((el) => {
-      const s = getComputedStyle(el)
-      return [s.color, s.backgroundColor, s.borderColor, s.borderWidth, s.fontSize, s.fontWeight, Math.round(el.getBoundingClientRect().width)]
-    })
-    expect(await look(yes(page))).toEqual(await look(no(page)))
-    expect(await singleLine(yes(page))).toBe(true)
-    expect(await singleLine(no(page))).toBe(true)
-    expect(await noOverflow(page)).toBe(true)
     expect(await log(person)).toEqual([])
 
     await yes(page).click()
@@ -151,10 +160,7 @@ for (const width of [390, 1280]) {
     const done = await register(person)
 
     await page.goto(done)
-    await fullTextShown(page, card(page))
-    expect(await singleLine(yes(page))).toBe(true)
-    expect(await singleLine(no(page))).toBe(true)
-    expect(await noOverflow(page)).toBe(true)
+    await cardShown(page)
     await card(page).getByRole('link', { name: 'Polityka prywatności' }).focus()
     await page.keyboard.press('Tab')
     await expect(yes(page)).toBeFocused()
@@ -262,12 +268,8 @@ test.describe('MC-11 the order page of a paid registration', () => {
       await pay(person, orderId)
       await page.goto(`/zamowienie/${orderId}`)
       await expect(page.getByTestId('order-paid')).toBeVisible()
-      await fullTextShown(page, card(page))
-      const top = (l) => l.evaluate((el) => el.getBoundingClientRect().top)
+      await cardShown(page)
       expect(await top(card(page))).toBeGreaterThan(await top(page.getByTestId('calendar-ics')))
-      expect(await singleLine(yes(page))).toBe(true)
-      expect(await singleLine(no(page))).toBe(true)
-      expect(await noOverflow(page)).toBe(true)
       await yes(page).click()
       await expect(page.getByTestId('marketing-consent-saved')).toBeInViewport()
       expect(await log(person)).toEqual(['granted/registration'])
@@ -327,12 +329,22 @@ test.describe('MC-6 the first login', () => {
     await expect(required).toHaveCount(2)
     await expect(required.first()).toHaveAttribute('id', 'username')
     await expect(page.getByRole('checkbox', { name: /Akceptuję Regulamin/ })).toHaveAttribute('required')
-    await fullTextShown(page, page.locator('form'))
+    // Marked like the username, the other required field.
+    await expect(page.getByRole('checkbox', { name: 'Akceptuję Regulamin oraz Politykę prywatności serwisu Leszy.run *', exact: true })).toBeVisible()
+    await fullTextShown(page.locator('form'))
     expect(await noOverflow(page)).toBe(true)
     await submit(page).click()
     await expect(page).toHaveURL(/\/profil/)
     expect(await username(person)).toBe(`zgoda_${person.tag}`)
     expect(await log(person)).toEqual([])
+    // Just asked: no card in the same visit, in any section. The next visit asks again.
+    await expect(page.getByTestId('profil-page')).toBeVisible()
+    await page.getByTestId('profil-nav').getByRole('link', { name: 'Zapisy' }).click()
+    await expect(page).toHaveURL(/\/profil\/zapisy/)
+    await page.waitForLoadState('networkidle')
+    await expect(card(page)).toHaveCount(0)
+    await page.reload()
+    await expect(yes(page)).toBeVisible()
     await page.goto(await register(person))
     await expect(yes(page)).toBeVisible()
     await person.context.close()
@@ -433,7 +445,7 @@ test.describe('MC-7 the settings', () => {
     release()
     await expect(box(page)).toBeEnabled()
     await expect(box(page)).not.toBeChecked()
-    await fullTextShown(page, page.getByTestId('marketing-consent-setting'))
+    await fullTextShown(page.getByTestId('marketing-consent-setting'))
     expect(await noOverflow(page)).toBe(true)
 
     await box(page).focus()
@@ -500,6 +512,164 @@ test.describe('MC-7 the settings', () => {
     await expect(box(page)).toBeDisabled()
     await person.context.close()
   })
+})
+
+const SECTIONS = ['zapisy', 'wyniki', 'obserwowane', 'zgloszenia', 'klub']
+const section = (page, name) => page.getByTestId('profil-nav').getByRole('link', { name, exact: true })
+
+test.describe('MC-12 the card at the top of the profile', () => {
+  for (const width of [390, 1280]) {
+    test(`${width} px: below the header and above the sections, on all of them but the settings; no answer files nothing and it asks again, yes files the consent`, async ({ browser }) => {
+      const person = await newPerson(browser, { width })
+      const { page } = person
+      for (const name of SECTIONS) {
+        await page.goto(`/profil/${name}`)
+        await cardShown(page)
+      }
+      const cardTop = await top(card(page))
+      expect(cardTop).toBeGreaterThan(await top(page.getByTestId('nav-ustawienia')))
+      expect(cardTop).toBeLessThan(await top(page.getByTestId('profil-nav')))
+      await page.getByTestId('nav-ustawienia').click()
+      await expect(box(page)).toBeEnabled()
+      await expect(card(page)).toHaveCount(0)
+      expect(await log(person)).toEqual([])
+      await page.goto('/profil')
+      await expect(yes(page)).toBeVisible()
+
+      await yes(page).click()
+      await expect(page.getByTestId('marketing-consent-saved')).toBeInViewport()
+      expect(await log(person)).toEqual(['granted/profile'])
+      await section(page, 'Klub').click()
+      await expect(page).toHaveURL(/\/profil\/klub/)
+      await expect(card(page)).toHaveCount(0)
+      await expect(page.getByTestId('marketing-consent-saved')).toHaveCount(0)
+      await openAsked(page, '/profil')
+      await expect(page.getByTestId('profil-page')).toBeVisible()
+      await expect(card(page)).toHaveCount(0)
+      await person.context.close()
+    })
+
+    test(`${width} px: no files the refusal and the card is gone, also in the next section and after a reload`, async ({ browser }) => {
+      const person = await newPerson(browser, { width })
+      const { page } = person
+      await page.goto('/profil/zapisy')
+      await no(page).click()
+      await expect(card(page)).toHaveCount(0)
+      expect(await log(person)).toEqual(['declined/profile'])
+      await section(page, 'Klub').click()
+      await expect(page).toHaveURL(/\/profil\/klub/)
+      await expect(card(page)).toHaveCount(0)
+      await openAsked(page, '/profil')
+      await expect(page.getByTestId('profil-page')).toBeVisible()
+      await expect(card(page)).toHaveCount(0)
+      await person.context.close()
+    })
+  }
+
+  test('not asked after an answer given elsewhere, also when it was given in the settings of the same visit', async ({ browser }) => {
+    const person = await newPerson(browser)
+    const { page } = person
+    await page.goto('/profil/zapisy')
+    await expect(yes(page)).toBeVisible()
+    await page.getByTestId('nav-ustawienia').click()
+    await box(page).click()
+    await expect.poll(() => log(person)).toEqual(['granted/settings'])
+    await section(page, 'Zapisy').click()
+    await expect(page).toHaveURL(/\/profil\/zapisy/)
+    await page.waitForLoadState('networkidle')
+    await expect(card(page)).toHaveCount(0)
+    await person.context.close()
+
+    const refused = await newPerson(browser)
+    await answer(refused, 'declined')
+    await openAsked(refused.page, '/profil')
+    await expect(refused.page.getByTestId('profil-page')).toBeVisible()
+    await expect(card(refused.page)).toHaveCount(0)
+    await refused.context.close()
+  })
+
+  test('the state cannot be read, or takes long: the profile works without the card', async ({ browser }) => {
+    const person = await newPerson(browser)
+    const { page } = person
+    await page.route('**/edge/marketing-consent', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }))
+    await openAsked(page, '/profil')
+    await expect(page.getByTestId('profil-nav')).toBeVisible()
+    await expect(card(page)).toHaveCount(0)
+    await page.unroute('**/edge/marketing-consent')
+    await page.route('**/edge/marketing-consent', () => {}) // never answers
+    await page.goto('/profil')
+    await expect(page.getByTestId('profil-nav')).toBeVisible()
+    await section(page, 'Zapisy').click()
+    await expect(page).toHaveURL(/\/profil\/zapisy/)
+    await expect(card(page)).toHaveCount(0)
+    await person.context.close()
+  })
+})
+
+test.describe('MC-13 the link /zgoda-maile', () => {
+  for (const width of [390, 1280]) {
+    test(`${width} px: signed in and never answered, it opens the profile with the card, and „back” skips the link`, async ({ browser }) => {
+      const person = await newPerson(browser, { width })
+      const { page } = person
+      await page.goto('/regulamin')
+      await page.goto('/zgoda-maile')
+      await expect(page).toHaveURL(/\/profil\/obserwowane$/)
+      await cardShown(page)
+      await page.goBack()
+      await expect(page).toHaveURL(/\/regulamin$/)
+      await person.context.close()
+    })
+  }
+
+  test('already answered, or the state cannot be read: it opens the settings', async ({ browser }) => {
+    for (const decision of ['granted', 'declined']) {
+      const person = await newPerson(browser)
+      await answer(person, decision)
+      await person.page.goto('/zgoda-maile')
+      await expect(person.page).toHaveURL(/\/profil\/ustawienia$/)
+      if (decision === 'granted') await expect(box(person.page)).toBeChecked()
+      await person.context.close()
+    }
+    const person = await newPerson(browser)
+    const { page } = person
+    await page.route('**/edge/marketing-consent', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }))
+    await page.goto('/zgoda-maile')
+    await expect(page).toHaveURL(/\/profil\/ustawienia$/)
+    await page.unroute('**/edge/marketing-consent')
+    await page.route('**/edge/marketing-consent', () => {}) // never answers
+    await page.goto('/zgoda-maile')
+    await expect(page).toHaveURL(/\/profil\/ustawienia$/, { timeout: 9000 })
+    await person.context.close()
+  })
+
+  for (const known of [true, false]) {
+    test(`signed out, ${known ? 'with an account' : 'a new person, through the first-login screen'}: the login comes back to the card`, async ({ browser }) => {
+      const tag = crypto.randomBytes(5).toString('hex')
+      const email = `zgoda-link-${tag}@test.local`
+      if (known) ok(await admin().from('profiles').update({ username: `zgoda_${tag}` }).eq('id', (await sessionFor(email)).profileId))
+      const context = await browser.newContext({ viewport: { width: 390, height: 900 } })
+      const page = await context.newPage()
+      await page.goto('/zgoda-maile')
+      await expect(page).toHaveURL(/\/login\?from=%2Fzgoda-maile$/)
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, follow')
+      await page.getByLabel('Email', { exact: true }).fill(email)
+      await page.getByRole('button', { name: 'Wyślij kod' }).click()
+      let code
+      await expect.poll(async () => { code = await lastCodeFor(email); return code }, { timeout: 15_000 }).toBeTruthy()
+      await page.getByLabel('Kod (6 cyfr)').fill(code)
+      await page.getByRole('button', { name: 'Zaloguj się' }).click()
+      if (!known) {
+        await expect(page).toHaveURL(/\/onboarding\?from=%2Fzgoda-maile$/)
+        await page.getByLabel('nazwa użytkownika', { exact: true }).fill(`zgoda_${tag}`)
+        await page.getByRole('checkbox', { name: /Akceptuję Regulamin/ }).check()
+        await expect(box(page)).not.toBeChecked() // seen and left: the link still asks
+        await page.getByRole('button', { name: 'Zapisz i przejdź dalej' }).click()
+      }
+      await expect(page).toHaveURL(/\/profil\/obserwowane$/)
+      await expect(yes(page)).toBeVisible()
+      await context.close()
+    })
+  }
 })
 
 test.describe('the withdrawal links, opened signed out', () => {

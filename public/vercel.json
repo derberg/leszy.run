@@ -34,8 +34,8 @@
     { "source": "/kalendarz/:path*/", "destination": "/api/kalendarz-redirect?path=:path*" },
     { "source": "/(events|profil|klub|u|zamowienie)/:path*", "destination": "/index.html" },
     { "source": "/(events|profil|klub|u|zamowienie)/:path*/", "destination": "/index.html" },
-    { "source": "/(events|zgoda|przekazanie|login|wypisz-podsumowanie|wypisz-marketing|onboarding|profil|listy|polityka-prywatnosci|privacy-policy|regulamin|reklamacje|podmioty-przetwarzajace)", "destination": "/index.html" },
-    { "source": "/(events|zgoda|przekazanie|login|wypisz-podsumowanie|wypisz-marketing|onboarding|profil|listy|polityka-prywatnosci|privacy-policy|regulamin|reklamacje|podmioty-przetwarzajace)/", "destination": "/index.html" },
+    { "source": "/(events|zgoda|przekazanie|login|wypisz-podsumowanie|wypisz-marketing|zgoda-maile|onboarding|profil|listy|polityka-prywatnosci|privacy-policy|regulamin|reklamacje|podmioty-przetwarzajace)", "destination": "/index.html" },
+    { "source": "/(events|zgoda|przekazanie|login|wypisz-podsumowanie|wypisz-marketing|zgoda-maile|onboarding|profil|listy|polityka-prywatnosci|privacy-policy|regulamin|reklamacje|podmioty-przetwarzajace)/", "destination": "/index.html" },
     { "source": "/((?!assets/|edge/).*)", "destination": "/api/not-found" }
   ],
   "headers": [

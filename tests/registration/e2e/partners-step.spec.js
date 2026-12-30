@@ -61,6 +61,13 @@ const wrappedButtons = (page) => page.locator('button:visible').evaluateAll((els
 const noSideways = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 
 let owner
+// The file may be the first one of a CI shard, on a database where nobody has accepted the agreement yet.
+test.beforeAll(async () => {
+  const session = await sessionFor('owner@zatyrani-test.local')
+  const clubId = '00000000-0000-4000-8000-0000000000c1' // zatyrani-test in the seed
+  const status = await callFn('organizer-status', session, { clubId })
+  if (!status.body.data.agreementAccepted) await callFn('accept-organizer-agreement', session, { clubId, version: status.body.data.version })
+})
 test.beforeEach(async () => {
   await resetThrottle()
   owner = await sessionFor('owner@zatyrani-test.local')

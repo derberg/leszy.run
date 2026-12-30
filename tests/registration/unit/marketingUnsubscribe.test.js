@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { digestUnsubscribeToken, digestUnsubscribeValid } from '../../../supabase/functions/_shared/digestUnsubscribe.js'
 import { marketingUnsubscribeToken, marketingUnsubscribeUrls, marketingUnsubscribeValid } from '../../../supabase/functions/_shared/marketingUnsubscribe.js'
 import {
-  MARKETING_CONSENT_BODY, MARKETING_CONSENT_LABEL, MARKETING_CONSENT_VERSION, marketingConsentFullText,
+  MARKETING_CONSENT_BODY, MARKETING_CONSENT_CARD_NOTE, MARKETING_CONSENT_LABEL, MARKETING_CONSENT_QUESTION, MARKETING_CONSENT_VERSION, marketingConsentFullText,
 } from '../../../supabase/functions/_shared/marketingConsentText.js'
 
 const KEY = 'test-signing-key-not-real'
@@ -43,10 +43,16 @@ describe('marketing unsubscribe token', () => {
 
 // Changing the text without a new version would file a consent under words the person never saw.
 describe('marketing consent text', () => {
-  it('is version 2026-12-30, word for word', () => {
-    assert.equal(MARKETING_CONSENT_VERSION, '2026-12-30')
-    assert.equal(MARKETING_CONSENT_LABEL, 'Chcę dostawać e-maile o nowościach, biegach i ofertach od LESZY.RUN')
-    assert.equal(MARKETING_CONSENT_BODY, 'LESZY.RUN będzie Ci wysyłać e-maile marketingowe: o nowościach i usługach serwisu, o biegach i o ofertach partnerów. Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili linkiem w mailu albo w ustawieniach profilu.')
-    assert.equal(marketingConsentFullText(), `${MARKETING_CONSENT_LABEL}\n\n${MARKETING_CONSENT_BODY}`)
+  it('is version 2027-01-01, word for word', () => {
+    assert.equal(MARKETING_CONSENT_VERSION, '2027-01-01')
+    assert.equal(MARKETING_CONSENT_QUESTION, 'Chcesz dostawać maile o nowościach, biegach i ofertach od LESZY.RUN?')
+    assert.equal(MARKETING_CONSENT_LABEL, 'Chcę dostawać maile o nowościach, biegach i ofertach od LESZY.RUN')
+    assert.equal(MARKETING_CONSENT_BODY, 'Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili.')
+    assert.equal(MARKETING_CONSENT_CARD_NOTE, 'To coś innego niż cotygodniowe podsumowanie obserwowanych biegów.')
+  })
+
+  it('files what the place showed: the question and the note on a card, the label at a checkbox', () => {
+    for (const source of ['registration', 'profile']) assert.equal(marketingConsentFullText(source), 'Chcesz dostawać maile o nowościach, biegach i ofertach od LESZY.RUN?\n\nPartnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili. To coś innego niż cotygodniowe podsumowanie obserwowanych biegów.')
+    for (const source of ['onboarding', 'settings']) assert.equal(marketingConsentFullText(source), 'Chcę dostawać maile o nowościach, biegach i ofertach od LESZY.RUN\n\nPartnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili.')
   })
 })
