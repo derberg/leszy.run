@@ -17,6 +17,7 @@ import { buyShop, makeProduct, paidShop, shopEvent, shownPickup } from './helper
 import { retireEmail } from '../../supabase/functions/_shared/deletedEmails.js'
 import { warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
 import { loadOrderView, readOnce, sendOrderConfirmation } from '../../supabase/functions/_shared/registration/orderFlow.js'
+import { runJobs } from '../../supabase/functions/_shared/registration/jobsRun.js'
 
 const JOBS_SECRET = readFileSync(new URL('./functions.env', import.meta.url), 'utf8')
   .match(/^REGISTRATION_JOBS_SECRET=(.*)$/m)?.[1]?.trim()
@@ -262,6 +263,64 @@ test('SH-63 a change while the confirmation is being sent is told by the next no
   await setOrder(orderId, { confirmation_sent_at: ago(30) })
   const [row] = (await claim()).filter((r) => r.order_id === orderId)
   assert.deepEqual([row.before, row.after], [shown, await shownPickup(s.event.eventId)])
+})
+
+/** A claimed confirmation sent through a stubbed SendGrid: `status`, or a broken connection for null. Nothing leaves. */
+async function confirmThrough(status, orderId) {
+  const { Deno: deno, fetch: realFetch } = globalThis
+  globalThis.Deno = { env: { get: (k) => (k === 'SENDGRID_API_KEY' ? 'test-key' : undefined) } }
+  globalThis.fetch = (url, init) => {
+    if (!String(url?.url ?? url).startsWith('https://api.sendgrid.com/')) return realFetch(url, init)
+    return status ? Promise.resolve(new Response('', { status })) : Promise.reject(new TypeError('connection reset'))
+  }
+  try { return await sendOrderConfirmation(db(), orderId, { claimed: true }) } finally { Object.assign(globalThis, { Deno: deno, fetch: realFetch }) }
+}
+
+test('SH-80 a confirmation that certainly failed leaves the change to the notice; one that may have arrived does not', async () => {
+  const s = await shop()
+  const buy = async (tag) => {
+    const email = runnerEmail(tag)
+    const { orderId } = await paidShop(s.event, { email, items: [{ variantId: s.M.id, qty: 1 }] })
+    await setOrder(orderId, { confirmation_sent_at: ago(0) })
+    return { orderId, email }
+  }
+  const refused = await buy('pickup-refused')
+  const lost = await buy('pickup-lost')
+  const retried = await buy('pickup-retried')
+  await movePlace(s.event, 'Hala sportowa')
+  const now = await shownPickup(s.event.eventId)
+
+  assert.equal(await confirmThrough(400, refused.orderId), false)
+  assert.equal((await orderOf(refused.orderId)).pickup_told, null, 'as before: the tick')
+  // Refused for now, then for good: the second failure must not put back the first one's stamp.
+  assert.equal(await confirmThrough(503, retried.orderId), false)
+  assert.equal((await orderOf(retried.orderId)).confirmation_sent_at, null, 'the claim is given back')
+  assert.equal(await confirmThrough(400, retried.orderId), false)
+  assert.equal((await orderOf(retried.orderId)).pickup_told, null)
+  assert.equal(await confirmThrough(null, lost.orderId), false)
+  assert.deepEqual((await orderOf(lost.orderId)).pickup_told, now, 'SendGrid may have sent it')
+
+  for (const o of [refused, lost, retried]) await setOrder(o.orderId, { confirmation_sent_at: ago(30) })
+  await jobs()
+  assert.deepEqual([(await notices(refused.email)).length, (await notices(retried.email)).length, (await notices(lost.email)).length], [1, 1, 0])
+})
+
+test('SH-80 a run that stops at its cap of 200 notices reports the step as deferred', async () => {
+  let batches = 0
+  // Every other step finds nothing; the claim never runs dry. The orders are unknown, so nothing is sent.
+  const nothing = { data: [], error: null, count: 0 }
+  const query = new Proxy(function () {}, { get: (_t, k) => (k === 'then' ? (ok) => ok(nothing) : () => query), apply: () => query })
+  const admin = {
+    from: () => query,
+    rpc: (fn) => {
+      if (fn !== 'claim_shop_pickup_notices') return query
+      batches += 1
+      return Promise.resolve({ data: Array.from({ length: 5 }, () => ({ order_id: crypto.randomUUID(), before: null, after: null })), error: null })
+    },
+  }
+  const data = await runJobs(admin, null, { site: 'http://x', alertTo: 'x@x.example', budgetMs: 100_000 })
+  assert.equal(batches, 40)
+  assert.ok(data.deferred.includes('shop_pickup_notices'), JSON.stringify(data))
 })
 
 test('SH-64 overlapping runs claim an order once; only the service role may claim', async () => {

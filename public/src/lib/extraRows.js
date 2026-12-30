@@ -141,6 +141,16 @@ export function extrasSection(rows, { state, eventDate = null, shopLive = false 
   return { ok, value, sentKeys, sentVariantKeys, cardErrors, rows: settled }
 }
 
+/**
+ * A loaded shop product whose picture is gone (its upload was deleted), as the card errors read it, else
+ * null: the publish checklist sends the organizer here for it. Shown only, so nothing holds them here.
+ */
+export function pictureError(row, ctx) {
+  if (!ctx.shopLive || !row.shopEnabled || row.imageUploadId) return null
+  const { imageUploadId } = extrasSection([row], ctx).cardErrors[row.key]?.fields ?? {}
+  return imageUploadId ? { fields: { imageUploadId }, variants: {} } : null
+}
+
 /** The save answered `extraIds` and `variantIds` in item order: give them to the cards and variants sent without one. */
 export function assignExtraIds(rows, sentKeys, sentVariantKeys, extraIds, variantIds) {
   if (!Array.isArray(extraIds)) return rows

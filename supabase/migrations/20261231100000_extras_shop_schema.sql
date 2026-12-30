@@ -4,7 +4,8 @@
 --   * extras.shop_enabled („Można kupić bez zapisu”) and the product data Regulation (EU) 2023/988
 --     Art. 19 asks for in an offer: producer, EU responsible person, warnings.
 --   * orders.kind 'shop': an order of extras alone, with order_lines of kind 'extra' and no
---     registration. pickup_told / pickup_notice_sent_at: the last pickup e-mailed to its buyer.
+--     registration. pickup_told: the last pickup e-mailed to its buyer, by the confirmation or by
+--     „Zmiana odbioru”. pickup_notice_sent_at: when the last „Zmiana odbioru” was claimed.
 --   * order_acceptances.kind 'pickup_only': the tick „odbiorę tylko na miejscu”.
 --   * registration_shop_pickup: where and when buyers collect.
 
@@ -34,8 +35,9 @@ ALTER TABLE public.extras
 
 ALTER TABLE public.orders DROP CONSTRAINT orders_kind_check;
 ALTER TABLE public.orders
-  -- { place, hours, date } last e-mailed as „Zmiana odbioru”, and when. Null: the buyer knows only
-  -- what they ticked (order_acceptances 'pickup_only').
+  -- { place, hours, date } last e-mailed to the buyer: written by the confirmation (orderFlow.js) and by
+  -- „Zmiana odbioru” (claim_shop_pickup_notices), which also stamps pickup_notice_sent_at. Null: the
+  -- buyer knows only what they ticked (order_acceptances 'pickup_only').
   ADD COLUMN pickup_told jsonb,
   ADD COLUMN pickup_notice_sent_at timestamptz,
   ADD CONSTRAINT orders_kind_check CHECK (kind IN ('registration', 'surcharge', 'voucher', 'shop')),

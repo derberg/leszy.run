@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  addVariant, assignExtraIds, competitionOn, extraRow, extraSold, extrasSection, newExtraRow, toggleCompetition, withClubProducer,
+  addVariant, assignExtraIds, competitionOn, extraRow, extraSold, extrasSection, newExtraRow, pictureError, toggleCompetition, withClubProducer,
 } from '../../src/lib/extraRows.js'
 
 const C1 = '11111111-1111-4111-8111-111111111111'
@@ -112,6 +112,20 @@ test('SH-66 while the shop is live every item carries the six shop fields, blank
   assert.equal(off.ok, true)
   assert.deepEqual(off.cardErrors, {})
   for (const x of off.value.items) assert.deepEqual(Object.keys(x).filter((k) => k in SHOP_OFF), [])
+
+  // A half-typed card sends its last whole value: without the shop's fields too.
+  const typing = extrasSection([{ ...rows[0], price: 'x' }], { ...LIVE, shopLive: false })
+  assert.equal(typing.value.items.length, 1)
+  assert.equal(typing.value.items[0].id, rows[0].id)
+  assert.deepEqual(Object.keys(typing.value.items[0]).filter((k) => k in SHOP_OFF), [])
+})
+
+test('SH-81 a loaded shop product that lost its picture is marked, and nothing else', () => {
+  const lost = extraRow(server({ shopEnabled: true, ...PRODUCER }))
+  assert.deepEqual(pictureError(lost, LIVE), { fields: { imageUploadId: 'Dodaj zdjęcie produktu.' }, variants: {} })
+  assert.equal(pictureError({ ...lost, imageUploadId: IMG }, LIVE), null)
+  assert.equal(pictureError({ ...lost, shopEnabled: false }, LIVE), null)
+  assert.equal(pictureError(lost, { ...LIVE, shopLive: false }), null)
 })
 
 test('SH-67 the switch on without a price, picture or producer names each field, and the last whole value is sent', () => {

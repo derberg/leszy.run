@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   AWAITING_CONSENT, actionLabel, competitionChips, entryActions, extendChoices, entryCounts, filterEntries, listedTile, noPlacesForAwaiting,
-  extraChips, emailIssueChip, issueLineText, offlineIncomeNote, partnerChips, refundCancelsEntry, refundFeeNote, statusChips, transferPersonFrom, transferRecipients, transferTargets,
+  extraChips, emailIssueChip, issueLineText, offlineIncomeNote, partnerChips, refundCancelsEntry, refundFeeNote, shopIncomeNote, shopRefundRow, statusChips, transferPersonFrom, transferRecipients, transferTargets,
 } from '../../src/lib/entriesModel.js'
 
 const row = (over = {}) => ({
@@ -583,5 +583,29 @@ describe('refundFeeNote (RefundDialog: who gets the money back)', () => {
   })
   it('both: each gets their full amount', () => {
     assert.match(refundFeeNote(row, { e: 6000, v: 10000 }, false), /Zawodnik i kupujący voucher dostają pełne kwoty zwrotu, prowizję/)
+  })
+})
+
+describe('SH-78 shop purchases in the panel', () => {
+  const order = {
+    orderId: 'o', buyerName: 'Ola Leśna', total: 19500, refunded: 8000, status: 'paid', refundable: true,
+    lines: [
+      { id: 'a', kind: 'extra', name: 'Koszulka M ×2', amount: 16000, refunded: 8000 },
+      { id: 'b', kind: 'extra', name: 'Kubek', amount: 3500, refunded: 3500 },
+    ],
+  }
+  it('the refund row holds only the products with money left, and never cancels an entry', () => {
+    const row = shopRefundRow(order)
+    assert.deepEqual([row.id, row.name, row.paidAmount], [null, 'Ola Leśna', 19500])
+    assert.deepEqual(row.lines.map((l) => l.id), ['a'])
+    assert.equal(refundCancelsEntry(row, { a: 8000 }), false)
+    assert.match(refundFeeNote(row, { a: 8000 }, false), /\. Kupujący dostaje pełną kwotę zwrotu, prowizję doliczamy/)
+  })
+  it('the shop is a line of its own under the income, only while a purchase is paid', () => {
+    const pln = (g) => `${(g / 100).toFixed(2).replace('.', ',')} zł`
+    assert.equal(shopIncomeNote([], 0, pln), null)
+    assert.equal(shopIncomeNote([{ status: 'awaiting' }], 0, pln), null)
+    assert.deepEqual(shopIncomeNote([{ status: 'refunded' }], 0, pln), ['sklepik:', '0,00 zł'])
+    assert.deepEqual(shopIncomeNote([order], 8000, pln), ['sklepik:', '80,00 zł'])
   })
 })

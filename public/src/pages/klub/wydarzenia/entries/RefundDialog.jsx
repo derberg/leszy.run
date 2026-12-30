@@ -1,5 +1,5 @@
-import { useId, useState } from 'react'
-import { formatPln } from '@registration/money.js'
+import { Fragment, useId, useState } from 'react'
+import { formatDpayValue, formatPln } from '@registration/money.js'
 import { parsePriceGrosze } from '@registration/sections.js'
 import { callFunction } from '../../../../lib/auth.js'
 import { btnDanger, btnPrimary } from '../../settingsUi.js'
@@ -18,6 +18,8 @@ import { refundCancelsEntry, refundFeeNote } from '../../../../lib/entriesModel.
 
 // A competition change's surcharge is a line of its own order (paid separately), refunded against
 // that payment like any other line.
+// A purchase without an entry (shopRefundRow, `pickOne`) is refunded one product at a time: with several,
+// one is picked first, and its amount starts at all that is left of it. Its lines carry their own `name`.
 // A gift voucher's line (on the row of the entry it paid for) goes back to the voucher's buyer.
 const LINE_NAME = {
   entry: 'Opłata startowa', surcharge: 'Dopłata za zmianę konkurencji', extra: 'Dodatek', donation: 'Darowizna',
@@ -29,6 +31,8 @@ const LINE_NAME = {
 const SETTLED_REFUSALS = new Set(['rejected', 'insufficient_balance', 'refund_blocked'])
 
 const remainingOf = (line) => line.amount - line.refunded
+// An amount as the field takes it: '80' or '80,50'.
+const amountText = (grosze) => formatDpayValue(grosze).replace('.00', '').replace('.', ',')
 const newKey = () => crypto.randomUUID()
 
 /** The amount typed for one line → grosze, 0 for an empty field, or an error message. */
@@ -50,7 +54,9 @@ function amountOf(text, max) {
 export default function RefundDialog({ row, team, charity = false, onClose, onDone, onFailed }) {
   const ids = useId()
   const lines = row.lines ?? []
-  const [amounts, setAmounts] = useState(() => Object.fromEntries(lines.map((l) => [l.id, ''])))
+  const pickOne = row.pickOne === true
+  const [picked, setPicked] = useState(() => (pickOne && lines.length === 1 ? lines[0].id : null))
+  const [amounts, setAmounts] = useState(() => Object.fromEntries(lines.map((l) => [l.id, l.id === picked ? amountText(remainingOf(l)) : ''])))
   const [keys, setKeys] = useState(() => Object.fromEntries(lines.map((l) => [l.id, newKey()])))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -62,6 +68,11 @@ export default function RefundDialog({ row, team, charity = false, onClose, onDo
   // refundCancelsEntry (entriesModel.js), a gift entry's voucher line included.
   const cancels = refundCancelsEntry(row, Object.fromEntries(lines.map((l) => [l.id, parsed[l.id].grosze ?? 0])))
   const label = `Zwróć ${formatPln(total)}${cancels ? (team ? ` i anuluj drużynę (${team.size} os.)` : ' i anuluj zgłoszenie') : ''}`
+
+  function pick(line) {
+    setPicked(line.id)
+    setAmounts(Object.fromEntries(lines.map((l) => [l.id, l.id === line.id ? amountText(remainingOf(l)) : ''])))
+  }
 
   async function refund() {
     setBusy(true)
@@ -113,12 +124,21 @@ export default function RefundDialog({ row, team, charity = false, onClose, onDo
           const max = remainingOf(line)
           const inputId = `${ids}-${i}`
           const err = parsed[line.id].error
-          const name = [LINE_NAME[line.kind] ?? line.kind, row.competition, formatPln(line.amount)]
+          const name = line.name ? [line.name, formatPln(line.amount)]
+            : [LINE_NAME[line.kind] ?? line.kind, row.competition, formatPln(line.amount)]
           if (line.refunded > 0) name.push(`zwrócono ${formatPln(line.refunded)}`)
           return (
             <li key={line.id} className="py-3 border-b border-apex-border flex flex-col gap-2 min-w-0" data-testid="refund-line">
-              <span className="font-sans text-base text-apex-text-bright break-words">{name.join(' · ')}</span>
-              {max > 0 && (
+              {pickOne && lines.length > 1 ? (
+                <label className="flex items-start gap-2.5 min-h-9 font-sans text-base text-apex-text-bright cursor-pointer">
+                  <input type="radio" name={`${ids}-line`} checked={picked === line.id} disabled={busy} onChange={() => pick(line)}
+                    className="mt-1 h-4 w-4 shrink-0 accent-apex-yellow" />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {name[0]}{name.slice(1).map((part) => <Fragment key={part}> · <span className="whitespace-nowrap">{part}</span></Fragment>)}
+                  </span>
+                </label>
+              ) : <span className="font-sans text-base text-apex-text-bright break-words">{name.join(' · ')}</span>}
+              {max > 0 && (!pickOne || picked === line.id) && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <label htmlFor={inputId} className="sr-only">Kwota zwrotu — {name[0]}</label>
                   <span className="flex items-center gap-2">

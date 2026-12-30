@@ -607,6 +607,8 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
         const sent = await Promise.all(batch.map((row) => mailPickupChanged(admin, row, site)))
         counts.shopPickupNotices += sent.filter(Boolean).length
       }
+      // The cap was reached: the rest waits for the next run.
+      counts.deferred.push('shop_pickup_notices')
     }],
     ['refund_emails', 2_000, async () => {
       const { data: due, error } = await admin.from('refunds').select('id, order_id, order_line_id, amount')

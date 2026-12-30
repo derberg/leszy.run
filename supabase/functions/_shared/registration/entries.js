@@ -15,6 +15,8 @@ const LABELS = {
   cancelled: 'ANULOWANE',
   transferred: 'PRZEPISANY',
   refund_unconfirmed: 'ZWROT NIEPOTWIERDZONY',
+  // Only a purchase without an entry (shopOrderStatus): an entry refunded in full is cancelled.
+  refunded: 'ZWRÓCONE',
   withdraw_on_host: 'WYCOFAJ W PANELU POMIARU',
 }
 
@@ -54,6 +56,16 @@ export function entryStatusKey(row, now) {
     return row.expiresAt && new Date(row.expiresAt) <= now ? 'expired' : 'awaiting'
   }
   return FINAL_STATUS[row.status]
+}
+
+/**
+ * The status of a purchase without an entry, a paid or still unpaid shop order.
+ * @returns {'awaiting'|'refund_unconfirmed'|'refunded'|'paid'}
+ */
+export function shopOrderStatus(order, refunds) {
+  if (order.status === 'pending') return 'awaiting'
+  if (refunds.some(unconfirmed)) return 'refund_unconfirmed'
+  return order.refunded >= order.total ? 'refunded' : 'paid'
 }
 
 // '4.11': the Warsaw day of the instant, month always two digits.

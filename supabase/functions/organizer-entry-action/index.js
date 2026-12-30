@@ -41,9 +41,11 @@ const ORGANIZER_PEOPLE_PER_DAY = 100
 const FIELD_MESSAGE = 'Sprawdź to pole.'
 const ACTIONS = ['extend', 'remind_payment', 'cancel', 'edit', 'rename_team', 'partner', 'transfer', 'mark_paid_offline', 'offline_note',
   'change_competition_preview', 'change_competition', 'surcharge_cancel', 'surcharge_remind', 'resend_email', 'edit_email',
-  'email_details']
+  'email_details', 'cancel_shop_order']
 // A competition change's surcharge order (its event read from the order row, never the client).
 const SURCHARGE_ACTIONS = new Set(['surcharge_cancel', 'surcharge_remind'])
+// Actions whose target is an order named by its id alone.
+const ORDER_ID_ACTIONS = new Set([...SURCHARGE_ACTIONS, 'cancel_shop_order'])
 // The order actions: the target is an order, named directly or through one of its registrations.
 const ORDER_ACTIONS = new Set(['extend', 'remind_payment', 'mark_paid_offline', 'offline_note'])
 // „Opłacone poza systemem”: the club's own note on the order (orders.offline_note's CHECK).
@@ -91,12 +93,21 @@ const REFUSALS = {
   // extend / remind_payment / mark_paid_offline on a gift voucher order (extend_order_window and
   // organizer_mark_paid_offline raise it too): the buyer pays it online, which issues the voucher.
   voucher_order: [409, 'To jest zamówienie vouchera w prezencie: opłaca je tylko kupujący, online.'],
+  // The same three on an extras shop order (raised by those two RPCs as well).
+  shop_order: [409, 'To jest zamówienie ze sklepiku: opłaca je tylko kupujący, online.'],
   // organizer_mark_paid_offline on a competition change's surcharge order (task 4), cancel_surcharge
   // on another order: the change's own copy.
   ...Object.fromEntries(['surcharge', 'not_surcharge'].map((c) => {
     const r = changeRefusal(c)
     return [c, [r.status, r.error]]
   })),
+}
+
+// cancel_shop_order's refusals, by the order's status: an order without an entry in its own words.
+const SHOP_CANCEL_REFUSALS = {
+  paid: 'To zamówienie jest już opłacone.',
+  cancelled: 'To zamówienie jest już anulowane.',
+  expired: 'To zamówienie już wygasło.',
 }
 
 // What the change's difference refund answers when dpay did not take it: the entry has moved
@@ -146,7 +157,7 @@ async function targetOf(admin, action, body) {
     const team = await single(admin.from('teams').select('id, event_id').eq('id', body.teamId).maybeSingle())
     return team && { eventId: team.event_id, teamId: team.id }
   }
-  if (SURCHARGE_ACTIONS.has(action)) {
+  if (ORDER_ID_ACTIONS.has(action)) {
     if (!isUuid(body.orderId)) return null
     const order = await single(admin.from('orders').select('id, event_id, kind').eq('id', body.orderId).maybeSingle())
     return order && { eventId: order.event_id, orderId: order.id, orderKind: order.kind }
@@ -330,7 +341,8 @@ const EDITED_ROLE = { email: 'runner', guardian_email: 'guardian' }
 //                   „Przedłuż termin wpłaty”: up to 14 days and never past closes_at (ruling 2). It
 //                   reserves no place (D6-13). 409 expired, 422 invalid_until, 409 surcharge_order
 //                   for a competition change's surcharge (extend and remind_payment alike). 409
-//                   voucher_order for a gift voucher order (extend, remind_payment, mark_paid_offline).
+//                   voucher_order for a gift voucher order, shop_order for an extras shop order (extend,
+//                   remind_payment, mark_paid_offline).
 //   remind_payment  { orderId | registrationId }          → 200 { data: { sent: true } }
 //                   409 paid / cancelled / expired, 409 paying_closed (from an hour before
 //                   closes_at), 409 full (D6-27), 409 no_address, 429 a second within 24 h,
@@ -409,6 +421,10 @@ const EDITED_ROLE = { email: 'runner', guardian_email: 'guardian' }
 //                   address of the entry's open delivery issue the organizer may correct (issueView's
 //                   canEdit, the panel's own rule), 'email' or 'guardian_email'. 404 when no open issue
 //                   of the entry is editable. A read: nothing is logged, as for change_competition_preview.
+//   cancel_shop_order { orderId, eventId? }            → 200 { data: { cancelled: true } }
+//                   „Anuluj zamówienie” on an unpaid purchase without an entry: cancel_order, which
+//                   gives the pieces back. A payment that still arrives is refunded in full. 409 paid /
+//                   cancelled / expired, 409 not_shop_order for another kind, 404 when eventId is not its event.
 // The owner or an admin of the event's club: a member 403, an outsider or a disabled club 404, an
 // unknown target 404. Every change writes one organizer_actions row naming its target; no personal
 // value goes into the payload or a log.
@@ -442,6 +458,23 @@ Deno.serve(async (req) => {
     }
     if ((action === 'extend' || action === 'remind_payment' || action === 'mark_paid_offline') && target.orderKind === 'voucher') {
       return refuse(req, 'voucher_order')
+    }
+    if ((action === 'extend' || action === 'remind_payment' || action === 'mark_paid_offline') && target.orderKind === 'shop') {
+      return refuse(req, 'shop_order')
+    }
+
+    if (action === 'cancel_shop_order') {
+      // The event is the order's own; the panel names the one it shows, and another is refused.
+      if (body.eventId !== undefined && body.eventId !== target.eventId) return json(NOT_FOUND, 404, req)
+      if (target.orderKind !== 'shop') return json({ error: 'To nie jest zamówienie ze sklepiku.', code: 'not_shop_order' }, 409, req)
+      const { data: done, error } = await admin.rpc('cancel_order', { p_order_id: target.orderId, p_reason: 'organizer' })
+      if (error) throw error
+      if (!done) {
+        const { status } = await single(admin.from('orders').select('status').eq('id', target.orderId).single())
+        return json({ error: SHOP_CANCEL_REFUSALS[status], code: status }, 409, req)
+      }
+      await log('shop_order_cancelled', target.orderId)
+      return json({ data: { cancelled: true } }, 200, req)
     }
 
     if (action === 'extend') {

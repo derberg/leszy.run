@@ -1,12 +1,13 @@
 import crypto from 'node:crypto'
 import { test, expect } from './fixtures.js'
 import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
-import { callFn, createPublishedFreeEvent, makeClub } from '../helpers/registrationFixtures.js'
-import { minutesFromNow } from '../helpers/orders.js'
+import { callFn, createPublishedFreeEvent, makeClub, makeEventPaid } from '../helpers/registrationFixtures.js'
+import { dpayReset, payMock } from '../helpers/dpayControl.js'
+import { minutesFromNow, one, orderOf, paidOrderOk, person, rows, runnerEmail } from '../helpers/orders.js'
 import { png } from './png.js'
 
-// The extras shop („Sklepik”) on the club's side, Dodatki: the switch „Można kupić bez zapisu”, the
-// producer's data, „Producentem jest klub” and the shop's link. The shop is live here through the local
+// The extras shop („Sklepik”) on the club's side. Dodatki: the switch „Można kupić bez zapisu”, the
+// producer's data, „Producentem jest klub” and the shop's link. Zgłoszenia: „Zakupy bez zapisu”. The shop is live here through the local
 // test switch (functions.env); the x-registration-money: off header turns it off for one browser.
 // Playwright loads the Deno-side modules as CommonJS, so nothing here imports supabase/functions/_shared.
 
@@ -212,7 +213,17 @@ test('SH-70 „Producentem jest klub” replaces the producer as one set: an adm
 })
 
 test('SH-71 while the shop is not live the step shows none of it, and an edit saves without touching the stored fields', async ({ browser }) => {
-  const { club, event, dodatki } = await raceWithExtra({ producer_name: 'Szwalnia' })
+  const stored = {
+    shop_enabled: true, producer_name: 'Szwalnia', producer_address: 'ul. Krawiecka 1', producer_email: 'gpsr@szwalnia.example',
+    eu_responsible: null, safety_info: 'Prać w 30°C.',
+  }
+  const { club, event, extraId, dodatki } = await raceWithExtra(stored)
+  const upload = await callFn('upload-registration-file', await sessionFor(club.ownerEmail), {
+    eventId: event.eventId, kind: 'extra', fileName: 'koszulka.png', dataUrl: `data:image/png;base64,${png().toString('base64')}`,
+  })
+  expect(upload.status, JSON.stringify(upload.body)).toBe(201)
+  const image = upload.body.data.uploadId
+  await db().from('extras').update({ image_upload_id: image }).eq('id', extraId).throwOnError()
   const ctx = await contextFor(browser, club.ownerEmail, { extraHTTPHeaders: { 'x-registration-money': 'off' } })
   const page = await ctx.newPage()
   const sent = []
@@ -224,7 +235,7 @@ test('SH-71 while the shop is not live the step shows none of it, and an edit sa
   await expect(summary(card)).toHaveCount(0)
   await expect(page.getByText(NOTE)).toHaveCount(0)
   await card.getByLabel('Nazwa').fill('Koszulka biegowa')
-  await expect.poll(() => stagedExtra(event.eventId), { timeout: 15_000 }).toMatchObject({ name: 'Koszulka biegowa', producer_name: 'Szwalnia' })
+  await expect.poll(() => stagedExtra(event.eventId), { timeout: 15_000 }).toMatchObject({ name: 'Koszulka biegowa', image_upload_id: image, ...stored })
   expect(sent.length).toBeGreaterThan(0)
   for (const { value } of sent) expect(Object.keys(value.items[0]).filter((k) => /^(shop|producer|euR|safety)/.test(k))).toEqual([])
   await ctx.close()
@@ -250,5 +261,134 @@ test('SH-72 a shop product with no office hours or no picture blocks publishing,
     await item.getByRole('link').click()
     await expect(page).toHaveURL(new RegExp(`${base}/${step}$`))
   }
+  // SH-81 the card says what is missing, and nothing holds the organizer on the step.
+  await expect(page.getByTestId('extra').getByText('Dodaj zdjęcie produktu.')).toBeVisible()
+  await page.getByRole('link', { name: /Formularz$/ }).click()
+  await expect(page).toHaveURL(new RegExp(`${base}/formularz$`))
+  await expect(page.getByTestId('unsaved')).toHaveCount(0)
+  await ctx.close()
+})
+
+/** A purchase through create-shop-order by a fresh signed-in buyer; `pay` settles it at the dpay mock. */
+async function buy(event, items, { first = 'Ola', last = 'Leśna', pay = true } = {}) {
+  await resetThrottle()
+  const email = runnerEmail('sklep')
+  const { data: raw } = await db().rpc('registration_raw', { p_event_id: event.eventId }).throwOnError()
+  const r = await callFn('create-shop-order', await sessionFor(email), {
+    slug: event.slug, items: items.map(({ variantId, qty }) => ({ variantId, qty })), buyer: { firstName: first, lastName: last, email },
+    serviceRegulamin: true, pickupOnly: true, shownPickup: raw.shopPickup, displayedTotal: items.reduce((n, i) => n + i.qty * i.price, 0),
+  })
+  expect(r.status, JSON.stringify(r.body)).toBe(201)
+  const { orderId } = r.body.data
+  if (pay) {
+    await payMock((await one('payment_attempts', { order_id: orderId })).dpay_transaction_id, 'paid')
+    await expect.poll(async () => (await orderOf(orderId)).status, { timeout: 15_000 }).toBe('paid')
+  }
+  return { orderId, email }
+}
+
+test('SH-82 „Zakupy bez zapisu”: hidden without purchases; refund of one product, cancel of an unpaid order, the shop\'s own income line; reads at 390 px; still there with the shop off', async ({ browser }) => {
+  test.setTimeout(150_000)
+  await dpayReset()
+  const { club, event: free, extraId, dodatki } = await raceWithExtra({
+    shop_enabled: true, producer_name: 'Szwalnia', producer_address: 'ul. Krawiecka 1', producer_email: 'gpsr@szwalnia.example',
+  })
+  const event = await makeEventPaid(free, {})
+  const { data: mug } = await db().from('extras').insert({
+    event_id: event.eventId, name: 'Kubek emaliowany z nadrukiem', price: 3500, order_until: day(30), sort_order: 2, shop_enabled: true,
+    producer_name: 'Szwalnia', producer_address: 'ul. Krawiecka 1', producer_email: 'gpsr@szwalnia.example',
+  }).select('id').single().throwOnError()
+  await db().from('extra_variants').insert({ extra_id: mug.id, label: 'Biały', stock: 10, sort_order: 1 }).throwOnError()
+  const shirt = { variantId: (await one('extra_variants', { extra_id: extraId })).id, price: 8000 }
+  const cup = { variantId: (await one('extra_variants', { extra_id: mug.id })).id, price: 3500 }
+  const panel = dodatki.replace(/dodatki$/, 'zgloszenia')
+
+  const ctx = await contextFor(browser, club.ownerEmail)
+  const page = await ctx.newPage()
+  const list = page.getByTestId('shop-orders')
+  await page.goto(panel)
+  await expect(page.getByTestId('registrations-empty')).toHaveText('Brak zgłoszeń.')
+  await expect(list).toHaveCount(0)
+
+  // Purchases alone: no entries, so nobody to write to.
+  const paid = await buy(event, [{ ...shirt, qty: 2 }, { ...cup, qty: 1 }])
+  await page.reload()
+  await expect(list.getByRole('heading', { name: 'Zakupy bez zapisu' })).toBeVisible()
+  await expect(page.getByTestId('registrations-none')).toHaveText('Brak zgłoszeń.')
+  await expect(page.getByRole('button', { name: 'Wiadomość do uczestników' })).toHaveCount(0)
+
+  await paidOrderOk(event, { people: [person(runnerEmail('biegacz'), { firstName: 'Jan', lastName: 'Biegacz' })] })
+  const unpaid = await buy(event, [{ ...cup, qty: 1 }], { first: 'Aleksandra Maria', last: 'Konstantynopolitańczykowska-Zielińska', pay: false })
+  const erased = await buy(event, [{ ...shirt, qty: 1 }], { first: 'Ewa', last: 'Znikająca' })
+  await db().from('orders').update({ buyer_name: null, buyer_email: null, buyer_profile_id: null }).eq('id', erased.orderId).throwOnError()
+  await page.reload()
+  const row = (name) => list.getByTestId('shop-order-row').filter({ hasText: name })
+  const menu = async (name, item) => {
+    await row(name).getByRole('button', { name: `Akcje — zakup: ${name}` }).click()
+    await page.getByRole('menuitem', { name: item, exact: true }).click()
+  }
+  await expect(page.getByTestId('registration-row')).toHaveCount(1)
+  await expect(list.getByTestId('shop-order-row')).toHaveCount(3)
+  await expect(row('Ola Leśna')).toContainText('Koszulka M ×2, Kubek emaliowany z nadrukiem Biały')
+  await expect(row('Ola Leśna').getByTestId('shop-order-status')).toHaveText('OPŁACONE')
+  await expect(row('Usunięte konto')).toContainText('Koszulka M')
+  await expect(row('Konstantynopolitańczykowska').getByTestId('shop-order-status')).toContainText('CZEKA NA WPŁATĘ')
+  await expect(page.getByTestId('tile-income')).toContainText('60,00 zł')
+  await expect(page.getByTestId('tile-income-shop')).toHaveText('sklepik: 275,00 zł')
+  await expect(page.getByText(paid.email)).toHaveCount(0)
+
+  // One product at a time: nothing is chosen for the club, and the amount starts at all that is left.
+  await menu('Ola Leśna', 'Zwróć wpłatę')
+  const dialog = page.getByRole('dialog', { name: 'Zwróć wpłatę' })
+  await expect(dialog.getByRole('textbox')).toHaveCount(0)
+  await dialog.getByRole('radio', { name: /^Kubek/ }).check()
+  await expect(dialog.getByRole('textbox')).toHaveValue('35')
+  await dialog.getByRole('radio', { name: /^Koszulka/ }).check()
+  await expect(dialog.getByRole('textbox')).toHaveCount(1)
+  await expect(dialog.getByRole('textbox')).toHaveValue('160')
+  await dialog.getByRole('textbox').fill('80')
+  await expect(dialog.getByTestId('refund-fee')).toContainText('Kupujący dostaje pełną kwotę zwrotu')
+  await fitsPhone(page)
+  await dialog.getByRole('button', { name: /^Zwróć 80,00/ }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(list.getByTestId('shop-notice')).toHaveText('Zwrócono 80,00 zł — Ola Leśna.')
+  await expect(row('Ola Leśna').getByTestId('shop-order-status')).toHaveText('OPŁACONE · ZWROT 80 ZŁ')
+  await expect(row('Ola Leśna')).toContainText('Koszulka M ×1 (zwrócono 1)')
+  await expect(page.getByTestId('tile-income-shop')).toHaveText('sklepik: 195,00 zł')
+  expect((await rows('order_lines', { order_id: paid.orderId })).map((l) => l.refunded).sort((a, b) => a - b)).toEqual([0, 8000])
+
+  // 390 px: cards, no sideways scroll, no wrapped label, with the menu open too.
+  await fitsPhone(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const card = list.getByTestId('shop-order-card').filter({ hasText: 'Konstantynopolitańczykowska' })
+  await card.getByTestId('shop-order-menu').click()
+  await expect(page.getByRole('menuitem')).toHaveText(['Anuluj zamówienie'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.getByRole('menuitem').click()
+  const ask = page.getByRole('dialog', { name: 'Anulować nieopłacone zamówienie?' })
+  await expect(ask).toContainText('Konstantynopolitańczykowska')
+  await ask.getByRole('button', { name: 'Nie', exact: true }).click()
+  expect((await orderOf(unpaid.orderId)).status).toBe('pending')
+  await card.getByTestId('shop-order-menu').click()
+  await page.getByRole('menuitem').click()
+  await ask.getByRole('button', { name: 'Anuluj zamówienie' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(card).toHaveCount(0)
+  expect((await orderOf(unpaid.orderId)).status).toBe('cancelled')
+  await page.setViewportSize({ width: 1280, height: 800 })
+
+  // The panel's search narrows both lists; a competition is the runners' alone.
+  await page.getByPlaceholder('Szukaj').fill('lesna')
+  await expect(list.getByTestId('shop-order-row')).toHaveCount(1)
+  await expect(page.getByTestId('registrations-none')).toHaveText('Brak wyników.')
+  await page.getByPlaceholder('Szukaj').fill('')
+
+  // The shop switched off, and not live at all: the purchases stay. From race day no refund is offered.
+  await db().from('extras').update({ shop_enabled: false }).eq('event_id', event.eventId).throwOnError()
+  await db().from('registration_settings').update({ event_date: day(0) }).eq('event_id', event.eventId).throwOnError()
+  await ctx.setExtraHTTPHeaders({ 'x-registration-money': 'off' })
+  await page.reload()
+  await expect(list.getByTestId('shop-order-row')).toHaveCount(2)
+  await expect(list.getByTestId('shop-order-menu')).toHaveCount(0)
   await ctx.close()
 })

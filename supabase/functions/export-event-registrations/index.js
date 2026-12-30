@@ -4,7 +4,7 @@ import { getSession } from '../_shared/session.js'
 import { logOrganizerAction } from '../_shared/organizer.js'
 import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { loadEntries } from '../_shared/registration/organizerEntries.js'
-import { exportFilter, filterEntries, filterSummary } from '../_shared/registration/entriesFilter.js'
+import { exportFilter, filterEntries, filterShopOrders, filterSummary } from '../_shared/registration/entriesFilter.js'
 import { entriesToCsv, extrasToCsv } from '../_shared/registration/entriesCsv.js'
 import { extrasList } from '../_shared/registration/extrasList.js'
 import { warsawToday } from '../_shared/registration/dates.js'
@@ -21,7 +21,8 @@ const READERS = ['owner', 'admin']
 const AUDIT_FAILED = 'Nie udało się zapisać eksportu w historii zmian. Spróbuj ponownie za chwilę.'
 
 
-// With `kind: 'extras'` and `format: 'csv' | 'pdf'` it answers the extras list instead (`extras_exported`).
+// With `kind: 'extras'` and `format: 'csv' | 'pdf'` it answers the extras list instead (`extras_exported`),
+// the paid purchases without an entry included (their buyers' addresses in the CSV only).
 // POST { eventId, filter? } → 200 { data: { filename: 'zgloszenia-<slug>-<yyyy-mm-dd>.csv', csv } }.
 // The rows are list-event-registrations' (loadEntries, every page past PostgREST's 1000), narrowed
 // by the panel's own filter (filterEntries: categoryId, statusKey, q, partnerId, extraId, emailIssues), plus a child's
@@ -55,13 +56,15 @@ Deno.serve(async (req) => {
     } else if (body.format !== undefined) return json({ error: 'Invalid format' }, 400, req)
 
     const filter = exportFilter(body.filter)
-    const { rows } = await loadEntries(admin, settings, { guardianEmail: true })
+    const { rows, shopOrders } = await loadEntries(admin, settings, { guardianEmail: true })
     const picked = filterEntries(rows, filter)
 
     // kind 'extras': the ordered extras (dodatki), as a CSV or as the list a PDF is drawn from.
     if (body.kind === 'extras') {
       const format = body.format
-      const list = extrasList(picked, { extraId: filter.extraId, contacts: format === 'csv' })
+      const list = extrasList(picked, {
+        extraId: filter.extraId, contacts: format === 'csv', shopOrders: filterShopOrders(shopOrders, filter),
+      })
       const filename = `dodatki-${settings.slug ?? settings.event_id}-${warsawToday()}.${format}`
       const logged = await logOrganizerAction(admin, req, {
         actorId: session.userId, clubId: settings.club_id, eventId: settings.event_id, action: 'extras_exported',

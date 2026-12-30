@@ -9,10 +9,11 @@ import { downloadCsv } from '../../../lib/csvDownload.js'
 import ActionMenu from '../../../components/ActionMenu.jsx'
 import {
   AWAITING_CONSENT, competitionChips, emailIssueChip, entryActions, entryCounts, filterEntries, listedTile, noPlacesForAwaiting,
-  offlineIncomeNote, extraChips, otherIndividualCompetition, partnerChips, statusChips,
+  filterShopOrders, offlineIncomeNote, extraChips, otherIndividualCompetition, partnerChips, shopIncomeNote, statusChips,
 } from '../../../lib/entriesModel.js'
 import { teamStatusLabel } from '../../../lib/teamPage.js'
 import { btnGhost, btnPrimary } from '../settingsUi.js'
+import ShopOrders from './ShopOrders.jsx'
 import EntryMenu from './entries/EntryMenu.jsx'
 import CancelDialog from './entries/CancelDialog.jsx'
 import ChangeCompetitionDialog, { SurchargeCancelDialog } from './entries/ChangeCompetitionDialog.jsx'
@@ -51,6 +52,10 @@ import TransferDialog from './entries/TransferDialog.jsx'
 // the chip „Problemy z e-mailem (N)” narrows the list and the CSV to those rows, and ⋯ „Wyślij
 // ponownie” (straight away, or ResendEmailDialog when there are several) and „Popraw e-mail”
 // (EditEmailDialog) act on them.
+// Purchases without an entry (the extras shop) are never rows here: they are a list of their own under
+// the entries (ShopOrders), narrowed by the same filter as the hand-out list (filterShopOrders), and
+// their money is the line „sklepik: …” under the income tile, apart from the runners' income. All of it
+// shows while such an order exists, the shop switched off included.
 
 const LIVE = new Set(['confirmed', 'pending_payment'])
 // Online payment, and with it the reminder and the extension, stops an hour before closes_at
@@ -195,11 +200,16 @@ function Tile({ label, value, extra, note = null, tone = 'text-apex-text-bright'
   )
 }
 
-/** Under the income tile: dpay's commission, then the money taken outside the system, each on its line. */
-function incomeNote(dpayFee, offline) {
-  if (!(dpayFee > 0) && !offline) return null
+/** Under the income tile, each on its line: the shop's income, dpay's commission, the money taken outside the system. */
+function incomeNote(dpayFee, offline, shop) {
+  if (!(dpayFee > 0) && !offline && !shop) return null
   return (
     <>
+      {shop && (
+        <span className="block" data-testid="tile-income-shop">
+          {shop[0]} <span className="whitespace-nowrap">{shop[1]}</span>
+        </span>
+      )}
       {dpayFee > 0 && <span className="block">prowizja dpay <span className="whitespace-nowrap">{formatPln(dpayFee)}</span></span>}
       {offline && (
         <span className="block" data-testid="tile-income-offline">
@@ -425,7 +435,7 @@ function TeamTableRows({ item, ctx, open, onToggle, toggles }) {
   )
 }
 
-const EMPTY = { status: 'loading', rows: [], teams: [], competitions: [], event: null, partners: [], extras: [], dpayFee: 0, offline: null }
+const EMPTY = { status: 'loading', rows: [], teams: [], competitions: [], event: null, partners: [], extras: [], shopOrders: [], dpayFee: 0, offline: null }
 
 export default function Zgloszenia({
   eventId, clubName = null, contactEmail = null, formFields = null, ageGroups = [], reckoning = 'race_day', charity = false,
@@ -453,7 +463,8 @@ export default function Zgloszenia({
       const r = await callFunction('list-event-registrations', { eventId })
       setState({
         status: 'ok', rows: r.data ?? [], teams: r.teams ?? [], competitions: r.competitions ?? [], event: r.event ?? null,
-        partners: r.partners ?? [], extras: r.extras ?? [], dpayFee: r.counts?.dpayFee ?? 0,
+        partners: r.partners ?? [], extras: r.extras ?? [], shopOrders: r.shopOrders ?? [], shopIncome: r.counts?.shopIncome ?? 0,
+        dpayFee: r.counts?.dpayFee ?? 0,
         offline: { offlineTotal: r.counts?.offlineTotal ?? 0, offlineOrders: r.counts?.offlineOrders ?? 0 },
         giftVoucherIncome: r.counts?.giftVoucherIncome ?? 0,
       })
@@ -471,7 +482,8 @@ export default function Zgloszenia({
     return <div className="flex flex-col gap-1.5" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="h-11 bg-apex-surface" />)}</div>
   }
   if (state.status === 'error') return <p className="text-apex-red text-sm">Nie udało się wczytać zgłoszeń.</p>
-  if (state.rows.length === 0) return <p className="text-apex-muted text-sm" data-testid="registrations-empty">Brak zgłoszeń.</p>
+  const hasEntries = state.rows.length > 0
+  if (!hasEntries && state.shopOrders.length === 0) return <p className="text-apex-muted text-sm" data-testid="registrations-empty">Brak zgłoszeń.</p>
 
   const failed = (err) => setNotice({ text: err.status == null ? 'Brak połączenia.' : err.message, error: true })
   const event = state.event ?? {}
@@ -699,11 +711,15 @@ export default function Zgloszenia({
   return (
     <div className="flex flex-col gap-3 min-w-0 max-w-full">
       <div className="flex flex-wrap gap-2" data-testid="entries-actions">
-        <button type="button" className={btnGhost}
-          onClick={(e) => setDialog({ kind: 'message', row: null, isTeamRow: false, trigger: e.currentTarget })}>
-          Wiadomość do uczestników
-        </button>
-        <button type="button" className={btnGhost} disabled={exporting} onClick={exportCsv}>Eksport CSV</button>
+        {hasEntries && (
+          <>
+            <button type="button" className={btnGhost}
+              onClick={(e) => setDialog({ kind: 'message', row: null, isTeamRow: false, trigger: e.currentTarget })}>
+              Wiadomość do uczestników
+            </button>
+            <button type="button" className={btnGhost} disabled={exporting} onClick={exportCsv}>Eksport CSV</button>
+          </>
+        )}
         {state.extras.length > 0 && (
           <ActionMenu label="Eksport dodatków" text="Eksport dodatków" triggerClass={btnGhost} disabled={exporting} testId="extras-export"
             items={[
@@ -721,7 +737,8 @@ export default function Zgloszenia({
           tone={counts.awaitingConsent > 0 ? 'text-apex-cyan' : 'text-apex-text-bright'} />
         {/* Gross: LESZY.RUN pays dpay's commission and invoices the club for it (§8), so it is shown, never subtracted. */}
         <Tile testId="tile-income" label="WPŁYWY DLA KLUBU" value={formatPln(counts.clubIncome)}
-          note={incomeNote(state.dpayFee, offlineIncomeNote(state.offline, formatPln))} />
+          note={incomeNote(state.dpayFee, offlineIncomeNote(state.offline, formatPln),
+            shopIncomeNote(state.shopOrders, state.shopIncome, formatPln))} />
       </div>
 
       <Chips testId="competition-chips" label="Konkurencja" chips={competitionChips(state.rows, state.competitions, state.teams)}
@@ -757,7 +774,7 @@ export default function Zgloszenia({
           className={`font-sans text-sm ${notice.error ? 'text-apex-red' : 'text-apex-yellow'}`}>{notice.text}</p>
       )}
 
-      {items.length === 0 ? <p className="text-apex-muted text-sm" data-testid="registrations-none">Brak wyników.</p> : (
+      {items.length === 0 ? <p className="text-apex-muted text-sm" data-testid="registrations-none">{hasEntries ? 'Brak wyników.' : 'Brak zgłoszeń.'}</p> : (
         <>
           {/* Under 640 px every entry is a card: the state and the ⋯ stay in view, nothing scrolls sideways. */}
           <ul className="sm:hidden flex flex-col gap-2" data-testid="registrations-cards">
@@ -790,6 +807,8 @@ export default function Zgloszenia({
           </div>
         </>
       )}
+
+      <ShopOrders eventId={eventId} orders={filterShopOrders(state.shopOrders, filter)} charity={charity} reload={load} />
 
       {office && <OfficeConfirm row={office.row} busy={officeBusy} onYes={markOffice} onNo={closeOffice} />}
       {dialog && renderDialog()}

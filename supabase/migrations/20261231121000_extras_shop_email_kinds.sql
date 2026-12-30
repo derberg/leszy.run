@@ -1,7 +1,8 @@
 -- Extras shop („Sklepik”), task 4: the kinds of the e-mails to a shop buyer in email_delivery_events.
 -- No row of them is stored yet: a row needs a registration, a shop order has none, and sendgrid-events
--- drops SendGrid's reports of mail that names none (as for a gift voucher's buyer). 'shop_confirmation' is „Odbiór na miejscu — <bieg>” (shopMail.js),
--- 'shop_pickup_changed' the notice that the pickup changed (sent by registration-jobs from task 6 on).
+-- drops SendGrid's reports of mail that names none (as for a gift voucher's buyer).
+-- 'shop_confirmation' is „Odbiór na miejscu — <bieg>” (shopMail.js), 'shop_pickup_changed' the notice
+-- that the pickup changed, „Zmiana odbioru — <bieg>” (registration-jobs).
 -- The list equals KINDS in supabase/functions/_shared/emailTags.js (tests/registration/unit/emailDeliveryKinds.test.js).
 -- Supabase-only table: no Drizzle migration.
 

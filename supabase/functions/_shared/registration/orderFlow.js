@@ -621,14 +621,26 @@ async function deliverConfirmation(admin, orderId) {
   if (view.kind === 'shop' && view.shop.items.every((i) => i.refunded >= i.amount)) return false
   // The buyer is told this pickup now, so claim_shop_pickup_notices tells only a later change. Stamped with
   // the value the e-mail shows, never read again: a change made meanwhile differs from it and is told.
-  if (view.kind === 'shop') {
-    const { error } = await admin.from('orders').update({ pickup_told: view.shop.pickup }).eq('id', orderId)
-    if (error) throw error
+  if (view.kind === 'shop') await stampPickupTold(admin, orderId, view.shop.pickup)
+  try {
+    const { tags, ...mail } = view.kind === 'shop' ? shopPaidMail(view) : await confirmationMail(admin, view)
+    const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
+    if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
+    return true
+  } catch (err) {
+    // It certainly did not go out, so the buyer was told nothing: the notice (or the next try) starts from
+    // what they knew. Before the claim is given back, so a retry never takes this stamp for that.
+    if (view.kind === 'shop' && !err?.deliveryUnknown) {
+      await stampPickupTold(admin, orderId, view.order.pickup_told)
+        .catch((e) => console.error('pickup_told not put back:', e?.message))
+    }
+    throw err
   }
-  const { tags, ...mail } = view.kind === 'shop' ? shopPaidMail(view) : await confirmationMail(admin, view)
-  const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
-  if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
-  return true
+}
+
+async function stampPickupTold(admin, orderId, pickup) {
+  const { error } = await admin.from('orders').update({ pickup_told: pickup }).eq('id', orderId)
+  if (error) throw error
 }
 
 /**

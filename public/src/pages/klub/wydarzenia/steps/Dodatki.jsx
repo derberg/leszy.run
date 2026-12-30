@@ -4,7 +4,7 @@ import { resizePoster } from '../../../../lib/resizePoster.js'
 import { publicFileUrl } from '../../../../lib/registrationFiles.js'
 import { EXTRA_DESCRIPTION_MAX, MAX_EXTRAS, MAX_VARIANTS } from '@registration/sections.js'
 import {
-  addVariant, assignExtraIds, competitionOn, extraRow, extraSold, extrasSection, newExtraRow, toggleCompetition,
+  addVariant, assignExtraIds, competitionOn, extraRow, extraSold, extrasSection, newExtraRow, pictureError, toggleCompetition,
   withClubProducer,
 } from '../../../../lib/extraRows.js'
 import { useKlub } from '../../context.js'
@@ -38,7 +38,7 @@ const shownFields = (errors, seen) => Object.fromEntries(Object.entries(errors).
 
 function ExtraCard({ row, n, competitions, imageUrl, errors, published, readOnly, uploading, shopLive, onChange, onImage, onRemove, onClubProducer }) {
   const pick = useRef(null)
-  const [seen, setSeen] = useState(() => new Set(row.id ? ['*'] : []))
+  const [seen, setSeen] = useState(() => new Set(row.saved ? ['*'] : []))
   const sold = published && extraSold(row)
   const fields = shownFields(errors?.fields ?? {}, seen)
   const variantErrors = Object.fromEntries(Object.entries(errors?.variants ?? {})
@@ -266,7 +266,7 @@ export default function Dodatki({ event, liveEvent, queue, saveState, readOnly, 
       <fieldset disabled={readOnly} className="space-y-4 min-w-0" data-testid="dodatki-step">
         {rows.map((r, i) => (
           <ExtraCard key={r.key} row={r} n={i + 1} competitions={competitions} imageUrl={imageUrl(r.imageUploadId)}
-            errors={cardErrors[r.key]} published={published} readOnly={readOnly} uploading={uploading === r.key} shopLive={shopLive}
+            errors={cardErrors[r.key] ?? pictureError(r, { state, eventDate: settings.eventDate ?? null, shopLive })} published={published} readOnly={readOnly} uploading={uploading === r.key} shopLive={shopLive}
             onChange={change} onImage={(f) => onImage(r.key, f)} onRemove={() => remove(r.key)} onClubProducer={() => fillClubProducer(r.key)} />
         ))}
         {uploadError && <p role="alert" className="text-apex-red font-sans text-sm">{uploadError}</p>}

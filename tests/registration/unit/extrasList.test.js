@@ -2,6 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { extrasList, extrasText, handoutUnits } from '../../../supabase/functions/_shared/registration/extrasList.js'
 import { extrasToCsv } from '../../../supabase/functions/_shared/registration/entriesCsv.js'
+import { filterShopOrders } from '../../../supabase/functions/_shared/registration/entriesFilter.js'
 
 const line = (over = {}) => ({
   lineId: 'l', extraId: 'e1', name: 'Koszulka', variantId: 'vL', variant: 'L', qty: 1, amount: 5000, refunded: 0, ...over,
@@ -91,6 +92,51 @@ describe('extrasList', () => {
   })
   it('empty input gives empty lists', () => {
     assert.deepEqual(extrasList([]), { handout: [], awaiting: [], totals: [] })
+  })
+})
+
+describe('extras list with shop purchases', () => {
+  const order = (over = {}) => ({
+    orderId: 'o1', buyerName: 'Ola Leśna', email: 'ola@example.pl', status: 'paid', items: [line({ qty: 2, amount: 10000 })], ...over,
+  })
+  it('SH-73 shop lines stand after the runners, marked, in the same totals; refunded pieces are out', () => {
+    const l = extrasList([row({ lastName: 'Żak' })], {
+      shopOrders: [
+        order({ orderId: 'o2', buyerName: 'Zenon Lis' }),
+        order({ items: [line({ qty: 3, amount: 15000, refunded: 5000 }), line({ lineId: 'm', extraId: 'e2', name: 'Kubek', variantId: 'k', variant: 'Kubek', amount: 3500, refunded: 3500 })] }),
+      ],
+    })
+    assert.deepEqual(l.handout.map((i) => [i.name, i.competition, i.withoutEntry === true, i.qty, i.paid]), [
+      ['Anna Nowak', 'Bieg 9 km', false, 1, 5000], ['Ola Leśna', 'bez zapisu', true, 2, 10000], ['Zenon Lis', 'bez zapisu', true, 2, 10000],
+    ])
+    assert.deepEqual(l.totals.map((t) => [t.extra, t.count]), [['Koszulka', 5]])
+  })
+  it('SH-73 an unpaid order is not listed; one with an unconfirmed refund is; extraId narrows the lines', () => {
+    const l = extrasList([], { extraId: 'e1', shopOrders: [
+      order({ status: 'awaiting' }), order({ orderId: 'o3', status: 'refund_unconfirmed', items: [line(), line({ extraId: 'e2', name: 'Kubek' })] }),
+    ] })
+    assert.deepEqual(l.handout.map((i) => [i.extra, i.qty]), [['Koszulka', 1]])
+    assert.deepEqual(l.awaiting, [])
+  })
+  it('SH-73 the e-mail only with contacts; the CSV names an erased buyer and „bez zapisu”', () => {
+    const plain = extrasList([], { shopOrders: [order()] }).handout[0]
+    assert.equal('email' in plain || 'phone' in plain, false)
+    const l = extrasList([], { contacts: true, shopOrders: [order(), order({ orderId: 'o2', buyerName: 'Usunięte konto', email: null })] })
+    const lines = extrasToCsv(l).slice(1).split('\r\n').slice(1, 3).map(cellsOf)
+    assert.deepEqual(lines, [
+      ['', 'Ola Leśna', '', 'bez zapisu', '', 'Koszulka', 'L', '2', '100,00', 'ola@example.pl', '', 'do wydania'],
+      ['', 'Usunięte konto', '', 'bez zapisu', '', 'Koszulka', 'L', '2', '100,00', '', '', 'do wydania'],
+    ])
+  })
+  it('SH-73 the panel\'s filter: status and search pick purchases; a competition, a partner and e-mail problems are the entries\' own', () => {
+    const list = [order(), order({ orderId: 'o2', buyerName: 'Łucja Żak', status: 'awaiting', items: [line({ extraId: 'e2' })] })]
+    const ids = (f) => filterShopOrders(list, f).map((o) => o.orderId)
+    assert.deepEqual(ids({}), ['o1', 'o2'])
+    assert.deepEqual(ids({ statusKey: 'awaiting' }), ['o2'])
+    assert.deepEqual(ids({ q: 'lucja z' }), ['o2'])
+    assert.deepEqual(ids({ q: 'ola@example' }), [], 'the panel has no address to search in')
+    assert.deepEqual(ids({ extraId: 'e2' }), ['o2'])
+    for (const f of [{ categoryId: 'c' }, { partnerId: 'p' }, { emailIssues: true }]) assert.deepEqual(ids(f), [])
   })
 })
 
