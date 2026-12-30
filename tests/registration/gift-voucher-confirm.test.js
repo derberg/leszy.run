@@ -310,7 +310,7 @@ test('GV-C4 a replayed IPN gives already_confirmed and no second voucher; a canc
   await assertLateRefund(out, cancelled, 'cancelled', held + 1, categoryId)
 })
 
-test('GV-C4b a second payment of a paid voucher order is refunded in full, and its e-mail says the voucher stays valid', async () => {
+test('GV-C4b a second payment of a paid voucher order is refunded in full, and its e-mail says so, never that it came late', async () => {
   const event = await giftEvent()
   const [categoryId] = event.categoryIds
   await dpayReset()
@@ -327,13 +327,17 @@ test('GV-C4b a second payment of a paid voucher order is refunded in full, and i
 
   const out = await confirmOk(bought.orderId, reg.transactionId, bought.total)
   assert.equal(out.outcome, 'double_payment')
+  assert.equal(out.refund.grosze, bought.total)
   const settled = await settleConfirmOutcome(db(), nodeCfg(), { ...out, orderId: bought.orderId, txn: reg.transactionId })
   assert.equal(settled.refund, 'accepted')
   const mail = (await mailTo(email)).filter((m) => m.subject.startsWith('Zwrot płatności za voucher'))
   assert.equal(mail.length, 1)
-  assert.match(mail[0].text, /Voucher był już opłacony, a ta płatność była kolejną\. Twój voucher pozostaje ważny\./)
+  assert.match(mail[0].text, /Voucher był już opłacony, a ta płatność była kolejną\. Jej zwrot nie zmienia nic w Twoim voucherze\./)
   assert.doesNotMatch(mail[0].text, /nie mógł już zostać wydany/)
   assert.equal((await orderOf(bought.orderId)).status, 'paid')
+  const vouchers = await rows('vouchers', { gift_order_id: bought.orderId })
+  assert.deepEqual(vouchers.map((v) => [v.used, v.disabled_at]), [[0, null]])
+  await dpayReset()
   touched.add(categoryId)
 })
 

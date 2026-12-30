@@ -155,7 +155,8 @@ export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl,
 
 // Why the payment comes back: confirm_order's late refund reasons, its double payment, and an
 // organizer's refund. 'late' is the neutral sentence for a reason with none of its own.
-const PAID_TWICE = 'Voucher był już opłacony, a ta płatność była kolejną. Twój voucher pozostaje ważny.'
+// Never „pozostaje ważny”: a refund dpay accepts on a later retry may find the voucher used or refunded.
+const PAID_TWICE = 'Voucher był już opłacony, a ta płatność była kolejną. Jej zwrot nie zmienia nic w Twoim voucherze.'
 const REFUND_REASONS = {
   late: 'Płatność dotarła, gdy voucher nie mógł już zostać wydany.',
   full: 'Zanim płatność dotarła, inne osoby zajęły ostatnie wolne miejsca w tej konkurencji, więc voucher nie mógł zostać wydany.',
