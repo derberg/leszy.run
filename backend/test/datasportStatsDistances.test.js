@@ -237,13 +237,24 @@ test('a stored row with no distances is read again and gains them', async () => 
   }
 })
 
-test('a stored row with distances and a regulamin is not read again', () => {
-  const entry = { sourceId: '12785', date: '2027-04-04' }
-  const known = new Map([['12785', {
-    source_id: '12785', date: '2027-04-04', distances: '10 km, 5 km',
-    regulamin_url: 'https://online.datasport.pl/zapisy/portal/regulaminy/regulamin_12785.pdf',
-  }]])
-  assert.equal(needsDetail(entry, new Set(['12775', '12785']), known, '2026-10-01'), false)
+const COMPLETE = {
+  source_id: '12785', date: '2027-04-04', distances: '10 km, 5 km',
+  regulamin_url: 'https://online.datasport.pl/zapisy/portal/regulaminy/regulamin_12785.pdf',
+  price_from: 79, price_to: 99, registration_deadline: '2027-04-01',
+}
+const reads = (known, today = '2026-10-01') =>
+  needsDetail({ sourceId: '12785', date: known.date }, new Set(['12785']), new Map([['12785', known]]), today)
+
+test('a stored row with every field is not read again', () => {
+  assert.equal(reads(COMPLETE), false)
+  // 0 is a free race, not a missing fee.
+  assert.equal(reads({ ...COMPLETE, price_from: 0, price_to: 0 }), false)
+})
+
+test('a future row with no fee or no deadline is read again, a past one is not', () => {
+  assert.equal(reads({ ...COMPLETE, price_from: null }), true)
+  assert.equal(reads({ ...COMPLETE, registration_deadline: null }), true)
+  assert.equal(reads({ ...COMPLETE, price_from: null, registration_deadline: null }, '2027-04-05'), false)
 })
 
 test('a future row with distances but no regulamin is read again', () => {

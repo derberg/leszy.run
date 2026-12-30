@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fetchDetailPage, scrape } from '../src/scrapers/sources/datasport.js'
+import { sources, changedKnownFields, mergeRawFields } from '../src/scrapers/index.js'
 
 // Every <h4> category on a datasport page is followed by one or more fee tables:
 // "od dnia / do dnia / kwota" rows, then the same again for a resident card.
@@ -81,6 +82,58 @@ test('a fee for some birth years only is not the fee of the race', async () => {
   assert.equal(detail.priceFrom, 109)
 })
 
+test('a fee whose birth years take in every adult is the fee of the race', async () => {
+  // Tropem Wilczym - Lwówek 2027 (13038): the only row of the page.
+  const detail = await read(page(`<h4></h4>
+    ${table(['2026-12-29', '2027-02-25', '30.00 PLN (Dla roczników: 1900 - 2010)'])}`), '2027-02-28')
+  assert.equal(detail.priceFrom, 30)
+  assert.equal(detail.priceTo, 30)
+  assert.equal(detail.registrationDeadline, '2027-02-25')
+})
+
+test('a fee for seniors or for teenagers only is not the fee of the race', async () => {
+  // 15. Półmaraton Jeleniogórski (12977) prices both groups apart.
+  const detail = await read(page(`<h4>Bieg 10km</h4>
+    ${table(['2026-11-25', '2027-03-31', '79.00 PLN (Dla roczników: 2007 - 2012)'],
+            ['2026-11-25', '2027-03-31', '69.00 PLN (Dla roczników: 1900 - 1967)'])}`), '2027-04-11')
+  assert.equal(detail.priceFrom, null)
+})
+
+const stored = {
+  source_id: '13031', date: '2027-05-03', distances: null, regulamin_url: null,
+  price_from: 60, price_to: 150, registration_deadline: '2027-05-02',
+}
+const rescrape = (html, known = stored) => withPage(html, () => scrape({
+  knownIds: new Set(['13031']), knownRows: new Map([['13031', known]]), today: '2026-12-23',
+}))
+
+test('a re-read that finds no fee table keeps the stored fee and deadline', async () => {
+  const [row] = await rescrape(page('<h4>Bieg 5 km</h4>'))
+  assert.equal(row.price_from, 60)
+  assert.equal(row.price_to, 150)
+  assert.equal(row.registration_deadline, '2027-05-02')
+})
+
+test('a re-read fee table replaces the stored values as a whole', async () => {
+  // The last tier now ends after the race, so the stored deadline is no longer true.
+  const [row] = await rescrape(page(`<h4>Bieg 5 km</h4>${table(['2027-01-01', '2027-05-31', '70.00 PLN'])}`))
+  assert.equal(row.price_from, 70)
+  assert.equal(row.price_to, 70)
+  assert.equal(row.registration_deadline, null)
+})
+
+test('the fee and the deadline reach the raw table and queue a re-merge', async () => {
+  const source = sources.find(s => s.name === 'datasport')
+  const known = { ...stored, price_from: null, price_to: null, registration_deadline: null }
+  const [raw] = await rescrape(KOBIERZYCE, known)
+  const row = source.mapRow(raw)
+  assert.deepEqual(
+    changedKnownFields(row, known, source.knownColumns).filter(c => c !== 'distances'),
+    ['price_from', 'price_to', 'registration_deadline'],
+  )
+  assert.equal(source.mapRow({ ...raw, price_from: 0, price_to: 0 }).price_from, 0)
+})
+
 test('a free start beside a paid one does not make the race free', async () => {
   const paid = ['2026-11-05', '2027-04-04', '190.00 PLN']
   const free = ['2026-11-05', '2027-04-04', '0.00 PLN']
@@ -114,4 +167,24 @@ test('a page with no fee table gives no fee and no deadline', async () => {
   assert.equal(detail.priceFrom, null)
   assert.equal(detail.priceTo, null)
   assert.equal(detail.registrationDeadline, null)
+})
+
+test('a re-merge fills an empty fee, deadline and distances and replaces none', () => {
+  const source = sources.find(s => s.name === 'datasport')
+  const row = { name: 'Bieg', distances: '42.2 km, 21.1 km', price_from: 130, price_to: 460, registration_deadline: '2027-09-04' }
+
+  const mined = { name: 'Bieg stary', distances: '8 km, 42 km', price_from: 150, price_to: null, registration_deadline: '2027-08-07' }
+  const kept = mergeRawFields(mined, row, source, true)
+  assert.deepEqual(kept.updates, { name: 'Bieg' })
+  assert.deepEqual(kept.filledFields, [])
+
+  const empty = mergeRawFields({ name: 'Bieg' }, row, source, true)
+  assert.deepEqual(empty.updates, row)
+  assert.deepEqual(empty.filledFields.sort(), ['distances', 'price_from', 'price_to', 'registration_deadline'])
+})
+
+test('a source without fillOnlyFields still replaces its own values', () => {
+  const out = mergeRawFields({ price_from: 50, distances: '5 km' }, { price_from: 60, distances: '6 km' }, {}, true)
+  assert.deepEqual(out.updates, { price_from: 60, distances: '6 km' })
+  assert.deepEqual(out.overwrittenFields.sort(), ['distances', 'price_from'])
 })
