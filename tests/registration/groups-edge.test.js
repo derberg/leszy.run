@@ -4,7 +4,7 @@
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { fillThrottle, localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack.js'
+import { fillThrottle, localEnv, resetThrottle, sessionFor, EDGE_PROXY, withRetiredListUnreadable } from './helpers/stack.js'
 import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
 import { lastCodeFor, messagesTo, startCapture } from './helpers/emailCapture.js'
 import { acceptAgreement, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
@@ -458,6 +458,23 @@ test('G-30 an added adult whose address is retired → 403 email_retired with th
   assert.equal(o.status, 403, JSON.stringify(o.body))
   assert.deepEqual(o.body, { error: RETIRED_EMAIL_MESSAGE, code: 'email_retired', index: 1 })
   assert.equal((await rows('orders', { event_id: paid.eventId })).length, 0)
+})
+
+test('F-28 the list of retired addresses cannot be read: no buyer and no added adult is registered', async () => {
+  const event = await freeFamily()
+  const paid = await paidFamily()
+  const [me, me2] = [runnerEmail('unread'), runnerEmail('unread2')]
+  const free = await groupBody(event, family(event, me, runnerEmail('unread-added')))
+  const people = family(paid, me2, runnerEmail('unread-added2'))
+  const order = await groupBody(paid, people, { displayedTotal: groupTotal(paid, people.map((p) => ({ categoryId: p.categoryId }))) })
+  const sessions = [await sessionFor(me), await sessionFor(me2)]
+  await withRetiredListUnreadable(async () => {
+    const answers = [await call('register-free', free, sessions[0]), await call('create-order', order, sessions[1])]
+    assert.deepEqual(answers.map((r) => r.status), [500, 500], JSON.stringify(answers.map((r) => r.body)))
+  })
+  assert.equal((await byEvent(event.eventId)).length, 0)
+  assert.equal((await rows('orders', { event_id: paid.eventId })).length, 0)
+  assert.equal((await call('register-free', free, sessions[0])).status, 201, 'the same request goes through once it can be read')
 })
 
 // ---------------------------------------------------------------- G-33 legacy bodies

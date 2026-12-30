@@ -236,19 +236,32 @@ export function shopWithdrawalReceiptEmail({ event, order, items, buyer, withdra
 /**
  * „Odstąpienie od umowy — <wydarzenie>”: the statement, passed on to the club. event, order, buyer and
  * withdrawnAt as in the receipt (the buyer's name and e-mail null after the account was deleted), items
- * with `amount` (grosze left of each line), refundUntil: the last day the panel refunds online
- * ('YYYY-MM-DD'), null from race day on; panelUrl („Zgłoszenia” of the race). Nothing personal but the
+ * with `amount` (grosze left of each line at the statement) and of it `inFlight` (a refund dpay has not
+ * confirmed) and `givenBack` (refunded since), so that the club never settles them twice; refundUntil: the last
+ * day the panel refunds online ('YYYY-MM-DD'), null from race day on; panelUrl („Zgłoszenia” of the race). Nothing personal but the
  * buyer's name and e-mail, which the club needs to answer.
  */
 export function shopWithdrawalClubEmail({ event, order, items, buyer, withdrawnAt, refundUntil, panelUrl }) {
   const lead = `kupujący odstąpił od umowy zakupu w sklepiku zawodów ${event.name}.`
-  const products = items.map((i) => `${itemLabel(i)}: ${formatPln(i.amount)}`)
+  const sum = (key) => items.reduce((n, i) => n + (i[key] ?? 0), 0)
+  const products = items.map((i) => [
+    `${itemLabel(i)}: ${formatPln(i.amount)}`,
+    i.givenBack > 0 ? `. Już zwrócono ${formatPln(i.givenBack)}.` : null,
+    i.inFlight > 0 ? `${i.givenBack > 0 ? '' : '.'} Zwrot ${formatPln(i.inFlight)} jest już w toku.` : null,
+  ].filter(Boolean).join(''))
   const facts = statementFacts({ order, buyer, withdrawnAt })
-  const todo = refundUntil
+  const settled = sum('inFlight') + sum('givenBack')
+  const left = sum('amount') - settled
+  const pay = refundUntil
     ? `Zwróć pieniądze w panelu: „Zgłoszenia”, „Zakupy bez zapisu”, „Zwróć wpłatę”. Tak możesz to zrobić do ${isoDay(refundUntil)}. Od dnia zawodów rozlicz się z kupującym bezpośrednio.`
     : 'Od dnia zawodów nie ma zwrotów online: rozlicz się z kupującym bezpośrednio.'
-  const handout = 'Nie wydawaj tych produktów, a jeśli kupujący już je ma, ustal z nim, jak je odda. '
-    + `Na liście do wydania mają dopisek o odstąpieniu${refundUntil ? ' i znikną z niej, gdy zwrócisz za nie pieniądze' : ''}. Nic nie zwraca się samo.`
+  const todo = left > 0
+    ? `${settled > 0 ? `Do zwrotu zostaje ${formatPln(left)}. ` : ''}${pay}`
+    : sum('inFlight') > 0
+      ? 'Nie zwracaj tych pieniędzy drugi raz. Za jakiś czas sprawdź w panelu („Zgłoszenia”, „Zakupy bez zapisu”), czy zwrot się udał.'
+      : 'Pieniądze za te produkty są już zwrócone. Nie zwracaj ich drugi raz.'
+  const handout = 'Nie wydawaj tych produktów, a jeśli kupujący już je ma, ustal z nim, jak je odda.'
+    + (left > 0 ? ` Na liście do wydania mają dopisek o odstąpieniu${refundUntil ? ' i znikną z niej, gdy zwrócisz za nie pieniądze' : ''}. Nic nie zwraca się samo.` : '')
   const text = [
     'Cześć,', '', lead, '', 'Produkty:', ...products.map((p) => `- ${p}`), '', ...textBlock(facts), '',
     todo, '', handout, '', `Zgłoszenia: ${panelUrl}`, '', 'LESZY.RUN',

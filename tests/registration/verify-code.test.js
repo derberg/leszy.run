@@ -1,8 +1,9 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { localEnv, admin, resetThrottle } from './helpers/stack.js'
+import { localEnv, admin, resetThrottle, withRetiredListUnreadable } from './helpers/stack.js'
 import { startCapture, lastCodeFor, clearMessages } from './helpers/emailCapture.js'
+import { fetchEdge } from './helpers/retiredWorkerRetry.js'
 import { verifyCodeAndOpenSession } from '../../supabase/functions/_shared/verifyCode.js'
 import { RETIRED_EMAIL_MESSAGE } from '../../supabase/functions/_shared/deletedEmails.js'
 
@@ -93,6 +94,28 @@ test('F-15 both login functions answer a retired address with 403 email_retired'
   assert.equal(r2.status, 403)
   assert.deepEqual(await r2.json(), { error: RETIRED_TEXT, code: 'email_retired' })
   assert.equal(r2.headers.get('set-cookie'), null)
+})
+
+test('F-28 the list of retired addresses cannot be read: neither login function goes on, no code, no account', async () => {
+  const { functionsUrl } = localEnv()
+  const email = `fn-unreadable-${run}@test.local`
+  await retireWithCode(email, '975310')
+  const post = (fn, body) => fetchEdge(`${functionsUrl}/${fn}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  })
+  await withRetiredListUnreadable(async () => {
+    const r1 = await post('auth-request-code', { email })
+    assert.deepEqual([r1.status, await r1.json()], [500, { error: 'Błąd serwera. Spróbuj ponownie.' }])
+    const { data: codes } = await admin().from('auth_codes').select('used').eq('email', email)
+    assert.deepEqual(codes, [{ used: false }], 'only the code stored above')
+    const r2 = await post('auth-verify-code', { email, code: '975310' })
+    assert.equal(r2.status, 500)
+    assert.equal(r2.headers.get('set-cookie'), null)
+  })
+  for (const table of ['profiles', 'auth_sessions']) {
+    const { data, error } = await admin().from(table).select('id').eq('email', email)
+    assert.deepEqual([error, data], [null, []], table)
+  }
 })
 
 test('F-15 auth-verify-code keeps its other answers: 400 bad input, 400 no code, 401 wrong, 200 + cookie', async () => {

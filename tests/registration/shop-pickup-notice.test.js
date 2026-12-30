@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import postgres from 'postgres'
-import { localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
+import { localEnv, resetThrottle, sessionFor, withRetiredListUnreadable } from './helpers/stack.js'
 import { fetchEdge } from './helpers/retiredWorkerRetry.js'
 import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
@@ -168,6 +168,15 @@ test('SH-59 only buyers with something left to collect: no runner, no unpaid, re
   for (const id of [erased.orderId, retired.orderId]) {
     assert.deepEqual((await rows('operator_alerts', { order_id: id })).filter((a) => /email/.test(a.kind)), [])
   }
+})
+
+test('F-28 the list of retired addresses cannot be read: no „Zmiana odbioru”, an alert for the operator', async () => {
+  const s = await shop()
+  const b = await buyer(s, 'pickup-unread')
+  await movePlace(s.event, 'Hala sportowa')
+  await withRetiredListUnreadable(jobs)
+  assert.deepEqual(await notices(b.email), [])
+  assert.deepEqual((await rows('operator_alerts', { order_id: b.orderId })).map((a) => [a.kind, a.payload.template]), [['email_failed', 'shop_pickup_changed']])
 })
 
 test('SH-60 up to the end of race day by the current date, in a published or a closed race', async () => {

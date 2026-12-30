@@ -17,13 +17,14 @@ export function PayDeadline({ expiresAt }) {
 }
 
 /**
- * „Anuluj zgłoszenie” with its confirm step in the page (never window.confirm). The order holds
- * no money, so nothing is refunded; a payment still on its way is refunded in full by the server.
+ * „Anuluj zgłoszenie” with its confirm step in the page (never window.confirm). No payment of
+ * the order is recorded, so nothing is refunded now; one still on its way is refunded in full by the server.
  */
+// A `text` never says that nothing was paid: a payment notice may be late.
 const CANCEL_COPY = {
   label: 'Anuluj zgłoszenie',
   question: 'Na pewno anulować zgłoszenie?',
-  text: 'Zgłoszenie zniknie z listy, a Ty możesz od razu zapisać się ponownie. Nie pobraliśmy żadnej opłaty; jeśli wpłata jest właśnie w drodze, zwrócimy ją w całości.',
+  text: 'Zgłoszenie zniknie z listy, a Ty możesz od razu zapisać się ponownie. Jeśli wpłata jest w drodze, zwrócimy ją w całości.',
 }
 
 export function CancelOrder({ orderId, prominent, onDone, copy = CANCEL_COPY }) {

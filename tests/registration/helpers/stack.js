@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
+import postgres from 'postgres'
 import { lastCodeFor } from './emailCapture.js'
 import { REPO_ROOT, slotWorkdir } from './slot.js'
 import { fetchEdge } from './retiredWorkerRetry.js'
@@ -84,6 +85,21 @@ export async function resetThrottle() {
   localEnv()
   const { error } = await admin().from('otp_throttle').delete().neq('key', '')
   if (error) throw error
+}
+
+/**
+ * Runs `fn` while the service role cannot read deleted_email_hashes (local stack only), so isEmailRetired fails
+ * in the edge functions and in this process alike. The grant is put back whatever happens.
+ */
+export async function withRetiredListUnreadable(fn) {
+  const sql = postgres(localEnv().dbUrl, { max: 1, onnotice: () => {} })
+  try {
+    await sql`REVOKE SELECT ON public.deleted_email_hashes FROM service_role`
+    return await fn()
+  } finally {
+    await sql`GRANT SELECT ON public.deleted_email_hashes TO service_role`
+    await sql.end()
+  }
 }
 
 /** A PostgREST client acting as the `authenticated` role (HS256 JWT signed with the local JWT secret). */

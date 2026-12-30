@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import postgres from 'postgres'
-import { authenticatedClient, localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
+import { authenticatedClient, localEnv, resetThrottle, sessionFor, withRetiredListUnreadable } from './helpers/stack.js'
 import { fetchEdge } from './helpers/retiredWorkerRetry.js'
 import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
@@ -441,6 +441,76 @@ test('SH-118 the receipt of each statement has its own state; an address of a de
   await jobs()
   assert.deepEqual(receiptOf(await withdraw(o)), ['sent', 'failed'])
   assert.deepEqual(await mailAlerts(o.orderId), [])
+})
+
+test('F-28 the list of retired addresses cannot be read: the receipt waits and goes out later; a day after the statement the operator is told', async () => {
+  const s = await shop()
+  const o = await bought(s)
+  await withRetiredListUnreadable(async () => assert.deepEqual(receiptOf(await withdraw(o)), ['retry']))
+  assert.deepEqual([(await receipts(o.email)).length, (await toClub(s.contact)).length], [0, 1], 'the club\'s e-mail does not depend on it')
+  const [w] = await statements(o.orderId)
+  await triedAgo(w.id, 16)
+  await jobs()
+  assert.equal((await receipts(o.email)).length, 1)
+  assert.deepEqual(await mailAlerts(o.orderId), [])
+
+  await notAccepted(w.id)
+  await age(w.id, 24 * 60 + 1)
+  await withRetiredListUnreadable(jobs)
+  assert.deepEqual((await mailAlerts(o.orderId)).map((a) => a.payload.template).sort(), ['shop_withdrawal_club', 'shop_withdrawal_receipt'])
+  assert.equal((await receipts(o.email)).length, 1)
+})
+
+/** The club's refund of a line, reserved and asked for at dpay; with an outcome, answered. → finish(outcome) */
+async function refundInFlight(lineId, grosze, outcome = null) {
+  const r = await rpc('reserve_organizer_refund', {
+    p_line_id: lineId, p_grosze: grosze, p_actor: await profileFor(OWNER), p_request_key: crypto.randomUUID(), p_registration_id: null,
+  })
+  assert.ifError(r.error)
+  const finish = async (p_outcome) => assert.ifError((await rpc('finish_organizer_refund', { p_refund_id: r.data.refundId, p_outcome })).error)
+  if (outcome) await finish(outcome)
+  return finish
+}
+const plain = (m) => m.text.replaceAll('\u00a0', ' ')
+
+test('SH-145 a refund of a withdrawn product in flight or unconfirmed: the club\'s e-mail says so, and only of that product; the panel offers no second one', async () => {
+  const s = await shop()
+  const o = await bought(s)
+  await refundInFlight(o.shirt, 2 * SHIRT)
+  assert.equal((await withdraw(o)).status, 200)
+  const text = plain((await toClub(s.contact))[0])
+  assert.ok(text.includes('- Koszulka, M × 2: 160,00 zł. Zwrot 160,00 zł jest już w toku.\n- Kubek × 1: 35,00 zł\n'), text)
+  assert.ok(text.includes('Do zwrotu zostaje 35,00 zł.'), text)
+  const { body } = await callFn('list-event-registrations', owner, { eventId: s.eventId })
+  const [listed] = body.shopOrders
+  assert.equal(listed.status, 'refund_unconfirmed')
+  assert.deepEqual(listed.lines.map((l) => l.amount - l.refunded), [0, MUG])
+
+  const p = await bought(s)
+  await refundInFlight(p.mug, 1000, 'unknown')
+  await withdraw(p, { lineIds: [p.mug] })
+  assert.ok(plain((await toClub(s.contact)).at(-1)).includes('- Kubek × 1: 35,00 zł. Zwrot 10,00 zł jest już w toku.\n'))
+})
+
+test('SH-145 the refund is answered before a lost e-mail goes out again: accepted is „już zwrócono”, refused is not named', async () => {
+  const s = await shop()
+  for (const [outcome, said] of [['accepted', 'Już zwrócono 70,00 zł.'], ['rejected', null]]) {
+    const o = await bought(s)
+    const before = (await toClub(s.contact)).length
+    const finish = await refundInFlight(o.shirt, 7000)
+    assert.equal((await withdraw(o, { lineIds: [o.shirt] })).status, 200)
+    const [w] = await statements(o.orderId)
+    await notAccepted(w.id)
+    await finish(outcome)
+    await triedAgo(w.id, 16)
+    await jobs()
+    const mails = await toClub(s.contact)
+    assert.equal(mails.length, before + 2)
+    const text = plain(mails.at(-1))
+    assert.doesNotMatch(text, /w toku/)
+    if (said) assert.ok(text.includes(said) && text.includes('Do zwrotu zostaje 90,00 zł.'), text)
+    else assert.doesNotMatch(text, /zwrócono|Do zwrotu zostaje/)
+  }
 })
 
 test('SH-119 from race day, in a closed race, with the shop off and the pickup gone: still accepted; the club settles directly', async () => {

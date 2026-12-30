@@ -49,7 +49,7 @@ order page, payment, refunds, the jobs and the panel's list.
 - `confirm_order` → `registration_confirm_shop` (outcome `shop_paid`). Until 5 minutes past `expires_at` the club's
   later changes do not matter; an order the expiry job got to first still needs its pieces to be in stock. Later
   the products must also still be on sale. Otherwise the whole payment goes back (`late_refund`: `unavailable`,
-  `closed`, `stock`). An expired order whose buyer was erased is always refunded. As for every order, a payment of a wrong
+  `closed`, `stock`). An order whose buyer was erased, expired or still pending (the account deletion could not cancel it), is always refunded and holds no stock. As for every order, a payment of a wrong
   amount is neither confirmed nor refunded automatically: it raises `amount_mismatch` for the operator.
 - `add_payment_attempt` skips the `closes_at` check for a shop order and checks its pickup (`registration_check_shop_pickup`, below). `organizer_mark_paid_offline` and
   `extend_order_window` refuse it (`shop_order`).
@@ -110,13 +110,15 @@ for a reason or a tick.
   Neither can lose the statement. Each has three stamps: claimed (the last try), sent (SendGrid accepted it) and failed
   (given up). Unlike a payment confirmation, one that may have arrived is sent again: a second receipt does no harm, a missing
   one breaches a duty.
+  - The club's e-mail names, per product, a refund dpay has not confirmed („Zwrot … jest już w toku.”) and one accepted since the
+    statement („Już zwrócono …”), read at each send, and asks only for the rest: the club must not settle twice.
   - Step 7e re-sends what was claimed 15 or more minutes ago and never accepted (no answer, a refusal for now, a crash). The job
     runs every 15 minutes, so a re-send comes 15 to 30 minutes after the last try. The first try past 6 hours after the
     statement is the last one: then `email_failed`. Nothing is claimed a day after the statement, whatever
     happened: step 2a (`giveUpOldWithdrawalMails`) then gives up, with the same alert, an e-mail neither accepted nor failed. It sends
     nothing, so it also runs when the run has no time for e-mail.
   - A 4xx other than 401, 403, 408 and 429, or a race with no contact address, is refused for good: `email_failed` at once, no re-send. A
-    deleted account's address gets nothing and no alert.
+    deleted account's address gets nothing and no alert. When `isEmailRetired` cannot read its list, the receipt waits for the next try.
   - `withdraw-shop-order` answers `receipt` for each statement: `sent` (from the sent stamp only), `retry` (it will be sent
     again) or `failed`; the page then gives the club's contact.
 - A withdrawn line has `withdrawnAt`: `loadOrderView`, `list-event-registrations`, `my-registrations`. It stays on the hand-out list

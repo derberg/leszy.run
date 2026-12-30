@@ -5,7 +5,7 @@
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { admin, fillThrottle, resetThrottle, sessionFor } from './helpers/stack.js'
+import { admin, fillThrottle, resetThrottle, sessionFor, withRetiredListUnreadable } from './helpers/stack.js'
 import { acceptAgreement, callFn, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { attemptFor, confirmOk, minutesFromNow, profileFor, rpc, runnerEmail, setSettings } from './helpers/orders.js'
 import { adult, minor, orderGroupOk, registerGroup } from './helpers/groups.js'
@@ -401,6 +401,9 @@ test('edit_email refusals: self → 409 not_editable, another live entry\'s addr
   r = await editEmail(addedId, retired)
   assert.equal(r.status, 409, JSON.stringify(r.body))
   assert.equal(r.body.code, 'email_retired')
+  // F-28: the list of retired addresses cannot be read → the address is not saved.
+  r = await withRetiredListUnreadable(() => editEmail(addedId, retired))
+  assert.equal(r.status, 500, JSON.stringify(r.body))
 
   const member = await sessionFor('member@zatyrani-test.local')
   r = await editEmail(addedId, runnerEmail('m'), member)

@@ -4,7 +4,7 @@
 // LOCAL stack only; every event and address is random.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { admin, resetThrottle, sessionFor } from './helpers/stack.js'
+import { admin, resetThrottle, sessionFor, withRetiredListUnreadable } from './helpers/stack.js'
 import { messagesTo, startCapture } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn, createPublishedFreeEvent, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { attemptFor, confirmOk, db, one, profileFor, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
@@ -262,4 +262,14 @@ test('G-85 when the new e-mail is not accepted the old link is dead all the same
   assert.equal(request.emailed_at, null)
   assert.equal(request.resend_claimed_at, null)
   assert.equal((await callFn('consent-request', null, { token: ctx.token })).status, 410)
+})
+
+test('F-28 the list of retired addresses cannot be read: the address stays, and the attempt is given back', async () => {
+  const ctx = await group()
+  const good = runnerEmail('good')
+  await withRetiredListUnreadable(async () => {
+    for (let i = 0; i < 4; i++) assert.equal((await edit(ctx.payer, ctx.addedId, good)).status, 500)
+  })
+  assert.equal((await regOf(ctx.addedId)).email, ctx.added)
+  assert.equal((await edit(ctx.payer, ctx.addedId, good)).status, 200, 'none of the 3 a day was used up')
 })

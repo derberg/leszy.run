@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import postgres from 'postgres'
-import { localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack.js'
+import { localEnv, resetThrottle, sessionFor, EDGE_PROXY, withRetiredListUnreadable } from './helpers/stack.js'
 import { lastCodeFor, messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, makeClub } from './helpers/registrationFixtures.js'
 import { dpayMode, dpayRefunds, dpayReset, dpayTransactions, payMock, replayIpn, startDpayMock } from './helpers/dpayControl.js'
@@ -949,6 +949,14 @@ test('T-42 a retired address is refused for the verified captain, with nothing w
   const r = await squadCall(teamId, 'add', session, { person: swapIn(email) })
   assert.equal(r.status, 403, JSON.stringify(r.body))
   assert.deepEqual(r.body, { error: RETIRED_EMAIL_MESSAGE, code: 'email_retired' })
+  assert.equal(live(await byEvent(event.eventId)).length, 4)
+})
+
+test('F-28 the list of retired addresses cannot be read: nobody joins the squad', async () => {
+  const { event, session, teamId } = await freeTeam()
+  const person = swapIn(runnerEmail('unread'))
+  const r = await withRetiredListUnreadable(() => squadCall(teamId, 'add', session, { person }))
+  assert.equal(r.status, 500, JSON.stringify(r.body))
   assert.equal(live(await byEvent(event.eventId)).length, 4)
 })
 

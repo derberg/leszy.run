@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import postgres from 'postgres'
 import { readFileSync } from 'node:fs'
-import { EDGE_PROXY, localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
+import { EDGE_PROXY, localEnv, resetThrottle, sessionFor, withRetiredListUnreadable } from './helpers/stack.js'
 import { fetchEdge } from './helpers/retiredWorkerRetry.js'
 import { lastCodeFor, messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn, createPublishedPaidEvent, makeClub } from './helpers/registrationFixtures.js'
@@ -475,6 +475,24 @@ test('SH-44 the job re-sends a lost confirmation once; never to an erased, retir
   for (const o of [lost, erased, retired, refunded]) {
     assert.deepEqual((await rows('operator_alerts', { order_id: o.orderId })).filter((a) => /email/.test(a.kind)), [])
   }
+})
+
+test('F-28 the list of retired addresses cannot be read: nobody buys, and the job alerts instead of sending a lost confirmation', async () => {
+  const s = await shop()
+  const email = runnerEmail('shop-unread')
+  const items = [{ variantId: s.M.id, qty: 1 }]
+  const { orderId } = await paidShop(s.event, { email, items })
+  await setOrder(orderId, { paid_at: new Date(Date.now() - 11 * 60_000).toISOString() })
+  const order = await buyBody(s, email)
+  const session = await sessionFor(email)
+  await withRetiredListUnreadable(async () => {
+    const r = await call(order, { session })
+    assert.equal(r.status, 500, JSON.stringify(r.body))
+    await jobs()
+  })
+  assert.equal((await rows('orders', { event_id: s.event.eventId })).length, 1)
+  assert.deepEqual(await messagesTo(email), [])
+  assert.deepEqual((await rows('operator_alerts', { order_id: orderId })).map((a) => a.kind), ['confirmation_email_failed'])
 })
 
 test('SH-45 a payment that comes back: one e-mail naming the products and the reason, never an entry', async () => {

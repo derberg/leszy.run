@@ -370,6 +370,25 @@ test('SH-26 a payment on an expired order whose buyer is erased goes back in ful
   }
 })
 
+test('SH-146 a payment on a pending order whose buyer is erased (its cancel failed) goes back in full once and gives the stock back', async () => {
+  const { event, M, L } = await shop()
+  // Open, past its deadline within the grace, and later: the expiry job has not come to it.
+  for (const minutes of [null, 2, 30]) {
+    const o = await shopWithAttempt(event, { items: [...piece(M, 2), ...piece(L)] })
+    if (minutes != null) await expiredFor(o.orderId, minutes)
+    assert.ifError((await db().from('orders').update({ buyer_email: null, buyer_name: null }).eq('id', o.orderId)).error)
+    assert.deepEqual([await soldOf(M.id), await soldOf(L.id)], [2, 1])
+    await assertLateRefund(await confirmOk(o.orderId, o.txn, o.total), o, 'unavailable')
+    const after = await orderOf(o.orderId)
+    assert.deepEqual([after.status, after.cancelled_reason, after.paid_at], ['cancelled', 'unavailable', null], `${minutes} min`)
+    assert.deepEqual([await soldOf(M.id), await soldOf(L.id)], [0, 0])
+    assert.equal((await confirmOk(o.orderId, o.txn, o.total)).outcome, 'already_handled')
+    await rpc('expire_orders', {})
+    assert.equal((await rows('refunds', { order_id: o.orderId })).length, 1)
+    assert.deepEqual([await soldOf(M.id), await soldOf(L.id)], [0, 0], 'given back once')
+  }
+})
+
 test('SH-27 a second payment, a wrong amount, an unknown transaction and a cancelled order behave as for any order', async () => {
   const { event, M } = await shop()
   const o = await shopWithAttempt(event, { items: piece(M) })

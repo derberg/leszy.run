@@ -5,7 +5,7 @@
 import { test, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
-import { localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
+import { localEnv, resetThrottle, sessionFor, withRetiredListUnreadable } from './helpers/stack.js'
 import { acceptAgreement, callFn, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
 import { messagesTo, startCapture } from './helpers/emailCapture.js'
 import { db, one, profileFor, rows, rpc, runnerEmail } from './helpers/orders.js'
@@ -193,6 +193,17 @@ test('a retired buyer address (a deleted account) → 409 buyer_erased before th
   assert.equal((await one('vouchers', { id: voucher.id })).manual_reminder_sent_at, null, 'not claimed')
   assert.equal((await rows('organizer_actions', { target: voucher.id, action: 'gift_voucher_reminded' })).length, 0)
   assert.equal((await reminders(buyer)).length, 0)
+})
+
+test('F-28 the list of retired addresses cannot be read: no reminder and no claim; a second try sends it', async () => {
+  const event = await giftEvent()
+  const { buyer, voucher } = await sold(event)
+  const r = await withRetiredListUnreadable(() => remind(event, voucher.id))
+  assert.equal(r.status, 500, JSON.stringify(r.body))
+  assert.equal((await one('vouchers', { id: voucher.id })).manual_reminder_sent_at, null, 'not claimed')
+  assert.equal((await reminders(buyer)).length, 0)
+  assert.equal((await remind(event, voucher.id)).status, 200)
+  assert.equal((await reminders(buyer)).length, 1)
 })
 
 test('the claim is service-role only', async () => {

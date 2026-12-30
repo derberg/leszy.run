@@ -11,7 +11,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { fillThrottle, localEnv, resetThrottle, sessionFor, EDGE_PROXY } from './helpers/stack.js'
+import { fillThrottle, localEnv, resetThrottle, sessionFor, EDGE_PROXY, withRetiredListUnreadable } from './helpers/stack.js'
 import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
 import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { acceptAgreement, createPublishedFreeEvent } from './helpers/registrationFixtures.js'
@@ -346,6 +346,15 @@ test('G-32b a wrong code three times spends the code (Plan 1\'s attempt cap); a 
   const refused = await call('consent-request', { token: retired.token, sendCode: true })
   assert.equal(refused.status, 403)
   assert.equal(refused.body.code, 'email_retired')
+  assert.deepEqual(await codeMails(retired.email), [])
+
+  // F-28: the list of retired addresses cannot be read → no code is sent, and none opens a session.
+  await withRetiredListUnreadable(async () => {
+    for (const body of [{ sendCode: true }, { code: '123456' }]) {
+      const unread = await call('consent-request', { token: retired.token, ...body })
+      assert.deepEqual([unread.status, unread.setCookie], [500, null], JSON.stringify(unread.body))
+    }
+  })
   assert.deepEqual(await codeMails(retired.email), [])
 })
 

@@ -4,7 +4,7 @@
 import { test, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
+import { localEnv, resetThrottle, sessionFor, waitForRest, withRetiredListUnreadable } from './helpers/stack.js'
 import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
 import { acceptAgreement, createPublishedPaidEvent } from './helpers/registrationFixtures.js'
@@ -14,7 +14,7 @@ import {
   attemptFor, competitionOf, confirmOk, db, expireNow, one, orderOf, paidOrderOk, rows, rpc, runnerEmail, setSettings,
 } from './helpers/orders.js'
 import { assertSlotInvariant } from './helpers/slotInvariant.js'
-import { assertHeldInvariant, buyVoucher, enableGiftVouchers, paidVoucher } from './helpers/giftVouchers.js'
+import { assertHeldInvariant, buyVoucher, enableGiftVouchers, paidVoucher, setValidUntil } from './helpers/giftVouchers.js'
 import { forfeitSentence, giftValidUntil } from '../../supabase/functions/_shared/registration/giftVouchers.js'
 import { dpayConfig, registerTransaction } from '../../supabase/functions/_shared/dpay.js'
 import { settleConfirmOutcome } from '../../supabase/functions/_shared/registration/orderFlow.js'
@@ -381,5 +381,25 @@ test('GV-C5 the job re-sends a lost voucher confirmation once; never to an erase
       .in('kind', ['email_failed', 'confirmation_email_failed', 'confirmation_email_unknown'])
     assert.equal(error, null)
     assert.deepEqual(data, [], `no e-mail alert for ${o.orderId}`)
+  }
+})
+
+test('F-28 the list of retired addresses cannot be read: the job sends neither a lost confirmation nor a reminder, and alerts', async () => {
+  const event = await giftEvent()
+  const lost = await paidVoucher(event, { email: runnerEmail('gift-unread') })
+  const reminded = await paidVoucher(event, { email: runnerEmail('gift-unread-rem') })
+  const old = new Date(Date.now() - 11 * 60_000).toISOString()
+  await db().from('orders').update({ paid_at: old }).eq('id', lost.orderId).throwOnError()
+  const inDays = (n) => new Date(Date.now() + n * 86_400_000).toISOString()
+  await db().from('orders').update({ confirmation_sent_at: old, paid_at: inDays(-10) }).eq('id', reminded.orderId).throwOnError()
+  await setValidUntil(reminded.voucher.id, inDays(5))
+  await waitForRest()
+  await withRetiredListUnreadable(jobs)
+  await jobs()
+  await sleep(300)
+  for (const [o, kind] of [[lost, 'confirmation_email_failed'], [reminded, 'email_failed']]) {
+    assert.deepEqual(await messagesTo((await orderOf(o.orderId)).buyer_email), [])
+    const alerts = (await rows('operator_alerts', { order_id: o.orderId })).map((a) => a.kind)
+    assert.deepEqual(alerts, [kind])
   }
 })
