@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFPage } from 'pdf-lib'
 import { buildExtrasPdf } from '../../src/lib/extrasPdf.js'
 
 const font = (name) => new Uint8Array(readFileSync(new URL(`../../og-fonts/${name}`, import.meta.url)))
@@ -37,4 +37,19 @@ test('empty list still builds one page', async () => {
   const list = { handout: [], awaiting: [], totals: [] }
   const doc = await PDFDocument.load(await buildExtrasPdf({ list, event: { name: 'X', eventDate: null }, filterText: null, generatedAt, fonts }))
   assert.equal(doc.getPageCount(), 1)
+})
+
+test('SH-122 a withdrawn purchase says „NIE” instead of the box to tick, with a note under the table', async () => {
+  const drawn = []
+  const real = PDFPage.prototype.drawText
+  PDFPage.prototype.drawText = function (text, opts) { drawn.push(text); return real.call(this, text, opts) }
+  try {
+    const list = (over) => ({ handout: [item(null, { competition: 'bez zapisu', ...over })], awaiting: [], totals: [] })
+    await buildExtrasPdf({ list: list({}), event, generatedAt, fonts })
+    assert.ok(!drawn.includes('NIE'))
+    drawn.length = 0
+    await buildExtrasPdf({ list: list({ withdrawnAt: '2027-01-15T22:30:00Z' }), event, generatedAt, fonts })
+    assert.ok(drawn.includes('NIE') && drawn.includes('bez zapisu · odstąpienie'), drawn.join('|'))
+    assert.ok(drawn.includes('NIE: kupujący odstąpił od umowy, nie wydawaj tego produktu.'))
+  } finally { PDFPage.prototype.drawText = real }
 })

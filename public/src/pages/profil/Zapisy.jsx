@@ -8,6 +8,7 @@ import EntryActions from '../../components/registration/EntryActions.jsx'
 import AcceptPrompt from '../../components/registration/AcceptPrompt.jsx'
 import ActionMenu from '../../components/ActionMenu.jsx'
 import { cardLinks, linksInHeader } from '../../lib/zapisyCard.js'
+import { purchaseRow } from '../../lib/shopOrder.js'
 
 // „Moje zapisy”: the registration events the session bought an order for or is on an entry of,
 // from my-registrations (upcoming first, then past). At the end of each person's line a „⋯” menu of
@@ -25,6 +26,10 @@ import { cardLinks, linksInHeader } from '../../lib/zapisyCard.js'
 // „Kupione vouchery” (my-registrations' `vouchers`): the gift vouchers the session paid for, in any
 // status, active first; each with its code, „ważny do” and a link to its order page (PDF, texts).
 // Hidden when there is none.
+//
+// „Zakupy ze sklepiku” (`purchases`): the session's extras shop orders, unpaid first, each with its
+// products, where to collect them and a link to its order page, where an unpaid one is paid. While one is
+// unpaid the list stands above „Moje zapisy”: the shop sends a buyer here to find and pay it. Hidden when empty.
 
 /** '2026-12-06' → '06.12.2026', no time zone involved. */
 export function dayLabel(isoDate) {
@@ -40,10 +45,11 @@ function expiryLabel(iso) {
   })
 }
 
+const mutedBadge = 'whitespace-nowrap px-1.5 py-0.5 text-[9px] font-mono border border-apex-border-bright text-apex-muted'
+
 function OrderBadge({ status, cancelled }) {
-  if (cancelled) {
-    return <span className="whitespace-nowrap px-1.5 py-0.5 text-[9px] font-mono border border-apex-border-bright text-apex-muted">ANULOWANE</span>
-  }
+  if (cancelled) return <span className={mutedBadge}>ANULOWANE</span>
+  if (status === 'refunded') return <span className={mutedBadge}>ZWRÓCONE</span>
   return status === 'paid'
     ? <span className="whitespace-nowrap px-1.5 py-0.5 text-[9px] font-mono border border-apex-green-dim text-apex-green bg-apex-green-bg">OPŁACONE</span>
     : <span className="whitespace-nowrap px-1.5 py-0.5 text-[9px] font-mono border border-apex-yellow-dim text-apex-yellow">DO ZAPŁATY</span>
@@ -192,25 +198,74 @@ function VoucherSection({ vouchers }) {
   )
 }
 
+function PurchaseRow({ p }) {
+  const { items, payable, action, pickup } = purchaseRow(p)
+  return (
+    <li data-testid="zapisy-purchase" className="border border-apex-border border-l-2 hover:border-l-apex-yellow p-3 transition-colors">
+      <div className="flex items-center gap-3 min-w-0">
+        <span className="font-mono text-[11px] font-semibold flex-shrink-0 text-apex-muted">{dayLabel(p.event.date)}</span>
+        <a href={`/events/${p.event.slug}`} className="flex-1 min-w-0 truncate font-display font-bold text-sm uppercase text-apex-text-bright no-underline hover:text-apex-yellow">
+          {p.event.name}
+        </a>
+        <OrderBadge status={p.status} />
+      </div>
+      <ul className="mt-2 text-xs text-apex-text-bright">
+        {items.map((i) => (
+          <li key={i.lineId} className={`[overflow-wrap:anywhere] ${i.gone ? 'text-apex-text' : ''}`}>{i.gone ? <del>{i.label} × {i.qty}</del> : `${i.label} × ${i.qty}`}</li>
+        ))}
+      </ul>
+      <div className="mt-2 flex items-end justify-between gap-3 min-w-0 text-xs">
+        <div className="min-w-0 flex flex-col gap-0.5">
+          {pickup && <span className="[overflow-wrap:anywhere]">{pickup}</span>}
+          <span className="flex flex-wrap gap-x-3 font-mono text-[11px]">
+            <span className="text-apex-text-bright whitespace-nowrap">{formatPln(p.total)}</span>
+            {p.refunded > 0 && <span className="whitespace-nowrap">zwrot {formatPln(p.refunded)}</span>}
+            {p.status === 'pending' && <span className="whitespace-nowrap">{payable ? `do ${expiryLabel(p.expiresAt)}` : 'czas na wpłatę minął'}</span>}
+          </span>
+        </div>
+        <a href={`/zamowienie/${p.orderId}`} className={`whitespace-nowrap flex-shrink-0 px-2.5 py-1.5 border font-mono text-[11px] uppercase no-underline ${action === 'Zapłać'
+          ? 'border-apex-yellow bg-apex-yellow text-apex-ink' : 'border-apex-border-mid text-apex-text-bright hover:border-apex-yellow hover:text-apex-yellow'}`}>
+          {action}
+        </a>
+      </div>
+    </li>
+  )
+}
+
+function PurchaseSection({ purchases, className }) {
+  if (purchases.length === 0) return null
+  return (
+    <div className={className} data-testid="zapisy-purchases">
+      <div className={sectionTitle}>Zakupy ze sklepiku</div>
+      <ul className="space-y-3">
+        {purchases.map((p) => <PurchaseRow key={p.orderId} p={p} />)}
+      </ul>
+    </div>
+  )
+}
+
 export default function Zapisy() {
   useSeo({ title: 'Moje zapisy — Leszy.run', path: '/profil/zapisy', noindex: true })
-  const [state, setState] = useState({ status: 'loading', events: [], vouchers: [] })
+  const [state, setState] = useState({ status: 'loading', events: [], vouchers: [], purchases: [] })
   // Bumped after a change or an edit: the list is read again (the list stays on screen meanwhile).
   const [reads, setReads] = useState(0)
 
   useEffect(() => {
     let active = true
     callFunction('my-registrations', {})
-      .then((r) => { if (active) setState({ status: 'ok', events: r.data ?? [], vouchers: r.vouchers ?? [] }) })
-      .catch(() => { if (active) setState((s) => (s.status === 'ok' ? s : { status: 'error', events: [], vouchers: [] })) })
+      .then((r) => { if (active) setState({ status: 'ok', events: r.data ?? [], vouchers: r.vouchers ?? [], purchases: r.purchases ?? [] }) })
+      .catch(() => { if (active) setState((s) => (s.status === 'ok' ? s : { status: 'error', events: [], vouchers: [], purchases: [] })) })
     return () => { active = false }
   }, [reads])
 
   // Warsaw calendar day, the same rule the function sorts by.
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Warsaw' })
 
+  const unpaid = state.purchases.some((p) => p.status === 'pending')
+
   return (
     <section>
+      {unpaid && <PurchaseSection purchases={state.purchases} className="mb-8" />}
       <div className={sectionTitle}>Moje zapisy</div>
       {state.status === 'loading' && <Skeleton />}
       {state.status === 'error' && (
@@ -228,6 +283,7 @@ export default function Zapisy() {
         </div>
       )}
       {state.status === 'ok' && <VoucherSection vouchers={state.vouchers} />}
+      {!unpaid && <PurchaseSection purchases={state.purchases} className="mt-8" />}
     </section>
   )
 }

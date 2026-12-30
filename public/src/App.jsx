@@ -17,6 +17,7 @@ const ZapisyTrasa = lazy(() => import('./pages/zapisy/Trasa.jsx'))
 const ZapisyZapis = lazy(() => import('./pages/zapisy/Zapis.jsx'))
 const ZapisyZapisano = lazy(() => import('./pages/zapisy/Zapisano.jsx'))
 const ZapisyVoucher = lazy(() => import('./pages/zapisy/Voucher.jsx'))
+const ZapisySklep = lazy(() => import('./pages/zapisy/Sklep.jsx'))
 const ZapisyDruzyna = lazy(() => import('./pages/zapisy/Druzyna.jsx'))
 const ZapisyListaStartowa = lazy(() => import('./pages/zapisy/ListaStartowa.jsx'))
 const ZapisyZamowienie = lazy(() => import('./pages/zapisy/Zamowienie.jsx'))
@@ -90,6 +91,7 @@ export default function App() {
           <Route path="/events/:slug/zapis/:categoryId" element={<ZapisyZapis />} />
           <Route path="/events/:slug/zapisano" element={<ZapisyZapisano />} />
           <Route path="/events/:slug/voucher" element={<ZapisyVoucher />} />
+          <Route path="/events/:slug/sklep" element={<ZapisySklep />} />
           <Route path="/events/:slug/przekaz/:registrationId" element={<ZapisyPrzekaz />} />
           <Route path="/events/:slug/druzyna/:teamId" element={<ZapisyDruzyna />} />
           <Route path="/events/:slug/lista" element={<ZapisyListaStartowa />} />

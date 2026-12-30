@@ -8,7 +8,7 @@ import { orderForSession } from '../_shared/registration/orderAccess.js'
 import { json, NOT_FOUND } from '../_shared/registration/registrationRequest.js'
 import { loadOrderView, logPaymentEvent, orderAmountsOf, settleConfirmOutcome } from '../_shared/registration/orderFlow.js'
 import { transferViews } from '../_shared/registration/transfers.js'
-import { acceptedRefundTotals } from '../_shared/registration/refundedTotals.js'
+import { acceptedRefundTotals, latePaymentOf } from '../_shared/registration/refundedTotals.js'
 
 // The poll fallback for a missing IPN: only attempts older than this are asked about (dpay's
 // IPN normally lands first), at most this many, and at most once per order per CHECK_GAP_MS.
@@ -131,7 +131,7 @@ async function voucherBlock(admin, view) {
   }
 }
 
-// POST { orderId } → 200 { data: { kind: 'registration' | 'surcharge' | 'voucher', status, expiresAt, lines: [{ registrationId, name, firstName,
+// POST { orderId } → 200 { data: { kind: 'registration' | 'surcharge' | 'voucher' | 'shop', status, expiresAt, lines: [{ registrationId, name, firstName,
 //   role: self|adult|minor, consentState: accepted|awaiting|office, canFixAddress, competition, ageGroupLabel,
 //   kidsGroupLabel (a child's kids' group, else null), mine (the line is the buyer's own entry),
 //   startTime, amount, teamId, teamName, isCaptain, transferred (Plan 7: the package was handed on;
@@ -144,6 +144,12 @@ async function voucherBlock(admin, view) {
 // inUse (an entry awaiting payment has taken the code), refundPending (the organizer's refund of it
 // is reserved, not settled: the code is out of use), competition, isKids (a kids competition), categoryId (the voucher's competition, for its link), occasion, dedication, from,
 // event: { name, slug, eventDate, place, organizer: { name, logoUrl, websiteUrl } | null } } | null, lines: [].
+// An extras shop order (kind 'shop') adds total, latePayment ('none' | 'returning' | 'unclear' | 'unknown',
+// refundedTotals.js, for an expired or cancelled order, else null) and shop: { items: [{ lineId, name, variant,
+// qty, amount, refunded (grosze dpay paid back for the line), withdrawnAt (withdraw-shop-order's, or null) }], pickup: { place, hours, date } (the
+// current one, or with pickupRemoved true the last one the buyer was told of), pickupChanged (it is not the one the
+// buyer ticked last: an unpaid order needs a new tick, sent to pay-order), pickupRemoved, contact:
+// { email, phone } }, a paid one buyer: { name, email } (null both once erased), lines: [], and closesAt null: it is payable until expiresAt.
 // The order page's state, for the buyer only (401 without a session, 404 otherwise). While the
 // order is pending and dpay may have taken the money without an IPN reaching us, it asks dpay
 // (see poll) before answering.
@@ -198,8 +204,14 @@ Deno.serve(async (req) => {
     const refunded = (await acceptedRefundTotals(admin, [orderId])).get(orderId) ?? 0
     // A competition change's surcharge (kind 'surcharge'): the move it pays for, no entry lines and
     // so no consent or transfer block on the page. A gift voucher order (kind 'voucher'): its voucher.
+    // An extras shop order (kind 'shop'): its products and pickup.
     let kindFields = {}
-    if (view.kind === 'surcharge' || view.kind === 'voucher') {
+    if (view.kind === 'shop') {
+      const ended = view.order.status === 'expired' || view.order.status === 'cancelled'
+      kindFields = { total: view.order.total, latePayment: ended ? await latePaymentOf(admin, orderId) : null, shop: view.shop }
+      // „Odstąp od umowy tutaj” starts with the buyer's own name and address.
+      if (view.order.status === 'paid') kindFields.buyer = { name: view.order.buyer_name, email: view.order.buyer_email }
+    } else if (view.kind !== 'registration') {
       // lateRefund: a payment that arrived when the surcharge could no longer move the entry (or the
       // voucher could no longer be issued) is being
       // (or was) paid back in full (confirm_order's late_refund, an automatic refund not rejected).
@@ -214,7 +226,11 @@ Deno.serve(async (req) => {
             total: view.order.total,
             lateRefund: (late ?? []).length > 0,
           }
-        : { total: view.order.total, lateRefund: (late ?? []).length > 0, voucher: await voucherBlock(admin, view) }
+        : {
+            total: view.order.total,
+            lateRefund: (late ?? []).length > 0,
+            voucher: await voucherBlock(admin, view),
+          }
     }
     return json({
       data: {
@@ -253,8 +269,9 @@ Deno.serve(async (req) => {
         })),
         amounts: { ...orderAmountsOf(view.order), refunded },
         event: { slug: view.settings?.slug ?? null, name: view.settings?.name ?? null },
-        // The order page stops offering „Zapłać” at closes_at, as pay-order does.
-        closesAt: view.settings?.closes_at ?? null,
+        // The order page stops offering „Zapłać” at closes_at, as pay-order does. A shop order does not
+        // follow the registration window.
+        closesAt: view.kind === 'shop' ? null : (view.settings?.closes_at ?? null),
         full,
         // Why a cancelled order ended: 'full' / 'unavailable' / 'closed' when a payment
         // arrived that could not be accepted (and is refunded), else the cancel reason.

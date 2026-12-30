@@ -20,6 +20,8 @@
 // A gift voucher's line (orders.kind 'voucher') mails its buyer the refund and, when it cancelled
 // the redeemed entry, that entry's runner a cancellation notice without an amount, or, when the
 // runner's address is the buyer's, names the cancelled entry in the buyer's refund (voucherCopies).
+// An extras shop order's line (orders.kind 'shop') has no entry: one e-mail, to its buyer, naming the
+// product (shopCopies). A buyer who deleted the account has no address left: nothing is sent or alerted.
 // No address reaches a log or an alert.
 import { sendEmailToEach } from '../email.js'
 import { mailTags } from '../emailTags.js'
@@ -27,7 +29,8 @@ import { organizerRefundEmail } from './emails.js'
 import { giftEntryCancelledEmail, giftVoucherRefundedEmail } from './giftVoucherMail.js'
 import { clubSender } from './organizerSender.js'
 import { trySend } from './organizerMail.js'
-import { raiseAlert } from './orderFlow.js'
+import { loadOrderView, orderPageUrl, raiseAlert } from './orderFlow.js'
+import { shopOrganizerRefundEmail } from './shopMail.js'
 import { transferredRegistrationIds } from './transfers.js'
 
 async function single(query) {
@@ -65,6 +68,7 @@ async function refundCopies(admin, settings, { refundId, orderId, registrationId
     single(admin.from('clubs').select('name').eq('id', settings.club_id).single()),
   ])
   if (order?.kind === 'voucher') return voucherCopies(admin, settings, { refundId, orderId, order, grosze })
+  if (order?.kind === 'shop') return shopCopies(admin, settings, { refundId, orderId, order, club, grosze })
   // A team's refund goes to its captain only (user decision 2026-11-02), never to another member:
   // a member's own line (an extra) is the captain's to hear about, like the team's fee.
   const runner = await refundRunnerAddress(admin, registrationId, reg)
@@ -175,6 +179,27 @@ async function voucherCopies(admin, settings, { refundId, orderId, order, grosze
     : mailTags({ kind: 'voucher_entry_cancelled', toRole: runner.role, eventId: order.event_id,
       registrationIds: [runner.registrationId], orderId, refId: refundId }))
   return { copies, sender, tagsFor, roleOf }
+}
+
+/** A shop line's refund: one copy, to the order's buyer, naming the product. Null with no address. */
+async function shopCopies(admin, settings, { refundId, orderId, order, club, grosze }) {
+  const buyer = order.buyer_email?.toLowerCase()
+  if (!buyer) return null
+  const [refund, view, sender] = await Promise.all([
+    single(admin.from('refunds').select('order_line_id').eq('id', refundId).single()),
+    loadOrderView(admin, orderId),
+    clubSender(admin, settings),
+  ])
+  const mail = shopOrganizerRefundEmail({
+    event: { name: settings.name },
+    item: view.shop.items.find((i) => i.lineId === refund.order_line_id),
+    grosze,
+    organizer: { name: club.name },
+    orderUrl: orderPageUrl(orderId),
+  })
+  const roleOf = () => 'buyer'
+  const tagsFor = () => mailTags({ kind: 'refund', toRole: 'buyer', eventId: order.event_id, orderId, refId: refundId })
+  return { copies: [{ copy: null, addresses: [buyer], mail }], sender, tagsFor, roleOf }
 }
 
 /**

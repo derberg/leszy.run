@@ -2,7 +2,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { getSession } from '../_shared/session.js'
 import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
-import { moneyLiveFor, payloadWithoutMoneyFeatures, rawWithoutMoneyFeatures } from '../_shared/registration/moneyLive.js'
+import { moneyLiveFor, payloadWithoutMoneyFeatures, rawWithoutMoneyFeatures, shopLiveFor } from '../_shared/registration/moneyLive.js'
+import { payloadWithoutShop, rawForShop } from '../_shared/registration/shop.js'
+import { warsawToday } from '../_shared/registration/dates.js'
 import { allRows } from '../_shared/registration/allRows.js'
 
 function json(body, status, req) {
@@ -40,8 +42,9 @@ function stagedUploadIds(payload) {
 // for mergePending() in public/src/lib/eventPageModel.js; else null. Everyone
 // else, anonymous included, gets 404: the preview must not reveal that a draft
 // exists. With Plan 7's money features off (moneyLiveFor), both are stripped of donations,
-// extras and the gift voucher offer exactly as /api/event strips the public page, so the preview never shows what a runner
-// cannot see (NB-3). `raw.partners` is the event's public partners, as /api/event adds them.
+// extras and the gift voucher offer exactly as /api/event strips the public page, so the preview never
+// shows what a runner cannot see (NB-3). The extras shop's fields go through rawForShop, as /api/event's
+// do. `raw.partners` is the event's public partners, as /api/event adds them.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard
@@ -62,7 +65,9 @@ Deno.serve(async (req) => {
     const moneyLive = moneyLiveFor(req)
     const { data: liveRaw, error } = await admin.rpc('registration_raw', { p_event_id: eventId })
     if (error) throw error
-    const raw = { ...(moneyLive ? liveRaw : rawWithoutMoneyFeatures(liveRaw)), partners: await publicPartners(admin, eventId) }
+    const shopLive = shopLiveFor(req)
+    const shown = rawForShop(moneyLive ? liveRaw : rawWithoutMoneyFeatures(liveRaw), { live: shopLive, today: warsawToday() })
+    const raw = { ...shown, partners: await publicPartners(admin, eventId) }
 
     let pending = null
     if (body?.withPending === true) {
@@ -70,7 +75,8 @@ Deno.serve(async (req) => {
         .select('payload, changed_fields, updated_at').eq('event_id', eventId).maybeSingle()
       if (pErr) throw pErr
       if (row) {
-        const payload = moneyLive ? row.payload : payloadWithoutMoneyFeatures(row.payload)
+        const moneyPayload = moneyLive ? row.payload : payloadWithoutMoneyFeatures(row.payload)
+        const payload = shopLive ? moneyPayload : payloadWithoutShop(moneyPayload)
         // The staged gift voucher switch goes with it (payloadWithoutMoneyFeatures drops it).
         const changedFields = moneyLive ? row.changed_fields
           : (row.changed_fields ?? []).filter((f) => f !== 'extras' && f !== 'payments.gift_vouchers_enabled')

@@ -1,7 +1,7 @@
 // W-87: „Moje zapisy” — shapeMyRegistrations, the pure half of the my-registrations function.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compareEvents, shapeMyRegistrations, shapeMyVouchers } from '../../../supabase/functions/_shared/registration/myRegistrations.js'
+import { compareEvents, shapeMyPurchases, shapeMyRegistrations, shapeMyVouchers } from '../../../supabase/functions/_shared/registration/myRegistrations.js'
 
 const ME = 'me'
 // 2026-11-02 12:00 in Warsaw.
@@ -297,4 +297,31 @@ test('G-89 an entry waiting for the viewer comes first, marked, with no action u
   assert.deepEqual(waiting[0].actions, NONE)
   assert.deepEqual(waiting[2].actions, { change: true, edit: true })
   assert.deepEqual(shape('accepted', new Set()).find((p) => p.id === 'r-added').actions, { change: true, edit: true })
+})
+
+test('SH-56 shapeMyPurchases: unpaid orders first, then upcoming races, newest order first within one; refunded only when all of it came back', () => {
+  const view = (id, date, over = {}, items = [{ lineId: 'l', name: 'Kubek', variant: 'Kubek', qty: 1, amount: 3500, refunded: 0 }]) => ({
+    kind: 'shop',
+    order: { id, event_id: `e-${date}`, status: 'paid', total: 3500, created_at: '2026-10-01T10:00:00Z', expires_at: '2026-10-02T10:00:00Z', buyer_profile_id: ME, ...over },
+    settings: { slug: `bieg-${date}`, name: 'Bieg', event_date: date },
+    shop: { items, pickup: { place: 'Polana' }, pickupRemoved: false, contact: {} },
+  })
+  const half = [{ lineId: 'l', name: 'Kubek', variant: 'Kubek', qty: 1, amount: 3500, refunded: 500 }]
+  const all = [{ lineId: 'l', name: 'Kubek', variant: 'Kubek', qty: 1, amount: 3500, refunded: 3500 }]
+  const data = shapeMyPurchases({
+    userId: ME,
+    now: NOW,
+    views: [
+      view('past', '2026-09-01', {}, all),
+      view('older', '2026-12-06', {}, half),
+      view('newer', '2026-12-06', { created_at: '2026-10-05T10:00:00Z', status: 'pending' }),
+      view('stranger', '2026-12-06', { buyer_profile_id: 'x' }),
+      view('gone', '2026-12-06', { status: 'expired' }),
+      view('unpaid', '2027-05-01', { status: 'pending' }),
+      null,
+    ],
+  })
+  assert.deepEqual(data.map((p) => [p.orderId, p.status, p.refunded]), [['newer', 'pending', 0], ['unpaid', 'pending', 0], ['older', 'paid', 500], ['past', 'refunded', 3500]])
+  assert.deepEqual(data[0].event, { id: 'e-2026-12-06', slug: 'bieg-2026-12-06', name: 'Bieg', date: '2026-12-06' })
+  assert.deepEqual([data[0].total, data[0].expiresAt, data[0].pickup, data[0].pickupRemoved], [3500, '2026-10-02T10:00:00Z', { place: 'Polana' }, false])
 })

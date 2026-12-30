@@ -16,6 +16,8 @@ import { isEmailRetired } from '../deletedEmails.js'
 import { mailTags } from '../emailTags.js'
 import { giftVoucherReminderEmail } from './giftVoucherMail.js'
 import { giftVoucherLink } from './giftVouchers.js'
+import { shopPickupChangedEmail } from './shopMail.js'
+import { giveUpOldWithdrawalMails, sendWithdrawalMail } from './shopWithdrawal.js'
 
 // The payment window jobs (plan 3, task 7). pg_cron POSTs here every 15 minutes through pg_net
 // (job `registration-jobs`) with the header x-jobs-secret = REGISTRATION_JOBS_SECRET; anything
@@ -30,6 +32,8 @@ import { giftVoucherLink } from './giftVouchers.js'
 //   2. stalled refunds (P3-R10, review I1), automatic and organizer ones alike (Plan 6, D6-22):
 //      never sent, or sent and never answered → one alert each (deduplicated), never a send. An
 //      organizer refund is then the operator's: backend/scripts/resolve-registration-refund.js
+//   2a. extras shop withdrawals: an e-mail of 7e still without an answer a day after the statement → given up
+//      with its one alert, never a send, so it is early and needs no time for e-mail
 //   3. refund retries: insufficient_balance (406) only, an hour apart, 24 at most
 //   4. reminders: a pending order with a window over 24 h, 3 days before expiry (at its half when shorter)
 //      Surcharges of a competition change (claim_surcharge_reminders, claim_surcharge_expired_notices,
@@ -45,7 +49,8 @@ import { giftVoucherLink } from './giftVouchers.js'
 //   7. lost confirmations (P3-R10): a paid order with no confirmation_sent_at 10 min after payment
 //      and at least one entry still confirmed (an order whose entries were all cancelled or
 //      refunded meanwhile is stamped and gets nothing, migration 20261102130000). A gift voucher's
-//      „Twój voucher na …” rides the same step (claim_voucher_confirmations): never claimed for an
+//      „Twój voucher na …” rides the same step (claim_voucher_confirmations), and so does a
+//      shop order's „Odbiór na miejscu — …” (claim_shop_confirmations): never claimed for an
 //      erased buyer address, and claimed but not sent to an address isEmailRetired reports.
 //   7b. refund e-mails (Plan 6, D6-23; no dpay, so it runs under P3-R16): an accepted organizer
 //      refund whose runner_notified_at is still null (organizer-refund gave its claim back after a
@@ -55,12 +60,24 @@ import { giftVoucherLink } from './giftVouchers.js'
 //      A batch of 5 starts only with a SendGrid wait left in the budget (the rest is deferred,
 //      unclaimed), and a row whose arguments cannot be read is alerted once
 //      (refund_email_args_failed, deduplicated per refund) without stopping the others.
-//   7c. gift vouchers (no dpay; runs right after 7, before 7b): expire_gift_vouchers releases the
+//   7c. gift vouchers (no dpay; runs right after 7, before 7e and 7b): expire_gift_vouchers releases the
 //      place held by every unused gift voucher past valid_until (no refund; one whose use a redemption awaiting payment holds waits
 //      for that order), then the buyer's reminders 7 and 2 days before expiry
 //      (claim_gift_voucher_reminders, each once per voucher, never for an erased buyer; an address
 //      isEmailRetired reports keeps the claim and gets nothing). A failed send is alerted
 //      (email_failed, template gift_voucher_reminder), the claim kept, never resent.
+//   7d. extras shop (no dpay; runs right after 7b, so many notices never hold a refund e-mail back):
+//      „Zmiana odbioru — …” to the buyer of every paid shop order whose pickup is no longer the one they
+//      were last told of (claim_shop_pickup_notices; the confirmation of step 7 tells it too). Batches of
+//      5, each claimed only with a SendGrid wait left in the budget. An address isEmailRetired reports keeps the claim and gets nothing. A failed send is
+//      alerted (email_failed, template shop_pickup_changed), the claim kept, never resent.
+//   7e. extras shop withdrawals (no dpay; runs right after 7c): the receipt to the buyer and the statement to
+//      the club that SendGrid has not accepted (claim_shop_withdrawal_mails, 15 min after the last try),
+//      20 of each a run. sendWithdrawalMail's rules, unlike the other e-mails': also one that may have
+//      arrived is sent again. The first try 6 h after the statement is the last, and none is made a day
+//      after it (2a gives up what is left). Given up then, or when refused for good: alerted (email_failed,
+//      template shop_withdrawal_receipt / shop_withdrawal_club) and never resent. A receipt's address
+//      isEmailRetired reports gets nothing.
 //   8. consent requests (plan 4, D4-24; no dpay, so it runs under P3-R16):
 //      a. a confirmed adult awaiting consent with no request (the function died after the commit)
 //         is issued one (issueConsentRequests: issue_consent_request is the claim, so idempotent).
@@ -104,14 +121,14 @@ import { giftVoucherLink } from './giftVouchers.js'
 // secrets yet) steps 3, 5 and 8b are skipped and reported in `skipped` as dpay_not_configured, with
 // no alert; everything else runs and the heartbeat is still stamped.
 // POST body: {} from cron; { budgetMs } may only shorten the budget (tests).
-// → 200 { data: { checked, confirmed, reminders, expiredNotices, confirmationsResent, voucherConfirmationsResent,
+// → 200 { data: { checked, confirmed, reminders, expiredNotices, confirmationsResent, voucherConfirmationsResent, shopConfirmationsResent,
 //   refundEmails, refundRetries, stalledRefunds, consentRequestsIssued, consentEmailsResent, consentReminders,
-//   giftVouchersExpired, giftVoucherReminders, transferEmailsResent, agreementNotices, agreementNoticeEmails, externalRefundsChecked, externalRefundAlerts, externalRefundErrors,
+//   giftVouchersExpired, giftVoucherReminders, shopPickupNotices, shopWithdrawalMails, transferEmailsResent, agreementNotices, agreementNoticeEmails, externalRefundsChecked, externalRefundAlerts, externalRefundErrors,
 //   alertsEmailed, deferred: [step…], skipped: { step: reason } } }
 
 const BUDGET_MS = 90_000
 const MIN_BUDGET_MS = 5_000
-const LIMIT = { check: 50, reminders: 100, notices: 100, confirmations: 50, refundEmails: 50, retries: 20, stalled: 100, alerts: 200, consent: 50, transfers: 50, agreementNotices: 20, externalRefunds: 20, giftReminders: 100 }
+const LIMIT = { check: 50, reminders: 100, notices: 100, confirmations: 50, refundEmails: 50, retries: 20, stalled: 100, alerts: 200, consent: 50, transfers: 50, agreementNotices: 20, externalRefunds: 20, giftReminders: 100, pickupNotices: 200, withdrawalMails: 20, oldWithdrawalMails: 100 }
 const CHECK_AHEAD_MS = 20 * 60_000 // a run every 15 min sees each order at least once before expiry
 const CHECK_BEHIND_MS = 2 * 3_600_000 // after this an expired order is told without a dpay check
 const CHECK_GAP_MS = 10 * 60_000
@@ -137,10 +154,11 @@ const DEFAULT_SITE = 'https://www.leszy.run'
 // Step 8 claims up to LIMIT.consent rows three times and sends 5 at a time: up to 30 rounds of
 // e-mail, about 1 s each through SendGrid.
 const CONSENT_STEP_MS = 15_000
-// The refund_emails step sends 5 at a time; a batch starts only with one SendGrid wait (10 s) and
-// a margin left, so a run is never cut off between a claim and its send (Task 5 review M3).
-const REFUND_EMAIL_WIDTH = 5
-const REFUND_EMAIL_BATCH_MS = SENDGRID_TIMEOUT_MS + 2_000
+// The refund_emails and shop_pickup_notices steps send 5 at a time; a batch starts only with one
+// SendGrid wait (10 s) and a margin left, so a run is never cut off between a claim and its send
+// (Task 5 review M3).
+const MAIL_WIDTH = 5
+const MAIL_BATCH_MS = SENDGRID_TIMEOUT_MS + 2_000
 const CONSENT_PART_MS = 10_000
 // The run at which a missing request that keeps failing is alerted (m7).
 const CONSENT_ISSUE_ALERT_AT = 3
@@ -259,6 +277,36 @@ async function mailGiftReminder(admin, voucherId, daysLeft, site) {
     await raiseAlert(admin, 'email_failed', orderId, {
       template: 'gift_voucher_reminder', voucherId, daysLeft, error: String(err?.message ?? err),
     })
+    return false
+  }
+}
+
+// Step 7d: „Zmiana odbioru — …” for one claimed order. → true when sent. An erased or retired buyer
+// address gets nothing (no alert: nothing failed); a failure is alerted, never resent.
+async function mailPickupChanged(admin, { order_id: orderId, before, after }, site) {
+  try {
+    const { data: order, error } = await admin.from('orders').select('buyer_email, event_id').eq('id', orderId).single()
+    if (error) throw error
+    const to = order.buyer_email
+    if (to == null || await isEmailRetired(admin, to)) return false
+    const { data: event, error: eErr } = await admin.from('registration_settings')
+      .select('name, contact_email, contact_phone').eq('event_id', order.event_id).single()
+    if (eErr) throw eErr
+    const res = await sendEmail({
+      to,
+      ...shopPickupChangedEmail({
+        event: { name: event.name }, before, after,
+        contact: { email: event.contact_email, phone: event.contact_phone },
+        orderUrl: `${site}/zamowienie/${encodeURIComponent(orderId)}`,
+      }),
+      noTracking: true,
+      tags: mailTags({ kind: 'shop_pickup_changed', toRole: 'buyer', eventId: order.event_id, orderId }),
+    })
+    if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
+    return true
+  } catch (err) {
+    console.error('registration-jobs: pickup change e-mail failed:', err?.message)
+    await raiseAlert(admin, 'email_failed', orderId, { template: 'shop_pickup_changed', error: String(err?.message ?? err) })
     return false
   }
 }
@@ -443,7 +491,8 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
   const counts = {
     checked: 0, confirmed: 0, reminders: 0, expiredNotices: 0, confirmationsResent: 0, refundEmails: 0,
     surchargeReminders: 0, surchargeExpiredNotices: 0, surchargeConfirmationsResent: 0, voucherConfirmationsResent: 0,
-    giftVouchersExpired: 0, giftVoucherReminders: 0,
+    shopConfirmationsResent: 0,
+    giftVouchersExpired: 0, giftVoucherReminders: 0, shopPickupNotices: 0, shopWithdrawalMails: 0,
     refundRetries: 0, stalledRefunds: 0, consentRequestsIssued: 0, consentEmailsResent: 0, consentReminders: 0,
     transferEmailsResent: 0, agreementNotices: 0, agreementNoticeEmails: 0, externalRefundsChecked: 0, externalRefundAlerts: 0, externalRefundErrors: 0,
     alertsEmailed: 0, deferred: [], skipped: {},
@@ -465,6 +514,7 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
       }
       counts.stalledRefunds = rows.length
     }],
+    ['old_withdrawal_mails', 1_000, () => giveUpOldWithdrawalMails(admin, LIMIT.oldWithdrawalMails)],
     ['refund_retries', DPAY_CALL_MS + 2_000, async () => {
       for (;;) {
         const left = time.until(RETRY_SHARE)
@@ -534,14 +584,19 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
       const changes = await rpcRows(admin, 'claim_surcharge_confirmations', { p_limit: LIMIT.confirmations })
       await eachLimited(changes, (id) => sendOrderConfirmation(admin, id, { claimed: true }))
       counts.surchargeConfirmationsResent = changes.length
-      // A lost „Twój voucher na …”. An address retired meanwhile (a deleted account) keeps the claim
-      // and gets nothing: never resent, and no alert, since nothing failed.
-      const gifts = await rpcRows(admin, 'claim_voucher_confirmations', { p_limit: LIMIT.confirmations })
-      await eachLimited(gifts, async (id) => {
-        if (await buyerRetired(admin, id)) return
-        await sendOrderConfirmation(admin, id, { claimed: true })
-        counts.voucherConfirmationsResent++
-      })
+      // A lost „Twój voucher na …” or „Odbiór na miejscu — …”. An address retired meanwhile (a deleted
+      // account) keeps the claim and gets nothing: never resent, and no alert, since nothing failed.
+      for (const [claim, count] of [
+        ['claim_voucher_confirmations', 'voucherConfirmationsResent'],
+        ['claim_shop_confirmations', 'shopConfirmationsResent'],
+      ]) {
+        const lost = await rpcRows(admin, claim, { p_limit: LIMIT.confirmations })
+        await eachLimited(lost, async (id) => {
+          if (await buyerRetired(admin, id)) return
+          await sendOrderConfirmation(admin, id, { claimed: true })
+          counts[count]++
+        })
+      }
     }],
     ['gift_vouchers', 2_000, async () => {
       const { data: expired, error } = await admin.rpc('expire_gift_vouchers')
@@ -554,16 +609,25 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
         })
       }
     }],
+    ['shop_withdrawal_mails', 2_000, async () => {
+      for (const mail of ['club', 'receipt']) {
+        if (time.left() < MAIL_BATCH_MS) { counts.deferred.push('shop_withdrawal_mails'); return }
+        const due = await rpcRows(admin, 'claim_shop_withdrawal_mails', { p_mail: mail, p_limit: LIMIT.withdrawalMails })
+        await eachLimited(due, async ({ withdrawal_id: id, last }) => {
+          if (await sendWithdrawalMail(admin, id, mail, { claimed: true, last }) === 'sent') counts.shopWithdrawalMails++
+        })
+      }
+    }],
     ['refund_emails', 2_000, async () => {
       const { data: due, error } = await admin.from('refunds').select('id, order_id, order_line_id, amount')
         .eq('kind', 'organizer').eq('dpay_status', 'accepted').is('runner_notified_at', null)
         .order('responded_at', { ascending: true }).limit(LIMIT.refundEmails)
       if (error) throw error
       const list = due ?? []
-      for (let i = 0; i < list.length; i += REFUND_EMAIL_WIDTH) {
+      for (let i = 0; i < list.length; i += MAIL_WIDTH) {
         // Review M3: a batch claims only when a whole send still fits; the rest waits, unclaimed.
-        if (time.left() < REFUND_EMAIL_BATCH_MS) { counts.deferred.push('refund_emails'); return }
-        await Promise.all(list.slice(i, i + REFUND_EMAIL_WIDTH).map(async (row) => {
+        if (time.left() < MAIL_BATCH_MS) { counts.deferred.push('refund_emails'); return }
+        await Promise.all(list.slice(i, i + MAIL_WIDTH).map(async (row) => {
           // Review M4: one row that cannot be read never stops the others; alerted once per refund.
           try {
             const args = await refundNoticeArgs(admin, row)
@@ -577,6 +641,18 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
           }
         }))
       }
+    }],
+    ['shop_pickup_notices', 2_000, async () => {
+      for (let claimed = 0; claimed < LIMIT.pickupNotices;) {
+        if (time.left() < MAIL_BATCH_MS) { counts.deferred.push('shop_pickup_notices'); return }
+        const batch = await rpcRows(admin, 'claim_shop_pickup_notices', { p_limit: MAIL_WIDTH })
+        if (!batch.length) return
+        claimed += batch.length
+        const sent = await Promise.all(batch.map((row) => mailPickupChanged(admin, row, site)))
+        counts.shopPickupNotices += sent.filter(Boolean).length
+      }
+      // The cap was reached: the rest waits for the next run.
+      counts.deferred.push('shop_pickup_notices')
     }],
     // Plan 7: a transfer's accepted, confirmation or holder e-mail whose first send certainly
     // failed (its claim was given back), once, 10 minutes after the transfer.

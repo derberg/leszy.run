@@ -19,6 +19,7 @@ import { MAX_PEOPLE_PER_REQUEST, MIN_TEAM_SIZE } from './flags.js'
 import { validateTiers } from './pricing.js'
 import { isValidEmail } from './emailAddress.js'
 import { GIFT_DAYS_MAX, GIFT_DAYS_MIN } from './giftVouchers.js'
+import { SHOP_FIELDS, keepStoredShop } from './shop.js'
 
 export const SECTIONS = ['basics', 'office', 'competitions', 'categories', 'timing', 'form', 'payments', 'extras']
 
@@ -586,9 +587,40 @@ function validateVariant(v, c) {
   }
 }
 
+// The extras shop (shop.js). A field that is not sent keeps its stored value.
+const SHOP_RULES = {
+  shopEnabled: rules.bool(),
+  producerName: rules.text(120),
+  producerAddress: rules.text(200),
+  producerEmail: (v, field, c) => rules.email()(String(v ?? '').trim(), field, c),
+  euResponsible: rules.text(300),
+  safetyInfo: rules.text(1000),
+}
+
+// „Można kupić bez zapisu”: the shop columns as they will be stored, the sent over ctx.storedShop's. With
+// the switch on they need a price, a picture and the producer („Zamówienia do” is required on every
+// extra), also when only the stored switch is on. Switching it on needs a live shop.
+function validateShopFields(x, price, ctx, c) {
+  const sent = {}
+  applyFields(x, Object.fromEntries(Object.entries(SHOP_RULES).map(([k, rule]) => [k, [SHOP_FIELDS[k], rule]])), c, sent)
+  if (x.shopEnabled === true && ctx.shopLive !== true) {
+    c.fail('shopEnabled', 'Sklepik będzie dostępny wkrótce.')
+    return sent
+  }
+  const out = keepStoredShop(sent, ctx.storedShop?.(x))
+  if (out.shop_enabled !== true) return out
+  if (price === 0) c.fail('price', 'W sklepiku cena musi być wyższa od 0.')
+  if (!x.imageUploadId) c.fail('imageUploadId', 'Dodaj zdjęcie produktu.')
+  for (const key of ['producerName', 'producerAddress', 'producerEmail']) {
+    // A value refused above keeps its own error: fail() never replaces one.
+    if (!out[SHOP_FIELDS[key]]) c.fail(key, 'Podaj dane producenta.')
+  }
+  return out
+}
+
 function validateExtra(x, ctx, c) {
   if (!isPlainObject(x)) return c.fail('items', 'Nieprawidłowy dodatek.')
-  checkKeys(x, ['id', 'name', 'description', 'imageUploadId', 'price', 'orderUntil', 'categoryIds', 'variants'], c)
+  checkKeys(x, ['id', 'name', 'description', 'imageUploadId', 'price', 'orderUntil', 'categoryIds', 'variants', ...Object.keys(SHOP_FIELDS)], c)
   const price = parsePriceGrosze(x.price)
   if (price === null) c.fail('price', PRICE_MESSAGE)
   let orderUntil = null
@@ -620,6 +652,7 @@ function validateExtra(x, ctx, c) {
     order_until: orderUntil,
     category_ids: categories,
     variants,
+    ...validateShopFields(x, price, ctx, c),
   }
 }
 
@@ -649,7 +682,9 @@ const VALIDATORS = {
 /**
  * @param {string} section one of SECTIONS
  * @param {object} value the section's input (camelCase)
- * @param {{ state: 'draft'|'published'|'closed', eventDate?: string|null, opensAt?: string|null, closesAt?: string|null, transferEnabled?: boolean, transferUntil?: string|null, teamCategoryIds?: string[] }} ctx
+ * @param {{ state: 'draft'|'published'|'closed', eventDate?: string|null, opensAt?: string|null, closesAt?: string|null, transferEnabled?: boolean, transferUntil?: string|null, teamCategoryIds?: string[], shopLive?: boolean, storedShop?: (item: object) => object|null }} ctx
+ *   `shopLive`: may an extra be put in the shop (moneyLive.js shopLiveFor); absent means no.
+ *   `storedShop`: the stored shop columns of an extras item (shop.js storedShopFor)
  * @returns {{ ok: true, value: object } | { ok: false, errors: Record<string, string> }}
  */
 export function validateSection(section, value, ctx = { state: 'draft' }) {

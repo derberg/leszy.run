@@ -98,6 +98,12 @@ export function truncate(s, max) {
   return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s
 }
 
+const shareLead = (fields) => [fields.name, fields.location, polishDate(fields.date)].filter(Boolean).join(' — ')
+/** The event's own preview title (without the site's name) and description; an empty shop's page uses them too. */
+export const eventShareTitle = (fields) => [fields.name, polishDate(fields.date)].filter(Boolean).join(' — ')
+export const eventShareDescription = (fields) =>
+  truncate(`${shareLead(fields)}. ${fields.description || 'Zapisy, lista startowa i wyniki na żywo.'}`, 300)
+
 /**
  * The SPA shell with the event's title, description, canonical, robots and Open Graph tags.
  * `signedUp` is the link a runner shares from the registration page
@@ -105,18 +111,16 @@ export function truncate(s, max) {
  * the image with that banner. og:url keeps `?z=1`, because Facebook reads the
  * tags of og:url's page; the canonical stays the plain page.
  */
-export function injectShareMeta(shell, fields, slug, { signedUp = false, voucher = false } = {}) {
-  const date = polishDate(fields.date)
+export function injectShareMeta(shell, fields, slug, { signedUp = false, voucher = false, shop = false } = {}) {
   if (voucher) return injectVoucherMeta(shell, fields, slug)
+  // An address of a shop that sells nothing now shares as the race, and is never indexed.
+  if (shop) return fields.shopOpen ? injectShopMeta(shell, fields, slug) : injectShareMeta(shell, { ...fields, noindex: true }, slug)
   const title = signedUp
-    ? `Jestem na liście startowej: ${[fields.name, date].filter(Boolean).join(' — ')}`
-    : [fields.name, date].filter(Boolean).join(' — ') + ' — Leszy.run'
-  const lead = [fields.name, fields.location, date].filter(Boolean).join(' — ')
-  const description = truncate(
-    signedUp ? `Zapisz się też! ${lead}.${fields.description ? ` ${fields.description}` : ''}`
-      : fields.description ? `${lead}. ${fields.description}` : `${lead}. Zapisy, lista startowa i wyniki na żywo.`,
-    300,
-  )
+    ? `Jestem na liście startowej: ${eventShareTitle(fields)}`
+    : `${eventShareTitle(fields)} — Leszy.run`
+  const description = signedUp
+    ? truncate(`Zapisz się też! ${shareLead(fields)}.${fields.description ? ` ${fields.description}` : ''}`, 300)
+    : eventShareDescription(fields)
   const url = `${SITE}/events/${slug}`
   const shareUrl = signedUp ? `${url}?z=1` : url
   const image = `${SITE}/api/event-og?slug=${slug}${signedUp ? '&amp;v=z' : ''}`
@@ -160,21 +164,36 @@ export function voucherOgOccasion(now = new Date()) {
 export const voucherShareImage = (slug, now = new Date()) =>
   `${SITE}/api/event-og?slug=${slug}&v=voucher&o=${voucherOgOccasion(now)}`
 
+/** The extras shop's title, description and share image (the race's own card); Sklep.jsx's useSeo() uses them too. */
+export const shopShareTitle = (name) => `Sklepik — ${name}`
+export const shopShareDescription = (name) =>
+  `Koszulki i gadżety zawodów ${name} bez zapisu na bieg. Tylko odbiór na miejscu. Nie wysyłamy zamówień.`
+export const shopShareImage = (slug) => `${SITE}/api/event-og?slug=${slug}`
+
 /**
  * The gift voucher page (/events/<slug>/voucher): its own title, canonical and
  * og:url, and the voucher image (api/event-og.js &v=voucher). Robots as the event page.
+ * The same title and description as the page's own useSeo() (pages/zapisy/Voucher.jsx).
  */
-function injectVoucherMeta(shell, fields, slug) {
-  // The same title and description as the page's own useSeo() (pages/zapisy/Voucher.jsx).
-  const title = `${voucherShareTitle(fields.name)} — Leszy.run`
-  const description = voucherShareDescription(fields.name)
-  const url = `${SITE}/events/${slug}/voucher`
-  const image = escapeAttr(voucherShareImage(slug))
-  const t = escapeAttr(title)
-  const d = escapeAttr(description)
+const injectVoucherMeta = (shell, fields, slug) => injectSubPageMeta(shell, {
+  title: voucherShareTitle(fields.name), description: voucherShareDescription(fields.name),
+  url: `${SITE}/events/${slug}/voucher`, image: voucherShareImage(slug), noindex: fields.noindex,
+})
+
+/** The extras shop (/events/<slug>/sklep): never indexed, as Sklep.jsx's useSeo() says. */
+const injectShopMeta = (shell, fields, slug) => injectSubPageMeta(shell, {
+  title: shopShareTitle(fields.name), description: shopShareDescription(fields.name),
+  url: `${SITE}/events/${slug}/sklep`, image: shopShareImage(slug), noindex: true,
+})
+
+function injectSubPageMeta(shell, page) {
+  const { url } = page
+  const image = escapeAttr(page.image)
+  const t = escapeAttr(`${page.title} — Leszy.run`)
+  const d = escapeAttr(page.description)
   let html = shell.replace(/<title>[^<]*<\/title>/, `<title>${t}</title>`)
   html = setAttr(html, /(<meta name="description" content=")[^"]*"/, d)
-  html = setAttr(html, /(<meta name="robots" content=")[^"]*"/, fields.noindex ? 'noindex, follow' : 'index, follow')
+  html = setAttr(html, /(<meta name="robots" content=")[^"]*"/, page.noindex ? 'noindex, follow' : 'index, follow')
   html = setAttr(html, /(<link rel="canonical" href=")[^"]*"/, url)
   html = setAttr(html, /(<meta property="og:title" content=")[^"]*"/, t)
   html = setAttr(html, /(<meta property="og:description" content=")[^"]*"/, d)
@@ -187,11 +206,17 @@ function injectVoucherMeta(shell, fields, slug) {
   return html
 }
 
-/** The preview fields for one slug, read with the anon key; null when nothing public has it. */
-export async function readEventShareFields(client, slug) {
+/**
+ * The preview fields for one slug, read with the anon key; null when nothing public has it. `shopOpen`
+ * answers whether the registration document's extras shop sells anything (the fields' `shopOpen`).
+ */
+export async function readEventShareFields(client, slug, { shopOpen } = {}) {
   const { data: registration, error } = await client.rpc('registration_public', { p_slug: slug })
   if (error) throw new Error(error.message)
-  if (registration) return eventShareFields(registration, null)
+  if (registration) {
+    const fields = eventShareFields(registration, null)
+    return fields && shopOpen ? { ...fields, shopOpen: shopOpen(registration) } : fields
+  }
   const { data: rows, error: evErr } = await client
     .from('events')
     .select('name, date, location, visibility')

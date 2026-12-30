@@ -11,7 +11,8 @@
 //                   tier, or null) and, for tiered pricing, `prices` ({ tierId: grosze })
 //     tiers         price_tiers rows (id, ends_on) in registration_raw's order
 //     extras        extras (snake_case, as the extras section stages them: id, name,
-//                   description, price, order_until, category_ids, variants [{ id, label, stock }])
+//                   description, price, order_until, category_ids, variants [{ id, label, stock }],
+//                   and shop.js's SHOP_FIELDS columns)
 //     officeHours   office_hours rows (starts_at, ends_at, note)
 //     ageGroups, kidsGroups, consents  their rows (consents: custom ones are compared)
 //     payout        { mode, ready } of the event's payout account (eventPayout.js),
@@ -24,6 +25,8 @@
 //
 // mergedChecklistInput(live, pending) → what publishChecklist() reads, for the
 // event as it will be once the staged changes are applied.
+
+import { keepStoredShop } from './shop.js'
 
 const SETTINGS_LABELS = {
   basics: {
@@ -106,7 +109,8 @@ function warsaw(iso) {
 }
 // A note is part of the row: changing only the note is a change.
 const withNote = (row, note) => (note ? { ...row, note } : row)
-const liveHours = (rows = []) => rows
+/** office_hours rows → the section's { date, from, to, note? } in Warsaw time, as pickupOf (shop.js) reads them. */
+export const officeHoursOf = (rows = []) => rows
   .map((h) => withNote({ date: warsaw(h.starts_at).date, from: warsaw(h.starts_at).time, to: warsaw(h.ends_at).time }, h.note))
   .sort((a, b) => `${a.date}${a.from}`.localeCompare(`${b.date}${b.from}`))
 const stagedHours = (rows = []) => rows
@@ -121,7 +125,7 @@ const customConsents = (rows = []) => rows.filter((k) => (k.kind ?? 'custom') ==
   .map((k) => ((k.minorsOnly ?? k.minors_only) === true ? `${k.text} (tylko przy dziecku)` : k.text))
 
 const LISTS = {
-  'office.hours': { label: 'Godziny biura', live: (l) => liveHours(l.officeHours), staged: stagedHours },
+  'office.hours': { label: 'Godziny biura', live: (l) => officeHoursOf(l.officeHours), staged: stagedHours },
   'categories.age_groups': { label: 'Kategorie wiekowe', live: (l) => ageGroups(l.ageGroups), staged: ageGroups },
   'categories.kids_groups': { label: 'Grupy dzieci', live: (l) => kidsGroups(l.kidsGroups), staged: kidsGroups },
   'form.consents': { label: 'Zgody', live: (l) => customConsents(l.consents), staged: customConsents },
@@ -161,10 +165,21 @@ function tierDiff(live, value, out) {
   }
 }
 
-// Dodatki as one row: each extra as „name: price, do d.m (variant: stock, …)”, then its description.
+// Dodatki as one row: each extra as „name: price, do d.m (variant: stock, …)”, then its description
+// and the shop's fields that are filled in.
+const SHOP_WORDS = [['producer_name', 'producent'], ['producer_address', 'adres producenta'], ['producer_email', 'e-mail producenta'],
+  ['eu_responsible', 'osoba odpowiedzialna w UE'], ['safety_info', 'ostrzeżenia']]
 const extraWords = (items = []) => items.map((x) =>
   `${x.name}: ${money(x.price)}, do ${dm(x.order_until)} (${(x.variants ?? []).map((v) => `${v.label}: ${v.stock}`).join(', ')})`
-  + (x.description ? `, opis: ${x.description}` : ''))
+  + (x.description ? `, opis: ${x.description}` : '')
+  + (x.shop_enabled ? ', można kupić bez zapisu' : '')
+  + SHOP_WORDS.map(([key, word]) => (x[key] ? `, ${word}: ${x[key]}` : '')).join(''))
+
+// The staged extras as they will be stored: an item from an older client keeps the live shop fields.
+function stagedExtras(live, items = []) {
+  const byId = new Map((live.extras ?? []).map((x) => [x.id, x]))
+  return items.map((x) => keepStoredShop(x, byId.get(x.id)))
+}
 
 function competitionDiff(live, value, out) {
   const byId = new Map((live.competitions ?? []).map((c) => [c.category_id, c]))
@@ -229,7 +244,7 @@ export function changeDiff(live, pending) {
     }
     if (section === 'extras') {
       const before = extraWords(live.extras)
-      const after = extraWords(value.items)
+      const after = extraWords(stagedExtras(live, value.items))
       if (!same(before, after)) out.push({ field: 'extras.items', label: 'Dodatki', before, after })
       continue
     }
@@ -300,10 +315,10 @@ export function mergedChecklistInput(live, pending) {
       return { ...base, ...fields, hidden_at: hiddenAt }
     })
   }
-  const officeHours = pending?.office?.hours ?? live.officeHours ?? []
+  const officeHours = pending?.office?.hours ?? officeHoursOf(live.officeHours)
   // The payout is never staged: it is the live state, { mode, ready } only.
-  // The extras the event will have: only their prices matter to the checklist (takesMoney).
-  const extras = pending?.extras?.items ?? live.extras ?? []
+  // The extras the event will have: the checklist reads their prices (takesMoney) and shop fields.
+  const extras = pending?.extras?.items ? stagedExtras(live, pending.extras.items) : (live.extras ?? [])
   // The tiers it will have: a staged competitions section decides (no tiers unless tiered).
   const staged = pending?.competitions
   const tiers = staged ? (staged.pricing_mode === 'tiered' ? (staged.tiers ?? []) : []) : (live.tiers ?? [])

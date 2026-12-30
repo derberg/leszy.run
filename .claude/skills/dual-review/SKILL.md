@@ -42,14 +42,16 @@ Code always gets "code". It also gets "money and access" when it touches:
 - payments and money: `orders`, `order_lines`, `payment_attempts`, `refunds`,
   vouchers, extras, surcharges, transfers, teams, competition change, payout
   accounts; the edge functions `register-free`, `register-team`,
-  `create-order`, `pay-order`, `order-status`, `cancel-my-order`, `dpay-ipn`,
+  `create-order`, `create-shop-order`, `withdraw-shop-order`, `pay-order`,
+  `order-status`, `cancel-my-order`, `dpay-ipn`,
   `check-voucher`, `organizer-vouchers`, `organizer-refund`,
   `organizer-entry-action`, `my-entry-action`, `team-squad`,
   `transfer-invite`, `transfer-accept`, `registration-jobs`,
   `update-event-payout`, `update-club-payout`, `export-event-registrations`;
   everything in `supabase/functions/_shared/registration/` that computes or
   moves money or entries (`money.js`, `orderFlow.js`, `pricing.js`,
-  `vouchers.js`, `transfers.js`, `refundNotice.js`, `competitionChange*.js`,
+  `vouchers.js`, `transfers.js`, `refundNotice.js`, `refundedTotals.js`,
+  `shop.js`, `shopMail.js`, `shopWithdrawal.js`, `competitionChange*.js`,
   `changeCompetitionFlow.js`); any migration that creates or recreates a
   registration RPC;
 - access and personal data: RLS, GRANT / REVOKE, SECURITY DEFINER functions,

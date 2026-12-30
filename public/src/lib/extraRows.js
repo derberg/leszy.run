@@ -9,10 +9,18 @@
 // * No competition chosen means every competition: the chips show all of them on.
 // * After publish (ruling 10) a variant that sold stays and keeps at least what sold, and an
 //   extra with a sold variant keeps its price and stays.
+// * The extras shop's fields go with every item while the shop is live and with none while it is
+//   not: the server refuses the switch then, and keeps the stored value of a field left out.
 import { MAX_STOCK, validateSection } from '../../../supabase/functions/_shared/registration/sections.js'
+import { SHOP_FIELDS } from '../../../supabase/functions/_shared/registration/shop.js'
 import { priceText } from './competitionRows.js'
 
 let seq = 0
+
+const SHOP_KEYS = Object.keys(SHOP_FIELDS)
+const SHOP_TEXTS = SHOP_KEYS.filter((k) => k !== 'shopEnabled')
+/** A card's shop fields: the switch, and the texts as an input holds them. */
+const shopInputs = (x = {}) => ({ shopEnabled: x.shopEnabled === true, ...Object.fromEntries(SHOP_TEXTS.map((k) => [k, x[k] ?? ''])) })
 
 const STOCK_MESSAGE = `Limit sztuk: od 0 do ${MAX_STOCK.toLocaleString('pl-PL')}.`
 
@@ -34,6 +42,7 @@ export function extraRow(x) {
     variants: (x.variants ?? []).map((v) => newVariant({
       id: v.id ?? null, label: v.label ?? '', stock: v.stock == null || v.stock >= MAX_STOCK ? '' : String(v.stock), sold: v.sold ?? 0,
     })),
+    ...shopInputs(x),
     saved: null,
     savedKeys: [], // the variant keys behind saved.variants, in order
   }
@@ -43,7 +52,7 @@ export function extraRow(x) {
 }
 
 export function newExtraRow() {
-  return { key: `x${++seq}`, id: null, name: '', description: '', price: '', orderUntil: '', imageUploadId: null, categoryIds: [], variants: [newVariant()], saved: null, savedKeys: [] }
+  return { key: `x${++seq}`, id: null, name: '', description: '', price: '', orderUntil: '', imageUploadId: null, categoryIds: [], variants: [newVariant()], ...shopInputs(), saved: null, savedKeys: [] }
 }
 
 export const addVariant = (row) => ({ ...row, variants: [...row.variants, newVariant()] })
@@ -68,10 +77,16 @@ function itemOf(r) {
     orderUntil: r.orderUntil,
     categoryIds: [...r.categoryIds],
     variants: r.variants.map((v) => ({ ...(v.id ? { id: v.id } : {}), label: v.label, stock: stockOf(v.stock) })),
+    shopEnabled: r.shopEnabled,
+    ...Object.fromEntries(SHOP_TEXTS.map((k) => [k, r[k].trim() || null])),
   }
 }
 
+/** The item as it is sent: without the shop's fields while the shop is not live. */
+const sentItem = (item, shopLive) => (shopLive ? item : Object.fromEntries(Object.entries(item).filter(([k]) => !SHOP_KEYS.includes(k))))
+
 const started = (r) => !!(r.id || r.name.trim() || r.description.trim() || r.price.trim() || r.orderUntil || r.imageUploadId
+  || r.shopEnabled || SHOP_TEXTS.some((k) => r[k].trim())
   || r.variants.some((v) => v.label.trim() || String(v.stock).trim()))
 
 /** The variant fields that do not validate, by variant key: { [key]: { label?, stock? } }. */
@@ -92,30 +107,30 @@ function variantErrors(r) {
  * → { ok, value: { items }, sentKeys, sentVariantKeys, cardErrors: { [cardKey]: { fields, variants } }, rows }
  * `rows` carry their new last whole value; `sentKeys[i]` is the card behind items[i], and
  * `sentVariantKeys[i][k]` the variant behind items[i].variants[k]. `eventDate`
- * is the race day an order deadline may not pass.
+ * is the race day an order deadline may not pass, `shopLive` get-registration-event's.
  */
-export function extrasSection(rows, { state, eventDate = null }) {
-  const ctx = { state, eventDate }
+export function extrasSection(rows, { state, eventDate = null, shopLive = false }) {
+  const ctx = { state, eventDate, shopLive }
   const items = []
   const sentKeys = []
   const sentVariantKeys = []
   const cardErrors = {}
   const settled = rows.map((r) => {
     const item = itemOf(r)
-    const check = validateSection('extras', { items: [item] }, ctx)
+    const check = validateSection('extras', { items: [sentItem(item, shopLive)] }, ctx)
     const variants = variantErrors(r)
     // Variant fields are reported on the variant itself, not once for the card.
     const fields = check.ok ? {} : Object.fromEntries(Object.entries(check.errors).filter(([k]) => k !== 'label' && k !== 'stock'))
     if (check.ok && !Object.keys(variants).length) {
       const keys = r.variants.map((v) => v.key)
-      items.push(item)
+      items.push(sentItem(item, shopLive))
       sentKeys.push(r.key)
       sentVariantKeys.push(keys)
       return { ...r, saved: item, savedKeys: keys }
     }
     if (started(r)) cardErrors[r.key] = { fields, variants }
     if (r.saved) {
-      items.push(r.saved)
+      items.push(sentItem(r.saved, shopLive))
       sentKeys.push(r.key)
       sentVariantKeys.push(r.savedKeys)
     }
@@ -124,6 +139,16 @@ export function extrasSection(rows, { state, eventDate = null }) {
   const value = { items }
   const ok = validateSection('extras', value, ctx).ok
   return { ok, value, sentKeys, sentVariantKeys, cardErrors, rows: settled }
+}
+
+/**
+ * A loaded shop product whose picture is gone (its upload was deleted), as the card errors read it, else
+ * null: the publish checklist sends the organizer here for it. Shown only, so nothing holds them here.
+ */
+export function pictureError(row, ctx) {
+  if (!ctx.shopLive || !row.shopEnabled || row.imageUploadId) return null
+  const { imageUploadId } = extrasSection([row], ctx).cardErrors[row.key]?.fields ?? {}
+  return imageUploadId ? { fields: { imageUploadId }, variants: {} } : null
 }
 
 /** The save answered `extraIds` and `variantIds` in item order: give them to the cards and variants sent without one. */
@@ -157,3 +182,11 @@ export function toggleCompetition(categoryIds, allIds, id) {
 }
 
 export const competitionOn = (categoryIds, id) => !categoryIds.length || categoryIds.includes(id)
+
+/**
+ * „Producentem jest klub”: the club's name, address and e-mail replace the producer's as one set. What
+ * the signed-in role may not read, or the club has not entered, becomes blank: another producer's
+ * address must never stay beside the club's name.
+ */
+export const withClubProducer = (row, { name, address, email }) =>
+  ({ ...row, producerName: name ?? '', producerAddress: address ?? '', producerEmail: email ?? '' })

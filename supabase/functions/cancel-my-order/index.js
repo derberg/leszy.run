@@ -16,6 +16,13 @@ const REFUSALS = {
   cancelled_already: [409, 'Zgłoszenie anulowane.', 'cancelled'],
   payment_received: [409, 'Wpłata za to zgłoszenie już dotarła. Odśwież stronę.'],
 }
+// An extras shop order is no entry: its own words.
+const SHOP_REFUSALS = {
+  paid: [409, 'To zamówienie jest już opłacone.'],
+  expired: [409, 'Zamówienie wygasło.'],
+  cancelled_already: [409, 'Zamówienie jest już anulowane.', 'cancelled'],
+  payment_received: [409, 'Wpłata za to zamówienie już dotarła. Odśwież stronę.'],
+}
 
 // POST { orderId } → 200 { data: { status: 'cancelled' } }
 // The buyer cancels their own unpaid order (P3-R15 re-review I1): an order whose competition the
@@ -50,12 +57,15 @@ Deno.serve(async (req) => {
 
     // A surcharge whose buyer had no account is claimed by its address first; buyer_cancel_order
     // then sees the session's profile as the buyer. Anybody else is 404 as before.
-    if (!await orderForSession(admin, orderId, session)) return json(NOT_FOUND, 404, req)
+    const order = await orderForSession(admin, orderId, session)
+    if (!order) return json(NOT_FOUND, 404, req)
     const { data: outcome, error } = await admin.rpc('buyer_cancel_order', { p_order_id: orderId, p_profile_id: session.userId })
     if (error) throw error
     if (outcome === 'cancelled') return json({ data: { status: 'cancelled' } }, 200, req)
     if (outcome === 'not_found') return json(NOT_FOUND, 404, req)
-    const [status, text, code = outcome] = REFUSALS[outcome] ?? [409, 'Nie można anulować tego zgłoszenia.']
+    const isShop = order.kind === 'shop'
+    const [status, text, code = outcome] = (isShop ? SHOP_REFUSALS : REFUSALS)[outcome]
+      ?? [409, isShop ? 'Nie można anulować tego zamówienia.' : 'Nie można anulować tego zgłoszenia.']
     return json({ error: text, code }, status, req)
   } catch (err) {
     console.error('cancel-my-order error:', err?.message, err?.code)

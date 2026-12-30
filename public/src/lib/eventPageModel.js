@@ -13,6 +13,7 @@ import { pluralPl } from './plural.js'
 import { withFileUrls } from './eventFiles.js'
 // Relative, not @registration: node --test loads this module too.
 import { freePlaces } from '../../../supabase/functions/_shared/registration/capacity.js'
+import { keepStoredShop, pickupOf, producerOf, shopProducts } from '../../../supabase/functions/_shared/registration/shop.js'
 
 const warsawDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit' })
 const warsawToday = (d) => warsawDate.format(d)
@@ -431,6 +432,16 @@ function groupsBy(rows, toItem) {
 // live variant already sold (`pending.sold`, by variant id).
 function mergeExtras(raw, items, uploads, sold) {
   const live = new Map((raw.extras ?? []).map((x) => [x.id, x]))
+  // A staged item without the shop's fields (an older client, or the shop not live) keeps the live ones.
+  const shopFields = (x) => {
+    const { shopEnabled, producer: p } = live.get(x.id) ?? {}
+    const row = keepStoredShop(x, {
+      shop_enabled: shopEnabled, producer_name: p?.name, producer_address: p?.address, producer_email: p?.email,
+      eu_responsible: p?.euResponsible, safety_info: p?.safetyInfo,
+    })
+    const producer = producerOf(row)
+    return { shopEnabled: row.shop_enabled === true, ...(producer ? { producer } : {}) }
+  }
   return items.map((x) => ({
     id: x.id ?? null,
     name: x.name,
@@ -440,6 +451,7 @@ function mergeExtras(raw, items, uploads, sold) {
     orderUntil: x.order_until,
     categoryIds: x.category_ids ?? [],
     variants: (x.variants ?? []).map((v) => ({ id: v.id ?? null, label: v.label, left: Math.max(0, v.stock - (v.id ? (sold[v.id] ?? 0) : 0)) })),
+    ...shopFields(x),
   }))
 }
 
@@ -493,6 +505,13 @@ export function mergePending(raw, pending, now = new Date()) {
   }
   if (payload.competitions) out = mergeCompetitions(out, payload.competitions, uploads, now)
   if (payload.extras) out.extras = mergeExtras(raw, payload.extras.items ?? [], uploads, pending.sold ?? {})
+  // Where buyers collect, once the staged place, hours, date and extras are applied.
+  out.shopPickup = shopProducts(out.extras, warsawToday(now)).length
+    ? pickupOf({
+      officeSameAsEvent: out.office?.sameAsEvent, officeAddress: out.office?.address,
+      townLabel: out.town?.label, placeDetails: out.town?.placeDetails, eventDate: out.eventDate,
+    }, out.office?.hours)
+    : null
   if (payload.categories) {
     const v = payload.categories
     pick(out, v, { age_reckoning: 'ageReckoning' })

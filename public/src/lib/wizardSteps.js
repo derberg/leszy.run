@@ -45,6 +45,8 @@ const BLOCKING_STEP = {
   tiers: 'konkurencje',
   transfer_until: 'platnosci',
   extras_order_until: 'dodatki',
+  shop_pickup: 'biuro',
+  shop_image: 'dodatki',
   payments: 'platnosci',
   payout: 'platnosci',
   agreement: 'publikacja',

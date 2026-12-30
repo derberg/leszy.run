@@ -48,7 +48,10 @@ function answerFor(req, refundId, status, cancelled = []) {
   return json({ data: { status: 'unknown', refundId }, message: UNCONFIRMED }, 202, req)
 }
 
-function reserveRefusal(req, error) {
+// A shop order (no entry) in its own word.
+const SHOP_NOT_PAID = 'To zamówienie nie jest opłacone.'
+
+function reserveRefusal(req, error, orderKind) {
   const msg = error?.message ?? ''
   const exceeds = /^exceeds:(\d+)$/.exec(msg)
   if (exceeds) {
@@ -57,7 +60,7 @@ function reserveRefusal(req, error) {
   }
   if (RESERVE_REFUSALS[msg]) {
     const [status, text] = RESERVE_REFUSALS[msg]
-    return json({ error: text, code: msg }, status, req)
+    return json({ error: msg === 'not_paid' && orderKind === 'shop' ? SHOP_NOT_PAID : text, code: msg }, status, req)
   }
   return null
 }
@@ -124,6 +127,8 @@ async function afterSettle(admin, req, settings, { finished, outcome, refundId, 
 //   no longer a live entry on the voucher). Its full refund disables the code (409 voucher_in_use
 //   while an unpaid redemption order holds it); once accepted it releases the held place, or cancels
 //   the redeemed entry (finish_organizer_refund). The e-mail goes to the buyer only.
+//   An extras shop line (kind 'extra' of a shop order) has no registration either: the e-mail goes to
+//   the buyer and names the product. No refund puts pieces back in stock.
 //   reserve_organizer_refund (the money is reserved on the line before dpay is called; the same
 //   requestKey is a replay, never a second call) → claimRefundRequest (P3-R10: at most one dpay
 //   call) → executeRefund(…, { partial, organizer }), which logs the exchange, stores dpay's
@@ -159,7 +164,7 @@ Deno.serve(async (req) => {
     if (!isUuid(lineId)) return json(NOT_FOUND, 404, req)
     if (registrationId !== undefined && registrationId !== null && !isUuid(registrationId)) return json(NOT_FOUND, 404, req)
     const line = await single(admin.from('order_lines')
-      .select('id, order_id, kind, registration_id, orders!inner(event_id)').eq('id', lineId).maybeSingle())
+      .select('id, order_id, kind, registration_id, orders!inner(event_id, kind)').eq('id', lineId).maybeSingle())
     if (!line) return json(NOT_FOUND, 404, req)
     const loaded = await loadOrganizerEvent(admin, line.orders.event_id, session, { write: true, req })
     if (loaded instanceof Response) return loaded
@@ -188,7 +193,7 @@ Deno.serve(async (req) => {
       ...(registrationId ? { p_registration_id: registrationId } : {}),
     })
     if (rErr) {
-      const refused = reserveRefusal(req, rErr)
+      const refused = reserveRefusal(req, rErr, line.orders.kind)
       if (refused) return refused
       throw rErr
     }

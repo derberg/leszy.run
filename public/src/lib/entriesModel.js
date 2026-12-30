@@ -1,11 +1,11 @@
 // The organizer panel's model (B3): filters, counts and the actions of one entry, over the rows
 // of list-event-registrations. Money is integer grosze.
-import { AWAITING_CONSENT, awaitingConsent, filterEntries, hasDeliveryIssue } from '../../../supabase/functions/_shared/registration/entriesFilter.js'
+import { AWAITING_CONSENT, awaitingConsent, filterEntries, filterShopOrders, hasDeliveryIssue } from '../../../supabase/functions/_shared/registration/entriesFilter.js'
 import { pluralPl } from './plural.js'
 import { dpayFee, formatPln } from '../../../supabase/functions/_shared/registration/money.js'
 
 // The filter is shared with export-event-registrations, so the CSV holds the rows the panel shows.
-export { AWAITING_CONSENT, filterEntries }
+export { AWAITING_CONSENT, filterEntries, filterShopOrders }
 
 const LIVE = new Set(['confirmed', 'pending_payment'])
 
@@ -44,7 +44,8 @@ export function refundCancelsEntry(row, typed) {
 
 /**
  * RefundDialog's note: dpay's commission on the payment and on each line's refund call, and who
- * gets the money back in full: the runner, or for a gift voucher's line the voucher's buyer. The
+ * gets the money back in full: the runner, for a gift voucher's line the voucher's buyer, for a purchase
+ * without an entry (`shop`, shopRefundRow) its buyer. The
  * commission is LESZY.RUN's cost invoiced to the organizer, which a charity event leaves unsaid.
  * @param {{ paidAmount?: number, lines?: { id: string, kind: string }[] }} row
  * @param {Record<string, number>} typed grosze typed per line id
@@ -54,7 +55,8 @@ export function refundFeeNote(row, typed, charity = false) {
   const refundFee = chosen.reduce((n, l) => n + dpayFee(typed[l.id]), 0)
   const buyer = chosen.some((l) => l.kind === 'voucher')
   const runner = chosen.some((l) => l.kind !== 'voucher')
-  const who = buyer && runner ? 'Zawodnik i kupujący voucher dostają pełne kwoty zwrotu'
+  const who = row.shop ? 'Kupujący dostaje pełną kwotę zwrotu'
+    : buyer && runner ? 'Zawodnik i kupujący voucher dostają pełne kwoty zwrotu'
     : buyer ? 'Kupujący voucher dostaje pełną kwotę zwrotu' : 'Zawodnik dostaje pełną kwotę zwrotu'
   const note = `Prowizja operatora płatności: ${formatPln(dpayFee(row.paidAmount ?? 0))} za wpłatę + ${formatPln(refundFee)} za zwrot. ${who}`
   return charity ? `${note}.` : `${note}, prowizję doliczamy do faktury LESZY.RUN.`
@@ -426,4 +428,21 @@ export function offlineIncomeNote(counts, formatPln) {
   const n = counts?.offlineOrders ?? 0
   if (!(n > 0)) return null
   return ['poza systemem:', formatPln(counts.offlineTotal ?? 0), `(${n} ${pluralPl(n, 'zgłoszenie', 'zgłoszenia', 'zgłoszeń')})`]
+}
+
+/**
+ * The row RefundDialog takes for a purchase without an entry („Zakupy bez zapisu”): its products with
+ * money left, refunded to the buyer one at a time (`pickOne`).
+ * @param {object} order one of list-event-registrations' shopOrders
+ */
+export function shopRefundRow(order) {
+  return {
+    id: null, name: order.buyerName, paidAmount: order.total, shop: true, pickOne: true,
+    lines: order.lines.filter((l) => l.amount > l.refunded),
+  }
+}
+
+/** The shop's own line under „WPŁYWY DLA KLUBU”, in parts as offlineIncomeNote; null while nothing was bought. */
+export function shopIncomeNote(orders, income, formatPln) {
+  return orders.some((o) => o.status !== 'awaiting') ? ['sklepik:', formatPln(income)] : null
 }

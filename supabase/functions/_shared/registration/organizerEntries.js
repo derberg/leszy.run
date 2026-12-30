@@ -6,12 +6,14 @@ import { refundsInFlight } from './refundInFlight.js'
 import { allRows } from './allRows.js'
 import { dpayCommission } from './money.js'
 import { paymentStatusOf, registrationRole } from './group.js'
-import { entryMoney, entryStatusKey, pendingSurcharge, unconfirmedRefundGrosze } from './entries.js'
+import { entryMoney, entryStatusKey, pendingSurcharge, shopOrderStatus, unconfirmedRefundGrosze } from './entries.js'
+import { extrasText } from './extrasList.js'
 import { entryOwedDetails } from './memberDetails.js'
 import { issueView } from './deliveryIssues.js'
 import { warsawDayStart } from './dates.js'
 import { fitsPlaces, freePlaces } from './capacity.js'
 import { maskGiftCode } from './giftVouchers.js'
+import { withdrawnAtOf } from './shop.js'
 
 const LIVE = new Set(['confirmed', 'pending_payment'])
 const ID_CHUNK = 100
@@ -72,8 +74,9 @@ const groupBy = (items, key) => {
 
 /**
  * Every registration of the event in sign-up order, with the panel's fields.
- * `guardianEmail: true` adds a child's guardian address (the CSV's „E-mail opiekuna”); the panel
- * never gets it. → { rows, counts, teams, competitions, event, partners }
+ * `guardianEmail: true` (the exports) adds a child's guardian address (the CSV's „E-mail opiekuna”) and
+ * a shop buyer's (`email`); the panel gets neither. → { rows, counts, teams, competitions, event, partners,
+ * extras, shopOrders }
  *
  * Rows keep Plans 2–5's fields (id, name, competition, ageGroupLabel, status, createdAt,
  * paymentStatus, expiresAt, role, consentState, guardianName, guardianRemoved, registeredBy, team)
@@ -117,6 +120,13 @@ const groupBy = (items, key) => {
  *                       none; never an address
  * partners are the event's: [{ id, name, count }], count = the live entries attributed to each
  * (pending_payment or confirmed, not lapsed). Organizer-only, like the rows (V-38).
+ * shopOrders are the purchases without an entry (orders.kind 'shop'), oldest first, never among the rows,
+ * the counts per person or the extras' units: the paid ones and the unpaid ones still open for payment
+ * (an expired or cancelled one is left out: it holds no goods and no money). Each
+ * { orderId, buyerName (a deleted account „Usunięte konto”), items (as a row's `extras`, plus withdrawnAt: when the buyer withdrew from it, or null), total,
+ * refunded, refundUnconfirmed, createdAt, expiresAt, status (shopOrderStatus), lines [{ id, kind, name,
+ * amount, refunded }] for the refund dialog, refundable (money left, before race day), cancellable };
+ * counts.shopIncome is their paid money less refunds, an unconfirmed refund still in, grosze.
  * extras are the event's extras in its order: [{ id, name, count }], count = units (qty) on live
  * entries (pending_payment or confirmed, not lapsed).
  * counts are per person (D5-32), with people's places (placesLeft) and teams' (teamPlacesLeft) apart;
@@ -133,13 +143,13 @@ const groupBy = (items, key) => {
 export async function loadEntries(admin, settings, { guardianEmail = false, now = new Date() } = {}) {
   const eventId = settings.event_id
   const regColumns = guardianEmail ? `${REG_COLUMNS}, guardian_email` : REG_COLUMNS
-  const [regs, comps, orders, teamRows, lineRows, refundRows, participants, partnerRows, voucherRows, priceRows, attemptRows, extraRows, issueRows] = await Promise.all([
+  const [regs, comps, orders, teamRows, lineRows, refundRows, participants, partnerRows, voucherRows, priceRows, attemptRows, extraRows, withdrawalRows, issueRows] = await Promise.all([
     allRows(() => admin.from('registrations').select(regColumns)
       .eq('event_id', eventId).order('created_at').order('id')),
     // In the event's own order (the wizard's), which the panel's chips follow.
     allRows(() => admin.from('competitions').select('category_id, name, capacity, taken, held, hidden_at, kind, sort_order')
       .eq('event_id', eventId).order('sort_order').order('category_id')),
-    allRows(() => admin.from('orders').select('id, kind, total, status, expires_at, buyer_name, tier_id, paid_offline_at, offline_note, surcharge_registration_id, surcharge_to_category_id')
+    allRows(() => admin.from('orders').select(`id, kind, total, status, expires_at, buyer_name, tier_id, paid_offline_at, offline_note, surcharge_registration_id, surcharge_to_category_id, created_at${guardianEmail ? ', buyer_email' : ''}`)
       .eq('event_id', eventId).order('id')),
     allRows(() => admin.from('teams').select('id, name, category_id, captain_registration_id, released_at').eq('event_id', eventId).order('id')),
     allRows(() => admin.from('order_lines').select('id, order_id, kind, registration_id, amount, refunded, extra_variant_id, qty, orders!inner(event_id)')
@@ -158,6 +168,9 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     // The extras list (dodatki), in the event's order (the wizard's).
     allRows(() => admin.from('extras').select('id, name, sort_order')
       .eq('event_id', eventId).order('sort_order').order('id')),
+    // What shop buyers withdrew from, with neither the name nor the address.
+    allRows(() => admin.from('shop_withdrawals').select('id, order_id, withdrawn_at, items, orders!inner(event_id)')
+      .eq('orders.event_id', eventId).order('id')),
     // The open e-mail delivery problems (one per registration, kind and recipient role).
     allRows(() => admin.rpc('registration_email_issues', { p_event: eventId })
       .order('registration_id').order('kind').order('to_role')),
@@ -298,6 +311,35 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     deliveryIssues: 0,
     ...giftVoucherCounts(),
   }
+  const linesOfOrder = groupBy(lineRows, 'order_id')
+  const refundOpen = !settings.event_date || now < warsawDayStart(settings.event_date)
+  const withdrawalsOf = groupBy(withdrawalRows, 'order_id')
+  const shopOrders = orders
+    .filter((o) => o.kind === 'shop' && (o.status === 'paid' || (o.status === 'pending' && !(Date.parse(o.expires_at) <= now.getTime()))))
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+    .map((o) => {
+      const items = extrasOf(linesOfOrder.get(o.id) ?? [])
+        .map((i) => ({ ...i, withdrawnAt: withdrawnAtOf(withdrawalsOf.get(o.id) ?? [], i.lineId) }))
+      const refunds = items.flatMap((i) => refundsOfLine.get(i.lineId) ?? [])
+      const refunded = items.reduce((n, i) => n + i.refunded, 0)
+      return {
+        orderId: o.id,
+        buyerName: o.buyer_name?.trim() || DELETED,
+        ...(guardianEmail ? { email: o.buyer_email } : {}),
+        items,
+        total: o.total,
+        refunded,
+        refundUnconfirmed: unconfirmedRefundGrosze({ refunds }),
+        createdAt: o.created_at,
+        expiresAt: o.status === 'pending' ? o.expires_at : null,
+        status: shopOrderStatus({ status: o.status, total: o.total, refunded }, refunds),
+        lines: items.map((i) => ({ id: i.lineId, kind: 'extra', name: extrasText([{ ...i, refunded: 0 }]), amount: i.amount, refunded: i.refunded })),
+        refundable: o.status === 'paid' && refundOpen && refunded < o.total,
+        cancellable: o.status === 'pending',
+      }
+    })
+  counts.shopIncome = shopOrders.filter((o) => o.status !== 'awaiting')
+    .reduce((n, o) => n + o.total - o.refunded + o.refundUnconfirmed, 0)
   const registeredBy = await registeredByNames(admin, regs, orderOf, eventId)
   // „Popraw e-mail” stops at 00:00 Warsaw on race day, like every other change of the entry.
   const editOpen = !settings.event_date || now < warsawDayStart(settings.event_date)
@@ -428,6 +470,7 @@ export async function loadEntries(admin, settings, { guardianEmail = false, now 
     counts,
     partners,
     extras,
+    shopOrders,
     teams,
     competitions: visible.map((c) => ({ id: c.category_id, name: c.name, capacity: c.capacity, taken: c.taken, held: c.held ?? 0, kind: c.kind })),
     event: { name: settings.name, slug: settings.slug ?? null, eventDate: settings.event_date, closesAt: settings.closes_at, state: settings.state },

@@ -1,5 +1,5 @@
 // The organizer's extras list as a printable PDF (A4 portrait), drawn in the browser with pdf-lib:
-// „Do wydania” with an empty „Wydano” box to tick at the bib office, „Podsumowanie” (units per
+// „Do wydania” with an empty „Wydano” box to tick at the bib office („NIE” for a withdrawn purchase), „Podsumowanie” (units per
 // variant to prepare) and „Czeka na wpłatę”. The list itself comes from export-event-registrations
 // (`kind: 'extras'`, extrasList.js); nothing is counted here. pdf-lib and fontkit are loaded on
 // demand, so the panel's bundle does not carry them until somebody exports.
@@ -50,10 +50,12 @@ const warsawStamp = (d) => d.toLocaleString('pl-PL', {
 const personCells = (it) => ({
   bib: it.bib ?? '',
   name: clean(it.name) || [it.firstName, it.lastName].map(clean).filter(Boolean).join(' '),
-  competition: [clean(it.competition), clean(it.team?.name ?? it.team)].filter(Boolean).join(' · '),
+  competition: [clean(it.competition), clean(it.team?.name ?? it.team), it.withdrawnAt ? 'odstąpienie' : ''].filter(Boolean).join(' · '),
   extra: it.extra,
   variant: it.variant ?? '—',
   qty: it.qty,
+  // A purchase its buyer withdrew from: „NIE” where the others have the box to tick.
+  done: it.withdrawnAt ? 'NIE' : null,
 })
 
 /**
@@ -96,7 +98,7 @@ export async function buildExtrasPdf({ list, event, filterText = null, generated
     const width = cols.reduce((s, c) => s + c.width, 0)
     if (header) page.drawRectangle({ x: MARGIN, y: y - ROW_H, width, height: ROW_H, color: shade })
     for (const c of cols) {
-      if (c.box && !header) {
+      if (c.box && !header && !cells[c.key]) {
         const s = 9
         page.drawRectangle({ x: x + (c.width - s) / 2, y: y - ROW_H + (ROW_H - s) / 2, width: s, height: s, borderColor: black, borderWidth: 0.8 })
       } else {
@@ -145,8 +147,14 @@ export async function buildExtrasPdf({ list, event, filterText = null, generated
   const totals = list?.totals ?? []
 
   heading('Do wydania')
-  if (handout.length) table(HANDOUT_COLS, handout.map(personCells))
-  else {
+  if (handout.length) {
+    table(HANDOUT_COLS, handout.map(personCells))
+    if (handout.some((i) => i.withdrawnAt)) {
+      if (!room(14)) newPage()
+      page.drawText('NIE: kupujący odstąpił od umowy, nie wydawaj tego produktu.', { x: MARGIN, y: y - 12, size: BODY, font: bold, color: black })
+      y -= 16
+    }
+  } else {
     page.drawText('Brak dodatków do wydania.', { x: MARGIN, y: y - 10, size: BODY, font: regular, color: grey })
     y -= 14
   }

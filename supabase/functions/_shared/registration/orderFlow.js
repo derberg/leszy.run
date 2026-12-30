@@ -21,6 +21,8 @@ import { kidsGroupLabels } from './kidsGroupLabels.js'
 import { deliverSurchargeChange, sendSurchargeRefunded } from './competitionChangeMail.js'
 import { giftVoucherIssuedEmail, giftVoucherRefundedEmail } from './giftVoucherMail.js'
 import { giftVoucherLink, giftVoucherStatus } from './giftVouchers.js'
+import { shopConfirmationEmail, shopRefundedEmail } from './shopMail.js'
+import { withdrawnAtOf } from './shop.js'
 
 /**
  * Inserts an operator_alerts row → true when it is stored (or already was, by its key).
@@ -79,12 +81,22 @@ async function rows(query) {
 export const PAYMENTS_OFF = 'Płatności online są chwilowo niedostępne.'
 export const DPAY_DOWN = 'Nie udało się połączyć z operatorem płatności. Spróbuj ponownie.'
 
+/** registration_check_shop_pickup's refusal as startPaymentAttempt answers it → { refused, pickup? }, or null. */
+export function pickupRefusal(error) {
+  if (error?.message === 'pickup_missing') return { refused: 'pickup_missing' }
+  if (error?.message === 'pickup_changed') return { refused: 'pickup_changed', pickup: JSON.parse(error.details) }
+  return null
+}
+
 /**
  * Registers a dpay transaction for a pending order and hands out its address (D5-24): the logged
  * register call, then add_payment_attempt, which re-checks under the order lock.
  * → { redirectUrl }, or { refused } and the caller words the answer:
  *   'dpay_unconfigured' (cfg is null), 'dpay_unavailable' (dpay did not register it),
- *   'full' / 'not_payable' (add_payment_attempt refused).
+ *   'full' / 'not_payable' (add_payment_attempt refused);
+ *   'pickup_changed' with `pickup`, the current one, / 'pickup_missing': a shop order whose buyer did not tick
+ *   the pickup there is now. `tick` is their tick given with this payment ({ shownPickup, textVersion, ip,
+ *   userAgent }, shop orders only), stored with the attempt.
  * Any other add_payment_attempt error is thrown.
  * `cancelOnFailure` is for an order made by this same request: unless a redirect was handed out,
  * for any reason including a throw, the order is cancelled (P3-R7), and a failed cancel raises
@@ -92,7 +104,7 @@ export const DPAY_DOWN = 'Nie udało się połączyć z operatorem płatności. 
  * it from the order page (pay-order), because dpay failing is no reason to lose the signup.
  * pay-order leaves it off, because a pending order keeps its payment window.
  */
-export async function startPaymentAttempt(admin, cfg, { orderId, total, cancelOnFailure = false }) {
+export async function startPaymentAttempt(admin, cfg, { orderId, total, tick = null, cancelOnFailure = false }) {
   let handedOut = false
   let keepPending = false
   let cancelReason = 'create_order_aborted'
@@ -115,7 +127,7 @@ export async function startPaymentAttempt(admin, cfg, { orderId, total, cancelOn
     }
 
     const { data: attemptId, error: aErr } = await admin.rpc('add_payment_attempt', {
-      p_order_id: orderId, p_txn: txn.transactionId, p_grosze: total,
+      p_order_id: orderId, p_txn: txn.transactionId, p_grosze: total, ...(tick ? { p_tick: tick } : {}),
     })
     if (aErr) {
       // A transaction we never hand out: nobody can pay it.
@@ -123,6 +135,11 @@ export async function startPaymentAttempt(admin, cfg, { orderId, total, cancelOn
       if (aErr.message === 'full' || aErr.message === 'not_payable') {
         cancelReason = 'attempt_refused'
         return { refused: aErr.message }
+      }
+      const stale = pickupRefusal(aErr)
+      if (stale) {
+        cancelReason = 'attempt_refused'
+        return stale
       }
       throw aErr
     }
@@ -174,7 +191,20 @@ export async function ownPendingOrder(admin, eventId, people, profileId) {
 }
 
 /**
- * The order as its buyer sees it, or null when there is none.
+ * A reader for loadOrderView's `once`: the rows of an event are read once and shared by every order
+ * loaded with the same reader. A query builder runs each time it is awaited, so its promise is kept.
+ */
+export function readOnce() {
+  const reads = new Map()
+  return (key, read) => {
+    if (!reads.has(key)) reads.set(key, Promise.resolve(read()))
+    return reads.get(key)
+  }
+}
+
+/**
+ * The order as its buyer sees it, or null when there is none. `once` (readOnce) shares the event's rows
+ * between several shop orders.
  * → { kind: 'registration', order, settings, club, lines: [{ registrationId, cancelled, firstName,
  *     lastName, competition, ageGroupLabel, startTime, amount }] }, the live lines first, then the
  *     cancelled ones.
@@ -185,21 +215,25 @@ export async function ownPendingOrder(admin, eventId, people, profileId) {
  *   settings, club, lines: [], voucher: { id, code, status, validUntil, inUse, refundPending, competition, categoryId, occasion,
  *   dedication, from } | null }, the voucher null until the payment issued it (and for good when the
  *   payment was refunded instead).
+ * An extras shop order (orders.kind = 'shop') owns no entry either: → { kind: 'shop', order, settings,
+ *   club, lines: [], shop: { items: [{ lineId, name, variant, qty, amount, refunded }], pickup: { place,
+ *   hours, date }, pickupRemoved, contact: { email, phone } } }.
  */
-export async function loadOrderView(admin, orderId) {
+export async function loadOrderView(admin, orderId, { once = (_key, read) => read() } = {}) {
   const { data: order, error } = await admin.from('orders').select('*').eq('id', orderId).maybeSingle()
   if (error) throw error
   if (!order) return null
   const [lineRows, settingsRow] = await Promise.all([
-    rows(admin.from('order_lines').select('id, kind, amount, registration_id').eq('order_id', orderId).order('id')),
-    admin.from('registration_settings')
-      .select('event_id, name, slug, event_date, first_start_time, town_label, place_details, club_id, closes_at, contact_email')
-      .eq('event_id', order.event_id).maybeSingle(),
+    rows(admin.from('order_lines').select('id, kind, amount, qty, registration_id, extra_variant_id').eq('order_id', orderId).order('id')),
+    once(`settings:${order.event_id}`, () => admin.from('registration_settings')
+      .select('event_id, name, slug, event_date, first_start_time, town_label, place_details, club_id, closes_at, contact_email, contact_phone')
+      .eq('event_id', order.event_id).maybeSingle()),
   ])
   if (settingsRow.error) throw settingsRow.error
   const settings = settingsRow.data
   if (order.kind === 'surcharge') return surchargeView(admin, order, settings)
   if (order.kind === 'voucher') return voucherView(admin, order, settings, lineRows)
+  if (order.kind === 'shop') return shopView(admin, order, settings, lineRows, once)
   const regIds = lineRows.filter((l) => l.registration_id).map((l) => l.registration_id)
   const regs = regIds.length
     ? await rows(admin.from('registrations')
@@ -357,6 +391,69 @@ async function voucherView(admin, order, settings, lineRows) {
     }
   }
   return { kind: 'voucher', order, settings, club: clubRow.data ?? null, lines: [], voucher }
+}
+
+// loadOrderView of an extras shop order: what was bought (in the shop's order), where to collect it and
+// whom to ask. `refunded` is what dpay accepted back for the line, in grosze; `withdrawnAt` when the buyer
+// withdrew from it, or null. The pickup is the current
+// one (registration_raw's shopPickup), as the order page must show; when the club has taken the place or
+// the hours away, the last one the buyer was told of (pickup_told, else what they ticked), with
+// `pickupRemoved: true`: the buyer must not be shown it as valid. `pickupChanged`: the current one is not what
+// the buyer ticked last, so an unpaid order asks for a new tick (registration_check_shop_pickup) and the
+// confirmation says that it changed. Both sides are jsonb, which writes equal values the same way.
+async function shopView(admin, order, settings, lineRows, once) {
+  const lineIds = lineRows.map((l) => l.id)
+  const [variants, refunds, withdrawals, ticks, clubRow, rawRow] = await Promise.all([
+    rows(admin.from('extra_variants').select('id, label, sort_order, extras(name, sort_order)')
+      .in('id', lineRows.map((l) => l.extra_variant_id))),
+    rows(admin.from('refunds').select('order_line_id, amount').in('order_line_id', lineIds).eq('dpay_status', 'accepted')),
+    rows(admin.from('shop_withdrawals').select('withdrawn_at, items').eq('order_id', order.id)),
+    rows(admin.from('order_acceptances').select('detail').eq('order_id', order.id).eq('kind', 'pickup_only')
+      .order('accepted_at', { ascending: false }).order('id', { ascending: false }).limit(1)),
+    settings?.club_id
+      ? once(`club:${settings.club_id}`, () => admin.from('clubs').select('name').eq('id', settings.club_id).maybeSingle())
+      : { data: null },
+    once(`raw:${order.event_id}`, () => admin.rpc('registration_raw', { p_event_id: order.event_id })),
+  ])
+  if (rawRow.error) throw rawRow.error
+  const variantById = new Map(variants.map((v) => [v.id, v]))
+  const of = (l) => variantById.get(l.extra_variant_id)
+  const items = [...lineRows]
+    .sort((a, b) => of(a).extras.sort_order - of(b).extras.sort_order
+      || of(a).extras.name.localeCompare(of(b).extras.name, 'pl') || of(a).sort_order - of(b).sort_order)
+    .map((l) => ({
+      lineId: l.id,
+      name: of(l).extras.name,
+      variant: of(l).label,
+      qty: l.qty,
+      amount: l.amount,
+      refunded: refunds.filter((r) => r.order_line_id === l.id).reduce((n, r) => n + r.amount, 0),
+      withdrawnAt: withdrawnAtOf(withdrawals, l.id),
+    }))
+  const current = rawRow.data?.shopPickup ?? null
+  return {
+    kind: 'shop',
+    order,
+    settings,
+    club: clubRow.data ?? null,
+    lines: [],
+    shop: {
+      items,
+      pickup: current ?? order.pickup_told ?? ticks[0]?.detail ?? null,
+      pickupChanged: current !== null && JSON.stringify(current) !== JSON.stringify(ticks[0]?.detail ?? null),
+      pickupRemoved: current === null,
+      contact: { email: settings?.contact_email ?? null, phone: settings?.contact_phone ?? null },
+    },
+  }
+}
+
+/** „Odbiór na miejscu — …” for a paid shop order's view, with its tags. */
+function shopPaidMail(view) {
+  const { event, organizer, orderUrl } = orderEmailArgs(view)
+  return {
+    ...shopConfirmationEmail({ event, club: organizer, ...view.shop, total: view.order.total, orderUrl }),
+    tags: mailTags({ kind: 'shop_confirmation', toRole: 'buyer', eventId: view.order.event_id, orderId: view.order.id }),
+  }
 }
 
 /** „Twój voucher na …” for a paid voucher order's view, with its tags. */
@@ -546,10 +643,31 @@ async function deliverConfirmation(admin, orderId) {
     if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
     return true
   }
-  const { tags, ...mail } = await confirmationMail(admin, view)
-  const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
-  if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
-  return true
+  // Refunded in full, or withdrawn from, before a lost confirmation was sent again: there is nothing left to collect.
+  if (view.kind === 'shop' && view.shop.items.every((i) => i.withdrawnAt || i.refunded >= i.amount)) return false
+  // The buyer is told this pickup now, so claim_shop_pickup_notices tells only a later change. Stamped with
+  // the value the e-mail shows, never read again: a change made meanwhile differs from it and is told. With the
+  // pickup removed the e-mail says whom to ask, and the last known one is stamped: a new one differs from it.
+  if (view.kind === 'shop') await stampPickupTold(admin, orderId, view.shop.pickup)
+  try {
+    const { tags, ...mail } = view.kind === 'shop' ? shopPaidMail(view) : await confirmationMail(admin, view)
+    const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
+    if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
+    return true
+  } catch (err) {
+    // It certainly did not go out, so the buyer was told nothing: the notice (or the next try) starts from
+    // what they knew. Before the claim is given back, so a retry never takes this stamp for that.
+    if (view.kind === 'shop' && !err?.deliveryUnknown) {
+      await stampPickupTold(admin, orderId, view.order.pickup_told)
+        .catch((e) => console.error('pickup_told not put back:', e?.message))
+    }
+    throw err
+  }
+}
+
+async function stampPickupTold(admin, orderId, pickup) {
+  const { error } = await admin.from('orders').update({ pickup_told: pickup }).eq('id', orderId)
+  if (error) throw error
 }
 
 /**
@@ -580,7 +698,7 @@ export const CONFIRMATION_RETRY_HOURS = 6
  * accepted the mail, so a retry every 15 minutes could deliver it again and again.
  */
 const RETRY_STATUSES = new Set([429, 500, 503])
-const refusedForNow = (err) => !err?.deliveryUnknown && RETRY_STATUSES.has(err?.status)
+export const refusedForNow = (err) => !err?.deliveryUnknown && RETRY_STATUSES.has(err?.status)
 
 /**
  * The payment confirmation to the buyer, at most once (P3-R10). Best effort: never throws.
@@ -655,7 +773,10 @@ async function sendRefundNotice(admin, orderId, grosze, reason) {
       if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
       return
     }
-    const build = (r) => paymentRefundedEmail({ event: args.event, order: args.order, amount: grosze, reason: r })
+    // A shop order's own wording: the products, never „zgłoszenie”.
+    const build = (r) => (view.kind === 'shop'
+      ? shopRefundedEmail({ event: args.event, order: args.order, items: view.shop.items, amount: grosze, reason: r })
+      : paymentRefundedEmail({ event: args.event, order: args.order, amount: grosze, reason: r }))
     let mail
     try { mail = build(reason) } catch { mail = build('late') } // a reason the e-mail has no sentence for
     const res = await sendEmail({ to: view.order.buyer_email, ...mail, tags: orderMailTags(view, 'auto_refund') })
@@ -733,6 +854,7 @@ async function verifyRefund(admin, cfg, { attemptId, txn, refundId, grosze }) {
  * Acts on one confirm_order result. `outcome` is that result ({ outcome, refund? }) plus
  * the `orderId` and `txn` it was called with.
  *   voucher_issued → „Twój voucher na …” (the gift voucher's confirmation), claimed the same way
+ *   shop_paid → „Odbiór na miejscu — …” (the shop order's confirmation), claimed the same way
  *   confirmed / late_confirmed  → the confirmation e-mail, then the consent requests to the
  *     group's added adults (issueOrderConsentRequests, at most once each)
  *   double_payment / late_refund → the full refund at dpay (no value: everything left),
@@ -755,9 +877,10 @@ export async function settleConfirmOutcome(admin, cfg, outcome) {
     await sendOrderConfirmation(admin, orderId)
     return { emailed: true }
   }
-  // A gift voucher was issued: „Twój voucher na …” to the buyer, claimed like a confirmation (the job
-  // resends a lost one). Nobody is registered, so there are no consent requests.
-  if (kind === 'voucher_issued') {
+  // A gift voucher was issued („Twój voucher na …”) or a shop order paid („Odbiór na miejscu — …”): one
+  // e-mail to the buyer, claimed like a confirmation (the job resends a lost one). Nobody is registered,
+  // so there are no consent requests.
+  if (kind === 'voucher_issued' || kind === 'shop_paid') {
     await sendOrderConfirmation(admin, orderId)
     return { emailed: true }
   }

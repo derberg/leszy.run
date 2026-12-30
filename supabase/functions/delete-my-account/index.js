@@ -509,15 +509,21 @@ Deno.serve(async (req) => {
       // The club's note on an order paid outside the system („gotówka, odebrała Ania”) may name the buyer.
       // A gift voucher order also loses the dedication and „Od kogo” the buyer typed. The voucher row,
       // its code and the place it holds stay: the code is the recipient's bearer right, still redeemable.
-      // With buyer_email null no reminder or lost „Twój voucher” is ever claimed for the order.
+      // With buyer_email null no reminder or lost confirmation is ever claimed for the order. A paid
+      // extras shop order keeps its lines: the club still hands the goods out, or refunds them.
       const { error: ordErr } = await supabaseAdmin.from('orders')
         .update({ buyer_email: null, buyer_name: null, offline_note: null, gift_dedication: null, gift_from: null }).in('id', ids)
       if (ordErr) console.error('delete-my-account: orders buyer_email cleanup failed:', ordErr.message)
-      // The order-level ticks (gift voucher: service regulamin, forfeit sentence) stay as evidence of
-      // the no-refund term, without the buyer's ip and user agent (as consent_acceptances).
+      // The order-level ticks (gift voucher: service regulamin, forfeit sentence; shop: service regulamin,
+      // pickup only) stay as evidence of the accepted terms, without the buyer's ip and user agent (as
+      // consent_acceptances).
       const { error: oaErr } = await supabaseAdmin.from('order_acceptances')
         .update({ ip: null, user_agent: null }).in('order_id', ids)
       if (oaErr) console.error('delete-my-account: order_acceptances cleanup failed:', oaErr.message)
+      // A shop purchase's statements of withdrawal stay, dated and with their products, without the person.
+      const { error: swErr } = await supabaseAdmin.from('shop_withdrawals')
+        .update({ name: null, email: null }).in('order_id', ids)
+      if (swErr) console.error('delete-my-account: shop_withdrawals cleanup failed:', swErr.message)
       const { data: alerts, error: alErr } = await supabaseAdmin.from('operator_alerts')
         .select('id, payload').in('order_id', ids)
       if (alErr) console.error('delete-my-account: operator_alerts lookup failed:', alErr.message)
@@ -528,6 +534,10 @@ Deno.serve(async (req) => {
         if (upErr) console.error('delete-my-account: operator_alerts redaction failed:', upErr.message)
       }
     }
+
+    // A receipt somebody else asked to be sent to this person's address.
+    const { error: receiptErr } = await supabaseAdmin.from('shop_withdrawals').update({ email: null }).eq('email', originalEmail)
+    if (receiptErr) console.error('delete-my-account: shop_withdrawals cleanup by address failed:', receiptErr.message)
 
     // 1d-bis. The log of the regulamin acceptance and the cookie choices stays as evidence, without the
     // device traces (as consent_acceptances above).

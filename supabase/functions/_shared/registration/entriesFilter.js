@@ -43,6 +43,19 @@ export function filterEntries(rows, { categoryId, statusKey, q, partnerId, extra
   })
 }
 
+/**
+ * The purchases without an entry (loadEntries' shopOrders) the same filter keeps, for the panel's list and
+ * the hand-out list alike. A competition, a partner and e-mail problems belong to entries, so any of them
+ * leaves none. `q` looks in the buyer's name only: the panel never gets their address.
+ */
+export function filterShopOrders(orders, { categoryId, statusKey, q, partnerId, extraId, emailIssues } = {}) {
+  if (categoryId || partnerId || emailIssues === true) return []
+  const needle = fold(q)
+  return orders.filter((o) => (!statusKey || o.status === statusKey)
+    && (!extraId || o.items.some((i) => i.extraId === extraId))
+    && (!needle || fold(o.buyerName).includes(needle)))
+}
+
 const SUMMARY_KEYS = ['categoryId', 'statusKey', 'partnerId', 'extraId']
 const STRING_KEYS = ['categoryId', 'statusKey', 'q', 'partnerId', 'extraId']
 

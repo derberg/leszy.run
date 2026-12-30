@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  addVariant, assignExtraIds, competitionOn, extraRow, extraSold, extrasSection, newExtraRow, toggleCompetition,
+  addVariant, assignExtraIds, competitionOn, extraRow, extraSold, extrasSection, newExtraRow, pictureError, toggleCompetition, withClubProducer,
 } from '../../src/lib/extraRows.js'
 
 const C1 = '11111111-1111-4111-8111-111111111111'
@@ -90,4 +90,70 @@ test('A5b competition chips: none chosen means all; turning one off keeps the re
   assert.deepEqual(toggleCompetition([], all, C2), [C1])
   assert.deepEqual(toggleCompetition([C1], all, C2), [])
   assert.deepEqual(toggleCompetition([C1], all, C1), [C1])
+})
+
+const IMG = '66666666-6666-4666-8666-666666666666'
+const SHOP_OFF = { shopEnabled: false, producerName: null, producerAddress: null, producerEmail: null, euResponsible: null, safetyInfo: null }
+const PRODUCER = { producerName: 'Szwalnia', producerAddress: 'ul. Krawiecka 1, Gliwice', producerEmail: 'gpsr@szwalnia.example' }
+const LIVE = { state: 'draft', eventDate: '2027-12-05', shopLive: true }
+
+test('SH-66 while the shop is live every item carries the six shop fields, blank ones as null; while it is not, none', () => {
+  const on = server({ imageUploadId: IMG, shopEnabled: true, ...PRODUCER, safetyInfo: 'Prać w 30°C.' })
+  const plain = { ...newExtraRow(), name: 'Posiłek', price: '20', orderUntil: '2027-11-20' }
+  plain.variants = [{ ...plain.variants[0], label: 'Wege' }]
+  const rows = [extraRow(on), plain]
+  const live = extrasSection(rows, LIVE)
+  assert.equal(live.ok, true)
+  const shopOf = (x) => Object.fromEntries(Object.keys(SHOP_OFF).map((k) => [k, x[k]]))
+  assert.deepEqual(shopOf(live.value.items[0]), { shopEnabled: true, ...PRODUCER, euResponsible: null, safetyInfo: 'Prać w 30°C.' })
+  assert.deepEqual(shopOf(live.value.items[1]), SHOP_OFF)
+
+  const off = extrasSection(rows, { ...LIVE, shopLive: false })
+  assert.equal(off.ok, true)
+  assert.deepEqual(off.cardErrors, {})
+  for (const x of off.value.items) assert.deepEqual(Object.keys(x).filter((k) => k in SHOP_OFF), [])
+
+  // A half-typed card sends its last whole value: without the shop's fields too.
+  const typing = extrasSection([{ ...rows[0], price: 'x' }], { ...LIVE, shopLive: false })
+  assert.equal(typing.value.items.length, 1)
+  assert.equal(typing.value.items[0].id, rows[0].id)
+  assert.deepEqual(Object.keys(typing.value.items[0]).filter((k) => k in SHOP_OFF), [])
+})
+
+test('SH-81 a loaded shop product that lost its picture is marked, and nothing else', () => {
+  const lost = extraRow(server({ shopEnabled: true, ...PRODUCER }))
+  assert.deepEqual(pictureError(lost, LIVE), { fields: { imageUploadId: 'Dodaj zdjęcie produktu.' }, variants: {} })
+  assert.equal(pictureError({ ...lost, imageUploadId: IMG }, LIVE), null)
+  assert.equal(pictureError({ ...lost, shopEnabled: false }, LIVE), null)
+  assert.equal(pictureError(lost, { ...LIVE, shopLive: false }), null)
+})
+
+test('SH-67 the switch on without a price, picture or producer names each field, and the last whole value is sent', () => {
+  const r = extraRow(server({ price: 0 }))
+  const s = extrasSection([{ ...r, shopEnabled: true }], LIVE)
+  assert.deepEqual(s.cardErrors[r.key].fields, {
+    price: 'W sklepiku cena musi być wyższa od 0.', imageUploadId: 'Dodaj zdjęcie produktu.',
+    producerName: 'Podaj dane producenta.', producerAddress: 'Podaj dane producenta.', producerEmail: 'Podaj dane producenta.',
+  })
+  assert.equal(s.value.items[0].shopEnabled, false)
+  const whole = extrasSection([{ ...r, price: '80', imageUploadId: IMG, shopEnabled: true, ...PRODUCER }], LIVE)
+  assert.deepEqual(whole.cardErrors, {})
+  assert.equal(whole.value.items[0].shopEnabled, true)
+})
+
+test('SH-67 a wrong producer e-mail is refused with the switch off too; a producer alone starts a card', () => {
+  const r = { ...extraRow(server()), producerEmail: 'gpsr@szwalnia' }
+  assert.deepEqual(extrasSection([r], LIVE).cardErrors[r.key].fields, { producerEmail: 'Podaj poprawny adres e-mail.' })
+  const card = { ...newExtraRow(), producerName: 'Szwalnia' }
+  assert.ok(extrasSection([card], LIVE).cardErrors[card.key])
+})
+
+test('SH-68 „Producentem jest klub” replaces name, address and e-mail as one set: what is not known becomes blank, the rest of the card stays', () => {
+  const row = { ...extraRow(server()), producerName: 'Szwalnia', producerAddress: 'ul. Krawiecka 1', producerEmail: 'gpsr@szwalnia.example', euResponsible: 'Importer UE', safetyInfo: 'Prać w 30°C.' }
+  const set = (r) => [r.producerName, r.producerAddress, r.producerEmail]
+  assert.deepEqual(set(withClubProducer(row, { name: 'Klub Leśny', address: 'ul. Leśna 1', email: 'klub@las.example' })), ['Klub Leśny', 'ul. Leśna 1', 'klub@las.example'])
+  const admin = withClubProducer(row, { name: 'Klub Leśny', address: undefined, email: null })
+  assert.deepEqual(set(admin), ['Klub Leśny', '', ''])
+  assert.deepEqual({ ...admin, producerName: 'Szwalnia', producerAddress: 'ul. Krawiecka 1', producerEmail: 'gpsr@szwalnia.example' }, row)
+  assert.deepEqual(set(withClubProducer(row, {})), ['', '', ''])
 })

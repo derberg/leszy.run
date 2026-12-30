@@ -6,7 +6,8 @@ import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { validateSection } from '../_shared/registration/sections.js'
 import { capacityBelowMessage } from '../_shared/registration/capacity.js'
 import { voucherWindowLockedMessage } from '../_shared/registration/giftVouchers.js'
-import { PAYMENTS_OFF_REFUSAL, moneyLiveFor, moneySettingRefused } from '../_shared/registration/moneyLive.js'
+import { PAYMENTS_OFF_REFUSAL, moneyLiveFor, moneySettingRefused, shopLiveFor } from '../_shared/registration/moneyLive.js'
+import { EXTRA_ORDERED, EXTRA_SALE_OFF, SHOP_FIELDS, extraOrdered, storedShopFor } from '../_shared/registration/shop.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -46,6 +47,7 @@ function rpcErrorResponse(error, req, competition = null) {
   if (msg === 'consent_locked') {
     return json({ error: 'Tej zgody nie można już usunąć ani zmienić: zaakceptowali ją zapisani. Możesz dodać nową.', code: 'consent_locked' }, 409, req)
   }
+  if (extraOrdered(error)) return json({ error: `${EXTRA_ORDERED} ${EXTRA_SALE_OFF}`, code: 'locked' }, 409, req)
   // A row something else still points at (a foreign key), never a 500.
   if (error?.code === '23503') return json({ error: 'Tych danych nie można już usunąć: korzystają z nich zapisy.', code: 'locked' }, 409, req)
   if (msg === 'immutable') {
@@ -82,6 +84,17 @@ async function pendingPayload(admin, eventId) {
   const { data, error } = await admin.from('registration_pending_changes').select('payload').eq('event_id', eventId).maybeSingle()
   if (error) throw error
   return data?.payload ?? {}
+}
+
+// validateSection's ctx.storedShop. A client older than the extras shop sends none of its fields, so its
+// save must neither drop a staged or live switch nor slip past the switch's rules.
+async function storedShop(admin, eventId, value, staged = []) {
+  const sent = Array.isArray(value?.items) ? value.items : []
+  const lacks = (x) => x?.id && Object.keys(SHOP_FIELDS).some((k) => !(k in x))
+  if (!sent.some(lacks)) return storedShopFor({ sent, staged, live: [] })
+  const { data, error } = await admin.from('extras').select(`id, ${Object.values(SHOP_FIELDS).join(', ')}`).eq('event_id', eventId)
+  if (error) throw error
+  return storedShopFor({ sent, staged, live: data })
 }
 
 // POST { eventId, section, value } → 200 { data: { savedAt, …ids } }.
@@ -122,6 +135,8 @@ Deno.serve(async (req) => {
       transferEnabled: live.transfer_enabled, transferUntil: live.transfer_until,
     }
     if (section === 'form' && value?.legOrder) ctx.teamCategoryIds = await teamCategoryIds(admin, eventId, staged)
+    ctx.shopLive = shopLiveFor(req)
+    if (section === 'extras') ctx.storedShop = await storedShop(admin, eventId, value, stagedPayload.extras?.items)
     const checked = validateSection(section, value, ctx)
     if (!checked.ok) return json({ error: 'Popraw zaznaczone pola.', fields: checked.errors }, 422, req)
     // The gift voucher switch is a money feature: off with them, as every money path answers.

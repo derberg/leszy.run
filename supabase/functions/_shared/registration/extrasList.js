@@ -37,15 +37,24 @@ const byPerson = (a, b) => {
 
 /**
  * @param {object[]} rows the panel's rows (with `extras`, `withdrawn`)
- * @param {{ extraId?: string, contacts?: boolean }} [opts] extraId narrows people AND lines to one extra;
- *   contacts adds each item's e-mail and phone (the CSV only: the PDF never draws them)
+ * @param {{ extraId?: string, contacts?: boolean, shopOrders?: object[] }} [opts] extraId narrows people
+ *   AND lines to one extra; contacts adds each item's e-mail and phone (the CSV only: the PDF never draws
+ *   them); shopOrders are loadEntries' purchases without an entry: the paid ones follow the runners by
+ *   name, `withoutEntry: true` and „bez zapisu”, in the same totals. A product its buyer withdrew from stays
+ *   listed with `withdrawnAt` until it is refunded, and out of the totals: it must not be handed out
  * @returns {{ handout: object[], awaiting: object[], totals: { extraId, extra, variantId, variant, count }[] }}
  */
-export function extrasList(rows, { extraId, contacts = false } = {}) {
+export function extrasList(rows, { extraId, contacts = false, shopOrders = [] } = {}) {
   const handout = []
   const awaiting = []
   const totals = new Map()
   let seen = 0
+  const count = (e, units) => {
+    const key = `${e.extraId}\u0000${e.variantId ?? ''}`
+    const t = totals.get(key) ?? { extraId: e.extraId, extra: e.name, variantId: e.variantId ?? null, variant: e.variant ?? null, count: 0, seen: seen++, extraOrder: e.extraOrder, variantOrder: e.variantOrder }
+    t.count += units
+    totals.set(key, t)
+  }
   for (const row of rows) {
     const waiting = row.status === AWAITING && row.statusKey !== 'expired' && !row.withdrawn
     const give = row.status === 'confirmed' && !row.withdrawn
@@ -67,13 +76,27 @@ export function extrasList(rows, { extraId, contacts = false } = {}) {
       }
       if (waiting) { awaiting.push(item); continue }
       handout.push(item)
-      const key = `${e.extraId}\u0000${e.variantId ?? ''}`
-      const t = totals.get(key) ?? { extraId: e.extraId, extra: e.name, variantId: e.variantId ?? null, variant: e.variant ?? null, count: 0, seen: seen++, extraOrder: e.extraOrder, variantOrder: e.variantOrder }
-      t.count += units
-      totals.set(key, t)
+      count(e, units)
     }
   }
   handout.sort(byPerson)
+  const purchases = []
+  for (const order of shopOrders) {
+    if (order.status === 'awaiting') continue
+    for (const e of order.items) {
+      if (extraId && e.extraId !== extraId) continue
+      const units = handoutUnits(e)
+      if (units <= 0) continue
+      purchases.push({
+        withoutEntry: true, bib: null, firstName: null, lastName: null, name: order.buyerName, competition: 'bez zapisu', team: null,
+        extra: e.name, variant: e.variant ?? null, qty: units, paid: Math.max(0, e.amount - e.refunded),
+        ...(e.withdrawnAt ? { withdrawnAt: e.withdrawnAt } : {}),
+        ...(contacts ? { email: order.email ?? null, phone: null } : {}),
+      })
+      if (!e.withdrawnAt) count(e, units)
+    }
+  }
+  handout.push(...purchases.sort((a, b) => a.name.localeCompare(b.name, 'pl')))
   awaiting.sort(byPerson)
   const ordered = (t) => Number.isFinite(t.extraOrder) && Number.isFinite(t.variantOrder)
   // lines with an order rank before lines without one, so the comparator is transitive

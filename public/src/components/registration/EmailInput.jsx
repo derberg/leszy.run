@@ -6,13 +6,14 @@ import { inputCls } from './ui.js'
 // the address (emailProblem, the server's own rule) and, for a provider typo (gmial.com,
 // gmail..com, wp.p), offers the corrected address: one click puts it in the field. The offer
 // never blocks submitting, because a domain one letter from gmail.com can be a real one.
+// With `checked` the form says when to check (true or false), and leaving the field says nothing.
 // `error` (the server's, or the form's submit check) wins over the blur check while it is set.
 export default function EmailInput({
-  id, value, onChange, error, note, className = inputCls, errorClassName = 'text-apex-red font-sans text-sm', errorRole, onBlur, readOnly, ...rest
+  id, value, onChange, error, note, className = inputCls, errorClassName = 'text-apex-red font-sans text-sm', errorRole, onBlur, readOnly, checked, ...rest
 }) {
   const [touched, setTouched] = useState(false)
   const text = value ?? ''
-  const checking = touched && !readOnly && text.trim() !== ''
+  const checking = (checked ?? touched) && !readOnly && text.trim() !== ''
   const shown = error || (checking ? emailProblem(text) : null)
   const suggestion = checking ? suggestEmail(text) : null
   const describedBy = [shown && `${id}-error`, suggestion && `${id}-suggestion`, note].filter(Boolean).join(' ') || undefined

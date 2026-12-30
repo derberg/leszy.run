@@ -61,7 +61,7 @@ const ORDER_COLUMNS = 'id, kind, surcharge_registration_id, surcharge_from_categ
   + 'gift_category_id, gift_occasion, gift_dedication, gift_from, status, buyer_email, buyer_name, entry_total, extras_total, donation, '
   + 'total, created_at, expires_at, paid_at, paid_transaction_id, paid_offline_at, cancelled_at, cancelled_reason, '
   + 'registration_settings(name, event_date), '
-  + 'order_lines(kind, registration_id, qty, amount, refunded, tier_label, tier_ends_on), '
+  + 'order_lines(kind, registration_id, qty, amount, refunded, tier_label, tier_ends_on, extra_variants(label, extras(name))), '
   + 'payment_attempts(id, dpay_transaction_id, grosze, status, created_at, paid_at), '
   + 'refunds(id, payment_attempt_id, amount, kind, reason, dpay_status, created_at), '
   + 'operator_alerts(kind, payload, created_at)'
@@ -89,9 +89,16 @@ function giftVoucherView(o, competitionName, voucherOf) {
   }
 }
 
+// An extras shop order (kind 'shop') is the buyer's: the products by name. Its two ticks, the pickup
+// they accepted included, are in `acceptances`; the statements of withdrawal, with the name and e-mail the
+// person gave, in `shop.withdrawals`.
+const shopItemsView = (o) => (o.order_lines ?? []).map((l) => ({
+  name: l.extra_variants?.extras?.name ?? null, variant: l.extra_variants?.label ?? null, qty: l.qty, amount: l.amount, refunded: l.refunded,
+}))
+
 // A competition change paid online is an order of its own (kind 'surcharge'): exported with the
 // person's other orders, naming the entry it moved and the competitions from and to.
-function orderView(o, competitionName = new Map(), voucherOf = new Map(), acceptancesOf = new Map()) {
+function orderView(o, competitionName = new Map(), voucherOf = new Map(), acceptancesOf = new Map(), withdrawalsOf = new Map()) {
   return {
     id: o.id,
     kind: o.kind ?? 'registration',
@@ -103,7 +110,8 @@ function orderView(o, competitionName = new Map(), voucherOf = new Map(), accept
       }
       : null,
     voucher: o.kind === 'voucher' ? giftVoucherView(o, competitionName, voucherOf) : null,
-    // The order-level ticks (order_acceptances; today only a gift voucher order has them).
+    shop: o.kind === 'shop' ? { items: shopItemsView(o), withdrawals: withdrawalsOf.get(o.id) ?? [] } : null,
+    // The order-level ticks (order_acceptances: a gift voucher's and a shop order's).
     acceptances: acceptancesOf.get(o.id) ?? [],
     event_name: o.registration_settings?.name ?? null,
     event_date: o.registration_settings?.event_date ?? null,
@@ -122,7 +130,7 @@ function orderView(o, competitionName = new Map(), voucherOf = new Map(), accept
     paid_offline: o.paid_offline_at != null,
     cancelled_at: o.cancelled_at,
     cancelled_reason: o.cancelled_reason,
-    lines: o.order_lines ?? [],
+    lines: (o.order_lines ?? []).map(({ extra_variants: _v, ...l }) => l),
     payment_attempts: o.payment_attempts ?? [],
     refunds: o.refunds ?? [],
     alerts: o.operator_alerts ?? [],
@@ -275,19 +283,23 @@ Deno.serve(async (req) => {
       .in('category_id', orderCategories).order('category_id'), 'surcharge and voucher competitions'))
       .map((c) => [c.category_id, c.name])
     : [])
-  // The gift voucher each voucher order issued, and the order-level acceptances the buyer gave.
+  // By 100 order ids at a time: a long .in() list would not fit in the request URL.
+  const byOrders = async (list, query, what) => (await Promise.all(
+    Array.from({ length: Math.ceil(list.length / 100) }, (_, i) => list.slice(i * 100, i * 100 + 100).map((o) => o.id))
+      .map((ids) => fetchAll(() => query(ids), what)))).flat()
+  // The gift voucher each voucher order issued, the order-level acceptances the buyer gave and the shop
+  // buyer's statements of withdrawal.
   const voucherOrderIds = orderRows.filter((o) => o.kind === 'voucher').map((o) => o.id)
-  const [giftVouchers, orderAcceptances] = await Promise.all([
+  const [giftVouchers, orderAcceptances, shopWithdrawals] = await Promise.all([
     voucherOrderIds.length > 0
       ? fetchAll(() => supabaseAdmin.from('vouchers').select('id, gift_order_id, code, used, valid_until, redeemed_at, expired_at')
         .in('gift_order_id', voucherOrderIds).order('id'), 'gift vouchers')
       : Promise.resolve([]),
-    // By 100 order ids at a time: a long .in() list would not fit in the request URL.
-    Promise.all(Array.from({ length: Math.ceil(orderRows.length / 100) }, (_, i) => orderRows.slice(i * 100, i * 100 + 100))
-      .map((part) => fetchAll(() => supabaseAdmin.from('order_acceptances')
-        .select('id, order_id, kind, text_version, detail, accepted_at, ip, user_agent')
-        .in('order_id', part.map((o) => o.id)).order('accepted_at').order('id'), 'order_acceptances')))
-      .then((parts) => parts.flat()),
+    byOrders(orderRows, (ids) => supabaseAdmin.from('order_acceptances')
+      .select('id, order_id, kind, text_version, detail, accepted_at, ip, user_agent')
+      .in('order_id', ids).order('accepted_at').order('id'), 'order_acceptances'),
+    byOrders(orderRows.filter((o) => o.kind === 'shop'), (ids) => supabaseAdmin.from('shop_withdrawals')
+      .select('id, order_id, withdrawn_at, name, email, items').in('order_id', ids).order('withdrawn_at').order('id'), 'shop_withdrawals'),
   ])
   const voucherOf = new Map(giftVouchers.map((v) => [v.gift_order_id, v]))
   const acceptancesOf = new Map()
@@ -295,7 +307,19 @@ Deno.serve(async (req) => {
     if (!acceptancesOf.has(orderId)) acceptancesOf.set(orderId, [])
     acceptancesOf.get(orderId).push(a)
   }
-  const orders = orderRows.map((o) => orderView(o, competitionName, voucherOf, acceptancesOf))
+  const withdrawalsOf = new Map()
+  for (const { id: _id, order_id: orderId, items, ...w } of shopWithdrawals) {
+    if (!withdrawalsOf.has(orderId)) withdrawalsOf.set(orderId, [])
+    withdrawalsOf.get(orderId).push({ ...w, items: items.map(({ name, variant, qty, amount }) => ({ name, variant, qty, amount })) })
+  }
+  // A receipt that went to this person's address from somebody else's statement (delete-my-account erases the
+  // address there): the address and the date only, the rest is the other buyer's.
+  const ownOrderIds = new Set(orderRows.map((o) => o.id))
+  const shopWithdrawalReceipts = !session.email ? [] : (await fetchAll(() => supabaseAdmin.from('shop_withdrawals')
+    .select('id, order_id, email, withdrawn_at').eq('email', session.email.toLowerCase().trim()).order('withdrawn_at').order('id'), 'shop_withdrawals by address'))
+    .filter((w) => !ownOrderIds.has(w.order_id))
+    .map(({ email, withdrawn_at }) => ({ email, withdrawn_at }))
+  const orders = orderRows.map((o) => orderView(o, competitionName, voucherOf, acceptancesOf, withdrawalsOf))
 
   const registrationsAsGuardian = [...new Map([...guardianByProfile, ...guardianByEmail].map((r) => [r.id, r])).values()]
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
@@ -586,6 +610,7 @@ Deno.serve(async (req) => {
     teams,
     transfers,
     orders,
+    shop_withdrawal_receipts: shopWithdrawalReceipts,
     organizer_messages_received: organizerMessages.map(organizerMessageView),
     registration_changes: registrationChanges,
     email_delivery: emailDelivery,

@@ -28,6 +28,18 @@ const MEMBERS = [
   { firstName: 'Jan', lastName: 'Przykładowy', role: 'adult', ageGroupLabel: 'M40', consentState: 'awaiting', editEmailUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie/druzyna/t1?popraw=r2' },
   { firstName: 'Ola', lastName: 'Testowa', role: 'minor', ageGroupLabel: 'D12', parentName: 'Ewa Rodzicowa', consentState: 'awaiting', editEmailUrl: 'https://www.leszy.run/events/bieg-testowy-po-lesie/druzyna/t1?popraw=r3' },
 ]
+const SHOP_ITEMS = [
+  { name: 'Koszulka 2027', variant: 'L', qty: 2, amount: 16000 },
+  { name: 'Kubek', variant: 'Kubek', qty: 1, amount: 3500 },
+]
+const SHOP_PICKUP = {
+  place: 'Testowo, Polana Leśna',
+  hours: [
+    { date: '2027-05-14', from: '17:00', to: '20:00', note: null },
+    { date: '2027-05-15', from: '08:00', to: '09:30', note: 'namiot biura zawodów' },
+  ],
+  date: '2027-05-15',
+}
 const NOW = Date.parse('2027-04-02T10:00:00Z')
 
 export default [
@@ -517,6 +529,149 @@ export default [
     module: 'registration/giftVoucherMail.js',
     export: 'giftEntryCancelledEmail',
     args: [{ event: EVENT, person: { firstName: 'Zosia', lastName: 'Przykładowa' }, organizer: ORGANIZER, contactEmail: 'zapisy@klub.example' }],
+  },
+
+  // ---- registration/shopMail.js
+  {
+    id: 'shopConfirmationEmail',
+    title: 'Extras shop — paid order, pickup on site only',
+    module: 'registration/shopMail.js',
+    export: 'shopConfirmationEmail',
+    args: [{
+      event: EVENT, club: ORGANIZER, items: SHOP_ITEMS, total: 19500, pickup: SHOP_PICKUP,
+      contact: { email: 'zapisy@klub-testowy.example', phone: '500 000 000' }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
+    id: 'shopConfirmationEmail/no-contact',
+    title: 'Extras shop — paid order of an event with no contact details',
+    module: 'registration/shopMail.js',
+    export: 'shopConfirmationEmail',
+    args: [{
+      event: EVENT, club: ORGANIZER, items: SHOP_ITEMS.slice(0, 1), total: 16000, pickup: SHOP_PICKUP,
+      contact: { email: null, phone: null }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
+    id: 'shopConfirmationEmail/pickup-changed',
+    title: 'Extras shop — paid while the club changed the pickup: the confirmation says so',
+    module: 'registration/shopMail.js',
+    export: 'shopConfirmationEmail',
+    args: [{
+      event: EVENT, club: ORGANIZER, items: SHOP_ITEMS, total: 19500, pickup: SHOP_PICKUP, pickupChanged: true,
+      contact: { email: 'zapisy@klub-testowy.example', phone: '500 000 000' }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
+    id: 'shopConfirmationEmail/after-refunds',
+    title: 'Extras shop — a lost confirmation sent after one product and one piece were refunded',
+    module: 'registration/shopMail.js',
+    export: 'shopConfirmationEmail',
+    args: [{
+      event: EVENT, club: ORGANIZER, total: 19500, pickup: SHOP_PICKUP,
+      items: [{ ...SHOP_ITEMS[0], refunded: 8000 }, { ...SHOP_ITEMS[1], refunded: SHOP_ITEMS[1].amount }],
+      contact: { email: 'zapisy@klub-testowy.example', phone: '500 000 000' }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
+    id: 'shopPickupChangedEmail',
+    title: 'Extras shop — the club changed the pickup place, hours and the race date after the purchase',
+    module: 'registration/shopMail.js',
+    export: 'shopPickupChangedEmail',
+    args: [{
+      event: EVENT, before: SHOP_PICKUP,
+      after: { place: 'Testowo, hala sportowa, ul. Szkolna 1', hours: [{ date: '2027-05-21', from: '16:00', to: '19:00', note: null }], date: '2027-05-22' },
+      contact: { email: 'zapisy@klub-testowy.example', phone: '500 000 000' }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
+    id: 'shopOrganizerRefundEmail/full',
+    title: 'Extras shop — the club refunded a product in full',
+    module: 'registration/shopMail.js',
+    export: 'shopOrganizerRefundEmail',
+    args: [{ event: EVENT, item: { ...SHOP_ITEMS[0], refunded: SHOP_ITEMS[0].amount }, grosze: SHOP_ITEMS[0].amount, organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'shopOrganizerRefundEmail/part',
+    title: 'Extras shop — the club refunded one of two pieces',
+    module: 'registration/shopMail.js',
+    export: 'shopOrganizerRefundEmail',
+    args: [{ event: EVENT, item: { ...SHOP_ITEMS[0], refunded: 8000 }, grosze: 8000, organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'shopOrganizerRefundEmail/part-again',
+    title: 'Extras shop — a second part refund, with the total given back',
+    module: 'registration/shopMail.js',
+    export: 'shopOrganizerRefundEmail',
+    args: [{ event: EVENT, item: { ...SHOP_ITEMS[0], refunded: 8000 }, grosze: 5000, organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'shopRefundedEmail/stock',
+    title: 'Extras shop — payment refunded, sold out before a late payment',
+    module: 'registration/shopMail.js',
+    export: 'shopRefundedEmail',
+    args: [{ event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, amount: 19500, reason: 'stock' }],
+  },
+  {
+    id: 'shopRefundedEmail/closed',
+    title: 'Extras shop — payment refunded, a late payment after „Zamówienia do”',
+    module: 'registration/shopMail.js',
+    export: 'shopRefundedEmail',
+    args: [{ event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, amount: 19500, reason: 'closed' }],
+  },
+  {
+    id: 'shopRefundedEmail/unavailable',
+    title: 'Extras shop — payment refunded, the shop no longer sells the products',
+    module: 'registration/shopMail.js',
+    export: 'shopRefundedEmail',
+    args: [{ event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, amount: 19500, reason: 'unavailable' }],
+  },
+  {
+    id: 'shopRefundedEmail/cancelled',
+    title: 'Extras shop — payment refunded, the order was cancelled',
+    module: 'registration/shopMail.js',
+    export: 'shopRefundedEmail',
+    args: [{ event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, amount: 19500, reason: 'cancelled' }],
+  },
+  {
+    id: 'shopRefundedEmail/double',
+    title: 'Extras shop — payment refunded, the order was already paid',
+    module: 'registration/shopMail.js',
+    export: 'shopRefundedEmail',
+    args: [{ event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, amount: 19500, reason: 'double' }],
+  },
+  {
+    id: 'shopWithdrawalReceiptEmail',
+    title: 'Extras shop — the receipt of a withdrawal, to the buyer',
+    module: 'registration/shopMail.js',
+    export: 'shopWithdrawalReceiptEmail',
+    args: [{
+      event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, withdrawnAt: '2027-05-10T09:15:00Z',
+      buyer: { name: 'Anna Testowa', email: 'anna@example.com' }, club: ORGANIZER,
+      contact: { email: 'zapisy@klub-testowy.example', phone: '500 000 000' }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
+    id: 'shopWithdrawalClubEmail',
+    title: 'Extras shop — a withdrawal, to the club, before race day',
+    module: 'registration/shopMail.js',
+    export: 'shopWithdrawalClubEmail',
+    args: [{
+      event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, withdrawnAt: '2027-05-10T09:15:00Z',
+      buyer: { name: 'Anna Testowa', email: 'anna@example.com' }, refundUntil: '2027-05-14',
+      panelUrl: 'https://www.leszy.run/klub/klub-testowy/wydarzenia/00000000-0000-4000-8000-000000000001/zgloszenia',
+    }],
+  },
+  {
+    id: 'shopWithdrawalClubEmail/race-day',
+    title: 'Extras shop — a withdrawal, to the club, from race day on, of a deleted account',
+    module: 'registration/shopMail.js',
+    export: 'shopWithdrawalClubEmail',
+    args: [{
+      event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, withdrawnAt: '2027-05-10T09:15:00Z',
+      buyer: { name: null, email: null }, refundUntil: null,
+      panelUrl: 'https://www.leszy.run/klub/klub-testowy/wydarzenia/00000000-0000-4000-8000-000000000001/zgloszenia',
+    }],
   },
 
   // ---- registration/agreementNotices.js

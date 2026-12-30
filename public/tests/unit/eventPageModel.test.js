@@ -541,9 +541,9 @@ describe('mergePending: staged tiers and extras (Plan 7)', () => {
     })
     assert.deepEqual(merged.extras, [
       { id: 'x1', name: 'Koszulka', description: null, imagePath: 'e1/extra/nowa.jpg', price: 4500, orderUntil: '2026-11-25', categoryIds: [],
-        variants: [{ id: 'v1', label: 'M', left: 3 }, { id: null, label: 'XL', left: 5 }] },
+        variants: [{ id: 'v1', label: 'M', left: 3 }, { id: null, label: 'XL', left: 5 }], shopEnabled: false },
       { id: null, name: 'Czapka', description: 'Na cel zbiórki.', imagePath: null, price: 3000, orderUntil: '2026-12-01', categoryIds: ['c1'],
-        variants: [{ id: null, label: 'Uni', left: 100000 }] },
+        variants: [{ id: null, label: 'Uni', left: 100000 }], shopEnabled: false },
     ])
     assert.equal(raw.extras[0].variants.length, 1, 'input untouched')
   })

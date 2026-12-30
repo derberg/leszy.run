@@ -4,6 +4,7 @@
 // assigned later, by the organizer. The confirmation is the payment confirmation, not a
 // fiscal receipt: the entry fees are collected on the organizer's behalf.
 import { formatPln } from './money.js'
+import { warsawDateTime } from './dates.js'
 
 const TZ = 'Europe/Warsaw'
 const dayFmt = new Intl.DateTimeFormat('pl-PL', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -16,14 +17,6 @@ export function isoDay(iso) {
   if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null
   const [y, m, d] = iso.slice(0, 10).split('-')
   return `${d}.${m}.${y}`
-}
-
-/** An instant in Warsaw time: '29.10.2026, 11:15'. */
-function warsawDateTime(iso) {
-  if (!iso) return null
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return null
-  return `${dayFmt.format(d)}, ${timeFmt.format(d)}`
 }
 
 export const textBlock = (pairs) => pairs.map(([k, v]) => `${k}: ${v}`)

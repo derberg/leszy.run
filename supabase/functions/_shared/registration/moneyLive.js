@@ -2,6 +2,7 @@
 // REGISTRATION_MONEY_TEST, and the request's x-registration-money header.
 import { MONEY_OFF_HEADER, MONEY_TEST_ENV, localTestSwitchOn, moneyFeaturesLive } from './flags.js'
 import { GIFT_VOUCHERS_FROM } from './giftVouchers.js'
+import { shopLive } from './shop.js'
 
 /** @param {Request} req */
 export function moneyLiveFor(req) {
@@ -11,6 +12,18 @@ export function moneyLiveFor(req) {
     testSwitch: env?.get(MONEY_TEST_ENV),
     offHeader: req?.headers?.get?.(MONEY_OFF_HEADER) ?? null,
   })
+}
+
+/**
+ * Is the extras shop live for this request (shop.js shopLive)? Until SHOP_FLAG is on, only on the local
+ * test stack, where `x-registration-money: off` closes it for one request.
+ * @param {Request} req
+ */
+export function shopLiveFor(req) {
+  const env = globalThis.Deno?.env
+  const testSwitch = localTestSwitchOn({ supabaseUrl: env?.get('SUPABASE_URL'), testSwitch: env?.get(MONEY_TEST_ENV) })
+    && req?.headers?.get?.(MONEY_OFF_HEADER) !== 'off'
+  return shopLive({ moneyLive: moneyLiveFor(req), testSwitch })
 }
 
 // Gift vouchers go on sale on GIFT_VOUCHERS_FROM (the regulamin's effective date). The local test

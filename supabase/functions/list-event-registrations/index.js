@@ -29,7 +29,9 @@ const READERS = ['owner', 'admin']
 //   event         { name, slug, eventDate, closesAt, state }
 //   partners      the event's partners: [{ id, name, count }], count = live entries attributed
 //   extras        the event's extras: [{ id, name, count }], count = units on live entries
-// A child's guardian address is not returned (the CSV export has it).
+//   shopOrders    the purchases without an entry, a list of their own (loadEntries); their income is
+//                 counts.shopIncome
+// A child's guardian address and a shop buyer's are not returned (the CSV exports have them).
 //
 // The owner and admins of the owning club (registration_settings.club_id)
 // only: runner personal data is not for every member (ruling P2-R20). A
@@ -52,8 +54,8 @@ Deno.serve(async (req) => {
     if (loaded instanceof Response) return loaded
     if (!READERS.includes(loaded.role)) return json({ error: 'Not found' }, 404, req)
 
-    const { rows, counts, teams, competitions, event, partners, extras } = await loadEntries(admin, loaded.settings)
-    return json({ data: rows, counts, teams, competitions, event, partners, extras }, 200, req)
+    const { rows, counts, teams, competitions, event, partners, extras, shopOrders } = await loadEntries(admin, loaded.settings)
+    return json({ data: rows, counts, teams, competitions, event, partners, extras, shopOrders }, 200, req)
   } catch (err) {
     console.error('list-event-registrations error:', err?.message, err?.code)
     return json({ error: 'Internal server error' }, 500, req)
