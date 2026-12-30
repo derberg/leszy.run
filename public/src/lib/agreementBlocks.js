@@ -1,10 +1,10 @@
 // Turns a plain-text agreement (paragraphs separated by a blank line) into
-// sections a page can lay out: "§N. Title" opens a section, "1." is a
+// sections a page can lay out: "§N. Title" (or "§Na. Title") opens a section, "1." is a
 // numbered point, "a)" a lettered sub-point. An unmarked paragraph that
 // follows a point continues that point, so it is indented with it; one before
 // the first point of a section is the section's lead-in.
 
-const HEADING = /^(§\s*\d+)\.\s+(.+)$/
+const HEADING = /^(§\s*\d+[a-z]?)\.\s+(.+)$/
 const POINT = /^(\d+)\.\s+([\s\S]+)$/
 const SUB = /^([a-z])\)\s+([\s\S]+)$/
 

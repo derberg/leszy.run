@@ -33,10 +33,11 @@ describe('agreementSections', () => {
     assert.equal(sections[1].number, '§2')
   })
 
-  it('reads the real agreement into all fourteen sections', () => {
+  it('reads the real agreement into all its sections, the lettered ones (§4a, §9a) too', () => {
     const { sections } = agreementSections(organizerAgreement.body)
-    assert.equal(sections.length, 14)
-    assert.equal(sections[13].number, '§14')
+    assert.deepEqual(sections.map((s) => s.number), [
+      '§1', '§2', '§3', '§4', '§4a', '§5', '§6', '§7', '§8', '§9', '§9a', '§10', '§11', '§12', '§13', '§14',
+    ])
   })
 })
 
