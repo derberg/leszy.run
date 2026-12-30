@@ -21,13 +21,25 @@ export async function acceptedRefundTotals(admin, orderIds) {
   return out
 }
 
-// dpay_status of an automatic refund that is on its way or done (406 is retried by the jobs). 'rejected' and
-// 'unknown' are not: nobody can promise that money to the buyer.
-const RETURNING = new Set(['accepted', 'pending', 'insufficient_balance'])
+// A claimed refund with no answer this long after is stuck (stalled_refunds' own limit).
+const STALLED_MS = 15 * 60_000
+
+/**
+ * Whether an automatic refund is done or on its way. 'rejected' and 'unknown' are not: nobody can promise that
+ * money to the buyer. Too little dpay balance (406) counts only while the job retries it: a retry scheduled or
+ * due (next_retry_at), or running (claimed after the last answer). After the last one the job gives up.
+ */
+function comingBack(r, now) {
+  if (r.dpay_status === 'accepted' || r.dpay_status === 'pending') return true
+  if (r.dpay_status !== 'insufficient_balance') return false
+  if (r.next_retry_at) return true
+  const asked = Date.parse(r.requested_at)
+  return asked > now - STALLED_MS && !(Date.parse(r.responded_at) >= asked)
+}
 
 /**
  * Whether money reached an order that expired or was cancelled, and whether it is going back:
- *   'none'       no payment is recorded
+ *   'none'       no payment is recorded, which does not prove that none was made (a late IPN)
  *   'returning'  every payment has its automatic refund, on its way or done
  *   'unclear'    a payment came, and its refund was refused, has no clear answer or does not exist
  *   'unknown'    a read failed: nothing may be said about the money
@@ -45,9 +57,9 @@ export async function latePaymentOf(admin, orderId) {
   try {
     const mismatch = await read(admin.from('operator_alerts').select('id').eq('order_id', orderId).eq('kind', 'amount_mismatch').limit(1))
     const paid = await read(admin.from('payment_attempts').select('id').eq('order_id', orderId).neq('status', 'created'))
-    const refunds = await read(admin.from('refunds').select('payment_attempt_id, dpay_status').eq('order_id', orderId).eq('kind', 'automatic'))
+    const refunds = await read(admin.from('refunds').select('payment_attempt_id, dpay_status, next_retry_at, requested_at, responded_at').eq('order_id', orderId).eq('kind', 'automatic'))
     if (!mismatch.length && !paid.length && !refunds.length) return 'none'
-    const back = new Set(refunds.filter((r) => RETURNING.has(r.dpay_status)).map((r) => r.payment_attempt_id))
+    const back = new Set(refunds.filter((r) => comingBack(r, Date.now())).map((r) => r.payment_attempt_id))
     return !mismatch.length && back.size === refunds.length && paid.every((a) => back.has(a.id)) ? 'returning' : 'unclear'
   } catch (err) {
     console.error('late payment read failed:', err?.message)

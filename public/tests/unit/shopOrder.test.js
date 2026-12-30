@@ -37,11 +37,11 @@ test('SH-99 the state: a refund counts by the products, never by a second paymen
 const REASONS = ['organizer', 'buyer_cancelled', 'stock', 'closed', 'unavailable']
 const ended = (status, cancelledReason, latePayment) => shopEndedText({ status, cancelledReason, latePayment })
 
-test('SH-100 why an order ended: its own words for every reason, and „Nic nie zapłacono” only when that is known', () => {
-  assert.equal(ended('expired', null, 'none'), 'Nic nie zapłacono.')
-  assert.equal(ended('cancelled', 'organizer', 'none'), 'Organizator anulował to zamówienie. Nic nie zapłacono.')
-  assert.equal(ended('cancelled', 'buyer_cancelled', 'none'), 'Zamówienie anulowano na Twoją prośbę. Nic nie zapłacono.')
-  for (const r of ['dpay_unconfigured', 'attempt_refused', 'create_order_aborted', null]) assert.match(ended('cancelled', r, 'none'), /Nic nie zapłacono/)
+test('SH-100 why an order ended: its own words for every reason, and „Nie odnotowaliśmy wpłaty” only when that is known', () => {
+  assert.equal(ended('expired', null, 'none'), 'Nie odnotowaliśmy wpłaty.')
+  assert.equal(ended('cancelled', 'organizer', 'none'), 'Organizator anulował to zamówienie. Nie odnotowaliśmy wpłaty.')
+  assert.equal(ended('cancelled', 'buyer_cancelled', 'none'), 'Zamówienie anulowano na Twoją prośbę. Nie odnotowaliśmy wpłaty.')
+  for (const r of ['dpay_unconfigured', 'attempt_refused', 'create_order_aborted', null]) assert.match(ended('cancelled', r, 'none'), /Nie odnotowaliśmy wpłaty/)
   assert.equal(new Set(REASONS.map((r) => ended('cancelled', r, 'returning'))).size, 5)
 
   const cases = [['expired', null], ...[...REASONS, 'dpay_unconfigured', null].map((r) => ['cancelled', r])]
@@ -54,7 +54,7 @@ test('SH-100 why an order ended: its own words for every reason, and „Nic nie 
     // The read failed (or an answer without the field): nothing is claimed about the money.
     for (const unknown of ['unknown', undefined]) assert.match(ended(status, reason, unknown), /Zapytaj .*organizatora/, at)
     for (const late of ['returning', 'unclear', 'unknown', undefined]) {
-      assert.doesNotMatch(ended(status, reason, late), /Nic nie zapłacono/, `${at} ${late}`)
+      assert.doesNotMatch(ended(status, reason, late), /Nie odnotowaliśmy wpłaty/, `${at} ${late}`)
     }
     for (const late of ['none', 'returning', 'unclear', 'unknown']) {
       assert.doesNotMatch(ended(status, reason, late), /zgłoszeni|zapis|konkurencj|start|voucher|undefined|null/i)

@@ -424,6 +424,11 @@ test('SH-110 a late payment whose refund was refused, or has no clear answer, is
     assert.equal(paid.data?.outcome, 'late_refund', JSON.stringify(paid))
     assert.equal(await latePayment(b), 'returning', b.end)
     const [refund] = await rows('refunds', { order_id: b.orderId })
+    // Too little dpay balance: retried hourly, until the job gives up (refund_retry_exhausted).
+    assert.ifError((await rpc('settle_refund', { p_refund_id: refund.id, p_outcome: 'insufficient_balance' })).error)
+    assert.equal(await latePayment(b), 'returning', `${b.end}, to be retried`)
+    assert.ifError((await db().from('refunds').update({ next_retry_at: null }).eq('id', refund.id)).error)
+    assert.equal(await latePayment(b), 'unclear', `${b.end}, given up`)
     assert.ifError((await rpc('settle_refund', { p_refund_id: refund.id, p_outcome: b.outcome })).error)
     assert.equal(await latePayment(b), 'unclear', `${b.end} ${b.outcome}`)
   }

@@ -48,7 +48,8 @@ const own = (texts, key) => (Object.hasOwn(texts, key ?? '') ? texts[key] : null
 
 /**
  * Why an expired or cancelled order ended, and what happened with the money: order-status's latePayment.
- * „Nic nie zapłacono.” only for 'none'; an answer that is missing or not known promises nothing.
+ * „Nie odnotowaliśmy wpłaty.” only for 'none', and never that nothing was paid: a payment may not have
+ * reached us yet. An answer that is missing or not known promises nothing.
  */
 export function shopEndedText({ status, cancelledReason, latePayment }) {
   const reason = status === 'cancelled' ? cancelledReason : null
@@ -56,7 +57,7 @@ export function shopEndedText({ status, cancelledReason, latePayment }) {
   const refund = latePayment === 'returning' ? RETURNING : UNCLEAR
   const tooLate = own(TOO_LATE, reason)
   if (tooLate) return `${tooLate} ${refund}`
-  if (latePayment === 'none') return `${why}Nic nie zapłacono.`
+  if (latePayment === 'none') return `${why}Nie odnotowaliśmy wpłaty.`
   if (latePayment === 'returning' || latePayment === 'unclear') {
     return `${why}Płatność dotarła ${status === 'expired' ? 'po terminie' : 'później'}. ${refund}`
   }

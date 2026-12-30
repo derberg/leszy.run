@@ -604,7 +604,7 @@ test('SH-104 390 px: the buyer leaves dpay and comes back tomorrow: expired, not
   await expireNow(order.orderId)
   await page.reload()
   await opensAtTop(page, 'Zamówienie wygasło')
-  await expect(page.getByTestId('shop-order-ended')).toContainText('Nic nie zapłacono.')
+  await expect(page.getByTestId('shop-order-ended')).toContainText('Nie odnotowaliśmy wpłaty.')
   await expect(page.getByTestId('pickup-box')).toHaveCount(0)
   await shopWords(page)
   await page.getByRole('link', { name: 'Wróć do sklepiku' }).click()
@@ -662,7 +662,7 @@ test('SH-106 the club cancels an unpaid order, and its payment arrives later: ea
   const { context, page } = await orderPage(browser, order)
   await opensAtTop(page, 'Zamówienie anulowane')
   const ended = page.getByTestId('shop-order-ended')
-  await expect(ended).toContainText('Organizator anulował to zamówienie. Nic nie zapłacono.')
+  await expect(ended).toContainText('Organizator anulował to zamówienie. Nie odnotowaliśmy wpłaty.')
   await expect(ended.getByRole('link', { name: 'zapisy@klub.example' })).toBeVisible()
   await shopWords(page)
 
@@ -670,28 +670,32 @@ test('SH-106 the club cancels an unpaid order, and its payment arrives later: ea
   await expect.poll(async () => (await rows('refunds', { order_id: order.orderId })).length, { timeout: 15_000 }).toBe(1)
   await page.reload()
   await expect(ended).toContainText('Zwracamy ją w całości.')
-  await expect(ended).not.toContainText('Nic nie zapłacono')
+  await expect(ended).not.toContainText('Nie odnotowaliśmy wpłaty')
   await shopWords(page)
   await context.close()
 })
 
-test('SH-111 390 px: the payment came too late and its refund is not confirmed, or cannot be checked: the club\'s contact, never „Nic nie zapłacono”', async ({ browser }) => {
+test('SH-111 390 px: the payment came too late and its refund is not confirmed, or cannot be checked: the club\'s contact, never „Nie odnotowaliśmy wpłaty”', async ({ browser }) => {
   const race = await shopRace()
   const order = await placed(race)
   await expireNow(order.orderId)
   const { context, page } = await orderPage(browser, order)
   const ended = page.getByTestId('shop-order-ended')
-  await expect(ended).toContainText('Nic nie zapłacono.')
+  await expect(ended).toContainText('Nie odnotowaliśmy wpłaty.')
   const { dpay_transaction_id: txn } = await one('payment_attempts', { order_id: order.orderId })
   await db().from('extras').update({ shop_enabled: false }).eq('event_id', race.eventId).throwOnError()
   await db().from('orders').update({ expires_at: minutesFromNow(-30) }).eq('id', order.orderId).throwOnError()
   // dpay blocks the refund (409): stored as rejected.
   await dpayMode({ refundPending: true })
-  await payMock(txn, 'paid')
-  await expect.poll(async () => (await rows('refunds', { order_id: order.orderId }))[0]?.dpay_status, { timeout: 15_000 }).toBe('rejected')
+  try {
+    await payMock(txn, 'paid')
+    await expect.poll(async () => (await rows('refunds', { order_id: order.orderId }))[0]?.dpay_status, { timeout: 15_000 }).toBe('rejected')
+  } finally {
+    await dpayMode({ refundPending: false })
+  }
   await page.reload()
   await expect(ended).toContainText('Zwrot nie jest jeszcze potwierdzony. Zapytaj o niego organizatora.')
-  await expect(ended).not.toContainText(/Nic nie zapłacono|Zwracamy/)
+  await expect(ended).not.toContainText(/Nie odnotowaliśmy wpłaty|Zwracamy/)
   await expect(ended.getByRole('link', { name: 'zapisy@klub.example' })).toBeInViewport({ ratio: 1 })
   await shopWords(page)
 
@@ -703,7 +707,7 @@ test('SH-111 390 px: the payment came too late and its refund is not confirmed, 
   })
   await page.reload()
   await expect(ended).toContainText('Nie udało się sprawdzić, czy wpłata dotarła.')
-  await expect(ended).not.toContainText('Nic nie zapłacono')
+  await expect(ended).not.toContainText('Nie odnotowaliśmy wpłaty')
   await expect(ended.getByRole('link', { name: 'zapisy@klub.example' })).toBeVisible()
   await context.close()
 })

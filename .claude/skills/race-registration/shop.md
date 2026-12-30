@@ -109,10 +109,11 @@ settles with the buyer directly. Goods nobody collected are not refunded automat
   keeps the cart. Always noindex. `shopOpen()` opens the page; the race page links to it only while a piece is left
   (`shopSells()`).
 - `ShopOrder.jsx` (from `Zamowienie.jsx`), rules and texts in `public/src/lib/shopOrder.js`: unpaid, past the deadline, paid,
-  refunded, expired, cancelled. Each `cancelled_reason` has its own sentence. „Nic nie zapłacono.” needs `order-status`'s
+  refunded, expired, cancelled. Each `cancelled_reason` has its own sentence. „Nie odnotowaliśmy wpłaty.” needs `order-status`'s
   `latePayment: 'none'` (`latePaymentOf` in `refundedTotals.js`). After a payment that came too late the page says it is
-  going back (`returning`), or gives the club's contact when the refund was refused or has no clear answer (`unclear`)
-  or a read failed (`unknown`).
+  going back (`returning`), or gives the club's contact when the refund was refused, has no clear answer or is no longer
+  retried (`unclear`) or a read failed (`unknown`). Never write that nothing was paid: `none` means only that no
+  payment is recorded.
 - „Zakupy ze sklepiku” in `profil/Zapisy.jsx`: hidden when empty, and above „Moje zapisy” while an order is unpaid, because
   the shop's messages send the buyer there to pay it.
 - Shared: `PickupBox.jsx` (box, details, contact) and `OrderActions.jsx` (deadline, „Zapłać”, „Anuluj”) in
