@@ -1,7 +1,7 @@
 // Extras shop, task 4: the shop buyer's e-mails (shopMail.js). Pure builders.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { shopConfirmationEmail, shopRefundedEmail } from '../../../supabase/functions/_shared/registration/shopMail.js'
+import { shopConfirmationEmail, shopOrganizerRefundEmail, shopRefundedEmail } from '../../../supabase/functions/_shared/registration/shopMail.js'
 
 // The guard of noParticipantFees.test.js (G-76), word for word.
 const FORBIDDEN = /wspieram|nie tym razem|wesprzesz|wspierasz|wsparci|obsługa płatności|opłat\p{L}* za obsług|doliczamy/iu
@@ -98,6 +98,45 @@ test('SH-42 a double payment leaves the order alone; every other reason says the
   for (const reason of ['stock', 'closed', 'unavailable', 'cancelled', 'late']) {
     assert.match(refund(reason).text, /Zamówienie nie zostało przyjęte, więc nie ma czego odbierać\./, reason)
   }
+})
+
+test('SH-51 a confirmation after refunds: no fully refunded product, the part refund shown, the total corrected', () => {
+  const [shirt, mug] = ITEMS
+  const some = confirmation({ items: [{ ...shirt, refunded: 8000 }, { ...mug, refunded: 3500 }] })
+  const little = confirmation({ items: [{ ...shirt, refunded: 1000 }, { ...mug, refunded: 0 }] })
+  for (const body of [some.text, some.html]) {
+    assert.ok(!body.includes('Kubek') && !body.includes('195,00 zł'), body)
+    assert.ok(body.includes('Koszulka 2027, L × 2') && body.includes('160,00 zł (zwrócono 80,00 zł, do odbioru 1 szt.)'), body)
+    assert.match(body, /Razem po zwrotach.*80,00 zł/)
+  }
+  assert.ok(little.text.includes('160,00 zł (zwrócono 10,00 zł)') && little.text.includes('Kubek × 1: 35,00 zł'), little.text)
+  assert.match(little.text, /Razem po zwrotach: 185,00 zł/)
+  assert.match(confirmation({ items: ITEMS.map((i) => ({ ...i, refunded: 0 })) }).text, /^Razem: 195,00 zł$/m)
+})
+
+const clubRefund = (item, over = {}) => shopOrganizerRefundEmail({
+  event: EVENT, item: { ...ITEMS[0], ...item }, grosze: 8000, organizer: { name: 'Klub Łosia' }, orderUrl: ORDER_URL, ...over,
+})
+
+test('SH-46 the club\'s refund of a product: its name, the amount, whether it still waits for pickup, never an entry', () => {
+  const full = clubRefund({ refunded: 16000 })
+  const piece = clubRefund({ refunded: 8000 })
+  const price = clubRefund({ refunded: 1000 }, { grosze: 1000 })
+  assert.equal(full.subject, 'Zwrot 80,00 zł — Bieg Łosia')
+  for (const m of [full, piece, price]) {
+    for (const body of [m.text, m.html]) {
+      assert.ok(body.includes('Koszulka 2027, L × 2') && body.includes('Klub Łosia') && body.includes(ORDER_URL), body)
+      assert.doesNotMatch(body, /zgłoszeni|zapis|konkurencj|start|voucher/i)
+      assert.doesNotMatch(body, FORBIDDEN)
+    }
+  }
+  assert.match(full.text, /zwrócona w całości, więc produkt nie czeka już na odbiór/)
+  assert.doesNotMatch(full.text, /zostaje/)
+  assert.match(piece.text, /Do odbioru na miejscu zostaje: Koszulka 2027, L × 1\./)
+  assert.match(price.text, /Do odbioru na miejscu zostaje: Koszulka 2027, L × 2\./)
+  assert.doesNotMatch(piece.text + price.text, /nie czeka/)
+  const evil = '<img src=x>'
+  assert.ok(!clubRefund({ name: evil }, { event: { name: evil }, organizer: { name: evil } }).html.includes('<img'))
 })
 
 test('no shop e-mail words a charge payable to LESZY.RUN', () => {

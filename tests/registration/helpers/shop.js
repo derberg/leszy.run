@@ -4,6 +4,9 @@
 import { createPublishedPaidEvent } from './registrationFixtures.js'
 import { makeExtra } from './cart.js'
 import { attemptFor, confirmOk, db, one, profileFor, rows, rpc, runnerEmail } from './orders.js'
+import { dpayMode, payMock } from './dpayControl.js'
+import { nodeDpay } from './organizerRefund.js'
+import { registerTransaction } from '../../../supabase/functions/_shared/dpay.js'
 import { PICKUP_TEXT_VERSION } from '../../../supabase/functions/_shared/registration/shop.js'
 import { SERVICE_REGULAMIN_VERSION } from '../../../supabase/functions/_shared/registration/giftVouchers.js'
 
@@ -91,6 +94,19 @@ export async function paidShop(event, opts) {
   const r = await confirmOk(order.orderId, order.txn, order.total)
   if (r.outcome !== 'shop_paid') throw new Error(`paidShop: ${r.outcome}`)
   return order
+}
+
+/** paidShop through a transaction the dpay mock holds as paid, so organizer-refund can refund it there. */
+export async function paidShopAtDpay(event, opts) {
+  const order = await buyShop(event, opts)
+  const { transactionId: txn } = await registerTransaction(nodeDpay(), { orderId: order.orderId, grosze: order.total })
+  await attemptFor(order.orderId, order.total, txn)
+  await dpayMode({ dropIpn: true })
+  await payMock(txn, 'paid')
+  await dpayMode({ dropIpn: false })
+  const r = await confirmOk(order.orderId, txn, order.total)
+  if (r.outcome !== 'shop_paid') throw new Error(`paidShopAtDpay: ${r.outcome}`)
+  return { ...order, txn }
 }
 
 /** Moves the order's expiry `minutes` into the past. */

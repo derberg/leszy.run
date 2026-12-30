@@ -1,5 +1,6 @@
 // „Moje zapisy” (/profil/zapisy): every registration event the session is part of, as the buyer of
 // an order or as a person on an entry (its own, one it registered, a child it is guardian of).
+// The gift vouchers and shop orders it bought are lists of their own.
 // Plain ESM: the edge function `my-registrations` reads the rows, this shapes them.
 import { warsawToday } from './dates.js'
 import { pendingSurcharge } from './entries.js'
@@ -197,4 +198,39 @@ export function shapeMyVouchers({ userId, settings, orders, vouchers, competitio
     || compareEvents(a, b, today)
     || String(b.validUntil).localeCompare(String(a.validUntil))
     || a.orderId.localeCompare(b.orderId))
+}
+
+/**
+ * „Zakupy ze sklepiku” (/profil/zapisy): the session's extras shop orders, unpaid and paid.
+ * @param {object} p
+ * @param {string} p.userId the session's profile id
+ * @param {(object|null)[]} p.views loadOrderView's results for kind 'shop'
+ * @param {Date} [p.now]
+ * @returns {{ orderId: string, event: { id, slug, name, date }, items: { lineId, name, variant, qty, amount, refunded }[],
+ *   total: number, refunded: number, pickup: { place, hours, date }|null, status: 'pending'|'paid'|'refunded',
+ *   createdAt: string, expiresAt: string|null }[]} `total` is what was ordered; `refunded` what dpay gave
+ *   back of the products; status 'refunded' once that is all of it. Events in compareEvents' order, the
+ *   newest order first within one.
+ */
+export function shapeMyPurchases({ userId, views, now = new Date() }) {
+  const today = warsawToday(now)
+  const eventOf = (p) => ({ eventDate: p.event.date, eventName: p.event.name, eventId: p.event.id })
+  return views
+    .filter((v) => v?.kind === 'shop' && v.order.buyer_profile_id === userId && LISTED_ORDER_STATUSES.includes(v.order.status))
+    .map(({ order, settings, shop }) => {
+      const refunded = shop.items.reduce((n, i) => n + i.refunded, 0)
+      return {
+        orderId: order.id,
+        event: { id: order.event_id, slug: settings?.slug ?? null, name: settings?.name ?? null, date: settings?.event_date ?? null },
+        items: shop.items,
+        total: order.total,
+        refunded,
+        pickup: shop.pickup,
+        status: order.status === 'paid' && refunded >= order.total ? 'refunded' : order.status,
+        createdAt: order.created_at,
+        expiresAt: order.expires_at ?? null,
+      }
+    })
+    .sort((a, b) => compareEvents(eventOf(a), eventOf(b), today)
+      || String(b.createdAt).localeCompare(String(a.createdAt)) || a.orderId.localeCompare(b.orderId))
 }

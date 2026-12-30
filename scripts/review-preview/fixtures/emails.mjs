@@ -553,6 +553,31 @@ export default [
     }],
   },
   {
+    id: 'shopConfirmationEmail/after-refunds',
+    title: 'Extras shop — a lost confirmation sent after one product and one piece were refunded',
+    module: 'registration/shopMail.js',
+    export: 'shopConfirmationEmail',
+    args: [{
+      event: EVENT, club: ORGANIZER, total: 19500, pickup: SHOP_PICKUP,
+      items: [{ ...SHOP_ITEMS[0], refunded: 8000 }, { ...SHOP_ITEMS[1], refunded: SHOP_ITEMS[1].amount }],
+      contact: { email: 'zapisy@klub-testowy.example', phone: '500 000 000' }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
+    id: 'shopOrganizerRefundEmail/full',
+    title: 'Extras shop — the club refunded a product in full',
+    module: 'registration/shopMail.js',
+    export: 'shopOrganizerRefundEmail',
+    args: [{ event: EVENT, item: { ...SHOP_ITEMS[0], refunded: SHOP_ITEMS[0].amount }, grosze: SHOP_ITEMS[0].amount, organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'shopOrganizerRefundEmail/part',
+    title: 'Extras shop — the club refunded one of two pieces',
+    module: 'registration/shopMail.js',
+    export: 'shopOrganizerRefundEmail',
+    args: [{ event: EVENT, item: { ...SHOP_ITEMS[0], refunded: 8000 }, grosze: 8000, organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
     id: 'shopRefundedEmail/stock',
     title: 'Extras shop — payment refunded, sold out before a late payment',
     module: 'registration/shopMail.js',

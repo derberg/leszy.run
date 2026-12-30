@@ -1,9 +1,10 @@
-// The extras shop's e-mails to its buyer: the confirmation after payment and an automatic refund of a
-// payment. Pure, like emails.js: every input is passed in, amounts are integer grosze shown through
+// The extras shop's e-mails to its buyer: the confirmation after payment, an automatic refund of a
+// payment and the club's refund of a product. Pure, like emails.js: every input is passed in, amounts are integer grosze shown through
 // formatPln. The club is the seller, the goods are collected on site only, and nothing is payable to
 // LESZY.RUN. Every wording of these e-mails, the withdrawal paragraph included, lives here.
 import { formatPln } from './money.js'
 import { escapeHtml, htmlBlock, isoDay, textBlock } from './emails.js'
+import { handoutUnits } from './extrasList.js'
 import { NO_SHIPPING } from './shop.js'
 
 const PICKUP_ONLY = `Zamówienie odbierzesz tylko na miejscu. ${NO_SHIPPING}`
@@ -14,13 +15,24 @@ const itemLabel = ({ name, variant, qty }) =>
 
 const hoursLabel = ({ date, from, to, note }) => `${isoDay(date)}, ${from}–${to}${note ? ` (${note})` : ''}`
 
+// „160,00 zł (zwrócono 80,00 zł, do odbioru 1 szt.)”: a line partly given back. The pieces left are the
+// club's hand-out list's own count (handoutUnits).
+function paidLabel(item) {
+  if (!item.refunded) return formatPln(item.amount)
+  const left = handoutUnits(item)
+  return `${formatPln(item.amount)} (zwrócono ${formatPln(item.refunded)}${left < item.qty ? `, do odbioru ${left} szt.` : ''})`
+}
+
 /** A list of lines in HTML, each on its own row. */
 const htmlLines = (lines) => lines.map((l) => escapeHtml(l)).join('<br>')
 
 /**
  * „Odbiór na miejscu — <wydarzenie>”, after payment. event { name }, club { name } (the seller),
- * items [{ name, variant, qty, amount }], total (grosze), pickup { place, hours: [{ date, from, to,
+ * items [{ name, variant, qty, amount, refunded? }], total (the order's, grosze), pickup { place, hours: [{ date, from, to,
  * note }], date }, contact { email, phone } (either may be null), orderUrl (the order page).
+ *
+ * A lost confirmation can be sent after refunds: a product refunded in full is left out, a part refund
+ * is shown and the total is what the buyer has paid less what came back.
  *
  * The withdrawal paragraph promises only what the system does: organizer refunds go through dpay
  * until 00:00 on race day (registration_refund_cutoff), and never after it.
@@ -30,8 +42,9 @@ export function shopConfirmationEmail({ event, club, items, total, pickup, conta
   const hours = (pickup?.hours ?? []).map(hoursLabel)
   const place = [['Miejsce odbioru', pickup?.place ?? '']]
   const date = pickup?.date ? [['Data zawodów', isoDay(pickup.date)]] : []
-  const products = items.map((i) => [itemLabel(i), formatPln(i.amount)])
-  const sum = [['Razem', formatPln(total)], ['Sprzedawca', seller]]
+  const products = items.filter((i) => (i.refunded ?? 0) < i.amount).map((i) => [itemLabel(i), paidLabel(i)])
+  const back = items.reduce((n, i) => n + (i.refunded ?? 0), 0)
+  const sum = [[back ? 'Razem po zwrotach' : 'Razem', formatPln(total - back)], ['Sprzedawca', seller]]
   const reach = [contact?.email, contact?.phone].filter(Boolean).join(', ')
   const contactLine = reach ? `Kontakt: ${reach}` : 'Dane kontaktowe organizatora są na stronie zawodów.'
   const accepted = `Płatność za zakupy w sklepiku zawodów ${event.name} została przyjęta.`
@@ -114,4 +127,29 @@ export function shopRefundedEmail({ event, order, items, amount, reason }) {
     `<p>Produkty:<br>${htmlLines(products)}</p>`, htmlBlock(facts), `<p>${escapeHtml(back)}</p>`, '<p>LESZY.RUN</p>',
   ].join('')
   return { subject: `Płatność zwrócona — ${event.name}`, text, html }
+}
+
+/**
+ * The club's refund of one product (organizer-refund), sent as the club. event { name }, item { name,
+ * variant, qty, amount, refunded } (the line, `refunded` everything given back so far, this refund
+ * included), grosze (this refund), organizer { name }, orderUrl. It says whether the product still waits
+ * for pickup, by the hand-out list's own count. A shop buyer has no entry, so it names none.
+ */
+export function shopOrganizerRefundEmail({ event, item, grosze, organizer, orderUrl }) {
+  const amount = formatPln(grosze)
+  const left = handoutUnits(item)
+  const lead = `organizator zawodów ${event.name}, ${organizer.name}, zwrócił ${amount} za zakupy w sklepiku: ${itemLabel(item)}.`
+  const pickup = left === 0
+    ? 'Cena została zwrócona w całości, więc produkt nie czeka już na odbiór.'
+    : `To zwrot części ceny. Do odbioru na miejscu zostaje: ${itemLabel({ ...item, qty: left })}.`
+  const back = 'Pieniądze wrócą tą samą drogą, którą zostały wysłane, zwykle w ciągu kilku dni roboczych.'
+  const questions = 'Pytania o zwrot kieruj do organizatora: wystarczy odpowiedzieć na tę wiadomość.'
+  const text = [
+    'Cześć,', '', lead, '', pickup, '', back, questions, '', `Twoje zamówienie: ${orderUrl}`, '', organizer.name,
+  ].join('\n')
+  const html = [
+    '<p>Cześć,</p>', `<p>${escapeHtml(lead)}</p>`, `<p>${escapeHtml(pickup)}</p>`, `<p>${escapeHtml(back)}<br>${escapeHtml(questions)}</p>`,
+    `<p><a href="${escapeHtml(orderUrl)}">Twoje zamówienie</a>: ${escapeHtml(orderUrl)}</p>`, `<p>${escapeHtml(organizer.name)}</p>`,
+  ].join('')
+  return { subject: `Zwrot ${amount} — ${event.name}`, text, html }
 }

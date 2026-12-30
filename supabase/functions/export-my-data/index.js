@@ -61,7 +61,7 @@ const ORDER_COLUMNS = 'id, kind, surcharge_registration_id, surcharge_from_categ
   + 'gift_category_id, gift_occasion, gift_dedication, gift_from, status, buyer_email, buyer_name, entry_total, extras_total, donation, '
   + 'total, created_at, expires_at, paid_at, paid_transaction_id, paid_offline_at, cancelled_at, cancelled_reason, '
   + 'registration_settings(name, event_date), '
-  + 'order_lines(kind, registration_id, qty, amount, refunded, tier_label, tier_ends_on), '
+  + 'order_lines(kind, registration_id, qty, amount, refunded, tier_label, tier_ends_on, extra_variants(label, extras(name))), '
   + 'payment_attempts(id, dpay_transaction_id, grosze, status, created_at, paid_at), '
   + 'refunds(id, payment_attempt_id, amount, kind, reason, dpay_status, created_at), '
   + 'operator_alerts(kind, payload, created_at)'
@@ -89,6 +89,12 @@ function giftVoucherView(o, competitionName, voucherOf) {
   }
 }
 
+// An extras shop order (kind 'shop') is the buyer's: the products by name. Its two ticks, the pickup
+// they accepted included, are in `acceptances`.
+const shopItemsView = (o) => (o.order_lines ?? []).map((l) => ({
+  name: l.extra_variants?.extras?.name ?? null, variant: l.extra_variants?.label ?? null, qty: l.qty, amount: l.amount, refunded: l.refunded,
+}))
+
 // A competition change paid online is an order of its own (kind 'surcharge'): exported with the
 // person's other orders, naming the entry it moved and the competitions from and to.
 function orderView(o, competitionName = new Map(), voucherOf = new Map(), acceptancesOf = new Map()) {
@@ -103,7 +109,8 @@ function orderView(o, competitionName = new Map(), voucherOf = new Map(), accept
       }
       : null,
     voucher: o.kind === 'voucher' ? giftVoucherView(o, competitionName, voucherOf) : null,
-    // The order-level ticks (order_acceptances; today only a gift voucher order has them).
+    shop: o.kind === 'shop' ? { items: shopItemsView(o) } : null,
+    // The order-level ticks (order_acceptances: a gift voucher's and a shop order's).
     acceptances: acceptancesOf.get(o.id) ?? [],
     event_name: o.registration_settings?.name ?? null,
     event_date: o.registration_settings?.event_date ?? null,
@@ -122,7 +129,7 @@ function orderView(o, competitionName = new Map(), voucherOf = new Map(), accept
     paid_offline: o.paid_offline_at != null,
     cancelled_at: o.cancelled_at,
     cancelled_reason: o.cancelled_reason,
-    lines: o.order_lines ?? [],
+    lines: (o.order_lines ?? []).map(({ extra_variants: _v, ...l }) => l),
     payment_attempts: o.payment_attempts ?? [],
     refunds: o.refunds ?? [],
     alerts: o.operator_alerts ?? [],

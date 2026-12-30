@@ -509,12 +509,13 @@ Deno.serve(async (req) => {
       // The club's note on an order paid outside the system („gotówka, odebrała Ania”) may name the buyer.
       // A gift voucher order also loses the dedication and „Od kogo” the buyer typed. The voucher row,
       // its code and the place it holds stay: the code is the recipient's bearer right, still redeemable.
-      // With buyer_email null no reminder or lost „Twój voucher” is ever claimed for the order.
+      // With buyer_email null no reminder or lost confirmation is ever claimed for the order. A paid
+      // extras shop order keeps its lines: the club still hands the goods out, or refunds them.
       const { error: ordErr } = await supabaseAdmin.from('orders')
         .update({ buyer_email: null, buyer_name: null, offline_note: null, gift_dedication: null, gift_from: null }).in('id', ids)
       if (ordErr) console.error('delete-my-account: orders buyer_email cleanup failed:', ordErr.message)
-      // The order-level ticks (gift voucher: service regulamin, forfeit sentence) stay as evidence of
-      // the no-refund term, without the buyer's ip and user agent (as consent_acceptances).
+      // The order-level ticks (gift voucher: service regulamin, forfeit sentence; shop: service regulamin,
+      // pickup only) stay as evidence of the accepted terms, without the buyer's ip and user agent (as consent_acceptances).
       const { error: oaErr } = await supabaseAdmin.from('order_acceptances')
         .update({ ip: null, user_agent: null }).in('order_id', ids)
       if (oaErr) console.error('delete-my-account: order_acceptances cleanup failed:', oaErr.message)

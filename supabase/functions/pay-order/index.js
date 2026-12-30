@@ -31,7 +31,8 @@ const SHOP_REFUSALS = {
 // The buyer only: 401 without a session, 404 for anybody else's order or an unknown one.
 // 409 expired / paid / cancelled; 409 „Zapisy są zamknięte.” once registration has closed
 // (no new payment after closes_at; never for a shop order, which is payable until its own
-// expires_at, owner decision 2026-12-30); 409 full when the paid entries fill the competition (P3-R15); 502 when dpay does not register the transaction.
+// expires_at, owner decision 2026-12-30); 409 full when the paid entries fill the competition
+// (P3-R15); 502 when dpay does not register the transaction.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard
@@ -56,7 +57,7 @@ Deno.serve(async (req) => {
     const orderId = body?.orderId
     if (!isUuid(orderId)) return json(NOT_FOUND, 404, req)
 
-    const order = await orderForSession(admin, orderId, session, 'id, event_id, kind, status, total, expires_at')
+    const order = await orderForSession(admin, orderId, session, 'id, event_id, status, total, expires_at')
     if (!order) return json(NOT_FOUND, 404, req)
 
     const refuse = ([status, text], code) => json({ error: text, code }, status, req)
