@@ -4,7 +4,7 @@
 //
 // SQL twin: pickupOf ↔ registration_shop_pickup (20261231100000_extras_shop_schema.sql), compared by
 // tests/registration/shop-schema.test.js.
-import { EMAIL_INVALID_MESSAGE } from './emailAddress.js'
+import { EMAIL_INVALID_MESSAGE, isValidEmail } from './emailAddress.js'
 
 // Off until the shop's legal texts are published. The local test switch turns it on for the tests.
 export const SHOP_FLAG = false
@@ -25,9 +25,13 @@ export const NO_SHIPPING = 'Nie wysyłamy zamówień.'
 
 // When the club has taken its pickup place or hours away: never an old place as if it were valid.
 export const PICKUP_ASK = 'Zapytaj organizatora o miejsce i godziny odbioru.'
+// The withdrawal function of Article 11a of Directive 2011/83/EU: its two labels, in the words it asks for.
+export const WITHDRAW_BUTTON = 'Odstąp od umowy tutaj'
+export const WITHDRAW_CONFIRM = 'Potwierdź odstąpienie od umowy'
 // How to withdraw, in the confirmation e-mail and on the paid order's page. It promises only what the system
 // does: organizer refunds go through dpay until 00:00 on race day (registration_refund_cutoff), never after it.
-export const SHOP_WITHDRAWAL = 'Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia. Wystarczy, że napiszesz do organizatora. '
+export const SHOP_WITHDRAWAL = 'Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia. '
+  + `Najprościej przyciskiem „${WITHDRAW_BUTTON}” na stronie zamówienia. Możesz też napisać do organizatora. `
   + 'Przed dniem zawodów organizator zwraca pieniądze online, tą samą drogą, którą zostały wysłane. '
   + 'Od dnia zawodów rozliczasz się z organizatorem bezpośrednio.'
 
@@ -179,6 +183,39 @@ export function payloadWithoutShop(payload) {
   const items = payload.extras.items.map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !SHOP_COLUMNS.includes(k))))
   return { ...payload, extras: { ...payload.extras, items } }
 }
+
+/** The statement itself, the same on the form and in both e-mails. */
+export const withdrawalStatement = (eventName) => `Odstępuję od umowy zakupu w sklepiku zawodów ${eventName}.`
+
+// Two names of an order (GIFT_BUYER_NAME_MAX each) with their space fit.
+export const WITHDRAWAL_NAME_MAX = 200
+// eslint-disable-next-line no-control-regex
+const CONTROL_RE = /[\u0000-\u001f\u007f]/
+
+/**
+ * withdraw-shop-order's body: the buyer's name and e-mail address and the order's lines.
+ * @param {unknown} input { lineIds, name, email }
+ * @returns {{ value: { lineIds: string[], name: string, email: string } } | { lines: true } | { fields: Record<string, string> }}
+ *   `lines`: no usable product (a client's error, or none chosen)
+ */
+export function validateWithdrawal(input) {
+  const b = input && typeof input === 'object' ? input : {}
+  const ids = Array.isArray(b.lineIds) ? b.lineIds : []
+  if (ids.length < 1 || ids.length > SHOP_MAX_LINES || !ids.every((id) => typeof id === 'string' && UUID_RE.test(id))) return { lines: true }
+  const fields = {}
+  const name = typeof b.name === 'string' ? b.name.replace(/\s+/g, ' ').trim() : ''
+  if (name === '') fields.name = 'Wpisz imię i nazwisko.'
+  else if (CONTROL_RE.test(name)) fields.name = 'Bez znaków sterujących.'
+  else if ([...name].length > WITHDRAWAL_NAME_MAX) fields.name = `Najwyżej ${WITHDRAWAL_NAME_MAX} znaków.`
+  const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : ''
+  if (!isValidEmail(email)) fields.email = EMAIL_INVALID_MESSAGE
+  if (Object.keys(fields).length) return { fields }
+  return { value: { lineIds: [...new Set(ids.map((id) => id.toLowerCase()))], name, email } }
+}
+
+/** When the buyer withdrew from a shop line (shop_withdrawals rows), or null. */
+export const withdrawnAtOf = (withdrawals, lineId) =>
+  withdrawals.find((w) => w.items.some((i) => i.lineId === lineId))?.withdrawn_at ?? null
 
 // create-shop-order's answers to create_shop_order's refusals: code → [status, text]. price_changed
 // also carries the new total and pickup_changed the current pickup.

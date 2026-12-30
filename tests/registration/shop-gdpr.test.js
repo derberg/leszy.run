@@ -167,8 +167,8 @@ test('SH-56 my-registrations: shop orders are `purchases`, never an event with e
   const lineOf = (v) => lines.find((l) => l.extra_variant_id === v.id).id
   assert.deepEqual(p.event, { id: s.event.eventId, slug: rs.slug, name: rs.name, date: rs.event_date })
   assert.deepEqual(p.items, [
-    { lineId: lineOf(s.M), name: 'Koszulka', variant: 'M', qty: 2, amount: 2 * SHIRT, refunded: 0 },
-    { lineId: lineOf(s.K), name: 'Kubek', variant: 'Kubek', qty: 1, amount: MUG, refunded: 0 },
+    { lineId: lineOf(s.M), name: 'Koszulka', variant: 'M', qty: 2, amount: 2 * SHIRT, refunded: 0, withdrawnAt: null },
+    { lineId: lineOf(s.K), name: 'Kubek', variant: 'Kubek', qty: 1, amount: MUG, refunded: 0, withdrawnAt: null },
   ])
   assert.deepEqual([p.total, p.refunded, p.pickup], [2 * SHIRT + MUG, 0, await shownPickup(s.event.eventId)])
 

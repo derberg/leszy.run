@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import {
   NO_SHIPPING, PICKUP_TEXT_VERSION, PICKUP_TITLE, SHOP_FLAG, SHOP_MAX_LINES, SHOP_MAX_QTY, SHOP_ORDER_REFUSALS,
-  pickupOf, pickupTickText, shopLive, shopProducts, validateShopCart,
+  SHOP_WITHDRAWAL, WITHDRAW_BUTTON, WITHDRAW_CONFIRM, pickupOf, pickupTickText, shopLive, shopProducts, validateShopCart, validateWithdrawal,
 } from '../../../supabase/functions/_shared/registration/shop.js'
 import { localTestSwitchOn } from '../../../supabase/functions/_shared/registration/flags.js'
 import { PRICE_CHANGED } from '../../../supabase/functions/_shared/registration/registrationRequest.js'
@@ -126,4 +126,23 @@ test('SH-5 every refusal of create_shop_order has a status and a Polish text', (
   }
   assert.equal(SHOP_ORDER_REFUSALS.price_changed[1], PRICE_CHANGED)
   assert.match(SHOP_ORDER_REFUSALS.extra_sold_out[1], /^Wyprzedane/)
+})
+
+test('SH-124 the withdrawal: the labels Article 11a asks for; the shared text names the button and leaves the letter to the organizer', () => {
+  assert.equal(WITHDRAW_BUTTON, 'Odstąp od umowy tutaj')
+  assert.equal(WITHDRAW_CONFIRM, 'Potwierdź odstąpienie od umowy')
+  assert.ok(SHOP_WITHDRAWAL.includes(`„${WITHDRAW_BUTTON}” na stronie zamówienia`), SHOP_WITHDRAWAL)
+  assert.match(SHOP_WITHDRAWAL, /Możesz też napisać do organizatora\./)
+  assert.doesNotMatch(SHOP_WITHDRAWAL, /zwrócimy|LESZY\.RUN zwróci|tylko|musisz/i)
+})
+
+test('SH-124 validateWithdrawal: the name and address tidied, the products once each', () => {
+  const [a, b] = [crypto.randomUUID(), crypto.randomUUID()]
+  const ok = { lineIds: [a, b.toUpperCase(), a], name: '  Ola \n  Leśna ', email: ' OLA@Test.example ' }
+  assert.deepEqual(validateWithdrawal(ok), { value: { lineIds: [a, b], name: 'Ola Leśna', email: 'ola@test.example' } })
+  // A buyer's own name on the order can be this long.
+  assert.ok(validateWithdrawal({ ...ok, name: 'ł'.repeat(161) }).value)
+  assert.deepEqual(Object.keys(validateWithdrawal({ ...ok, name: '', email: 'x' }).fields), ['name', 'email'])
+  for (const lineIds of [undefined, [], ['x'], [null], 'x', Array.from({ length: 21 }, () => a)]) assert.equal(validateWithdrawal({ ...ok, lineIds }).lines, true)
+  for (const bad of [undefined, null, 5]) assert.ok(validateWithdrawal(bad).lines)
 })

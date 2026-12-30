@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom'
-import { SHOP_WITHDRAWAL } from '@registration/shop.js'
 import { formatPln } from '@registration/money.js'
 import { CancelOrder, PayDeadline, usePayOrder } from '../../components/registration/OrderActions.jsx'
 import PageTop from '../../components/registration/PageTop.jsx'
 import { PickupBox, ShopContact } from '../../components/registration/PickupBox.jsx'
+import ShopWithdrawal from '../../components/registration/ShopWithdrawal.jsx'
 import { primaryBtn, secondaryBtn, sectionCls } from '../../components/registration/ui.js'
 import { endedAsksClub, orderPickup, shopEndedText, shopOrderItems, shopOrderState } from '../../lib/shopOrder.js'
 import { shopOpen, shopPath } from '../../lib/shopPage.js'
@@ -16,7 +16,8 @@ import { eventPath } from './RegistrationEventPage.jsx'
 // pending   → the pickup, „Opłać do …”, the products, „Zapłać”, „Anuluj zamówienie”; past the deadline,
 //             before the expiry job ran, „Czas na wpłatę minął” without them
 // paid      → the pickup, the products (one refunded in full struck off, a part refund with the pieces
-//             left), the contact, how to withdraw
+//             left, a withdrawn one with its date), „Odstąp od umowy tutaj”, the contact
+// withdrawn → paid, and every product withdrawn from or refunded: no pickup, the club returns the money
 // refunded  → every product given back: nothing to collect
 // expired / cancelled → why, what became of a payment that came too late, and „Wróć do sklepiku” while the shop sells something
 
@@ -27,7 +28,11 @@ function Items({ items }) {
     <ul className="flex flex-col" data-testid="shop-order-items">
       {shopOrderItems(items).map((i) => {
         const name = <>{i.label} <span className="whitespace-nowrap">× {i.qty}</span></>
-        const notes = [!i.gone && i.left < i.qty && `Do odbioru: ${i.left} szt.`, i.refundedLabel && `Zwrócono ${i.refundedLabel}`].filter(Boolean)
+        const notes = [
+          i.withdrawable && i.left < i.qty && `Do odbioru: ${i.left} szt.`,
+          i.refundedLabel && `Zwrócono ${i.refundedLabel}`,
+          i.withdrawnLabel && `Odstąpienie od umowy złożone ${i.withdrawnLabel}`,
+        ].filter(Boolean)
         return (
           <li key={i.lineId} className="py-2 border-b border-apex-border flex flex-col gap-0.5" data-testid="shop-order-item">
             <div className={`flex justify-between gap-3 text-base ${i.gone ? '' : 'text-apex-text-bright'}`}>
@@ -105,11 +110,21 @@ const CANCEL_COPY = {
   text: 'Zamówione sztuki wrócą do sprzedaży. Nie pobraliśmy żadnej opłaty; jeśli wpłata jest właśnie w drodze, zwrócimy ją w całości.',
 }
 
-function Paid({ order, raw, refunded, race }) {
+/** In the pickup's place once every product was withdrawn from: the buyer must not come for them. */
+function Withdrawn() {
+  return (
+    <div className="border-2 border-apex-yellow bg-apex-surface px-4 py-3 flex flex-col gap-1.5" data-testid="shop-order-withdrawn">
+      <h2 className="font-display font-extrabold text-[28px] leading-none uppercase text-apex-text-bright">Nie ma nic do odbioru</h2>
+      <p className="text-base leading-snug text-apex-text-bright">Odstąpienie od umowy jest złożone. Pieniądze zwraca organizator. Jeśli masz już produkty, zapytaj go, jak je oddać.</p>
+    </div>
+  )
+}
+
+function Paid({ orderId, order, raw, refunded, withdrawn, race, onAgain }) {
   const seller = raw?.club?.legalName ?? raw?.club?.name
   return (
     <>
-      <PickupBox view={orderPickup(order.shop)} contact={order.shop.contact} />
+      {withdrawn ? <Withdrawn /> : <PickupBox view={orderPickup(order.shop)} contact={order.shop.contact} />}
       <div className="bg-apex-yellow text-apex-ink p-[18px] flex flex-col gap-1">
         <span className="font-mono text-xs uppercase">Opłacone · {formatPln(order.total)}</span>
         <h1 className={headlineCls}>Zamówienie opłacone</h1>
@@ -117,11 +132,8 @@ function Paid({ order, raw, refunded, race }) {
       </div>
       <Products order={order} refunded={refunded} />
       {seller && <p className="text-base [overflow-wrap:anywhere]" data-testid="shop-seller">Sprzedawca: {seller}</p>}
+      <ShopWithdrawal orderId={orderId} order={order} onAgain={onAgain} />
       <Contact contact={order.shop.contact} />
-      <section className="flex flex-col gap-1.5" data-testid="shop-order-withdraw">
-        <h2 className={sectionCls}>Odstąpienie od umowy</h2>
-        <p className="text-base">{SHOP_WITHDRAWAL}</p>
-      </section>
       {race}
     </>
   )
@@ -156,7 +168,7 @@ function Ended({ order, back }) {
   )
 }
 
-const TEST_ID = { pending: 'pending', paid: 'paid', refunded: 'refunded', expired: 'ended', cancelled: 'ended' }
+const TEST_ID = { pending: 'pending', paid: 'paid', withdrawn: 'paid', refunded: 'refunded', expired: 'ended', cancelled: 'ended' }
 
 /** @param {{ orderId: string, order: object, raw: object|null, polling: boolean, onAgain: () => void }} props */
 export default function ShopOrder({ orderId, order, raw, polling, onAgain }) {
@@ -173,7 +185,9 @@ export default function ShopOrder({ orderId, order, raw, polling, onAgain }) {
     <div className="flex flex-col gap-4" data-testid={`shop-order-${TEST_ID[state]}`}>
       <PageTop back={slug ? { to: eventPath(slug), label: 'Zawody' } : null} right={order.event.name} />
       {state === 'pending' && <Pending orderId={orderId} order={order} raw={raw} polling={polling} back={back} onAgain={onAgain} />}
-      {state === 'paid' && <Paid order={order} raw={raw} refunded={refunded} race={race} />}
+      {(state === 'paid' || state === 'withdrawn') && (
+        <Paid orderId={orderId} order={order} raw={raw} refunded={refunded} withdrawn={state === 'withdrawn'} race={race} onAgain={onAgain} />
+      )}
       {state === 'refunded' && <Returned order={order} refunded={refunded} race={race} />}
       {(state === 'expired' || state === 'cancelled') && <Ended order={order} back={back} />}
     </div>

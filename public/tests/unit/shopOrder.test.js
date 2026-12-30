@@ -1,7 +1,7 @@
 // Extras shop, task 10: the order page's rules (lib/shopOrder.js).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { orderPickup, purchaseRow, shopEndedText, shopOrderItems, shopOrderState } from '../../src/lib/shopOrder.js'
+import { orderPickup, purchaseRow, shopEndedText, shopOrderItems, shopOrderState, withdrawalItems } from '../../src/lib/shopOrder.js'
 
 const NOW = new Date('2027-04-01T10:00:00Z')
 const SHIRT = { lineId: 'a', name: 'Koszulka 2027', variant: 'L', qty: 2, amount: 16000, refunded: 0 }
@@ -81,4 +81,22 @@ test('SH-102 a row of „Zakupy ze sklepiku”: payable until its deadline, the 
   assert.equal(row({ status: 'paid' }).payable, false)
   assert.equal(row({ status: 'paid', pickupRemoved: true }).pickup, 'Zapytaj organizatora o miejsce i godziny odbioru.')
   assert.equal(row({ status: 'refunded' }).pickup, null)
+})
+
+const AT = '2027-03-30T22:30:00.123+00:00'
+test('SH-126 a withdrawn product: its date and hour in Warsaw, nothing left to withdraw from, nothing to collect', () => {
+  const list = shopOrderItems([{ ...SHIRT, withdrawnAt: AT, refunded: 8000 }, MUG, { ...MUG, lineId: 'c', refunded: 3500 }, { ...MUG, lineId: 'd', refunded: 3500, withdrawnAt: AT }])
+  assert.deepEqual(list.map((i) => [i.withdrawnLabel, i.withdrawable]), [['31.03.2027, 00:30', false], [null, true], [null, false], ['31.03.2027, 00:30', false]])
+  assert.deepEqual(withdrawalItems([{ ...SHIRT, refunded: 8000 }, { ...MUG, withdrawnAt: AT }]).map((i) => [i.lineId, i.label, i.left]), [['a', 'Koszulka 2027, L', 1]])
+})
+
+test('SH-126 the state: withdrawn once nothing is left to collect without a statement, refunded once all came back', () => {
+  const state = (items) => shopOrderState(order({}, items)).state
+  assert.equal(state([{ ...SHIRT, withdrawnAt: AT }, MUG]), 'paid')
+  assert.equal(state([{ ...SHIRT, withdrawnAt: AT }, { ...MUG, withdrawnAt: AT }]), 'withdrawn')
+  assert.equal(state([{ ...SHIRT, withdrawnAt: AT }, { ...MUG, refunded: 3500 }]), 'withdrawn')
+  assert.equal(state([{ ...SHIRT, withdrawnAt: AT, refunded: 16000 }, { ...MUG, refunded: 3500 }]), 'refunded')
+  const p = { orderId: 'o', event: {}, total: 19500, refunded: 0, status: 'paid', pickup: { place: 'Polana', hours: [], date: null }, pickupRemoved: false }
+  assert.equal(purchaseRow({ ...p, items: [{ ...SHIRT, withdrawnAt: AT }, { ...MUG, withdrawnAt: AT }] }, NOW).pickup, 'Odstąpienie od umowy złożone.')
+  assert.equal(purchaseRow({ ...p, items: [{ ...SHIRT, withdrawnAt: AT }, MUG] }, NOW).pickup, 'Odbiór na miejscu: Polana')
 })

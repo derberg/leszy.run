@@ -210,6 +210,10 @@ entrypoint = "./functions/create-voucher-order/index.js"
 verify_jwt = false
 entrypoint = "./functions/create-shop-order/index.js"
 
+[functions.withdraw-shop-order]
+verify_jwt = false
+entrypoint = "./functions/withdraw-shop-order/index.js"
+
 [functions.update-voucher-gift]
 verify_jwt = false
 entrypoint = "./functions/update-voucher-gift/index.js"

@@ -9,6 +9,17 @@ const fmt = new Intl.DateTimeFormat('en-CA', {
   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
 })
 
+const dayFmt = new Intl.DateTimeFormat('pl-PL', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' })
+const timeFmt = new Intl.DateTimeFormat('pl-PL', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
+/** An instant in Warsaw time, as the e-mails and pages show it: '29.10.2026, 11:15'. Null for no date. */
+export function warsawDateTime(iso) {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  return `${dayFmt.format(d)}, ${timeFmt.format(d)}`
+}
+
 function warsawParts(date) {
   const p = {}
   for (const { type, value } of fmt.formatToParts(date)) p[type] = value

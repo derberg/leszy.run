@@ -520,6 +520,10 @@ Deno.serve(async (req) => {
       const { error: oaErr } = await supabaseAdmin.from('order_acceptances')
         .update({ ip: null, user_agent: null }).in('order_id', ids)
       if (oaErr) console.error('delete-my-account: order_acceptances cleanup failed:', oaErr.message)
+      // A shop purchase's statements of withdrawal stay, dated and with their products, without the person.
+      const { error: swErr } = await supabaseAdmin.from('shop_withdrawals')
+        .update({ name: null, email: null }).in('order_id', ids)
+      if (swErr) console.error('delete-my-account: shop_withdrawals cleanup failed:', swErr.message)
       const { data: alerts, error: alErr } = await supabaseAdmin.from('operator_alerts')
         .select('id, payload').in('order_id', ids)
       if (alErr) console.error('delete-my-account: operator_alerts lookup failed:', alErr.message)
@@ -530,6 +534,10 @@ Deno.serve(async (req) => {
         if (upErr) console.error('delete-my-account: operator_alerts redaction failed:', upErr.message)
       }
     }
+
+    // A receipt somebody else asked to be sent to this person's address.
+    const { error: receiptErr } = await supabaseAdmin.from('shop_withdrawals').update({ email: null }).eq('email', originalEmail)
+    if (receiptErr) console.error('delete-my-account: shop_withdrawals cleanup by address failed:', receiptErr.message)
 
     // 1d-bis. The log of the regulamin acceptance and the cookie choices stays as evidence, without the
     // device traces (as consent_acceptances above).

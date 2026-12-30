@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { formatPln } from '@registration/money.js'
 import { statusLabel } from '@registration/entries.js'
 import { extrasText } from '@registration/extrasList.js'
-import { warsawToday } from '@registration/dates.js'
+import { warsawDateTime, warsawToday } from '@registration/dates.js'
 import { callFunction } from '../../../lib/auth.js'
 import { shopRefundRow } from '../../../lib/entriesModel.js'
 import ActionMenu from '../../../components/ActionMenu.jsx'
@@ -15,13 +15,28 @@ import RefundDialog from './entries/RefundDialog.jsx'
 // shopOrders. Its actions, behind ⋯: „Zwróć wpłatę” (the entries' RefundDialog, one product at a time;
 // not from race day, as for entries) and „Anuluj zamówienie” for an unpaid one, after a question
 // (organizer-entry-action cancel_shop_order). One card per order under 640 px, a table above. Nothing is
-// drawn without orders.
+// drawn without orders. A product the buyer withdrew from („Odstąp od umowy tutaj”) is marked under the
+// products: red until its money is back.
 
 const STATUS_COLOUR = { paid: 'text-apex-yellow', awaiting: 'text-apex-cyan', refund_unconfirmed: 'text-apex-red' }
 
 const day = (iso) => {
   const [y, m, d] = warsawToday(new Date(iso)).split('-')
   return `${Number(d)}.${m}.${y}`
+}
+
+/** „Odstąpienie · 30.12.2026: Koszulka M ×2”, one line per statement. */
+function Withdrawals({ items }) {
+  const dates = [...new Set(items.map((i) => i.withdrawnAt).filter(Boolean))].sort()
+  return dates.map((at) => {
+    const own = items.filter((i) => i.withdrawnAt === at)
+    const open = own.some((i) => i.refunded < i.amount)
+    return (
+      <span key={at} data-testid="shop-order-withdrawal" className={`block font-sans text-sm font-semibold [overflow-wrap:anywhere] ${open ? 'text-apex-red' : 'text-apex-muted'}`}>
+        Odstąpienie · {warsawDateTime(at).slice(0, 10)}: {extrasText(own.map((i) => ({ ...i, refunded: 0 })))}
+      </span>
+    )
+  })
 }
 
 /** „Anuluj zamówienie”: asks first; the pieces go back on sale, no money moves. */
@@ -105,6 +120,7 @@ export default function ShopOrders({ eventId, orders, charity = false, reload })
               {menu(o)}
             </div>
             <span className="font-sans text-sm text-apex-text [overflow-wrap:anywhere]">{products}</span>
+            <Withdrawals items={o.items} />
             <span className={`font-mono text-sm ${colour}`} data-testid="shop-order-status">{status}</span>
             <span className="font-mono text-xs text-apex-muted">{formatPln(o.total)} · {day(o.createdAt)}</span>
           </li>
@@ -127,7 +143,7 @@ export default function ShopOrders({ eventId, orders, charity = false, reload })
               {rows.map(({ order: o, products, status, colour }) => (
                 <tr key={o.orderId} data-testid="shop-order-row">
                   <td className={`${tdClass} min-w-[140px] text-apex-text-bright font-semibold [overflow-wrap:anywhere]`}>{o.buyerName}</td>
-                  <td className={`${tdClass} min-w-[160px] [overflow-wrap:anywhere]`}>{products}</td>
+                  <td className={`${tdClass} min-w-[160px] [overflow-wrap:anywhere]`}>{products}<Withdrawals items={o.items} /></td>
                   <td className={`${tdClass} font-mono whitespace-nowrap`}>{formatPln(o.total)}</td>
                   <td className={`${tdClass} font-mono whitespace-nowrap`}>{day(o.createdAt)}</td>
                   <td className={tdClass}><span className={`font-mono text-xs whitespace-nowrap ${colour}`} data-testid="shop-order-status">{status}</span></td>

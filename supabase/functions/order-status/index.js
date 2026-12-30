@@ -146,9 +146,9 @@ async function voucherBlock(admin, view) {
 // event: { name, slug, eventDate, place, organizer: { name, logoUrl, websiteUrl } | null } } | null, lines: [].
 // An extras shop order (kind 'shop') adds total, latePayment ('none' | 'returning' | 'unclear' | 'unknown',
 // refundedTotals.js, for an expired or cancelled order, else null) and shop: { items: [{ lineId, name, variant,
-// qty, amount, refunded (grosze dpay paid back for the line) }], pickup: { place, hours, date } (the
+// qty, amount, refunded (grosze dpay paid back for the line), withdrawnAt (withdraw-shop-order's, or null) }], pickup: { place, hours, date } (the
 // current one, or with pickupRemoved true the last one the buyer was told of), pickupRemoved, contact:
-// { email, phone } }, lines: [], and closesAt null: it is payable until expiresAt.
+// { email, phone } }, a paid one buyer: { name, email } (null both once erased), lines: [], and closesAt null: it is payable until expiresAt.
 // The order page's state, for the buyer only (401 without a session, 404 otherwise). While the
 // order is pending and dpay may have taken the money without an IPN reaching us, it asks dpay
 // (see poll) before answering.
@@ -208,6 +208,8 @@ Deno.serve(async (req) => {
     if (view.kind === 'shop') {
       const ended = view.order.status === 'expired' || view.order.status === 'cancelled'
       kindFields = { total: view.order.total, latePayment: ended ? await latePaymentOf(admin, orderId) : null, shop: view.shop }
+      // „Odstąp od umowy tutaj” starts with the buyer's own name and address.
+      if (view.order.status === 'paid') kindFields.buyer = { name: view.order.buyer_name, email: view.order.buyer_email }
     } else if (view.kind !== 'registration') {
       // lateRefund: a payment that arrived when the surcharge could no longer move the entry (or the
       // voucher could no longer be issued) is being

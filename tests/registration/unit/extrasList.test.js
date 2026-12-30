@@ -221,3 +221,17 @@ describe('extrasToCsv', () => {
     assert.ok(extrasToCsv(l).includes('"\'=HYPERLINK()"'))
   })
 })
+
+describe('SH-122 a purchase its buyer withdrew from', () => {
+  const at = '2027-01-15T22:30:00Z'
+  const order = (items) => ({ status: 'paid', buyerName: 'Ola', email: 'o@x.example', items })
+  const list = (items) => extrasList([row()], { contacts: true, shopOrders: [order(items)] })
+  it('stays listed, marked, and out of the totals; a refunded one leaves', () => {
+    const l = list([line({ qty: 2, amount: 10000, withdrawnAt: at }), line({ lineId: 'm', extraId: 'e2', name: 'Kubek', variantId: 'k', variant: null })])
+    assert.deepEqual(l.handout.map((i) => [i.extra, i.qty, i.withdrawnAt ?? null]), [['Koszulka', 1, null], ['Koszulka', 2, at], ['Kubek', 1, null]])
+    assert.deepEqual(l.totals.map((t) => [t.extra, t.count]), [['Koszulka', 1], ['Kubek', 1]])
+    assert.deepEqual(list([line({ refunded: 5000, withdrawnAt: at })]).handout.length, 1)
+    const lines = extrasToCsv(l).slice(1).split('\r\n')
+    assert.deepEqual(lines.slice(1, 4).map((x) => cellsOf(x).at(-1)), ['do wydania', 'nie wydawać: odstąpienie od umowy 15.01.2027', 'do wydania'])
+  })
+})

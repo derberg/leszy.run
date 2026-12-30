@@ -3,29 +3,42 @@
 // one. Imports by relative path so node --test loads it.
 import { PICKUP_ASK } from '../../../supabase/functions/_shared/registration/shop.js'
 import { handoutUnits } from '../../../supabase/functions/_shared/registration/extrasList.js'
+import { warsawDateTime } from '../../../supabase/functions/_shared/registration/dates.js'
 import { formatPln } from '../../../supabase/functions/_shared/registration/money.js'
 import { payLinkOpen } from './checkout.js'
 import { refundState } from './orderOutcome.js'
 import { nameWith, pickupView } from './shopPage.js'
 
-/** order-status's (or my-registrations') items; `left` is the club's hand-out list's own count, `gone`: nothing left to collect. */
+/** order-status's (or my-registrations') items; `left` is the club's hand-out list's own count, `gone`: the
+ * price came back in full; `withdrawnLabel`: when the buyer withdrew from it; `withdrawable`: they still can. */
 export const shopOrderItems = (items) => items.map((i) => {
   const left = handoutUnits(i)
   return {
     lineId: i.lineId, label: nameWith(i.name, i.variant), qty: i.qty, left, gone: left === 0,
     amountLabel: formatPln(i.amount), refundedLabel: i.refunded > 0 ? formatPln(i.refunded) : null,
+    withdrawnLabel: warsawDateTime(i.withdrawnAt), withdrawable: left > 0 && !i.withdrawnAt,
   }
 })
+
+/** The products „Odstąp od umowy tutaj” offers. */
+export const withdrawalItems = (items) => shopOrderItems(items).filter((i) => i.withdrawable)
+
+/** Every product was withdrawn from or refunded: the buyer has nothing to collect. */
+const nothingToCollect = (items) => !withdrawalItems(items).length
 
 /**
  * What the order's page shows (a pending order past its deadline is the page's own to tell: usePayOrder's
  * `closed`). `refunded` (grosze) adds up the products: order-status's amounts.refunded also counts a second payment given back,
  * after which everything still waits for pickup.
- * @returns {{ state: 'pending'|'paid'|'refunded'|'expired'|'cancelled', refunded: number }}
+ * 'withdrawn': nothing is left to collect, and not all of the money is back yet.
+ * @returns {{ state: 'pending'|'paid'|'withdrawn'|'refunded'|'expired'|'cancelled', refunded: number }}
  */
 export function shopOrderState(order) {
   const refunded = order.shop.items.reduce((n, i) => n + i.refunded, 0)
-  if (order.status === 'paid') return { state: refundState(order.total, refunded) === 'full' ? 'refunded' : 'paid', refunded }
+  if (order.status === 'paid') {
+    const state = refundState(order.total, refunded) === 'full' ? 'refunded' : nothingToCollect(order.shop.items) ? 'withdrawn' : 'paid'
+    return { state, refunded }
+  }
   return { state: order.status, refunded }
 }
 
@@ -73,5 +86,6 @@ export const purchaseRow = (p, now = new Date()) => ({
   items: shopOrderItems(p.items),
   payable: p.status === 'pending' && payLinkOpen(p.expiresAt, now),
   pickup: p.status === 'refunded' ? null
+    : p.status !== 'pending' && nothingToCollect(p.items) ? 'Odstąpienie od umowy złożone.'
     : p.pickup && !p.pickupRemoved ? `Odbiór na miejscu: ${p.pickup.place}` : PICKUP_ASK,
 })

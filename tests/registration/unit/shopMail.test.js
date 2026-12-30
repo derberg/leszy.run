@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  shopConfirmationEmail, shopOrganizerRefundEmail, shopPickupChangedEmail, shopRefundedEmail,
+  shopConfirmationEmail, shopOrganizerRefundEmail, shopPickupChangedEmail, shopRefundedEmail, shopWithdrawalClubEmail, shopWithdrawalReceiptEmail,
 } from '../../../supabase/functions/_shared/registration/shopMail.js'
 import { SHOP_WITHDRAWAL } from '../../../supabase/functions/_shared/registration/shop.js'
 
@@ -193,4 +193,68 @@ test('no shop e-mail words a charge payable to LESZY.RUN', () => {
   for (const m of [confirmation(), refund('stock'), refund('double')]) {
     for (const s of [m.subject, m.text, m.html]) assert.doesNotMatch(s, FORBIDDEN)
   }
+})
+
+// ---------------------------------------------------------------- „Odstąp od umowy tutaj”
+
+const FILED = {
+  event: EVENT, order: { id: ORDER_ID }, items: ITEMS, buyer: { name: 'Ola Leśna', email: 'ola@test.example' }, withdrawnAt: '2027-01-15T22:30:00.123456+00:00',
+}
+const receipt = (over = {}) => shopWithdrawalReceiptEmail({
+  ...FILED, club: { name: 'Klub Łosia' }, contact: { email: 'biuro@klub.example', phone: '500 600 700' }, orderUrl: ORDER_URL, ...over,
+})
+const PANEL = 'https://www.leszy.run/klub/losie/wydarzenia/e/zgloszenia'
+const clubMail = (over = {}) => shopWithdrawalClubEmail({ ...FILED, refundUntil: '2027-03-06', panelUrl: PANEL, ...over })
+
+test('SH-125 the receipt holds the whole statement, its date and hour in Warsaw, the club and its contact; it promises no money', () => {
+  const m = receipt()
+  assert.equal(m.subject, 'Potwierdzenie odstąpienia od umowy — Bieg Łosia')
+  for (const body of [m.text, m.html]) {
+    for (const part of ['15.01.2027, 23:30', 'Odstępuję od umowy', 'Bieg Łosia', 'Koszulka 2027, L × 2', 'Kubek × 1', 'Ola Leśna', 'ola@test.example',
+      ORDER_ID, 'Klub Łosia', 'biuro@klub.example, 500 600 700', ORDER_URL]) assert.ok(body.includes(part), `${part}: ${body}`)
+    assert.doesNotMatch(body, /zwrócimy|LESZY\.RUN zwróci|w ciągu|\d+ dni|dni robocz|undefined|null/i)
+    assert.doesNotMatch(body, FORBIDDEN)
+  }
+  // Summer time, and the day that is another one in UTC.
+  assert.ok(receipt({ withdrawnAt: '2027-07-15T22:30:00Z' }).text.includes('16.07.2027, 00:30'))
+  assert.ok(receipt({ contact: { email: null, phone: null } }).text.includes('Dane kontaktowe organizatora są na stronie zawodów.'))
+})
+
+test('SH-125 the club\'s e-mail: who, what and when, the panel; refund there before race day, directly from it', () => {
+  const m = clubMail()
+  assert.equal(m.subject, 'Odstąpienie od umowy — Bieg Łosia')
+  for (const body of [m.text, m.html]) {
+    for (const part of ['15.01.2027, 23:30', 'Ola Leśna', 'ola@test.example', 'Koszulka 2027, L × 2', '160,00', ORDER_ID, PANEL, 'Zwróć wpłatę', '06.03.2027']) {
+      assert.ok(body.includes(part), `${part}: ${body}`)
+    }
+    assert.match(body, /[Nn]ie wydawaj/)
+    assert.doesNotMatch(body, /zwrócimy|LESZY\.RUN zwróci|undefined|null/i)
+  }
+  const late = clubMail({ refundUntil: null })
+  assert.match(late.text, /rozlicz się z kupującym bezpośrednio/)
+  assert.doesNotMatch(late.text, /Zwróć wpłatę/)
+  const erased = clubMail({ buyer: { name: null, email: null } })
+  assert.ok(erased.text.includes('Usunięte konto'))
+  assert.doesNotMatch(erased.text + erased.html, /undefined|null/)
+})
+
+test('SH-125 both e-mails escape the name, the address, the products and the race', () => {
+  const evil = '<img src=x onerror=alert(1)>&"'
+  const over = { event: { name: evil }, buyer: { name: evil, email: 'a&b@test.example' }, items: [{ ...ITEMS[0], name: evil }] }
+  for (const m of [receipt({ ...over, club: { name: evil } }), clubMail(over)]) {
+    assert.ok(!m.html.includes('<img'), m.html)
+    assert.ok(m.html.includes('&lt;img src=x onerror=alert(1)&gt;&amp;&quot;') && m.html.includes('a&amp;b@test.example'))
+    assert.ok(m.text.includes(evil))
+  }
+})
+
+test('SH-123 a withdrawn product: marked in a late confirmation, and its part refund never says it waits for pickup', () => {
+  const withdrawnAt = '2027-01-15T22:30:00Z'
+  const m = confirmation({ items: [{ ...ITEMS[0], withdrawnAt }, ITEMS[1]] })
+  assert.ok(m.text.replaceAll('\u00a0', ' ').includes('Koszulka 2027, L × 2: 160,00 zł (odstąpienie od umowy 15.01.2027, 23:30)'), m.text)
+  const back = shopOrganizerRefundEmail({
+    event: EVENT, item: { ...ITEMS[0], refunded: 8000, withdrawnAt }, grosze: 4000, organizer: { name: 'Klub Łosia' }, orderUrl: ORDER_URL,
+  })
+  assert.doesNotMatch(back.text, /[Dd]o odbioru/)
+  assert.match(back.text.replaceAll('\u00a0', ' '), /Łącznie zwrócono 80,00 zł z 160,00 zł\./)
 })

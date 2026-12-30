@@ -36,6 +36,7 @@ order page, payment, refunds, the jobs and the panel's list.
 - `order_lines.kind = 'extra'` with `registration_id` null: one line per variant.
 - `order_acceptances`: `service_regulamin` and `pickup_only`, whose `detail` is `{ place, hours, date }` as shown and whose
   version is `PICKUP_TEXT_VERSION` (bump it with the tick's wording).
+- `shop_withdrawals`: the statements of withdrawal, below. Supabase only, service role only.
 
 ## RPCs
 
@@ -48,7 +49,8 @@ order page, payment, refunds, the jobs and the panel's list.
   `closed`, `stock`). An expired order whose buyer was erased is always refunded.
 - `add_payment_attempt` skips the `closes_at` check for a shop order. `organizer_mark_paid_offline` and
   `extend_order_window` refuse it (`shop_order`).
-- `registration_shop_pickup`, `claim_shop_confirmations`, `claim_shop_pickup_notices`: below.
+- `registration_shop_pickup`, `claim_shop_confirmations`, `claim_shop_pickup_notices`, `file_shop_withdrawal`,
+  `claim_shop_withdrawal_mails`: below.
 - Lock order: [pricing-vouchers-transfers.md](pricing-vouchers-transfers.md).
 
 ## Edge functions
@@ -58,6 +60,7 @@ order page, payment, refunds, the jobs and the panel's list.
 - `pay-order` and `cancel-my-order` have the shop's own refusal texts.
 - `order-status`: `kind: 'shop'`, `closesAt: null` (use `expiresAt`) and `shop: { items, pickup, pickupRemoved, contact }`.
   `amounts.refunded` also counts a second payment given back, so the page adds up `items[].refunded`.
+- `withdraw-shop-order`: „Odstąp od umowy tutaj”, below. A paid order's `order-status` also has `buyer: { name, email }` for its form.
 - `my-registrations`: `purchases`, unpaid and paid, unpaid first; status `refunded` once every product came back.
 - `organizer-refund`, `organizer-entry-action` (`cancel_shop_order`), `list-event-registrations` (`shopOrders`),
   `export-event-registrations`: the panel, below. `export-my-data` and `delete-my-account`: the `gdpr-data-rights` skill.
@@ -66,7 +69,8 @@ order page, payment, refunds, the jobs and the panel's list.
 
 - `expire_orders` (every 5 minutes) gives an unpaid order's pieces back.
 - `registration-jobs`: step 7 re-sends a lost confirmation (`claim_shop_confirmations`, 10 minutes after payment, never
-  when everything was refunded); step 7d sends „Zmiana odbioru” (below); `refund_emails` a lost refund e-mail.
+  when everything was refunded); step 7d sends „Zmiana odbioru” (below); step 7e a lost e-mail of a
+  withdrawal; `refund_emails` a lost refund e-mail.
 - No payment reminder: it is for windows longer than 24 hours.
 
 ## Stock
@@ -81,6 +85,25 @@ The club refunds one product at a time, whole or in part, until 00:00 Warsaw on 
 (`registration_refund_cutoff`). The buyer gets one e-mail that names the product. What is left to hand out is
 `handoutUnits()` (`extrasList.js`): the e-mails, the order page and the hand-out list all use it. From race day on the club
 settles with the buyer directly. Goods nobody collected are not refunded automatically.
+
+## Withdrawal: „Odstąp od umowy tutaj”
+
+The withdrawal function of Article 11a of Directive 2011/83/EU, for paid shop orders only. The labels
+(`WITHDRAW_BUTTON`, `WITHDRAW_CONFIRM`) are the law's words: do not reword them, hide the button behind ⋯ or a fold, or ask
+for a reason or a tick.
+
+- `ShopWithdrawal.jsx` stands on the paid order's page while a product is left to withdraw from, with no time limit: the 14
+  days run from a pickup nobody records, so the club decides. The flag does not turn it off.
+- `file_shop_withdrawal` stores the statement under the order's lock, dated by the database's `now()`. A line is withdrawn as a
+  whole, for what is left of it after refunds, and is in one statement at most: a repeat gets the first one back. The
+  table is append-only: the service role can only stamp the two e-mails and erase `name` and `email`.
+- It moves no money and no stock. The club refunds by its own click; the e-mails and the page promise neither the money
+  nor a date for it.
+- Two e-mails (`shopWithdrawal.js`), each claimed before it is sent: the receipt to the address on the form, and the statement to
+  the race's `contact_email`. Neither can lose the statement. Step 7e re-sends a lost one, 10 minutes later.
+- A withdrawn line has `withdrawnAt`: `loadOrderView`, `list-event-registrations`, `my-registrations`. It stays on the hand-out list
+  until it is refunded, marked („NIE” in the PDF, „nie wydawać: …” in the CSV), and out of the totals. It is never „left to
+  collect”: no „Zmiana odbioru”, no late confirmation, and no pickup box once every line is withdrawn or refunded.
 
 ## The pickup
 
@@ -109,7 +132,7 @@ settles with the buyer directly. Goods nobody collected are not refunded automat
   keeps the cart. Always noindex. `shopOpen()` opens the page; the race page links to it only while a piece is left
   (`shopSells()`).
 - `ShopOrder.jsx` (from `Zamowienie.jsx`), rules and texts in `public/src/lib/shopOrder.js`: unpaid, past the deadline, paid,
-  refunded, expired, cancelled. Each `cancelled_reason` has its own sentence. „Nie odnotowaliśmy wpłaty.” needs `order-status`'s
+  withdrawn, refunded, expired, cancelled. Each `cancelled_reason` has its own sentence. „Nie odnotowaliśmy wpłaty.” needs `order-status`'s
   `latePayment: 'none'` (`latePaymentOf` in `refundedTotals.js`). After a payment that came too late the page says it is
   going back (`returning`), or gives the club's contact when the refund was refused, has no clear answer or is no longer
   retried (`unclear`) or a read failed (`unknown`). Never write that nothing was paid: `none` means only that no
@@ -124,6 +147,5 @@ settles with the buyer directly. Goods nobody collected are not refunded automat
 ## Pending before the flag goes on
 
 The legal texts are not written yet, and each needs the owner's explicit yes: the organizer agreement (§4b, with §2 and
-§10), the regulamin (§5a), the privacy policy and the ROPA, and the buyers' part of the product safety runbook. The order
-page also still needs the withdrawal function („Odstąp od umowy tutaj”, Article 11a of Directive 2011/83/EU, approved
-2026-12-30).
+§10), the regulamin (§5a), the privacy policy and the ROPA, and the buyers' part of the product safety runbook. The privacy
+policy and the ROPA must name the withdrawal statements (name, e-mail, products, date), passed on to the club.

@@ -40,7 +40,8 @@ const byPerson = (a, b) => {
  * @param {{ extraId?: string, contacts?: boolean, shopOrders?: object[] }} [opts] extraId narrows people
  *   AND lines to one extra; contacts adds each item's e-mail and phone (the CSV only: the PDF never draws
  *   them); shopOrders are loadEntries' purchases without an entry: the paid ones follow the runners by
- *   name, `withoutEntry: true` and „bez zapisu”, in the same totals
+ *   name, `withoutEntry: true` and „bez zapisu”, in the same totals. A product its buyer withdrew from stays
+ *   listed with `withdrawnAt` until it is refunded, and out of the totals: it must not be handed out
  * @returns {{ handout: object[], awaiting: object[], totals: { extraId, extra, variantId, variant, count }[] }}
  */
 export function extrasList(rows, { extraId, contacts = false, shopOrders = [] } = {}) {
@@ -89,9 +90,10 @@ export function extrasList(rows, { extraId, contacts = false, shopOrders = [] } 
       purchases.push({
         withoutEntry: true, bib: null, firstName: null, lastName: null, name: order.buyerName, competition: 'bez zapisu', team: null,
         extra: e.name, variant: e.variant ?? null, qty: units, paid: Math.max(0, e.amount - e.refunded),
+        ...(e.withdrawnAt ? { withdrawnAt: e.withdrawnAt } : {}),
         ...(contacts ? { email: order.email ?? null, phone: null } : {}),
       })
-      count(e, units)
+      if (!e.withdrawnAt) count(e, units)
     }
   }
   handout.push(...purchases.sort((a, b) => a.name.localeCompare(b.name, 'pl')))

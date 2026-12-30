@@ -1,6 +1,6 @@
 // The organizer's CSV of entries, for Polish Excel: UTF-8 BOM, `;`, CRLF, every cell quoted.
 // Plain ESM: runs in Deno and Node.
-import { warsawToday } from './dates.js'
+import { warsawDateTime, warsawToday } from './dates.js'
 import { formatDpayValue } from './money.js'
 import { statusLabel } from './entries.js'
 import { missingDetailsText } from './memberDetails.js'
@@ -150,7 +150,9 @@ const EXTRAS_COLUMNS = [
 /** @param {{ handout: object[], awaiting: object[], totals: object[] }} list `extrasList()`'s answer */
 export function extrasToCsv(list) {
   const items = [
-    ...list.handout.map((i) => ({ ...i, status: 'do wydania' })),
+    ...list.handout.map((i) => ({
+      ...i, status: i.withdrawnAt ? `nie wydawać: odstąpienie od umowy ${warsawDateTime(i.withdrawnAt).slice(0, 10)}` : 'do wydania',
+    })),
     ...list.awaiting.map((i) => ({ ...i, awaiting: true, status: 'czeka na wpłatę' })),
   ]
   const totals = toCsv([

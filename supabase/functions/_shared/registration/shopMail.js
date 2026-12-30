@@ -1,12 +1,14 @@
-// The extras shop's e-mails to its buyer: the confirmation after payment, a changed pickup, an automatic
-// refund of a payment and the club's refund of a product. Pure, like emails.js: every input is passed in,
+// The extras shop's e-mails: to its buyer the confirmation after payment, a changed pickup, an automatic
+// refund of a payment, the club's refund of a product and the receipt of a withdrawal; to the club the
+// withdrawal itself. Pure, like emails.js: every input is passed in,
 // amounts are integer grosze shown through formatPln. The club is the seller, the goods are collected on
 // site only, and nothing is payable to LESZY.RUN. The wording of these e-mails lives here, except the
 // sentences the pages share (shop.js: NO_SHIPPING, PICKUP_ASK, SHOP_WITHDRAWAL).
 import { formatPln } from './money.js'
 import { escapeHtml, htmlBlock, isoDay, textBlock } from './emails.js'
 import { handoutUnits } from './extrasList.js'
-import { NO_SHIPPING, PICKUP_ASK, SHOP_WITHDRAWAL } from './shop.js'
+import { warsawDateTime } from './dates.js'
+import { NO_SHIPPING, PICKUP_ASK, SHOP_WITHDRAWAL, withdrawalStatement } from './shop.js'
 
 const PICKUP_ONLY = `Zamówienie odbierzesz tylko na miejscu. ${NO_SHIPPING}`
 
@@ -17,11 +19,15 @@ const itemLabel = ({ name, variant, qty }) =>
 const hoursLabel = ({ date, from, to, note }) => `${isoDay(date)}, ${from}–${to}${note ? ` (${note})` : ''}`
 
 // „160,00 zł (zwrócono 80,00 zł, do odbioru 1 szt.)”: a line partly given back. The pieces left are the
-// club's hand-out list's own count (handoutUnits).
+// club's hand-out list's own count (handoutUnits). A withdrawn product waits for no pickup.
 function paidLabel(item) {
-  if (!item.refunded) return formatPln(item.amount)
   const left = handoutUnits(item)
-  return `${formatPln(item.amount)} (zwrócono ${formatPln(item.refunded)}${left < item.qty ? `, do odbioru ${left} szt.` : ''})`
+  const notes = [
+    item.refunded ? `zwrócono ${formatPln(item.refunded)}` : null,
+    item.withdrawnAt ? `odstąpienie od umowy ${warsawDateTime(item.withdrawnAt)}` : null,
+    item.refunded && !item.withdrawnAt && left < item.qty ? `do odbioru ${left} szt.` : null,
+  ].filter(Boolean)
+  return notes.length ? `${formatPln(item.amount)} (${notes.join(', ')})` : formatPln(item.amount)
 }
 
 /** A list of lines in HTML, each on its own row. */
@@ -46,7 +52,7 @@ function contactText(contact) {
 
 /**
  * „Odbiór na miejscu — <wydarzenie>”, after payment. event { name }, club { name } (the seller),
- * items [{ name, variant, qty, amount, refunded? }], total (the order's, grosze), pickup { place, hours: [{ date, from, to,
+ * items [{ name, variant, qty, amount, refunded?, withdrawnAt? }], total (the order's, grosze), pickup { place, hours: [{ date, from, to,
  * note }], date }, contact { email, phone } (either may be null), orderUrl (the order page).
  * pickupRemoved: the club has no pickup now and `pickup` is an old one, so the e-mail says whom to ask instead.
  *
@@ -162,9 +168,9 @@ export function shopRefundedEmail({ event, order, items, amount, reason }) {
 
 /**
  * The club's refund of one product (organizer-refund), sent as the club. event { name }, item { name,
- * variant, qty, amount, refunded } (the line, `refunded` everything given back so far, this refund
+ * variant, qty, amount, refunded, withdrawnAt? } (the line, `refunded` everything given back so far, this refund
  * included), grosze (this refund), organizer { name }, orderUrl. It says whether the product still waits
- * for pickup, by the hand-out list's own count, and after an earlier part refund the total given back.
+ * for pickup, by the hand-out list's own count (never one the buyer withdrew from), and after an earlier part refund the total given back.
  * A shop buyer has no entry, so it names none.
  */
 export function shopOrganizerRefundEmail({ event, item, grosze, organizer, orderUrl }) {
@@ -174,7 +180,9 @@ export function shopOrganizerRefundEmail({ event, item, grosze, organizer, order
   const sum = item.refunded > grosze ? `Łącznie zwrócono ${formatPln(item.refunded)} z ${formatPln(item.amount)}. ` : ''
   const pickup = left === 0
     ? 'Cena została zwrócona w całości, więc produkt nie czeka już na odbiór.'
-    : `To zwrot części ceny. ${sum}Do odbioru na miejscu zostaje: ${itemLabel({ ...item, qty: left })}.`
+    : item.withdrawnAt
+      ? `To zwrot części ceny po odstąpieniu od umowy. ${sum}`.trim()
+      : `To zwrot części ceny. ${sum}Do odbioru na miejscu zostaje: ${itemLabel({ ...item, qty: left })}.`
   const back = 'Pieniądze wrócą tą samą drogą, którą zostały wysłane, zwykle w ciągu kilku dni roboczych.'
   const questions = 'Pytania o zwrot kieruj do organizatora: wystarczy odpowiedzieć na tę wiadomość.'
   const text = [
@@ -185,4 +193,66 @@ export function shopOrganizerRefundEmail({ event, item, grosze, organizer, order
     `<p><a href="${escapeHtml(orderUrl)}">Twoje zamówienie</a>: ${escapeHtml(orderUrl)}</p>`, `<p>${escapeHtml(organizer.name)}</p>`,
   ].join('')
   return { subject: `Zwrot ${amount} — ${event.name}`, text, html }
+}
+
+const statementFacts = ({ order, buyer, withdrawnAt }) => [
+  ['Imię i nazwisko', buyer.name ?? 'Usunięte konto'],
+  ...(buyer.email ? [['Adres e-mail', buyer.email]] : []),
+  ['Zamówienie', order.id],
+  ['Data i godzina złożenia', `${warsawDateTime(withdrawnAt)} (czas polski)`],
+]
+
+/**
+ * „Potwierdzenie odstąpienia od umowy — <wydarzenie>”: the receipt Article 11a asks for, on a durable
+ * medium, with the statement's content, date and hour. event { name }, order { id }, items [{ name,
+ * variant, qty }] (the statement's own), buyer { name, email } as confirmed on the form, withdrawnAt (the
+ * statement's, not the e-mail's), club { name } (the seller), contact { email, phone }, orderUrl. It
+ * promises no money and no date for it: the club refunds, by its own click.
+ */
+export function shopWithdrawalReceiptEmail({ event, order, items, buyer, withdrawnAt, club, contact, orderUrl }) {
+  const seller = club?.name ?? 'Organizator'
+  const lead = 'potwierdzamy, że odstąpienie od umowy zostało złożone. Zachowaj tę wiadomość. Treść oświadczenia:'
+  const statement = withdrawalStatement(event.name)
+  const products = items.map(itemLabel)
+  const facts = statementFacts({ order, buyer, withdrawnAt })
+  const after = `Sprzedawcą jest ${seller}. Przekazujemy mu to oświadczenie. Pieniądze zwraca organizator. Jeśli masz już produkty, zapytaj go, jak je oddać.`
+  const contactLine = contactText(contact)
+  const text = [
+    'Cześć,', '', lead, '', statement, '', 'Produkty:', ...products.map((p) => `- ${p}`), '', ...textBlock(facts), '',
+    after, contactLine, '', `Twoje zamówienie: ${orderUrl}`, '', 'LESZY.RUN',
+  ].join('\n')
+  const html = [
+    '<p>Cześć,</p>', `<p>${escapeHtml(lead)}</p>`, `<p><strong>${escapeHtml(statement)}</strong></p>`,
+    `<p>Produkty:<br>${htmlLines(products)}</p>`, htmlBlock(facts), `<p>${escapeHtml(after)}<br>${escapeHtml(contactLine)}</p>`,
+    `<p><a href="${escapeHtml(orderUrl)}">Twoje zamówienie</a>: ${escapeHtml(orderUrl)}</p>`, '<p>LESZY.RUN</p>',
+  ].join('')
+  return { subject: `Potwierdzenie odstąpienia od umowy — ${event.name}`, text, html }
+}
+
+/**
+ * „Odstąpienie od umowy — <wydarzenie>”: the statement, passed on to the club. event, order, buyer and
+ * withdrawnAt as in the receipt (the buyer's name and e-mail null after the account was deleted), items
+ * with `amount` (grosze left of each line), refundUntil: the last day the panel refunds online
+ * ('YYYY-MM-DD'), null from race day on; panelUrl („Zgłoszenia” of the race). Nothing personal but the
+ * buyer's name and e-mail, which the club needs to answer.
+ */
+export function shopWithdrawalClubEmail({ event, order, items, buyer, withdrawnAt, refundUntil, panelUrl }) {
+  const lead = `kupujący odstąpił od umowy zakupu w sklepiku zawodów ${event.name}.`
+  const products = items.map((i) => `${itemLabel(i)}: ${formatPln(i.amount)}`)
+  const facts = statementFacts({ order, buyer, withdrawnAt })
+  const todo = refundUntil
+    ? `Zwróć pieniądze w panelu: „Zgłoszenia”, „Zakupy bez zapisu”, „Zwróć wpłatę”. Tak możesz to zrobić do ${isoDay(refundUntil)}. Od dnia zawodów rozlicz się z kupującym bezpośrednio.`
+    : 'Od dnia zawodów nie ma zwrotów online: rozlicz się z kupującym bezpośrednio.'
+  const handout = 'Nie wydawaj tych produktów, a jeśli kupujący już je ma, ustal z nim, jak je odda. '
+    + `Na liście do wydania mają dopisek o odstąpieniu${refundUntil ? ' i znikną z niej, gdy zwrócisz za nie pieniądze' : ''}. Nic nie zwraca się samo.`
+  const text = [
+    'Cześć,', '', lead, '', 'Produkty:', ...products.map((p) => `- ${p}`), '', ...textBlock(facts), '',
+    todo, '', handout, '', `Zgłoszenia: ${panelUrl}`, '', 'LESZY.RUN',
+  ].join('\n')
+  const html = [
+    '<p>Cześć,</p>', `<p>${escapeHtml(lead)}</p>`, `<p>Produkty:<br>${htmlLines(products)}</p>`, htmlBlock(facts),
+    `<p>${escapeHtml(todo)}</p>`, `<p>${escapeHtml(handout)}</p>`,
+    `<p><a href="${escapeHtml(panelUrl)}">Zgłoszenia</a>: ${escapeHtml(panelUrl)}</p>`, '<p>LESZY.RUN</p>',
+  ].join('')
+  return { subject: `Odstąpienie od umowy — ${event.name}`, text, html }
 }

@@ -296,8 +296,8 @@ test('SH-43 order-status shows the buyer the products, the current pickup and th
   assert.deepEqual(d.amounts, { entryTotal: 0, extrasTotal: 2 * SHIRT + MUG, donation: 0, total: 2 * SHIRT + MUG, refunded: 0 })
   assert.deepEqual(d.shop, {
     items: [
-      { lineId: lineOf(s.M), name: 'Koszulka', variant: 'M', qty: 2, amount: 2 * SHIRT, refunded: 0 },
-      { lineId: lineOf(s.K), name: 'Kubek', variant: 'Kubek', qty: 1, amount: MUG, refunded: 0 },
+      { lineId: lineOf(s.M), name: 'Koszulka', variant: 'M', qty: 2, amount: 2 * SHIRT, refunded: 0, withdrawnAt: null },
+      { lineId: lineOf(s.K), name: 'Kubek', variant: 'Kubek', qty: 1, amount: MUG, refunded: 0, withdrawnAt: null },
     ],
     pickup: ticked,
     pickupRemoved: false,

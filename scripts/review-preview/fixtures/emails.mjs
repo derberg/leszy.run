@@ -630,6 +630,39 @@ export default [
     export: 'shopRefundedEmail',
     args: [{ event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, amount: 19500, reason: 'double' }],
   },
+  {
+    id: 'shopWithdrawalReceiptEmail',
+    title: 'Extras shop — the receipt of a withdrawal, to the buyer',
+    module: 'registration/shopMail.js',
+    export: 'shopWithdrawalReceiptEmail',
+    args: [{
+      event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, withdrawnAt: '2027-05-10T09:15:00Z',
+      buyer: { name: 'Anna Testowa', email: 'anna@example.com' }, club: ORGANIZER,
+      contact: { email: 'zapisy@klub-testowy.example', phone: '500 000 000' }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
+    id: 'shopWithdrawalClubEmail',
+    title: 'Extras shop — a withdrawal, to the club, before race day',
+    module: 'registration/shopMail.js',
+    export: 'shopWithdrawalClubEmail',
+    args: [{
+      event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, withdrawnAt: '2027-05-10T09:15:00Z',
+      buyer: { name: 'Anna Testowa', email: 'anna@example.com' }, refundUntil: '2027-05-14',
+      panelUrl: 'https://www.leszy.run/klub/klub-testowy/wydarzenia/00000000-0000-4000-8000-000000000001/zgloszenia',
+    }],
+  },
+  {
+    id: 'shopWithdrawalClubEmail/race-day',
+    title: 'Extras shop — a withdrawal, to the club, from race day on, of a deleted account',
+    module: 'registration/shopMail.js',
+    export: 'shopWithdrawalClubEmail',
+    args: [{
+      event: EVENT, order: { id: PAID_ORDER.id }, items: SHOP_ITEMS, withdrawnAt: '2027-05-10T09:15:00Z',
+      buyer: { name: null, email: null }, refundUntil: null,
+      panelUrl: 'https://www.leszy.run/klub/klub-testowy/wydarzenia/00000000-0000-4000-8000-000000000001/zgloszenia',
+    }],
+  },
 
   // ---- registration/agreementNotices.js
   {

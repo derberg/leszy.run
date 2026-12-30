@@ -403,3 +403,38 @@ test('SH-82 „Zakupy bez zapisu”: hidden without purchases; refund of one pro
   await expect(list.getByTestId('shop-order-menu')).toHaveCount(0)
   await ctx.close()
 })
+
+test('SH-129 a withdrawn product is marked under the purchase, at 1280 and 390 px, until its money is back', async ({ browser }) => {
+  test.setTimeout(90_000)
+  await dpayReset()
+  const { club, event: free, extraId, dodatki } = await raceWithExtra({
+    shop_enabled: true, producer_name: 'Szwalnia', producer_address: 'ul. Krawiecka 1', producer_email: 'gpsr@szwalnia.example',
+  })
+  const event = await makeEventPaid(free, {})
+  const variant = { variantId: (await one('extra_variants', { extra_id: extraId })).id, price: 8000 }
+  const { orderId, email } = await buy(event, [{ ...variant, qty: 2 }])
+  const [line] = await rows('order_lines', { order_id: orderId })
+  const r = await callFn('withdraw-shop-order', await sessionFor(email), { orderId, lineIds: [line.id], name: 'Ola Leśna', email })
+  expect(r.status, JSON.stringify(r.body)).toBe(200)
+
+  const ctx = await contextFor(browser, club.ownerEmail)
+  const page = await ctx.newPage()
+  await page.goto(dodatki.replace(/dodatki$/, 'zgloszenia'))
+  const today = day(0).split('-').reverse().join('.')
+  const row = page.getByTestId('shop-order-row')
+  const mark = row.getByTestId('shop-order-withdrawal')
+  await expect(mark).toHaveText(`Odstąpienie · ${today}: Koszulka M ×2`)
+  await expect(mark).toHaveClass(/text-apex-red/)
+  await expect(row.getByTestId('shop-order-status')).toHaveText('OPŁACONE')
+  await fitsPhone(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByTestId('shop-order-card').getByTestId('shop-order-withdrawal')).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 800 })
+
+  await row.getByRole('button', { name: 'Akcje — zakup: Ola Leśna' }).click()
+  await page.getByRole('menuitem', { name: 'Zwróć wpłatę', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Zwróć wpłatę' }).getByRole('button', { name: /^Zwróć 160,00/ }).click()
+  await expect(page.getByTestId('shop-notice')).toHaveText('Zwrócono 160,00 zł — Ola Leśna.')
+  await expect(mark).toHaveClass(/text-apex-muted/)
+  await ctx.close()
+})

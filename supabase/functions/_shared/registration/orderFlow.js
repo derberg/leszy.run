@@ -22,6 +22,7 @@ import { deliverSurchargeChange, sendSurchargeRefunded } from './competitionChan
 import { giftVoucherIssuedEmail, giftVoucherRefundedEmail } from './giftVoucherMail.js'
 import { giftVoucherLink, giftVoucherStatus } from './giftVouchers.js'
 import { shopConfirmationEmail, shopRefundedEmail } from './shopMail.js'
+import { withdrawnAtOf } from './shop.js'
 
 /**
  * Inserts an operator_alerts row → true when it is stored (or already was, by its key).
@@ -378,16 +379,18 @@ async function voucherView(admin, order, settings, lineRows) {
 }
 
 // loadOrderView of an extras shop order: what was bought (in the shop's order), where to collect it and
-// whom to ask. `refunded` is what dpay accepted back for the line, in grosze. The pickup is the current
+// whom to ask. `refunded` is what dpay accepted back for the line, in grosze; `withdrawnAt` when the buyer
+// withdrew from it, or null. The pickup is the current
 // one (registration_raw's shopPickup), as the order page must show; when the club has taken the place or
 // the hours away, the last one the buyer was told of (pickup_told, else what they ticked), with
 // `pickupRemoved: true`: the buyer must not be shown it as valid.
 async function shopView(admin, order, settings, lineRows, once) {
   const lineIds = lineRows.map((l) => l.id)
-  const [variants, refunds, ticks, clubRow, rawRow] = await Promise.all([
+  const [variants, refunds, withdrawals, ticks, clubRow, rawRow] = await Promise.all([
     rows(admin.from('extra_variants').select('id, label, sort_order, extras(name, sort_order)')
       .in('id', lineRows.map((l) => l.extra_variant_id))),
     rows(admin.from('refunds').select('order_line_id, amount').in('order_line_id', lineIds).eq('dpay_status', 'accepted')),
+    rows(admin.from('shop_withdrawals').select('withdrawn_at, items').eq('order_id', order.id)),
     rows(admin.from('order_acceptances').select('detail').eq('order_id', order.id).eq('kind', 'pickup_only').limit(1)),
     settings?.club_id
       ? once(`club:${settings.club_id}`, () => admin.from('clubs').select('name').eq('id', settings.club_id).maybeSingle())
@@ -407,6 +410,7 @@ async function shopView(admin, order, settings, lineRows, once) {
       qty: l.qty,
       amount: l.amount,
       refunded: refunds.filter((r) => r.order_line_id === l.id).reduce((n, r) => n + r.amount, 0),
+      withdrawnAt: withdrawnAtOf(withdrawals, l.id),
     }))
   const current = rawRow.data?.shopPickup ?? null
   return {
@@ -620,8 +624,8 @@ async function deliverConfirmation(admin, orderId) {
     if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
     return true
   }
-  // Refunded in full before a lost confirmation was sent again: there is nothing left to collect.
-  if (view.kind === 'shop' && view.shop.items.every((i) => i.refunded >= i.amount)) return false
+  // Refunded in full, or withdrawn from, before a lost confirmation was sent again: there is nothing left to collect.
+  if (view.kind === 'shop' && view.shop.items.every((i) => i.withdrawnAt || i.refunded >= i.amount)) return false
   // The buyer is told this pickup now, so claim_shop_pickup_notices tells only a later change. Stamped with
   // the value the e-mail shows, never read again: a change made meanwhile differs from it and is told. With the
   // pickup removed the e-mail says whom to ask, and the last known one is stamped: a new one differs from it.
@@ -675,7 +679,7 @@ export const CONFIRMATION_RETRY_HOURS = 6
  * accepted the mail, so a retry every 15 minutes could deliver it again and again.
  */
 const RETRY_STATUSES = new Set([429, 500, 503])
-const refusedForNow = (err) => !err?.deliveryUnknown && RETRY_STATUSES.has(err?.status)
+export const refusedForNow = (err) => !err?.deliveryUnknown && RETRY_STATUSES.has(err?.status)
 
 /**
  * The payment confirmation to the buyer, at most once (P3-R10). Best effort: never throws.

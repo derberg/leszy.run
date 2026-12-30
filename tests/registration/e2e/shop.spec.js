@@ -780,3 +780,134 @@ test('SH-108 390 px, „Zakupy ze sklepiku” in „Moje zapisy”: hidden when 
   await expect(page).toHaveURL(PAY_PAGE)
   await context.close()
 })
+
+// ---------------------------------------------------------------- „Odstąp od umowy tutaj”
+
+const receiptsOf = async (email) => (await messagesTo(email)).filter((m) => m.subject.startsWith('Potwierdzenie odstąpienia od umowy — '))
+/** Focused by Tab alone, as somebody without a mouse gets there. */
+async function tabTo(page, target) {
+  for (let i = 0; i < 60; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return
+    await page.keyboard.press('Tab')
+  }
+  throw new Error('not reached with Tab')
+}
+
+for (const viewport of [PHONE, { width: 1280, height: 800 }]) {
+  test(`SH-127 ${viewport.width} px, the keyboard alone: the buyer withdraws from one product, then from the other; the pickup gives way`, async ({ browser }) => {
+    const race = await shopRace()
+    const order = await placed(race)
+    await payNow(order.orderId)
+    const context = await contextFor(browser, order.email, { viewport })
+    const page = await context.newPage()
+    await page.goto(`/zamowienie/${order.orderId}`)
+    const section = page.getByTestId('shop-order-withdraw')
+    const open = section.getByRole('button', { name: 'Odstąp od umowy tutaj', exact: true })
+    await expect(open).toBeVisible()
+    await expect(section).toContainText('Możesz też napisać do organizatora.')
+
+    await tabTo(page, open)
+    await page.keyboard.press('Enter')
+    const form = page.getByTestId('shop-withdraw-form')
+    await expect(form).toContainText('Odstępuję od umowy zakupu w sklepiku zawodów')
+    await expect(form).toContainText(order.orderId)
+    await expect(form.getByRole('checkbox')).toHaveCount(2)
+    for (const box of await form.getByRole('checkbox').all()) await expect(box).toBeChecked()
+    await expect(form.getByLabel('Imię i nazwisko')).toHaveValue('Ola Leśna')
+    await expect(form.getByLabel('E-mail do potwierdzenia')).toHaveValue(order.email)
+    await expect(form.locator('textarea, select')).toHaveCount(0)
+    await shopWords(page)
+
+    // „Wróć” files nothing and gives the focus back.
+    await tabTo(page, form.getByRole('button', { name: 'Wróć' }))
+    await page.keyboard.press('Enter')
+    await expect(open).toBeFocused()
+    await page.keyboard.press('Enter')
+
+    const confirm = form.getByRole('button', { name: 'Potwierdź odstąpienie od umowy', exact: true })
+    for (const name of [/Koszulka/, /Kubek/]) {
+      await tabTo(page, form.getByRole('checkbox', { name }))
+      await page.keyboard.press('Space')
+    }
+    await tabTo(page, confirm)
+    await page.keyboard.press('Enter')
+    await expect(form.getByRole('alert')).toHaveText('Wybierz co najmniej jeden produkt.')
+    await expect(form.getByRole('checkbox', { name: /Koszulka/ })).toBeFocused()
+    await tabTo(page, form.getByRole('checkbox', { name: /Kubek/ }))
+    await page.keyboard.press('Space')
+    await tabTo(page, confirm)
+    await page.keyboard.press('Enter')
+
+    const filed = page.getByTestId('shop-withdraw-filed')
+    await expect(filed.getByRole('heading')).toBeFocused()
+    await expect(filed).toContainText('Kubek × 1')
+    await expect(filed).not.toContainText('Koszulka')
+    await expect(filed).toContainText(/Data i godzina: \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2} \(czas polski\)/)
+    await expect(filed).toContainText(`Potwierdzenie wysłaliśmy na adres ${order.email}.`)
+    const items = page.getByTestId('shop-order-item')
+    await expect(items.nth(1)).toContainText(/Odstąpienie od umowy złożone \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}/)
+    await expect(items.nth(0)).not.toContainText('Odstąpienie')
+    await expect(page.getByTestId('pickup-box')).toBeVisible()
+    expect(await receiptsOf(order.email)).toHaveLength(1)
+    await shopWords(page)
+
+    // The other one, after a new visit: nothing to choose any more.
+    await page.reload()
+    await expect(filed).toHaveCount(0)
+    await open.click()
+    await expect(form.getByRole('checkbox')).toHaveCount(0)
+    await expect(form).toContainText('Koszulka 2027, L × 2')
+    await confirm.dblclick()
+    await expect(filed.getByRole('heading')).toBeFocused()
+    await expect(page.getByTestId('pickup-box')).toHaveCount(0)
+    await expect(page.getByTestId('shop-order-withdrawn')).toContainText('Nie ma nic do odbioru')
+    await expect(open).toHaveCount(0)
+    await shopWords(page)
+    expect(await rows('shop_withdrawals', { order_id: order.orderId })).toHaveLength(2)
+    await page.reload()
+    await opensAtTop(page, 'Nie ma nic do odbioru')
+    await expect(items.filter({ hasText: 'Odstąpienie od umowy złożone' })).toHaveCount(2)
+    await page.goto('/profil/zapisy')
+    await expect(page.getByTestId('zapisy-purchase')).toContainText('Odstąpienie od umowy złożone.')
+    await expect(page.getByTestId('zapisy-purchase')).not.toContainText('Odbiór')
+    await context.close()
+  })
+}
+
+test('SH-128 390 px, weeks after the race: the button is there; a bad address is named, a lost connection and a refused receipt are told truly', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  await payNow(order.orderId)
+  await setSettings(race.eventId, { event_date: day(-40), state: 'closed' })
+  const { context, page } = await orderPage(browser, order)
+  const section = page.getByTestId('shop-order-withdraw')
+  await section.getByRole('button', { name: 'Odstąp od umowy tutaj' }).click()
+  await expect(section).not.toContainText(/po terminie|minął/)
+  const form = page.getByTestId('shop-withdraw-form')
+  const confirm = form.getByTestId('shop-withdraw-confirm')
+  await form.getByLabel('Imię i nazwisko').fill(' ')
+  await form.getByLabel('E-mail do potwierdzenia').fill('ola@')
+  // The input's own check speaks as soon as it is left, and moves the button.
+  await page.keyboard.press('Tab')
+  await confirm.click()
+  await expect(form).toContainText('Wpisz imię i nazwisko.')
+  await expect(form).toContainText('Podaj poprawny adres e-mail.')
+  await expect(form.getByLabel('Imię i nazwisko')).toBeFocused()
+  await form.getByLabel('Imię i nazwisko').fill('Aleksandra Leśna')
+  const bounce = runnerEmail('bounce')
+  await form.getByLabel('E-mail do potwierdzenia').fill(bounce)
+
+  // The answer is lost on its way back: the statement is filed, and a second click finds it.
+  await page.route('**/withdraw-shop-order', async (route) => { await route.fetch(); await route.abort() }, { times: 1 })
+  await confirm.click()
+  await expect(form.getByRole('alert')).toHaveText('Nie udało się połączyć. Spróbuj ponownie.')
+  await confirm.click()
+  const filed = page.getByTestId('shop-withdraw-filed')
+  await expect(filed).toContainText(`Potwierdzenia na adres ${bounce} nie udało się jeszcze wysłać`)
+  await expect(filed).toContainText('Odstąpienie jest złożone niezależnie od tego.')
+  await expect(filed).not.toContainText('wysłaliśmy')
+  const filedRows = await rows('shop_withdrawals', { order_id: order.orderId })
+  expect(filedRows.map((w) => [w.name, w.items.length])).toEqual([['Aleksandra Leśna', 2]])
+  await shopWords(page)
+  await context.close()
+})
