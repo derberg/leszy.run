@@ -62,7 +62,10 @@ Read the file for the area you touch (same directory):
   „Zaktualizowaliśmy umowę organizatora (wersja X) — zobacz zmiany” (`AgreementUpdateBanner.jsx`), and the
   owner's „Rozumiem” stores the current version through `accept-organizer-agreement`. Nothing is blocked.
   Since `2026-11-v5` the text has no `[DO UZUPEŁNIENIA]` or `[DO WERYFIKACJI]` markers left. The current
-  version is `2026-12-v8`: §4a covers gift vouchers (sold as the organizer's own service, the held
+  version is `2026-12-v9`: §9a covers product safety (Regulation (EU) 2023/988: the club sells only compliant
+  products, gives the producer's details, a picture and warnings in the offer, and is the producer of anything sold
+  under its own name or logo; LESZY.RUN may stop a sale). What LESZY.RUN does with a notice or an order:
+  [docs/product-safety-runbook.md](../../../docs/product-safety-runbook.md). `2026-12-v8` added §4a, gift vouchers (sold as the organizer's own service, the held
   place, expiry without refund, every refund to the buyer, no refund on a cheaper competition change).
   `2026-11-v7` added §4 ust. 6 and §6 ust. 7–9: the competition change (the organizer's and,
   when the club allows it, the runner's), the automatic refund of a cheaper move's difference (never

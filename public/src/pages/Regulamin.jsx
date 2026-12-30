@@ -1,6 +1,13 @@
+import { useEffect } from 'react'
 import { POLICY_VERSION } from '../lib/policyVersion'
 
 export default function Regulamin() {
+  // The page renders after load, so the browser cannot jump to /regulamin#<section> by itself.
+  useEffect(() => {
+    const id = window.location.hash.slice(1)
+    if (id) document.getElementById(id)?.scrollIntoView()
+  }, [])
+
   return (
     <article className="mx-auto max-w-3xl px-4 py-12 text-apex-text">
       <header className="mb-8">
@@ -76,8 +83,17 @@ export default function Regulamin() {
       <section id="tresci" className="mt-8">
         <h2 className="font-display text-2xl uppercase">§6. Treści Użytkowników</h2>
         <ol className="mt-3 list-decimal space-y-2 pl-6">
-          <li>Treści bezprawne lub naruszające Regulamin można zgłosić na adres <a href="mailto:lukasz@leszy.run" className="text-apex-yellow underline">lukasz@leszy.run</a>. Zgłoszenie powinno wskazywać treść, jej lokalizację i powód zgłoszenia. Ten adres jest też punktem kontaktowym dla organów i Użytkowników, a korespondencja odbywa się w języku polskim.</li>
+          <li>Treści bezprawne lub naruszające Regulamin można zgłosić na adres <a href="mailto:lukasz@leszy.run" className="text-apex-yellow underline">lukasz@leszy.run</a>. Zgłoszenie powinno wskazywać treść, jej lokalizację i powód zgłoszenia. Ten adres jest też punktem kontaktowym dla organów i Użytkowników, a korespondencja odbywa się w języku polskim lub angielskim.</li>
           <li>Usługodawca może usunąć treść lub zablokować Konto, jeśli narusza ono prawo lub Regulamin. O takiej decyzji informuje Użytkownika, podając jej uzasadnienie, a Użytkownik może się od niej odwołać w trybie reklamacji.</li>
+        </ol>
+      </section>
+
+      <section id="bezpieczenstwo-produktow" className="mt-8">
+        <h2 className="font-display text-2xl uppercase">§6a. Bezpieczeństwo produktów</h2>
+        <ol className="mt-3 list-decimal space-y-2 pl-6">
+          <li>Produkty oferowane w Serwisie (np. koszulki) sprzedaje Organizator. Usługodawca nie jest ich sprzedawcą ani producentem.</li>
+          <li>Problem z bezpieczeństwem produktu można zgłosić na adres <a href="mailto:lukasz@leszy.run" className="text-apex-yellow underline">lukasz@leszy.run</a>. Jest to punkt kontaktowy w sprawach bezpieczeństwa produktów dla konsumentów i organów nadzoru rynku (art. 22 rozporządzenia (UE) 2023/988).</li>
+          <li>Usługodawca rozpatruje zgłoszenie w ciągu 3 dni roboczych od jego otrzymania. Może wstrzymać w Serwisie sprzedaż produktu, który może być niebezpieczny, lub usunąć jego ofertę.</li>
         </ol>
       </section>
 

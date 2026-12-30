@@ -50,6 +50,8 @@ export default function Footer() {
             <Link to="/polityka-prywatnosci" className="inline-block py-1.5 text-apex-muted no-underline hover:text-apex-yellow transition-colors">Polityka prywatności</Link>
             <Link to="/regulamin" className="inline-block py-1.5 text-apex-muted no-underline hover:text-apex-yellow transition-colors">Regulamin</Link>
             <Link to="/reklamacje" className="inline-block py-1.5 text-apex-muted no-underline hover:text-apex-yellow transition-colors">Reklamacje</Link>
+            {/* A plain link: a full load, so Regulamin can scroll to the section. */}
+            <a href="/regulamin#bezpieczenstwo-produktow" className="inline-block py-1.5 text-apex-muted no-underline hover:text-apex-yellow transition-colors">Bezpieczeństwo produktów</a>
             <Link to="/podmioty-przetwarzajace" className="inline-block py-1.5 text-apex-muted no-underline hover:text-apex-yellow transition-colors">Podmioty przetwarzające</Link>
             <button type="button" onClick={openCookieBanner} className="inline-block py-1.5 text-left text-apex-muted hover:text-apex-yellow transition-colors">Zarządzaj cookies</button>
           </nav>
