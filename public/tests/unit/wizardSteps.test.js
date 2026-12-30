@@ -76,6 +76,8 @@ test('blocking items map to the step that fixes them', () => {
   assert.equal(stepForBlocking('tiers'), 'konkurencje')
   assert.equal(stepForBlocking('transfer_until'), 'platnosci')
   assert.equal(stepForBlocking('extras_order_until'), 'dodatki')
+  assert.equal(stepForBlocking('shop_pickup'), 'biuro')
+  assert.equal(stepForBlocking('shop_image'), 'dodatki')
 })
 
 describe('wizardSteps with the money features off (final review I-1 + I-4)', () => {

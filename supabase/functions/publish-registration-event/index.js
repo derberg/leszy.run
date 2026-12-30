@@ -4,15 +4,16 @@ import { getSession } from '../_shared/session.js'
 import { logOrganizerAction } from '../_shared/organizer.js'
 import { AGREEMENT_REQUIRED, clubHasAgreement, loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { publishChecklist, blockingMessage, SLUG_TAKEN_ITEM, moneyReason, paymentsRefusal } from '../_shared/registration/checklist.js'
-import { moneyLiveFor } from '../_shared/registration/moneyLive.js'
+import { moneyLiveFor, shopLiveFor } from '../_shared/registration/moneyLive.js'
 import { eventPageUrl } from '../_shared/registration/slug.js'
-import { changeDiff, mergedChecklistInput, noticeAudience } from '../_shared/registration/changeDiff.js'
+import { changeDiff, mergedChecklistInput, noticeAudience, officeHoursOf } from '../_shared/registration/changeDiff.js'
 import { PAID_REGISTRATION_ENABLED } from '../_shared/registration/flags.js'
 import { payoutState } from '../_shared/registration/eventPayout.js'
 import { sendBulkEmail } from '../_shared/email.js'
 import { mailTags } from '../_shared/emailTags.js'
 import { clubSender } from '../_shared/registration/organizerSender.js'
 import { allRows } from '../_shared/registration/allRows.js'
+import { SHOP_FIELDS } from '../_shared/registration/shop.js'
 import { capacityBelowMessage } from '../_shared/registration/capacity.js'
 import {
   giftVoucherWarnings, loadGiftVoucherHolds, noticeReachesBuyers, voucherWindowLockedMessage,
@@ -40,29 +41,32 @@ const camel = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [c
 async function checklistInput(admin, settings) {
   const [competitions, hours, extras, tiers, payout] = await Promise.all([
     admin.from('competitions').select('*').eq('event_id', settings.event_id),
-    admin.from('office_hours').select('id').eq('event_id', settings.event_id).limit(1),
-    admin.from('extras').select('id, price, order_until').eq('event_id', settings.event_id),
+    admin.from('office_hours').select('starts_at, ends_at, note').eq('event_id', settings.event_id),
+    admin.from('extras').select('id, price, order_until, image_upload_id, shop_enabled').eq('event_id', settings.event_id),
     admin.from('price_tiers').select('id, ends_on').eq('event_id', settings.event_id)
       .order('ends_on', { ascending: true, nullsFirst: false }).order('sort_order').order('id'),
     payoutState(admin, settings),
   ])
   for (const r of [competitions, hours, extras, tiers]) if (r.error) throw r.error
   return {
-    settings: camel(settings), competitions: competitions.data.map(camel), officeHours: hours.data,
+    settings: camel(settings), competitions: competitions.data.map(camel), officeHours: officeHoursOf(hours.data),
     extras: extras.data, tiers: tiers.data, payout,
   }
 }
 
+const SHOP_COLUMNS = Object.values(SHOP_FIELDS)
+
 // The live extras in the extras section's staged shape, for changeDiff and the checklist.
 async function liveExtras(admin, eventId) {
   const extras = await allRows(() => admin.from('extras')
-    .select('id, name, description, image_upload_id, price, order_until, sort_order, extra_competitions(category_id), extra_variants(id, label, stock, sort_order)')
+    .select(`id, name, description, image_upload_id, price, order_until, sort_order, ${SHOP_COLUMNS.join(', ')}, extra_competitions(category_id), extra_variants(id, label, stock, sort_order)`)
     .eq('event_id', eventId).order('sort_order').order('id'))
   return extras.map((x) => ({
     id: x.id, name: x.name, description: x.description, image_upload_id: x.image_upload_id, price: x.price, order_until: x.order_until,
     category_ids: (x.extra_competitions ?? []).map((l) => l.category_id).sort(),
     variants: [...(x.extra_variants ?? [])].sort((a, b) => a.sort_order - b.sort_order || (a.id < b.id ? -1 : 1))
       .map((v) => ({ id: v.id, label: v.label, stock: v.stock })),
+    ...Object.fromEntries(SHOP_COLUMNS.map((c) => [c, x[c]])),
   }))
 }
 
@@ -248,7 +252,7 @@ async function publishChanges(admin, req, session, settings, notifyInput, expect
   // published; staged again since, the dialog must show the new diff first.
   if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== pending.updated_at) return json(CHANGED, 409, req)
   const live = await liveSnapshot(admin, settings)
-  const merged = { ...mergedChecklistInput(live, pending.payload), moneyLive: moneyLiveFor(req) }
+  const merged = { ...mergedChecklistInput(live, pending.payload), moneyLive: moneyLiveFor(req), shopLive: shopLiveFor(req) }
   // An event that will take money (a paid mode, a priced extra, donations; D7-22) waits for the flag.
   // With the money features off, extras and donations take none (final review I-1).
   const reason = moneyReason(merged)
@@ -384,7 +388,7 @@ Deno.serve(async (req) => {
     if (settings.state !== 'draft') return json(NOT_DRAFT, 409, req)
     if (!(await clubHasAgreement(admin, settings.club_id))) return json(AGREEMENT_REQUIRED, 409, req)
 
-    const { blocking } = publishChecklist({ ...(await checklistInput(admin, settings)), hasAgreement: true, moneyLive: moneyLiveFor(req) })
+    const { blocking } = publishChecklist({ ...(await checklistInput(admin, settings)), hasAgreement: true, moneyLive: moneyLiveFor(req), shopLive: shopLiveFor(req) })
     if (blocking.length) return refused(blocking, req)
 
     const { data, error } = await admin.rpc('publish_registration_event', {

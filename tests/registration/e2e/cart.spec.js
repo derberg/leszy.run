@@ -210,6 +210,28 @@ test('V-60 „inna” on RA4: 0 is refused under the field and „Zapłać” wa
   expect([order.donation, order.total]).toEqual([1250, 3250])
 })
 
+test('SH-16 the picker shows the producer of an extra that has the data, folded, at 390 px', async ({ actors }) => {
+  const event = await charityEvent()
+  const { error } = await admin().from('extras').update({
+    producer_name: 'Szwalnia Sp. z o.o.', producer_address: 'ul. Krawiecka 1, 44-100 Gliwice', producer_email: 'bezpieczenstwo.produktow@szwalnia-krawiecka.example', safety_info: 'Prać w 30°C.',
+  }).eq('id', event.shirt.extra.id)
+  if (error) throw error
+  const page = await offline(await actors.viewer.newPage())
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto(`/events/${event.slug}`)
+  await page.getByTestId('competition').filter({ hasText: 'Bieg 9 km' }).click()
+  const extra = (name) => page.getByTestId('extra').filter({ hasText: name })
+  const info = extra('Koszulka').getByTestId('producer-info')
+  await expect(info.getByText('Szwalnia Sp. z o.o.')).toBeHidden()
+  await info.getByText('Producent i bezpieczeństwo').click()
+  await expect(info.locator('dl > div')).toHaveText([
+    'Producent: Szwalnia Sp. z o.o.', 'Adres: ul. Krawiecka 1, 44-100 Gliwice', 'E-mail: bezpieczenstwo.produktow@szwalnia-krawiecka.example', 'Ostrzeżenia: Prać w 30°C.',
+  ])
+  await expect(extra('Medal').getByTestId('producer-info')).toHaveCount(0)
+  await fitsNarrow(page)
+  if (process.env.SHOT_DIR) await extra('Koszulka').screenshot({ path: `${process.env.SHOT_DIR}/picker-390.png` })
+})
+
 test('V-62 a sold-out variant reads „brak” and cannot be picked; an extra with nothing left cannot be ordered', async ({ actors }) => {
   const event = await charityEvent()
   const page = await offline(await actors.viewer.newPage())

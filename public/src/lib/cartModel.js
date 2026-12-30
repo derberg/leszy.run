@@ -57,6 +57,7 @@ export function orderableExtras(extras, categoryId, now = new Date()) {
       price: x.price,
       priceLabel: formatPln(x.price),
       imageUrl: x.imageUrl ?? null,
+      producer: x.producer ?? null,
       variants: (x.variants ?? []).map((v) => ({ id: v.id, label: v.label, soldOut: !(v.left > 0) })),
     }))
 }

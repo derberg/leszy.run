@@ -95,6 +95,57 @@ export function shopProducts(extras, today) {
   return (extras ?? []).filter((x) => x.shopEnabled === true && Boolean(x.orderUntil) && x.orderUntil >= today)
 }
 
+// ---------------------------------------------------------------- the product data of an extra
+
+// The extras section's key → its column in public.extras.
+export const SHOP_FIELDS = Object.freeze({
+  shopEnabled: 'shop_enabled', producerName: 'producer_name', producerAddress: 'producer_address',
+  producerEmail: 'producer_email', euResponsible: 'eu_responsible', safetyInfo: 'safety_info',
+})
+const SHOP_COLUMNS = Object.values(SHOP_FIELDS)
+
+/**
+ * An extras item (snake_case, live or staged) with the shop columns it lacks taken from `stored`. A
+ * client older than the shop sends none of them, and its save must not switch the shop off.
+ */
+export function keepStoredShop(item, stored) {
+  const kept = SHOP_COLUMNS.filter((c) => !(c in item) && stored && c in stored)
+  return { ...item, ...Object.fromEntries(kept.map((c) => [c, stored[c]])) }
+}
+
+/** registration_raw's `producer` of a snake_case row: null when nothing is filled in. */
+export function producerOf(row) {
+  const p = {
+    name: row.producer_name ?? null, address: row.producer_address ?? null, email: row.producer_email ?? null,
+    euResponsible: row.eu_responsible ?? null, safetyInfo: row.safety_info ?? null,
+  }
+  return Object.values(p).some(Boolean) ? p : null
+}
+
+/**
+ * registration_raw as a runner may see it. The producer's data is served for every extra that has it,
+ * in the shop or not (Regulation (EU) 2023/988 Art. 19 asks for it in every offer), but only while the
+ * shop is live. `shopPickup` is there only while a shop product is on sale.
+ * public/src/lib/shopFeatures.js holds /api/event's copy; public/tests/unit/shopFeatures.test.js compares them.
+ * @param {object} raw
+ * @param {{ live: boolean, today: string }} p `today`: the Warsaw day, 'YYYY-MM-DD'
+ */
+export function rawForShop(raw, { live, today }) {
+  if (!raw) return raw
+  const extras = (raw.extras ?? []).map(({ producer, ...x }) => ({
+    ...x, shopEnabled: live && x.shopEnabled === true, ...(live && producer ? { producer } : {}),
+  }))
+  const onSale = raw.state !== 'closed' && shopProducts(extras, today).length > 0
+  return { ...raw, extras, shopPickup: onSale ? (raw.shopPickup ?? null) : null }
+}
+
+/** A staged payload without its shop fields, for the preview while the shop is not live. */
+export function payloadWithoutShop(payload) {
+  if (!payload?.extras?.items) return payload
+  const items = payload.extras.items.map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !SHOP_COLUMNS.includes(k))))
+  return { ...payload, extras: { ...payload.extras, items } }
+}
+
 // create-shop-order's answers to create_shop_order's refusals: code → [status, text]. price_changed
 // also carries the new total and pickup_changed the current pickup.
 export const SHOP_ORDER_REFUSALS = {

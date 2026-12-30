@@ -13,8 +13,9 @@
 // owning club accepted the current organizer agreement, and `payout`:
 // { mode: 'club'|'custom', ready } from eventPayout.js (never the account
 // itself). A paid event with no `payout` given is not ready. `extras` (optional) lists the
-// event's extras, each with its `price` in grosze and `orderUntil` (or `order_until`), and
-// `tiers` (optional) the price tiers in the grid's order, each `endsOn` (or `ends_on`).
+// event's extras, each with its `price` in grosze and `orderUntil`, `shopEnabled` and
+// `imageUploadId` (or their snake_case), and `tiers` (optional) the price tiers in the grid's
+// order, each `endsOn` (or `ends_on`). `shopLive: false` skips the extras shop's rules.
 //
 // takesMoney(event): whether the event collects money at all (D7-22): a pricing mode other than
 // free, a priced extra, or donations on (a charity event with „Pozwól dopłacić darowiznę”,
@@ -23,6 +24,7 @@
 import { warsawDayAfter, warsawToday } from './dates.js'
 import { PAID_REGISTRATION_ENABLED } from './flags.js'
 import { validateTiers } from './pricing.js'
+import { pickupOf } from './shop.js'
 
 // Raised by publish_registration_event when an ordinary events row took the
 // slug after the draft reserved it. Not computable from the draft alone.
@@ -112,6 +114,16 @@ function datedItems(event, s, block) {
   }
 }
 
+// The extras shop: buyers collect at the race office, so its place and hours must be known. The picture
+// is checked again here, because deleting an upload clears it without a save.
+function shopItems(event, s, block) {
+  if (event?.shopLive === false) return
+  const products = (event?.extras ?? []).filter((x) => (x?.shopEnabled ?? x?.shop_enabled) === true)
+  if (!products.length) return
+  if (!pickupOf(s, event?.officeHours)) block('shop_pickup', 'Sklepik: podaj miejsce i godziny biura zawodów')
+  if (products.some((x) => blank(x.imageUploadId ?? x.image_upload_id))) block('shop_image', 'Sklepik: dodaj zdjęcie każdego produktu')
+}
+
 /**
  * @param {{ settings: object, competitions?: object[], officeHours?: object[], extras?: object[], hasAgreement: boolean, payout?: { mode: string, ready: boolean, ibanMissing?: boolean } }} event
  * @returns {{ blocking: { key: string, label: string }[], missing: { key: string, label: string, step: string }[] }}
@@ -147,6 +159,7 @@ export function publishChecklist(event) {
   }
   if (!event?.hasAgreement) block('agreement', 'Akceptacja umowy organizatora')
   datedItems(event, s, block)
+  shopItems(event, s, block)
   const reason = moneyReason(event)
   const paid = reason !== null
   if (!PAID_REGISTRATION_ENABLED && paid) block('payments', PAYMENTS_SOON[reason])

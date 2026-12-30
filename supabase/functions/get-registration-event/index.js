@@ -1,4 +1,4 @@
-import { moneyLiveFor } from '../_shared/registration/moneyLive.js'
+import { moneyLiveFor, shopLiveFor } from '../_shared/registration/moneyLive.js'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { getSession } from '../_shared/session.js'
@@ -6,6 +6,7 @@ import { clubHasAgreement, loadOrganizerEvent } from '../_shared/registration/or
 import { publishChecklist } from '../_shared/registration/checklist.js'
 import { payoutState } from '../_shared/registration/eventPayout.js'
 import { warsawToday } from '../_shared/registration/dates.js'
+import { SHOP_FIELDS } from '../_shared/registration/shop.js'
 import { loadGiftVoucherHolds } from '../_shared/registration/giftVouchers.js'
 
 function json(body, status, req) {
@@ -72,7 +73,7 @@ Deno.serve(async (req) => {
       rows(admin.from('price_tiers').select('id, ends_on, sort_order').eq('event_id', eventId)
         .order('ends_on', { ascending: true, nullsFirst: false }).order('sort_order').order('id')),
       rows(admin.from('extras')
-        .select('id, name, description, image_upload_id, price, order_until, sort_order, extra_competitions(category_id), extra_variants(id, label, stock, sold, sort_order)')
+        .select(`id, name, description, image_upload_id, price, order_until, sort_order, ${Object.values(SHOP_FIELDS).join(', ')}, extra_competitions(category_id), extra_variants(id, label, stock, sold, sort_order)`)
         .eq('event_id', eventId).order('sort_order').order('id')),
       // The club's public contact (Ustawienia): Podstawy offers its e-mail and shows its phone as
       // the one the page falls back to. Published by the club on every event page anyway.
@@ -143,6 +144,7 @@ Deno.serve(async (req) => {
         categoryIds: (x.extra_competitions ?? []).map((l) => l.category_id).sort(),
         variants: [...(x.extra_variants ?? [])].sort((a, b) => a.sort_order - b.sort_order || (a.id < b.id ? -1 : 1))
           .map((v) => ({ id: v.id, label: v.label, stock: v.stock, sold: v.sold })),
+        ...Object.fromEntries(Object.entries(SHOP_FIELDS).map(([key, column]) => [key, x[column]])),
       })),
       officeHours: hours.map((h) => ({
         id: h.id, date: warsawToday(new Date(h.starts_at)), from: hhmm(h.starts_at), to: hhmm(h.ends_at),
@@ -151,6 +153,7 @@ Deno.serve(async (req) => {
     }
 
     const moneyLive = moneyLiveFor(req)
+    const shopLive = shopLiveFor(req)
     return json({ data: {
       ...event,
       ageGroups: ageGroups.map(camel),
@@ -165,10 +168,12 @@ Deno.serve(async (req) => {
       clubContact: { email: clubRows[0]?.contact_email ?? null, phone: clubRows[0]?.contact_phone ?? null },
       // Only the checklist sees the payout, as { mode, ready }; the account
       // itself is get-event-payout's alone (ruling P3-R1).
-      checklist: publishChecklist({ ...event, hasAgreement, payout, moneyLive }),
+      checklist: publishChecklist({ ...event, hasAgreement, payout, moneyLive, shopLive }),
       // Plan 7's money features (flags.js): the wizard shows Dodatki and the codes only when live.
       // Partnerzy moves no money and is shown either way (EP-11).
       moneyLive,
+      // The extras shop: while false, „Można kupić bez zapisu” is refused and the wizard hides it.
+      shopLive,
     } }, 200, req)
   } catch (err) {
     console.error('get-registration-event error:', err?.message, err?.code)

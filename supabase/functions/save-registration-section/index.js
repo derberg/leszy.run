@@ -6,7 +6,8 @@ import { loadOrganizerEvent } from '../_shared/registration/organizerEvent.js'
 import { validateSection } from '../_shared/registration/sections.js'
 import { capacityBelowMessage } from '../_shared/registration/capacity.js'
 import { voucherWindowLockedMessage } from '../_shared/registration/giftVouchers.js'
-import { PAYMENTS_OFF_REFUSAL, moneyLiveFor, moneySettingRefused } from '../_shared/registration/moneyLive.js'
+import { PAYMENTS_OFF_REFUSAL, moneyLiveFor, moneySettingRefused, shopLiveFor } from '../_shared/registration/moneyLive.js'
+import { SHOP_FIELDS, keepStoredShop } from '../_shared/registration/shop.js'
 
 function json(body, status, req) {
   return new Response(JSON.stringify(body), {
@@ -84,6 +85,25 @@ async function pendingPayload(admin, eventId) {
   return data?.payload ?? {}
 }
 
+// A client older than the extras shop sends none of its fields. Such an item gets the stored ones, the
+// staged before the live, so its save neither drops a staged switch nor slips past the switch's rules.
+async function withStoredShop(admin, eventId, value, stagedItems = []) {
+  const keys = Object.keys(SHOP_FIELDS)
+  const lacks = (x) => typeof x?.id === 'string' && !keys.some((k) => k in x)
+  if (!Array.isArray(value?.items) || !value.items.some(lacks)) return value
+  const { data, error } = await admin.from('extras').select(`id, ${Object.values(SHOP_FIELDS).join(', ')}`).eq('event_id', eventId)
+  if (error) throw error
+  const staged = new Map(stagedItems.map((x) => [x.id?.toLowerCase(), x]))
+  const stored = new Map(data.map((x) => [x.id, keepStoredShop(staged.get(x.id) ?? {}, x)]))
+  return {
+    ...value,
+    items: value.items.map((x) => {
+      const row = lacks(x) ? stored.get(x.id.toLowerCase()) : null
+      return row ? { ...x, ...Object.fromEntries(keys.map((k) => [k, row[SHOP_FIELDS[k]]])) } : x
+    }),
+  }
+}
+
 // POST { eventId, section, value } → 200 { data: { savedAt, …ids } }.
 // A draft is written straight to the tables. A published event is staged in
 // registration_pending_changes → 200 { data: { savedAt, changedFields } }; the
@@ -122,7 +142,12 @@ Deno.serve(async (req) => {
       transferEnabled: live.transfer_enabled, transferUntil: live.transfer_until,
     }
     if (section === 'form' && value?.legOrder) ctx.teamCategoryIds = await teamCategoryIds(admin, eventId, staged)
-    const checked = validateSection(section, value, ctx)
+    ctx.shopLive = shopLiveFor(req)
+    // With the shop off its switch would be refused; the RPC keeps the live fields of such an item.
+    const input = section === 'extras' && ctx.shopLive
+      ? await withStoredShop(admin, eventId, value, stagedPayload.extras?.items)
+      : value
+    const checked = validateSection(section, input, ctx)
     if (!checked.ok) return json({ error: 'Popraw zaznaczone pola.', fields: checked.errors }, 422, req)
     // The gift voucher switch is a money feature: off with them, as every money path answers.
     if (moneySettingRefused(section, checked.value, moneyLiveFor(req))) return json(PAYMENTS_OFF_REFUSAL, 409, req)

@@ -134,6 +134,7 @@ test('V-71 staged extras keep each live variant\'s `sold`: a staged list cannot 
   assert.deepEqual(e.extras, [{
     id: X1, name: 'Koszulka tech', description: '35 zł to koszt koszulki.', imageUploadId: null, price: 4500, orderUntil: '2026-12-02', categoryIds: [C1],
     variants: [{ id: V1, label: 'M', stock: 12, sold: 2 }, { id: null, label: 'L', stock: 100000, sold: 0 }],
+    shopEnabled: false, producerName: null, producerAddress: null, producerEmail: null, euResponsible: null, safetyInfo: null,
   }])
 })
 

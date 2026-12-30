@@ -5,6 +5,7 @@
 // editing what is staged. A section with nothing staged shows live values.
 // Returns the input when nothing is staged; the input is never changed.
 import { warsawToday } from '../../../supabase/functions/_shared/registration/dates.js'
+import { SHOP_FIELDS } from '../../../supabase/functions/_shared/registration/shop.js'
 
 const camelKey = (k) => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase())
 const camel = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [camelKey(k), v]))
@@ -62,10 +63,15 @@ export function stagedEvent(event) {
   if (payload.extras?.items) {
     // `sold` is the live variant's: a staged list cannot unlock what sold.
     const sold = new Map((event.extras ?? []).flatMap((x) => x.variants ?? []).map((v) => [v.id, v.sold ?? 0]))
+    // A shop field the staged item lacks (an older client) is the live one's.
+    const live = new Map((event.extras ?? []).map((x) => [x.id, x]))
+    const shopFields = (x) => Object.fromEntries(Object.entries(SHOP_FIELDS).map(([key, column]) =>
+      [key, (column in x ? x[column] : live.get(x.id)?.[key]) ?? (key === 'shopEnabled' ? false : null)]))
     out.extras = payload.extras.items.map((x) => ({
       id: x.id ?? null, name: x.name, description: x.description ?? null, imageUploadId: x.image_upload_id ?? null, price: x.price, orderUntil: x.order_until,
       categoryIds: x.category_ids ?? [],
       variants: (x.variants ?? []).map((v) => ({ id: v.id ?? null, label: v.label, stock: v.stock, sold: (v.id && sold.get(v.id)) || 0 })),
+      ...shopFields(x),
     }))
   }
   if (payload.timing) Object.assign(out.settings, camel(payload.timing))

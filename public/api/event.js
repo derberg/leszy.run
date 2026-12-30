@@ -11,6 +11,7 @@ import { createClient } from '@supabase/supabase-js'
 import { withFileUrls } from '../src/lib/eventFiles.js'
 import { readPublicPartners } from '../src/lib/publicPartners.js'
 import { moneyLiveForApi, withoutMoneyFeatures } from '../src/lib/moneyFeatures.js'
+import { shopLiveForApi, warsawDay, withShop } from '../src/lib/shopFeatures.js'
 
 // Same rule as isValidSlug() in _shared/registration/slug.js and the
 // registration_settings_slug_check constraint.
@@ -62,9 +63,13 @@ export default async function handler(req, res) {
     const { data, error } = await client().rpc('registration_public', { p_slug: slug })
     if (error) throw new Error(error.message)
     if (!data) return send(res, 404, { error: 'not found' }, CACHED)
-    const live = moneyLiveForApi(process.env, req.headers?.['x-registration-money'] ?? null)
+    const offHeader = req.headers?.['x-registration-money'] ?? null
+    const live = moneyLiveForApi(process.env, offHeader)
     // Plan 7's donations and extras only once paid registration is on (moneyFeatures.js).
-    const raw = withFileUrls(live ? data : withoutMoneyFeatures(data), process.env.VITE_SUPABASE_URL.trim())
+    const shown = live ? data : withoutMoneyFeatures(data)
+    // Producer data only once the extras shop is live, the pickup only while it sells something.
+    const forShop = withShop(shown, { live: shopLiveForApi(process.env, offHeader), today: warsawDay() })
+    const raw = withFileUrls(forShop, process.env.VITE_SUPABASE_URL.trim())
     // A read error fails the build like the RPC's: partners are never silently dropped.
     const partners = await readPublicPartners(client(), raw.eventId)
     const doc = { ...raw, partners }

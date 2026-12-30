@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { MAX_EXTRA_QTY, soldOut } from '../../lib/cartModel.js'
+import ProducerInfo from './ProducerInfo.jsx'
 import { inputCls, labelCls } from './ui.js'
 
 // RA2/RA3 (Plan 7, ruling 6): the extras one person orders, one row per extra with a variant
@@ -54,6 +55,7 @@ export default function ExtrasPicker({ idPrefix, extras, picks, onPick, error, d
                 <p id={`${id}-description`} className="text-sm font-medium text-apex-muted whitespace-pre-line [overflow-wrap:anywhere]"
                   data-testid="extra-description">{x.description}</p>
               )}
+              <ProducerInfo producer={x.producer} />
               {gone
                 ? <span className="font-mono text-sm uppercase text-apex-muted" data-testid="extra-sold-out">brak</span>
                 : (
