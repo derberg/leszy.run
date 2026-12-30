@@ -181,7 +181,7 @@ Deno.serve(async (req) => {
     clubMemberships, ownedClubsRaw, membershipLog, raceEntries, invitesToMe,
     organizerAgreements, organizerActions, payoutHistory, waitlistRequests,
     registrationsByProfile, registrationsByEmail, guardianByProfile, guardianByEmail,
-    ordersByProfile, ordersByEmail, eventPayoutHistory,
+    ordersByProfile, ordersByEmail, eventPayoutHistory, marketingConsents,
   ] = await Promise.all([
     supabaseAdmin.from('profiles').select('*').eq('id', userId).single(),
     supabaseAdmin.from('user_badges').select('*').eq('user_id', userId),
@@ -261,6 +261,9 @@ Deno.serve(async (req) => {
     fetchAll(() => supabaseAdmin.from('event_payout_history')
       .select('id, event_id, old, new, changed_at, registration_settings(name)')
       .eq('changed_by', userId).order('changed_at').order('id'), 'event_payout_history'),
+    fetchAll(() => supabaseAdmin.from('marketing_consents')
+      .select('decision, text_version, text, source, created_at')
+      .eq('profile_id', userId).order('id'), 'marketing_consents'),
   ])
 
   const orderRows = [...new Map([...ordersByProfile, ...ordersByEmail].map((o) => [o.id, o])).values()]
@@ -571,6 +574,7 @@ Deno.serve(async (req) => {
     account: profile.data || null,
     badges: userBadges.data || [],
     consent_log: consentLog.data || [],
+    marketing_consents: marketingConsents,
     favorites: favorites.data || [],
     contributions: {
       calendar_event_reports: eventReports.data || [],

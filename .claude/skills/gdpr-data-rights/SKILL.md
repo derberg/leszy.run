@@ -12,6 +12,7 @@ What the data subject rights endpoints, retention purges and audit logs must do.
 `POST /functions/v1/export-my-data` returns a JSON export of the person's data (Art. 15/20). It covers:
 
 - the profile, badges, consent log, favourites and contributions;
+- `marketing_consents`: every answer about marketing e-mails as `{ decision, text_version, text, source, created_at }`, oldest first;
 - club membership, `club_membership_log` and the clubs they own;
 - race entries: `participants` matched by e-mail. These are the same rows `delete-my-account` anonymises, so the system already treats them as this person's data;
 - club invitations addressed to them;
@@ -59,6 +60,7 @@ Account and login:
 - It erases the profile's PII and anonymises the `participants` rows with their address („Uczestnik anonimowy”, phone and e-mail nulled).
 - It deletes the favourites and the `club_members` and `club_membership_log` rows.
 - It revokes every `auth_sessions` row. A soft delete fires no FK cascade, so without this the browser that just deleted the account kept a valid 90-day cookie and could write the erased fields back. It also deletes the address's outstanding `auth_codes`.
+- It withdraws a given marketing e-mail consent (`withdrawn` / `account_deleted`) before the profile is soft-deleted, because `record_marketing_consent` refuses a deleted profile. The `marketing_consents` rows stay as evidence of the consent. A failure is logged and does not stop the deletion.
 - It retires the address in `deleted_email_hashes`, as a SHA-256, never the plaintext. `auth-request-code` and `auth-verify-code` refuse a retired address (`_shared/requestCode.js`, `_shared/verifyCode.js`), which is what makes "email is NOT released after deletion" true. This used to rest on a `supabase.auth.admin` ban, which could never work: this app creates no `auth.users` rows (`auth-verify-code` mints a profile with `crypto.randomUUID()`), so the ban failed and the error was swallowed.
 
 Race registrations:
@@ -92,6 +94,15 @@ A username is claimed once, at onboarding, and cannot be changed (`_shared/usern
 ## Consent log
 
 Every accept or reject choice on the cookie banner is stored in the browser (`localStorage`: decision, timestamp, `policyVersion`, `userAgent`). For a logged-in user it also goes to the `consent_log` table through the `log-consent` edge function (decision, policy version, IP, user agent). Onboarding logs an acceptance the same way.
+
+## Marketing e-mail consent
+
+`marketing_consents` (`20261230100000_marketing_consents.sql`) is an append-only log per profile: decision, source, and the exact text and its version. The newest row is the current state, and no row means the person never answered. The service role holds only SELECT and INSERT.
+
+- Text: `supabase/functions/_shared/marketingConsentText.js`, shared by the public app and the functions. Any change to the label or the body needs a new `MARKETING_CONSENT_VERSION`. The function files its own text, never the client's, and answers 409 to a grant from a page that shows an older version.
+- Writes go only through `record_marketing_consent()`, which locks the profile row. A repeat adds no row, and `declined` after `granted` is stored as `withdrawn`.
+- The person answers through the `marketing-consent` function (session). The unsubscribe link of a marketing e-mail goes to `marketing-unsubscribe` (no login, HMAC token from `_shared/marketingUnsubscribe.js`). A weekly digest token does not work there, nor the reverse.
+- No marketing e-mail is sent yet. Whatever sends one takes its addresses only from `marketing_consent_recipients()` (last answer `granted`, live account, non-blank address), read in pages of 1000, and puts the unsubscribe link and headers in every message.
 
 ## Retention
 

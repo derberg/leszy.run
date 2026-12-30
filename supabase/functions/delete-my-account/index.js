@@ -12,6 +12,7 @@ import { mailTags } from '../_shared/emailTags.js'
 import { addressSha256 } from '../_shared/sendgridEvents.js'
 import { transferCancelledEmail } from '../_shared/registration/transferEmails.js'
 import { getSession } from '../_shared/session.js'
+import { MARKETING_CONSENT_VERSION, marketingConsentFullText } from '../_shared/marketingConsentText.js'
 import { isUndeliverableTestAddress } from '../_shared/testAddress.js'
 
 async function sha256hex(text) {
@@ -528,6 +529,18 @@ Deno.serve(async (req) => {
         if (upErr) console.error('delete-my-account: operator_alerts redaction failed:', upErr.message)
       }
     }
+
+    // 1e. Withdraw the marketing e-mail consent, if given; its rows stay as evidence. Before step 2,
+    // because the RPC refuses a deleted profile. A failure does not stop the deletion:
+    // marketing_consent_recipients() leaves deleted profiles out anyway.
+    const { error: consentErr } = await supabaseAdmin.rpc('record_marketing_consent', {
+      p_profile_id: profile.id,
+      p_decision: 'withdrawn',
+      p_text_version: MARKETING_CONSENT_VERSION,
+      p_text: marketingConsentFullText(),
+      p_source: 'account_deleted',
+    })
+    if (consentErr) console.error('delete-my-account: marketing consent withdrawal failed:', consentErr.message)
 
     // 2. Soft-delete profile (username must be unique — use first 8 chars of UUID)
     const { error: updateError } = await supabaseAdmin
