@@ -1,10 +1,11 @@
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
+import { CLUB_STARTS_ANCHOR } from '../../../public/src/lib/accountMenu.js'
 import { admin, localEnv, resetThrottle, sessionFor } from '../helpers/stack.js'
 import { callFn, createPublishedFreeEvent } from '../helpers/registrationFixtures.js'
 
-// MC-1…MC-9: the marketing e-mail consent where the public app asks for it (first login, after a
+// MC-1…MC-10: the marketing e-mail consent where the public app asks for it (first login, after a
 // registration, the club panel, the settings) and the page its withdrawal link opens. The server side is
 // tests/registration/marketing-consent.test.js.
 
@@ -96,6 +97,12 @@ const isState = (route) => route.request().postDataJSON()?.action === 'state'
 const failDecisions = (page) => page.route('**/edge/marketing-consent', (route) => (isState(route)
   ? route.continue()
   : route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: SERVER_ERROR }) })))
+
+/** Every consent decision gets no readable answer: the connection drops, or a gateway answers in HTML. */
+const loseDecisions = (page, how) => page.route('**/edge/marketing-consent', (route) => {
+  if (isState(route)) return route.continue()
+  return how === 'dropped' ? route.abort() : route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' })
+})
 
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 /** The label fits on one line inside the button. */
@@ -214,6 +221,44 @@ test('MC-4 the card: a failed save says so and keeps both buttons; a failed read
   await person.context.close()
 })
 
+test('MC-4 no readable answer from the server: the card and the settings say it in Polish', async ({ browser }) => {
+  const person = await newPerson(browser)
+  const { page } = person
+  const panel = await club(person)
+  for (const how of ['dropped', 'gateway']) {
+    await loseDecisions(page, how)
+    await page.goto(panel)
+    await yes(page).click()
+    await expect(card(page).getByRole('alert')).toHaveText(SERVER_ERROR)
+    await expect(yes(page)).toBeEnabled()
+    await page.goto('/profil/ustawienia')
+    await box(page).click()
+    await expect(page.getByTestId('marketing-consent-setting').getByRole('alert')).toHaveText(SERVER_ERROR)
+    await expect(box(page)).not.toBeChecked()
+    await page.unroute('**/edge/marketing-consent')
+  }
+  expect(await log(person)).toEqual([])
+  await person.context.close()
+})
+
+test('MC-10 „Starty klubowiczów”: the section stays at the top and no card pushes it down; the plain panel asks', async ({ browser }) => {
+  const person = await newPerson(browser)
+  const { page } = person
+  const panel = await club(person)
+  await page.setViewportSize({ width: 390, height: 500 }) // short enough for the section to reach the top
+  await page.goto(`${panel}#${CLUB_STARTS_ANCHOR}`)
+  const heading = page.getByText('Nadchodzące biegi, które śledzą klubowicze')
+  await expect(heading).toBeInViewport()
+  await page.waitForLoadState('networkidle')
+  await expect(card(page)).toHaveCount(0)
+  expect(await heading.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(120)
+
+  await page.goto('/profil/ustawienia')
+  await page.goto(panel)
+  await expect(yes(page)).toBeVisible()
+  await person.context.close()
+})
+
 test('MC-5 a page opened before the text changed: the grant is refused with a readable message, the refusal closes the card', async ({ browser }) => {
   const person = await newPerson(browser)
   const { page } = person
@@ -316,6 +361,30 @@ test.describe('MC-7 the settings', () => {
     await openAsked(page, '/profil/ustawienia')
     await expect(box(page)).toBeEnabled()
     await expect(box(page)).not.toBeChecked()
+    await person.context.close()
+  })
+
+  test('while an answer is being saved the setting is marked busy and keeps the keyboard focus', async ({ browser }) => {
+    const person = await newPerson(browser)
+    const { page } = person
+    const setting = page.getByTestId('marketing-consent-setting')
+    let release
+    const held = new Promise((r) => { release = r })
+    await page.route('**/edge/marketing-consent', async (route) => { if (!isState(route)) await held; await route.continue() })
+    await page.goto('/profil/ustawienia')
+    await expect(box(page)).toBeEnabled()
+    await expect(setting).toHaveAttribute('aria-busy', 'false')
+    await box(page).focus()
+    await page.keyboard.press('Space')
+    await expect(setting).toHaveAttribute('aria-busy', 'true')
+    await expect(setting).toHaveCSS('opacity', '0.5')
+    await expect(box(page)).toBeFocused()
+    release()
+    await expect(setting).toHaveAttribute('aria-busy', 'false')
+    await expect(setting).toHaveCSS('opacity', '1')
+    await expect(box(page)).toBeFocused()
+    await expect(box(page)).toBeChecked()
+    expect(await log(person)).toEqual(['granted/settings'])
     await person.context.close()
   })
 

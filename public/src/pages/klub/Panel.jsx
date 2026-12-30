@@ -151,7 +151,8 @@ export default function Panel() {
 
       <MyMembership />
 
-      {me.role === 'owner' && <MarketingConsentCard source="club" />}
+      {/* Not on the way to the section below: the card loads later and would push it off the screen. */}
+      {me.role === 'owner' && hash !== `#${CLUB_STARTS_ANCHOR}` && <MarketingConsentCard source="club" />}
 
       <div id={CLUB_STARTS_ANCHOR} className="scroll-mt-20">
         <div className={sectionTitle}>Nadchodzące biegi, które śledzą klubowicze</div>

@@ -6,7 +6,7 @@ import useClub from '../../hooks/useClub.js'
 import { manageMember } from '../../lib/clubs.js'
 import DangerZone from './DangerZone.jsx'
 import MarketingConsentText, { MarketingConsentLabel } from '../../components/MarketingConsentText.jsx'
-import { decideMarketingConsent, getMarketingConsent } from '../../lib/marketingConsent.js'
+import { consentErrorMessage, decideMarketingConsent, getMarketingConsent } from '../../lib/marketingConsent.js'
 import { PUBLIC_CLUB_PAGE_SHIPPED } from '../../lib/clubPage.js'
 import {
   sectionTitle,
@@ -27,6 +27,7 @@ function Row({ label, children }) {
 
 // The marketing consent is a log of its own, not a profile field, so it is read and saved apart from
 // handleSave. The box shows the new answer while it is being saved and springs back when that fails.
+// While saving it is dimmed, not disabled: a disabled box would drop the keyboard focus.
 function MarketingConsentSetting() {
   const [granted, setGranted] = useState(null) // null until the state is read
   const [saving, setSaving] = useState(false)
@@ -50,14 +51,15 @@ function MarketingConsentSetting() {
       setGranted(status === 'granted')
     } catch (err) {
       setGranted(!next)
-      setError(err.message || 'Nie udało się zapisać zgody. Spróbuj ponownie za chwilę.')
+      setError(consentErrorMessage(err))
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <div data-testid="marketing-consent-setting" className="flex items-start gap-2 mb-3">
+    <div data-testid="marketing-consent-setting" aria-busy={saving}
+      className={`flex items-start gap-2 mb-3 ${saving ? 'opacity-50 pointer-events-none' : ''}`}>
       <input
         id="marketing-consent"
         type="checkbox"

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { decideMarketingConsent, getMarketingConsent } from '../lib/marketingConsent.js'
+import { consentErrorMessage, decideMarketingConsent, getMarketingConsent } from '../lib/marketingConsent.js'
 import MarketingConsentText, { MarketingConsentLabel } from './MarketingConsentText.jsx'
 
 // One class for both answers: neither may be the louder one.
@@ -35,7 +35,7 @@ export default function MarketingConsentCard({ source }) {
       await decideMarketingConsent(decision, source)
       setView(decision === 'granted' ? 'granted' : 'hidden')
     } catch (err) {
-      setError(err.message || 'Nie udało się zapisać zgody. Spróbuj ponownie za chwilę.')
+      setError(consentErrorMessage(err))
     } finally {
       setBusy(false)
     }

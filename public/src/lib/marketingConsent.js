@@ -23,3 +23,11 @@ export async function decideMarketingConsent(decision, source) {
   })
   return data.status
 }
+
+/**
+ * What to show when a decision was not saved: the server's own message, or ours when no server answered
+ * (a dropped connection or a gateway's HTML page carry the browser's English text and no `status`).
+ */
+export function consentErrorMessage(err) {
+  return (err?.status && err.message) || 'Nie udało się zapisać zgody. Spróbuj ponownie za chwilę.'
+}
