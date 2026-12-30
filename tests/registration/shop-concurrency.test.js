@@ -101,8 +101,9 @@ test(`SH-32 ${ROUNDS} rounds: the payment, the expiry job and a cancel of one or
     const { outcome } = rs[0].data
     seen[outcome] = (seen[outcome] ?? 0) + 1
     const { status } = await orderOf(o.orderId)
-    if (outcome === 'shop_paid') assert.equal(status, 'paid')
-    else assert.deepEqual([outcome, status, rs[0].data.refund.reason], ['late_refund', 'cancelled', 'cancelled'])
+    const refunds = (await rows('refunds', { order_id: o.orderId })).map((f) => [f.kind, f.reason, f.amount])
+    if (outcome === 'shop_paid') assert.deepEqual([status, refunds], ['paid', []])
+    else assert.deepEqual([outcome, status, refunds], ['late_refund', 'cancelled', [['automatic', 'cancelled', o.total]]])
     assert.equal(await soldOf(M.id), status === 'paid' ? 2 : 0)
     await assertStockInvariant(M.id)
   }

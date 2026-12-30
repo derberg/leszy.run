@@ -151,6 +151,16 @@ test('SH-21 create_shop_order refuses every cart validateShopCart refuses, with 
   assert.equal((await createShopOrder(event, { items: good, displayedTotal: 11 * 8000 })).error, null)
 })
 
+test('SH-21 a cart above 99 999 999 grosze is refused with nothing written; the largest one below it passes', async () => {
+  const { event, extra, M } = await shop()
+  await setExtra(extra.id, { price: 10_000_000 })
+  await refusedWith(event, { items: piece(M, 10) }, 'invalid_cart')
+  assert.equal((await rows('orders', { event_id: event.eventId })).length, 0)
+  assert.equal(await soldOf(M.id), 0)
+  await setExtra(extra.id, { price: 9_999_999 })
+  assert.equal((await buyShop(event, { items: piece(M, 10) })).total, 99_999_990)
+})
+
 test('SH-21 a product off the shop, past „Zamówienia do”, of another race or unknown is unavailable; an entry limit does not matter', async () => {
   const { event, extra, M } = await shop({ orderUntil: warsawDay(0) })
   const other = await shop()
@@ -342,6 +352,21 @@ test('SH-26 a late payment for a disabled club is refunded', async () => {
   await makeClub({ slug, enabled: false })
   await assertLateRefund(await confirmOk(o.orderId, o.txn, o.total), o, 'unavailable')
   assert.equal(await soldOf(M.id), 0)
+})
+
+test('SH-26 a payment on an expired order whose buyer is erased goes back in full once, in the grace too, and claims no stock', async () => {
+  const { event, M } = await shop()
+  for (const minutes of [2, 30]) {
+    const o = await shopWithAttempt(event, { items: piece(M) })
+    await expiredFor(o.orderId, minutes)
+    await rpc('expire_orders', {})
+    const { error } = await db().from('orders').update({ buyer_email: null, buyer_name: null }).eq('id', o.orderId)
+    assert.equal(error, null)
+    await assertLateRefund(await confirmOk(o.orderId, o.txn, o.total), o, 'unavailable')
+    assert.equal((await confirmOk(o.orderId, o.txn, o.total)).outcome, 'already_handled')
+    assert.equal((await rows('refunds', { order_id: o.orderId })).length, 1)
+    assert.deepEqual([(await orderOf(o.orderId)).status, await soldOf(M.id)], ['expired', 0], `${minutes} min`)
+  }
 })
 
 test('SH-27 a second payment, a wrong amount, an unknown transaction and a cancelled order behave as for any order', async () => {

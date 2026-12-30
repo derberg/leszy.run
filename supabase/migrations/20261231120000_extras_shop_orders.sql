@@ -178,6 +178,8 @@ GRANT EXECUTE ON FUNCTION public.create_shop_order(uuid, text, uuid, jsonb, inte
 --     the switch, „Zamówienia do”, the pickup, the event's state. A pending order still holds its stock;
 --     one the expiry job got to first claims it again.
 --   * Later, every product must still be sold in the shop, too.
+--   * An expired order whose buyer was erased (delete-my-account, the 30-day purge) is never honoured,
+--     in the grace either: nobody is left to collect the goods.
 --   * Otherwise the whole payment goes back once (late_refund: unavailable, closed or stock).
 CREATE FUNCTION public.registration_confirm_shop(p_order_id uuid, p_attempt_id uuid, p_txn text,
                                                  p_grosze integer, p_source text)
@@ -192,7 +194,9 @@ DECLARE
 BEGIN
   SELECT * INTO o FROM public.orders WHERE id = p_order_id;
 
-  IF now() > o.expires_at + interval '5 minutes' THEN
+  IF o.status = 'expired' AND o.buyer_email IS NULL THEN
+    v_reason := 'unavailable';
+  ELSIF now() > o.expires_at + interval '5 minutes' THEN
     PERFORM 1 FROM public.registration_settings rs WHERE rs.event_id = o.event_id FOR SHARE;
     v_reason := CASE
       WHEN NOT EXISTS (SELECT 1 FROM public.registration_settings rs
