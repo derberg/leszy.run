@@ -100,6 +100,13 @@ test('SH-7 a shop order holds an extra line with no registration, and the pickup
   for (const kind of ['service_regulamin', 'gift_voucher_forfeit']) {
     await sql()`insert into public.order_acceptances (order_id, kind, text_version) values (${order.id}, ${kind}, 'v')`
   }
+  // The buyer ticks again when the pickup changes before the payment; every other tick is given once.
+  await sql()`insert into public.order_acceptances (order_id, kind, text_version, detail)
+    values (${order.id}, 'pickup_only', 'pickup-only-2026-12', ${sql().json({ ...detail, place: 'Hala' })})`
+  for (const kind of ['service_regulamin', 'gift_voucher_forfeit']) {
+    await assert.rejects(sql()`insert into public.order_acceptances (order_id, kind, text_version) values (${order.id}, ${kind}, 'v')`,
+      { code: '23505', constraint_name: 'order_acceptances_order_kind_key' }, `${kind} twice`)
+  }
   await refused(sql()`insert into public.order_acceptances (order_id, kind, text_version) values (${order.id}, 'other', 'v')`,
     'order_acceptances_kind_check', 'an unknown kind')
 })

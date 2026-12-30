@@ -25,6 +25,9 @@ export const NO_SHIPPING = 'Nie wysyłamy zamówień.'
 
 // When the club has taken its pickup place or hours away: never an old place as if it were valid.
 export const PICKUP_ASK = 'Zapytaj organizatora o miejsce i godziny odbioru.'
+// An unpaid order whose pickup is not the one its buyer ticked: on its page, and in pay-order's 409s.
+export const PICKUP_CHANGED = 'Zmieniło się miejsce lub czas odbioru.'
+export const PICKUP_MISSING = 'Organizator nie podał teraz miejsca odbioru, więc zamówienia nie można opłacić.'
 // The withdrawal function of Article 11a of Directive 2011/83/EU: its two labels, in the words it asks for.
 export const WITHDRAW_BUTTON = 'Odstąp od umowy tutaj'
 export const WITHDRAW_CONFIRM = 'Potwierdź odstąpienie od umowy'

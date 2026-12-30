@@ -68,12 +68,14 @@ export function CancelOrder({ orderId, prominent, onDone, copy = CANCEL_COPY }) 
 /**
  * „Zapłać” of a pending order: pay-order starts a new dpay transaction at the frozen total; a page left
  * open across closes_at drops the button then. A shop order does not follow the registration window: it is
- * payable until its own expiresAt.
+ * payable until its own expiresAt. `tick` goes along to pay-order: a shop buyer's tick for a changed pickup.
+ * `code` is the refusal's, for a page that tells it in its own words.
  */
-export function usePayOrder({ orderId, order, raw, onAgain }) {
+export function usePayOrder({ orderId, order, raw, onAgain, tick: pickupTick = null }) {
   const [busy, setBusy] = useState(false)
   // The signup page lands here when dpay refused the first payment (create-order / register-team 502).
   const [message, setMessage] = useState(useLocation().state?.payError ?? null)
+  const [code, setCode] = useState(null)
   const [, tick] = useState(0)
   const closesAt = order.kind === 'shop' ? order.expiresAt : (order.closesAt ?? raw?.closesAt ?? null)
   const closed = !payLinkOpen(closesAt)
@@ -101,15 +103,17 @@ export function usePayOrder({ orderId, order, raw, onAgain }) {
   async function pay() {
     setBusy(true)
     setMessage(null)
+    setCode(null)
     try {
-      const r = await callFunction('pay-order', { orderId })
+      const r = await callFunction('pay-order', { orderId, ...pickupTick })
       window.location.assign(r.data.redirectUrl)
     } catch (err) {
       setBusy(false)
       setMessage(err.status == null ? 'Nie udało się połączyć. Spróbuj ponownie.' : err.message)
+      setCode(err.code ?? null)
       if (err.status === 409) onAgain()
     }
   }
 
-  return { busy, message, closed, pay }
+  return { busy, message, code, closed, pay }
 }

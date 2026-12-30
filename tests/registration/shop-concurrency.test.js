@@ -4,12 +4,13 @@
 // CHECK violation or a deadlock. LOCAL stack only.
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { sessionFor } from './helpers/stack.js'
+import postgres from 'postgres'
+import { localEnv, sessionFor } from './helpers/stack.js'
 import { acceptAgreement } from './helpers/registrationFixtures.js'
-import { confirm, orderOf, rows, rpc, runnerEmail } from './helpers/orders.js'
+import { confirm, newTxn, orderOf, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
 import { adult, groupMeta, isDeadlock, orderGroup } from './helpers/groups.js'
 import { lockProbe } from './helpers/giftVouchers.js'
-import { assertStockInvariant, buyShop, expiredFor, makeProduct, shopArgs, shopEvent, shopWithAttempt, soldOf } from './helpers/shop.js'
+import { assertStockInvariant, buyShop, expiredFor, makeProduct, shopArgs, shopEvent, shopWithAttempt, shownPickup, soldOf } from './helpers/shop.js'
 
 const ROUNDS = 20
 let event
@@ -117,6 +118,39 @@ test('SH-33 one buyer, six orders at once → two, the rest too_many_pending', a
   assert.equal(ok.length, 2)
   assert.deepEqual([...new Set(errors)], ['too_many_pending'])
   assert.equal(await soldOf(M.id), 2)
+})
+
+test('SH-137 the club changes the pickup while the buyer clicks „Zapłać”: the payment waits for the change and is refused', async () => {
+  const { variants: { M } } = await makeProduct(event, { variants: [['M', 5]] })
+  const o = await buyShop(event, { items: [{ variantId: M.id, qty: 1 }] })
+  const old = await shownPickup(event.eventId)
+  const sql = postgres(localEnv().dbUrl, { max: 2, onnotice: () => {} })
+  const club = await sql.reserve()
+  try {
+    await club`BEGIN`
+    await club`UPDATE public.registration_settings SET place_details = 'Hala' WHERE event_id = ${event.eventId}`
+    const [{ pid }] = await club`SELECT pg_backend_pid() AS pid`
+    const paying = rpc('add_payment_attempt', { p_order_id: o.orderId, p_txn: newTxn(), p_grosze: o.total }).then((r) => r)
+    let waits = false
+    for (let i = 0; i < 400 && !waits; i++) {
+      const [{ n }] = await sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE ${pid}::int = ANY (pg_blocking_pids(pid))`
+      waits = n > 0
+      if (!waits) await new Promise((r) => setTimeout(r, 25))
+    }
+    await club`COMMIT`
+    const { error } = await paying
+    assert.ok(waits, 'the payment waited for the club')
+    assert.equal(error?.message, 'pickup_changed')
+    const now = await shownPickup(event.eventId)
+    assert.notDeepEqual(now, old)
+    assert.deepEqual(JSON.parse(error.details), now)
+    assert.equal((await rows('payment_attempts', { order_id: o.orderId })).length, 0)
+  } finally {
+    club.release()
+    await sql.end()
+    await setSettings(event.eventId, { place_details: null })
+  }
+  await assertStockInvariant(M.id)
 })
 
 test('SH-34 lock order: a new order and a late payment both wait on the settings before they take a variant', async () => {

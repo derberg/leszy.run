@@ -553,6 +553,16 @@ export default [
     }],
   },
   {
+    id: 'shopConfirmationEmail/pickup-changed',
+    title: 'Extras shop — paid while the club changed the pickup: the confirmation says so',
+    module: 'registration/shopMail.js',
+    export: 'shopConfirmationEmail',
+    args: [{
+      event: EVENT, club: ORGANIZER, items: SHOP_ITEMS, total: 19500, pickup: SHOP_PICKUP, pickupChanged: true,
+      contact: { email: 'zapisy@klub-testowy.example', phone: '500 000 000' }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
     id: 'shopConfirmationEmail/after-refunds',
     title: 'Extras shop — a lost confirmation sent after one product and one piece were refunded',
     module: 'registration/shopMail.js',

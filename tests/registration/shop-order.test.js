@@ -6,14 +6,14 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import postgres from 'postgres'
 import { localEnv, sessionFor } from './helpers/stack.js'
-import { acceptAgreement, createPublishedFreeEvent, makeClub } from './helpers/registrationFixtures.js'
+import { acceptAgreement, createPublishedFreeEvent, createPublishedPaidEvent, makeClub } from './helpers/registrationFixtures.js'
 import {
-  attemptFor, confirm, confirmOk, db, expireNow, minutesFromNow, newTxn, one, orderOf, profileFor, rand, rows, rpc, runnerEmail, setSettings,
+  attemptFor, confirm, confirmOk, db, expireNow, minutesFromNow, newTxn, one, orderOf, orderOk, profileFor, rand, rows, rpc, runnerEmail, setSettings,
 } from './helpers/orders.js'
 import { warsawDay } from './helpers/cart.js'
 import {
   assertStockInvariant, buyShop, createShopOrder, expiredFor, makeProduct, paidShop, setExtra, shopArgs, shopEvent, shopWithAttempt,
-  shownPickup, soldOf,
+  shownPickup, soldOf, pickupTicks, retick,
 } from './helpers/shop.js'
 import { warsawDayAfter } from '../../supabase/functions/_shared/registration/dates.js'
 import { PICKUP_TEXT_VERSION, SHOP_ORDER_REFUSALS, validateShopCart } from '../../supabase/functions/_shared/registration/shop.js'
@@ -269,9 +269,10 @@ test('SH-25 the race unpublished, the club disabled, the product off, its date p
   const inGrace = await shopWithAttempt(event, { items: piece(M) })
   await setExtra(extra.id, { shop_enabled: false, order_until: warsawDay(-1) })
   await makeClub({ slug, enabled: false })
-  await setSettings(event.eventId, { state: 'closed', office_same_as_event: false, office_address: null })
-  // The buyer may still start the payment, too.
+  await setSettings(event.eventId, { state: 'closed' })
+  // The buyer may still start the payment, too, while there is a pickup.
   const { txn } = await attemptFor(order.orderId, order.total)
+  await setSettings(event.eventId, { office_same_as_event: false, office_address: null })
   assert.equal((await confirmOk(order.orderId, txn, order.total)).outcome, 'shop_paid')
   await expiredFor(inGrace.orderId, 4)
   assert.equal((await confirmOk(inGrace.orderId, inGrace.txn, inGrace.total)).outcome, 'shop_paid', 'within the 5-minute grace')
@@ -402,6 +403,81 @@ test('SH-27 no payment starts on an expired or cancelled shop order, or for anot
   assert.equal((await attempt(o.total)).error?.message, 'not_payable')
 })
 
+const payAgain = (o, tick, grosze = o.total) => rpc('add_payment_attempt', {
+  p_order_id: o.orderId, p_txn: newTxn(), p_grosze: grosze, ...(tick === undefined ? {} : { p_tick: tick }),
+})
+const attemptsOf = async (o) => (await rows('payment_attempts', { order_id: o.orderId })).length
+
+test('SH-135 the pickup changed after the order: no payment without a tick for the current one; that tick is added, the old one stays', async () => {
+  const { event, M } = await shop()
+  const o = await shopWithAttempt(event, { items: piece(M) })
+  assert.equal((await payAgain(o)).error, null, 'an unchanged pickup asks nothing')
+  assert.equal((await pickupTicks(o.orderId)).length, 1)
+  const first = await shownPickup(event.eventId)
+
+  const refused = async (tick, what) => {
+    const before = [await attemptsOf(o), await pickupTicks(o.orderId)]
+    const { error } = await payAgain(o, tick)
+    assert.equal(error?.message, 'pickup_changed', what)
+    assert.deepEqual(JSON.parse(error.details), await shownPickup(event.eventId), `${what}: the current pickup`)
+    assert.deepEqual([await attemptsOf(o), await pickupTicks(o.orderId)], before, `${what}: nothing written`)
+  }
+  await setSettings(event.eventId, { place_details: 'Hala' })
+  const second = await shownPickup(event.eventId)
+  await refused(undefined, 'no tick')
+  await refused(null, 'a null tick')
+  await refused(await retick(event.eventId, { shownPickup: first }), 'the old pickup')
+  for (const shownPickup of [null, undefined, {}, 'Hala', { ...second, hours: [] }]) await refused(await retick(event.eventId, { shownPickup }), `a wrong tick ${JSON.stringify(shownPickup)}`)
+
+  // Two quick changes: the tick for the one in between is refused, too.
+  await setSettings(event.eventId, { place_details: 'Szkoła' })
+  await refused(await retick(event.eventId, { shownPickup: second }), 'the pickup in between')
+
+  // A good tick is not stored when no payment opens.
+  const tick = await retick(event.eventId)
+  assert.equal((await payAgain(o, tick, o.total + 1)).error?.message, 'amount_mismatch')
+  assert.equal((await pickupTicks(o.orderId)).length, 1)
+
+  assert.equal((await payAgain(o, tick)).error, null)
+  const [old, now, ...more] = await pickupTicks(o.orderId)
+  assert.equal(more.length, 0)
+  assert.deepEqual([old.detail, old.ip, old.user_agent], [first, '203.0.113.9', 'test'])
+  assert.deepEqual([now.detail, now.text_version, now.ip, now.user_agent],
+    [await shownPickup(event.eventId), PICKUP_TEXT_VERSION, '203.0.113.77', 'second browser'])
+  assert.ok(now.accepted_at > old.accepted_at)
+
+  // The newest tick counts from now on, and the same one is not stored twice.
+  assert.equal((await payAgain(o)).error, null)
+  assert.equal((await payAgain(o, tick)).error, null)
+  assert.equal((await pickupTicks(o.orderId)).length, 2)
+  // Back to the first place: what the buyer ticked last is another one.
+  await setSettings(event.eventId, { place_details: null })
+  await refused(undefined, 'back to the first pickup')
+  assert.equal((await payAgain(o, await retick(event.eventId, { ip: 'not an ip', userAgent: 'x'.repeat(600) }))).error, null)
+  const last = (await pickupTicks(o.orderId)).at(-1)
+  assert.deepEqual([last.detail, last.ip, last.user_agent.length], [first, null, 500])
+})
+
+test('SH-136 the pickup removed: no payment starts, with a tick or without; one already open is honoured', async () => {
+  const { event, M } = await shop()
+  const o = await shopWithAttempt(event, { items: piece(M) })
+  const ticked = await retick(event.eventId)
+  await setSettings(event.eventId, { office_same_as_event: false, office_address: null })
+  for (const tick of [undefined, ticked, { ...ticked, shownPickup: null }]) assert.equal((await payAgain(o, tick)).error?.message, 'pickup_missing')
+  assert.deepEqual([await attemptsOf(o), (await pickupTicks(o.orderId)).length], [1, 1])
+  assert.equal((await confirmOk(o.orderId, o.txn, o.total)).outcome, 'shop_paid')
+  assert.equal((await payAgain(o)).error?.message, 'not_payable')
+})
+
+test('SH-136 an entry\'s payment knows no pickup: with a tick or without, nothing is checked or stored', async () => {
+  const event = await createPublishedPaidEvent(owner)
+  assert.equal(await shownPickup(event.eventId), null)
+  const o = await orderOk(event)
+  for (const tick of [undefined, { shownPickup: { place: 'X' }, textVersion: 'v', ip: null, userAgent: null }]) assert.equal((await payAgain(o, tick)).error, null)
+  assert.equal(await attemptsOf(o), 2)
+  assert.equal((await rows('order_acceptances', { order_id: o.orderId })).length, 0)
+})
+
 // ---------------------------------------------------------------- the functions that read every order
 
 test('SH-28 a shop order is never marked paid offline nor extended', async () => {
@@ -505,8 +581,8 @@ test('SH-29 only the service role calls create_shop_order and claim_shop_confirm
       from pg_proc p, pg_roles r
      where p.pronamespace = 'public'::regnamespace and r.rolname in ('anon', 'authenticated', 'service_role')
        and p.proname in ('create_shop_order', 'claim_shop_confirmations', 'registration_confirm_shop', 'confirm_order',
-                         'add_payment_attempt', 'organizer_mark_paid_offline', 'extend_order_window')`
-  assert.equal(grants.length, 21)
+                         'add_payment_attempt', 'organizer_mark_paid_offline', 'extend_order_window', 'registration_check_shop_pickup')`
+  assert.equal(grants.length, 24)
   for (const g of grants) {
     assert.equal(g.ok, g.rolname === 'service_role' && g.proname !== 'registration_confirm_shop', `${g.proname} ${g.rolname}`)
   }

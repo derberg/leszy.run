@@ -11,6 +11,7 @@ import { warsawDateTime } from './dates.js'
 import { NO_SHIPPING, PICKUP_ASK, SHOP_WITHDRAWAL, withdrawalStatement } from './shop.js'
 
 const PICKUP_ONLY = `Zamówienie odbierzesz tylko na miejscu. ${NO_SHIPPING}`
+const PICKUP_CHANGED_SINCE = 'Od złożenia zamówienia zmieniło się miejsce lub czas odbioru.'
 
 // „Koszulka 2027, L × 2”; a product whose only variant repeats its name is named once.
 const itemLabel = ({ name, variant, qty }) =>
@@ -45,7 +46,7 @@ function pickupBlock(pickup) {
 }
 
 /** Whom to ask: contact { email, phone }, either may be null. */
-function contactText(contact) {
+export function contactText(contact) {
   const reach = [contact?.email, contact?.phone].filter(Boolean).join(', ')
   return reach ? `Kontakt: ${reach}` : 'Dane kontaktowe organizatora są na stronie zawodów.'
 }
@@ -55,11 +56,12 @@ function contactText(contact) {
  * items [{ name, variant, qty, amount, refunded?, withdrawnAt? }], total (the order's, grosze), pickup { place, hours: [{ date, from, to,
  * note }], date }, contact { email, phone } (either may be null), orderUrl (the order page).
  * pickupRemoved: the club has no pickup now and `pickup` is an old one, so the e-mail says whom to ask instead.
+ * pickupChanged: `pickup` is not the one the buyer ticked. No „Zmiana odbioru” follows, so the e-mail says it.
  *
  * A lost confirmation can be sent after refunds: a product refunded in full is left out, a part refund
  * is shown and the total is what the buyer has paid less what came back.
  */
-export function shopConfirmationEmail({ event, club, items, total, pickup, pickupRemoved = false, contact, orderUrl }) {
+export function shopConfirmationEmail({ event, club, items, total, pickup, pickupRemoved = false, pickupChanged = false, contact, orderUrl }) {
   const seller = club?.name ?? 'Organizator'
   const contactLine = contactText(contact)
   const collect = pickupRemoved
@@ -74,6 +76,7 @@ export function shopConfirmationEmail({ event, club, items, total, pickup, picku
   const text = [
     PICKUP_ONLY,
     '',
+    ...(pickupChanged ? [PICKUP_CHANGED_SINCE, ''] : []),
     ...collect.text,
     '',
     accepted,
@@ -92,6 +95,7 @@ export function shopConfirmationEmail({ event, club, items, total, pickup, picku
   ].join('\n')
   const html = [
     `<p><strong>${escapeHtml(PICKUP_ONLY)}</strong></p>`,
+    pickupChanged ? `<p><strong>${escapeHtml(PICKUP_CHANGED_SINCE)}</strong></p>` : '',
     collect.html,
     `<p>${escapeHtml(accepted)}</p>`,
     htmlBlock(products),

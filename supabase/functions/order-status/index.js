@@ -147,7 +147,8 @@ async function voucherBlock(admin, view) {
 // An extras shop order (kind 'shop') adds total, latePayment ('none' | 'returning' | 'unclear' | 'unknown',
 // refundedTotals.js, for an expired or cancelled order, else null) and shop: { items: [{ lineId, name, variant,
 // qty, amount, refunded (grosze dpay paid back for the line), withdrawnAt (withdraw-shop-order's, or null) }], pickup: { place, hours, date } (the
-// current one, or with pickupRemoved true the last one the buyer was told of), pickupRemoved, contact:
+// current one, or with pickupRemoved true the last one the buyer was told of), pickupChanged (it is not the one the
+// buyer ticked last: an unpaid order needs a new tick, sent to pay-order), pickupRemoved, contact:
 // { email, phone } }, a paid one buyer: { name, email } (null both once erased), lines: [], and closesAt null: it is payable until expiresAt.
 // The order page's state, for the buyer only (401 without a session, 404 otherwise). While the
 // order is pending and dpay may have taken the money without an IPN reaching us, it asks dpay

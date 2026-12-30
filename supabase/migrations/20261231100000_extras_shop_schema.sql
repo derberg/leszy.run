@@ -6,7 +6,8 @@
 --   * orders.kind 'shop': an order of extras alone, with order_lines of kind 'extra' and no
 --     registration. pickup_told: the last pickup e-mailed to its buyer, by the confirmation or by
 --     „Zmiana odbioru”. pickup_notice_sent_at: when the last „Zmiana odbioru” was claimed.
---   * order_acceptances.kind 'pickup_only': the tick „odbiorę tylko na miejscu”.
+--   * order_acceptances.kind 'pickup_only': the tick „odbiorę tylko na miejscu”, given again when the pickup
+--     changes before the payment.
 --   * registration_shop_pickup: where and when buyers collect.
 
 -- ---------------------------------------------------------------- extras
@@ -37,7 +38,7 @@ ALTER TABLE public.orders DROP CONSTRAINT orders_kind_check;
 ALTER TABLE public.orders
   -- { place, hours, date } last e-mailed to the buyer: written by the confirmation (orderFlow.js) and by
   -- „Zmiana odbioru” (claim_shop_pickup_notices), which also stamps pickup_notice_sent_at. Null: the
-  -- buyer knows only what they ticked (order_acceptances 'pickup_only').
+  -- buyer knows only what they ticked last (order_acceptances 'pickup_only').
   ADD COLUMN pickup_told jsonb,
   ADD COLUMN pickup_notice_sent_at timestamptz,
   ADD CONSTRAINT orders_kind_check CHECK (kind IN ('registration', 'surcharge', 'voucher', 'shop')),
@@ -50,7 +51,12 @@ ALTER TABLE public.orders
 ALTER TABLE public.order_acceptances DROP CONSTRAINT order_acceptances_kind_check;
 ALTER TABLE public.order_acceptances
   ADD CONSTRAINT order_acceptances_kind_check
-    CHECK (kind IN ('service_regulamin', 'gift_voucher_forfeit', 'pickup_only'));
+    CHECK (kind IN ('service_regulamin', 'gift_voucher_forfeit', 'pickup_only')),
+  DROP CONSTRAINT order_acceptances_order_kind_key;
+-- One row per kind, as before, except pickup_only: a further tick is a further row (add_payment_attempt),
+-- the newest one (accepted_at) counts and the older ones stay as evidence.
+CREATE UNIQUE INDEX order_acceptances_order_kind_key ON public.order_acceptances (order_id, kind) WHERE kind <> 'pickup_only';
+CREATE INDEX order_acceptances_order_idx ON public.order_acceptances (order_id, kind);
 COMMENT ON COLUMN public.order_acceptances.detail IS
   'As the buyer saw it. gift_voucher_forfeit: { validUntil }. pickup_only: { place, hours, date }.';
 

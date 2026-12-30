@@ -6,9 +6,9 @@ import crypto from 'node:crypto'
 import { resetThrottle, sessionFor } from './helpers/stack.js'
 import { messagesTo, startCapture } from './helpers/emailCapture.js'
 import { acceptAgreement, callFn } from './helpers/registrationFixtures.js'
-import { db, expireNow, one, orderOf, profileFor, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
+import { confirmOk, db, expireNow, newTxn, one, orderOf, profileFor, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
 import {
-  assertStockInvariant, buyShop, makeProduct, paidShop, shopEvent, shopWithAttempt, shownPickup, soldOf,
+  assertStockInvariant, buyShop, makeProduct, paidShop, pickupTicks, retick, shopEvent, shopWithAttempt, shownPickup, soldOf,
 } from './helpers/shop.js'
 import { PICKUP_TEXT_VERSION } from '../../supabase/functions/_shared/registration/shop.js'
 import { SERVICE_REGULAMIN_VERSION } from '../../supabase/functions/_shared/registration/giftVouchers.js'
@@ -142,6 +142,40 @@ test('SH-55 the purge: a buyer of an order unpaid or cancelled for 30 days goes;
     assert.ok(o.buyer_email && o.buyer_name === 'Ola Leśna')
     assert.deepEqual(await traces(id), [['203.0.113.9', 'test'], ['203.0.113.9', 'test']])
   }
+})
+
+/** An unpaid order ticked for the first pickup, then for a second one with its (still open) payment. */
+async function tickedTwice(s, email) {
+  const o = await buyShop(s.event, { email, items: [{ variantId: s.K.id, qty: 1 }] })
+  const first = await shownPickup(s.event.eventId)
+  await setSettings(s.event.eventId, { place_details: `Hala ${o.orderId}` })
+  const txn = newTxn()
+  assert.ifError((await rpc('add_payment_attempt', { p_order_id: o.orderId, p_txn: txn, p_grosze: o.total, p_tick: await retick(s.event.eventId) })).error)
+  return { ...o, txn, details: [first, await shownPickup(s.event.eventId)] }
+}
+
+test('SH-141 two pickup ticks: both are exported, both lose the ip and the browser on deletion and in the purge, and both stay as evidence', async () => {
+  const s = await shop()
+  const email = runnerEmail('shop-two-ticks')
+  const session = await sessionFor(email)
+  const paid = await tickedTwice(s, email)
+  assert.equal((await confirmOk(paid.orderId, paid.txn, paid.total)).outcome, 'shop_paid')
+  const r = await callFn('export-my-data', session, {})
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const ticks = r.body.orders.find((x) => x.id === paid.orderId).acceptances.filter((t) => t.kind === 'pickup_only')
+  assert.deepEqual(ticks.map((t) => [t.detail, t.ip, t.user_agent]), [
+    [paid.details[0], '203.0.113.9', 'test'], [paid.details[1], '203.0.113.77', 'second browser'],
+  ])
+  await deleteAccount(email, session)
+  assert.deepEqual(await traces(paid.orderId), Array(3).fill([null, null]))
+  assert.deepEqual((await pickupTicks(paid.orderId)).map((t) => t.detail), paid.details)
+
+  const lapsed = await tickedTwice(s, runnerEmail('shop-two-purge'))
+  await expireNow(lapsed.orderId)
+  await setOrder(lapsed.orderId, { expires_at: daysAgo(31) })
+  assert.ifError((await rpc('purge_expired_registrations')).error)
+  assert.deepEqual(await traces(lapsed.orderId), Array(3).fill([null, null]))
+  assert.deepEqual((await pickupTicks(lapsed.orderId)).map((t) => t.detail), lapsed.details)
 })
 
 test('SH-56 my-registrations: shop orders are `purchases`, never an event with entries; unpaid and paid, never expired or a stranger\'s', async () => {

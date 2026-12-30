@@ -5,7 +5,7 @@
 -- ---------------------------------------------------------------- claim_shop_pickup_notices
 
 -- Claims the orders to tell, with the pickup the buyer was last told of (`before`) and the current one
--- (`after`). What the buyer knows is orders.pickup_told, else what they ticked. The same statement
+-- (`after`). What the buyer knows is orders.pickup_told, else what they ticked last. The same statement
 -- stamps pickup_told and the time, so overlapping runs never claim an order twice, several quick edits
 -- become one e-mail with the last values, and a failed send is not repeated.
 --
@@ -33,7 +33,10 @@ AS $$
     SELECT o.id, coalesce(o.pickup_told, a.detail) AS known, r.pickup
       FROM public.orders o
       JOIN races r ON r.event_id = o.event_id
-      JOIN public.order_acceptances a ON a.order_id = o.id AND a.kind = 'pickup_only'
+      -- The buyer's newest tick: one row per order, however often they ticked.
+      CROSS JOIN LATERAL (SELECT t.detail FROM public.order_acceptances t
+                           WHERE t.order_id = o.id AND t.kind = 'pickup_only'
+                           ORDER BY t.accepted_at DESC, t.id DESC LIMIT 1) a
      WHERE o.kind = 'shop' AND o.status = 'paid' AND o.buyer_email IS NOT NULL
        AND o.confirmation_sent_at <= now() - interval '5 minutes'
        AND coalesce(o.pickup_told, a.detail) <> r.pickup

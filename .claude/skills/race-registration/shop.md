@@ -35,7 +35,9 @@ order page, payment, refunds, the jobs and the panel's list.
   e-mailed to the buyer (null: they know only what they ticked); `pickup_notice_sent_at` the last „Zmiana odbioru”.
 - `order_lines.kind = 'extra'` with `registration_id` null: one line per variant.
 - `order_acceptances`: `service_regulamin` and `pickup_only`, whose `detail` is `{ place, hours, date }` as shown and whose
-  version is `PICKUP_TEXT_VERSION` (bump it with the tick's wording).
+  version is `PICKUP_TEXT_VERSION` (bump it with the tick's wording). One row per kind, except `pickup_only`: a tick for a
+  changed pickup is a further row. The newest (`accepted_at`) counts, the older ones stay as evidence; export, deletion and
+  purge take them all.
 - `shop_withdrawals`: the statements of withdrawal, below. Supabase only, service role only.
 
 ## RPCs
@@ -47,10 +49,11 @@ order page, payment, refunds, the jobs and the panel's list.
 - `confirm_order` → `registration_confirm_shop` (outcome `shop_paid`). Until 5 minutes past `expires_at` the club's
   later changes do not matter; an order the expiry job got to first still needs its pieces to be in stock. Later
   the products must also still be on sale. Otherwise the whole payment goes back (`late_refund`: `unavailable`,
-  `closed`, `stock`). An expired order whose buyer was erased is always refunded.
-- `add_payment_attempt` skips the `closes_at` check for a shop order. `organizer_mark_paid_offline` and
+  `closed`, `stock`). An expired order whose buyer was erased is always refunded. As for every order, a payment of a wrong
+  amount is neither confirmed nor refunded automatically: it raises `amount_mismatch` for the operator.
+- `add_payment_attempt` skips the `closes_at` check for a shop order and checks its pickup (`registration_check_shop_pickup`, below). `organizer_mark_paid_offline` and
   `extend_order_window` refuse it (`shop_order`).
-- `registration_shop_pickup`, `claim_shop_confirmations`, `claim_shop_pickup_notices`, `file_shop_withdrawal`,
+- `registration_shop_pickup`, `registration_check_shop_pickup`, `claim_shop_confirmations`, `claim_shop_pickup_notices`, `file_shop_withdrawal`,
   `claim_shop_withdrawal_mails`: below.
 - Lock order: [pricing-vouchers-transfers.md](pricing-vouchers-transfers.md).
 
@@ -58,8 +61,9 @@ order page, payment, refunds, the jobs and the panel's list.
 
 - `create-shop-order`: the voucher's gate (`verifyBuyer`: session or e-mail code, order throttles). Its refusals are
   `SHOP_ORDER_REFUSALS`; the two about a product name it (`shopRefusalText`). When dpay refuses, the 502 names the order, which stays payable.
-- `pay-order` and `cancel-my-order` have the shop's own refusal texts.
-- `order-status`: `kind: 'shop'`, `closesAt: null` (use `expiresAt`) and `shop: { items, pickup, pickupRemoved, contact }`.
+- `pay-order` and `cancel-my-order` have the shop's own refusal texts. `pay-order` takes a new pickup tick
+  (`{ pickupOnly: true, shownPickup }`) and refuses with `pickup_changed` (and the current `pickup`) or `pickup_missing` (below).
+- `order-status`: `kind: 'shop'`, `closesAt: null` (use `expiresAt`) and `shop: { items, pickup, pickupChanged, pickupRemoved, contact }`.
   `amounts.refunded` also counts a second payment given back, so the page adds up `items[].refunded`.
 - `withdraw-shop-order`: „Odstąp od umowy tutaj”, below. A paid order's `order-status` also has `buyer: { name, email }` for its form.
 - `my-registrations`: `purchases`, unpaid and paid, unpaid first; status `refunded` once every product came back.
@@ -127,6 +131,16 @@ for a reason or a tick.
   `claim_shop_pickup_notices` compares the current pickup with `pickup_told` (else the tick) and stamps it in the same
   statement: one e-mail per change, none for a change taken back, none after race day. The confirmation stamps
   `pickup_told` with the pickup it showed, or with the last known one when the club has none.
+- No payment starts for a pickup the buyer did not tick. `registration_check_shop_pickup` decides: the current pickup must equal
+  the tick given with this payment, else the buyer's newest stored one. `add_payment_attempt` calls it under the order's lock,
+  with the settings held FOR SHARE, and stores a new tick in the transaction that opens the payment, so a refused or
+  failed payment stores none. `pay-order` asks it first too, so an old page starts nothing at dpay. No pickup now: `pickup_missing`, no payment.
+  The first payment of a new order finds the tick `create_shop_order` just stored and asks nothing; if the club changes the
+  pickup in between, `create-shop-order` cancels the order and answers `pickup_changed` (removed: `shop_closed`).
+- A payment already open at dpay when the pickup changes or is removed is honoured (decision): the buyer paid what they
+  ticked, and the money is not sent back for the club's change. The confirmation names the new pickup and says „Od złożenia
+  zamówienia zmieniło się miejsce lub czas odbioru.” (`pickupChanged`: the current pickup is not the newest tick), because it
+  stamps `pickup_told` and so no „Zmiana odbioru” follows.
 - A removed pickup sends nothing until there is a new one. Meanwhile `loadOrderView` returns the last one told with
   `pickupRemoved: true`, and the confirmation e-mail, the order page and „Moje zapisy” say „Zapytaj organizatora o miejsce i godziny odbioru.”
   instead. Never show `shop.pickup` without checking the flag.
@@ -145,6 +159,9 @@ for a reason or a tick.
 - `Sklep.jsx`, rules in `public/src/lib/shopPage.js`. A 409 shows the new price or pickup, clears the pickup tick and
   keeps the cart. Always noindex. `shopOpen()` opens the page; the race page links to it only while a piece is left
   (`shopSells()`).
+- An unpaid order's page with `pickupChanged` says so, shows the new pickup and an empty tick, and „Zapłać” sends the tick; a further
+  change empties it. With `pickupRemoved` there is no „Zapłać”, only the contact and „Anuluj zamówienie”. „Moje zapisy” only
+  links to that page.
 - `ShopOrder.jsx` (from `Zamowienie.jsx`), rules and texts in `public/src/lib/shopOrder.js`: unpaid, past the deadline, paid,
   withdrawn, refunded, expired, cancelled. Each `cancelled_reason` has its own sentence (the club's cancel is `organizer_cancelled`, as for entries). „Nie odnotowaliśmy wpłaty.” needs `order-status`'s
   `latePayment: 'none'` (`latePaymentOf` in `refundedTotals.js`). After a payment that came too late the page says it is
@@ -153,7 +170,7 @@ for a reason or a tick.
   payment is recorded.
 - „Zakupy ze sklepiku” in `profil/Zapisy.jsx`: hidden when empty, and above „Moje zapisy” while an order is unpaid, because
   the shop's messages send the buyer there to pay it.
-- Shared: `PickupBox.jsx` (box, details, contact) and `OrderActions.jsx` (deadline, „Zapłać”, „Anuluj”) in
+- Shared: `PickupBox.jsx` (box, details, contact), `Tick.jsx` and `OrderActions.jsx` (deadline, „Zapłać”, „Anuluj”) in
   `components/registration/`.
 - E-mails: `_shared/registration/shopMail.js`. The withdrawal sentences are in `shop.js`: `SHOP_WITHDRAWAL` in the
   confirmation; on the paid order's page `SHOP_WITHDRAWAL_PAGE` above the button and `SHOP_WITHDRAWAL_MONEY` under it.

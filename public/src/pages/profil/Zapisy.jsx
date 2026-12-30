@@ -199,7 +199,7 @@ function VoucherSection({ vouchers }) {
 }
 
 function PurchaseRow({ p }) {
-  const { items, payable, pickup } = purchaseRow(p)
+  const { items, payable, action, pickup } = purchaseRow(p)
   return (
     <li data-testid="zapisy-purchase" className="border border-apex-border border-l-2 hover:border-l-apex-yellow p-3 transition-colors">
       <div className="flex items-center gap-3 min-w-0">
@@ -223,9 +223,9 @@ function PurchaseRow({ p }) {
             {p.status === 'pending' && <span className="whitespace-nowrap">{payable ? `do ${expiryLabel(p.expiresAt)}` : 'czas na wpłatę minął'}</span>}
           </span>
         </div>
-        <a href={`/zamowienie/${p.orderId}`} className={`whitespace-nowrap flex-shrink-0 px-2.5 py-1.5 border font-mono text-[11px] uppercase no-underline ${payable
+        <a href={`/zamowienie/${p.orderId}`} className={`whitespace-nowrap flex-shrink-0 px-2.5 py-1.5 border font-mono text-[11px] uppercase no-underline ${action === 'Zapłać'
           ? 'border-apex-yellow bg-apex-yellow text-apex-ink' : 'border-apex-border-mid text-apex-text-bright hover:border-apex-yellow hover:text-apex-yellow'}`}>
-          {payable ? 'Zapłać' : 'Zamówienie'}
+          {action}
         </a>
       </div>
     </li>

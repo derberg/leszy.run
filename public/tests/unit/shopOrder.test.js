@@ -78,6 +78,9 @@ test('SH-102 a row of „Zakupy ze sklepiku”: payable until its deadline, the 
   const row = (over) => purchaseRow({ ...p, ...over }, NOW)
   assert.deepEqual([row({}).payable, row({}).pickup], [true, 'Odbiór na miejscu: Polana'])
   assert.equal(row({ expiresAt: '2027-04-01T09:59:00Z' }).payable, false)
+  // No pickup now, so no payment: the row still has its deadline and leads to the order.
+  assert.deepEqual([row({}).action, row({ pickupRemoved: true }).action, row({ status: 'paid' }).action], ['Zapłać', 'Zamówienie', 'Zamówienie'])
+  assert.equal(row({ pickupRemoved: true }).payable, true)
   assert.equal(row({ status: 'paid' }).payable, false)
   assert.equal(row({ status: 'paid', pickupRemoved: true }).pickup, 'Zapytaj organizatora o miejsce i godziny odbioru.')
   assert.equal(row({ status: 'refunded' }).pickup, null)

@@ -119,6 +119,9 @@ Deno.serve(async (req) => {
     if (attempt.redirectUrl) return answer({ data: { orderId, redirectUrl: attempt.redirectUrl } }, 201)
     if (attempt.refused === 'dpay_unconfigured') return answer({ error: PAYMENTS_OFF }, 503)
     if (attempt.refused === 'dpay_unavailable') return answer({ error: DPAY_DOWN, code: 'dpay_unavailable', orderId }, 502)
+    // The club changed the pickup while dpay answered. The order is cancelled, so the page asks for a new tick.
+    if (attempt.refused === 'pickup_changed') return refuse('pickup_changed', { pickup: attempt.pickup })
+    // pickup_missing: there is nowhere to collect any more.
     // not_payable: the order's window ended while dpay answered (the last „Zamówienia do” day is over).
     return refuse('shop_closed')
   } catch (err) {

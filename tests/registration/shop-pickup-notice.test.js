@@ -12,8 +12,8 @@ import { fetchEdge } from './helpers/retiredWorkerRetry.js'
 import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
 import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
 import { acceptAgreement } from './helpers/registrationFixtures.js'
-import { db, one, orderOf, paidOrderOk, profileFor, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
-import { buyShop, makeProduct, paidShop, shopEvent, shownPickup } from './helpers/shop.js'
+import { confirmOk, db, newTxn, one, orderOf, paidOrderOk, profileFor, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
+import { buyShop, makeProduct, paidShop, pickupTicks, retick, shopEvent, shopWithAttempt, shownPickup } from './helpers/shop.js'
 import { retireEmail } from '../../supabase/functions/_shared/deletedEmails.js'
 import { warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
 import { loadOrderView, readOnce, sendOrderConfirmation } from '../../supabase/functions/_shared/registration/orderFlow.js'
@@ -238,6 +238,60 @@ test('SH-63 the confirmation tells a change made between the tick and the paymen
   await movePlace(s.event, 'Szkoła')
   await jobs()
   assert.equal((await notices(email)).length, 1)
+})
+
+const CHANGED = 'Od złożenia zamówienia zmieniło się miejsce lub czas odbioru.'
+const confirmationOf = async (email) => {
+  const sent = (await messagesTo(email)).filter((m) => m.subject.startsWith('Odbiór na miejscu — '))
+  assert.equal(sent.length, 1)
+  return sent[0]
+}
+
+test('SH-140 a payment open at dpay when the pickup changes is honoured; the confirmation names the new pickup and says it changed', async () => {
+  const s = await shop()
+  const items = [{ variantId: s.M.id, qty: 1 }]
+  const [email, same] = [runnerEmail('pickup-open'), runnerEmail('pickup-same')]
+  const open = await shopWithAttempt(s.event, { email, items })
+  const unchanged = await paidShop(s.event, { email: same, items })
+  assert.equal(await sendOrderConfirmation(db(), unchanged.orderId), true)
+  await movePlace(s.event, 'Hala sportowa')
+  assert.equal((await confirmOk(open.orderId, open.txn, open.total)).outcome, 'shop_paid')
+  assert.equal(await sendOrderConfirmation(db(), open.orderId), true)
+
+  const mail = await confirmationOf(email)
+  for (const body of [mail.text, mail.html]) assert.ok(body.includes(CHANGED) && body.includes('Hala sportowa') && !body.includes('Polana Leśna'), body)
+  const quiet = await confirmationOf(same)
+  for (const body of [quiet.text, quiet.html]) assert.ok(!body.includes(CHANGED), body)
+  await setOrder(open.orderId, { confirmation_sent_at: ago(30) })
+  await jobs()
+  assert.equal((await notices(email)).length, 0, 'told already')
+})
+
+test('SH-140 ticked again before the payment: the newest tick is what the buyer knows, for the confirmation and for the notice', async () => {
+  const s = await shop()
+  const [email, lost] = [runnerEmail('pickup-two'), runnerEmail('pickup-two-lost')]
+  const buy = async (to) => {
+    const o = await buyShop(s.event, { email: to, items: [{ variantId: s.M.id, qty: 1 }] })
+    return { ...o, txn: newTxn() }
+  }
+  const [a, b] = [await buy(email), await buy(lost)]
+  await movePlace(s.event, 'Hala sportowa')
+  const second = await shownPickup(s.event.eventId)
+  for (const o of [a, b]) {
+    assert.ifError((await rpc('add_payment_attempt', { p_order_id: o.orderId, p_txn: o.txn, p_grosze: o.total, p_tick: await retick(s.event.eventId) })).error)
+    assert.equal((await pickupTicks(o.orderId)).length, 2)
+    assert.equal((await confirmOk(o.orderId, o.txn, o.total)).outcome, 'shop_paid')
+  }
+  assert.equal(await sendOrderConfirmation(db(), a.orderId), true)
+  const mail = await confirmationOf(email)
+  assert.ok(mail.text.includes('Hala sportowa') && !mail.text.includes(CHANGED), mail.text)
+
+  // A confirmation that never told anything: one row, from the newest tick, and none while it is current.
+  await setOrder(b.orderId, { confirmation_sent_at: ago(30) })
+  const mine = async () => (await claim()).filter((r) => r.order_id === b.orderId)
+  assert.deepEqual(await mine(), [])
+  await movePlace(s.event, 'Szkoła')
+  assert.deepEqual((await mine()).map((r) => [r.before, r.after]), [[second, await shownPickup(s.event.eventId)]])
 })
 
 test('SH-63 a change while the confirmation is being sent is told by the next notice', async () => {

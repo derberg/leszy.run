@@ -61,6 +61,19 @@ test('SH-109 the club has removed its pickup: the confirmation says whom to ask,
   assert.ok(confirmation({ pickupRemoved: false }).text.includes('Puszcza, Polana 1'))
 })
 
+test('SH-140 the pickup changed after the buyer ticked it: the confirmation says so above the new one', () => {
+  const CHANGED = 'Od złożenia zamówienia zmieniło się miejsce lub czas odbioru.'
+  const m = confirmation({ pickupChanged: true })
+  assert.equal(m.text.split('\n')[0], FIRST_LINE)
+  for (const body of [m.text, m.html]) {
+    const [rule, said, place] = [FIRST_LINE, CHANGED, 'Puszcza, Polana 1'].map((x) => body.indexOf(x))
+    assert.ok(rule >= 0 && rule < said && said < place, body)
+  }
+  assert.ok(!confirmation().text.includes(CHANGED))
+  // With no pickup now there is nothing new to name: it says whom to ask.
+  assert.ok(!confirmation({ pickupRemoved: true, pickupChanged: false }).text.includes(CHANGED))
+})
+
 test('SH-40 withdrawing: before pickup and within 14 days of pickup, online before race day, directly with the organizer later', () => {
   for (const body of [confirmation().text, confirmation().html]) {
     assert.match(body, /Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia\./)

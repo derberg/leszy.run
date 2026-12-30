@@ -109,6 +109,16 @@ export async function paidShopAtDpay(event, opts) {
   return { ...order, txn }
 }
 
+/** The order's pickup ticks, oldest first. */
+export const pickupTicks = async (orderId) => (await rows('order_acceptances', { order_id: orderId, kind: 'pickup_only' }))
+  .sort((a, b) => a.accepted_at.localeCompare(b.accepted_at))
+
+/** add_payment_attempt's p_tick as pay-order sends it, for the pickup shown now unless `shownPickup` is given. */
+export const retick = async (eventId, over = {}) => ({
+  shownPickup: 'shownPickup' in over ? over.shownPickup : await shownPickup(eventId),
+  textVersion: PICKUP_TEXT_VERSION, ip: '203.0.113.77', userAgent: 'second browser', ...over,
+})
+
 /** Moves the order's expiry `minutes` into the past. */
 export async function expiredFor(orderId, minutes) {
   const { error } = await db().from('orders')

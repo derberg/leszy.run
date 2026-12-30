@@ -4,17 +4,18 @@
 import { test, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
+import postgres from 'postgres'
 import { readFileSync } from 'node:fs'
 import { EDGE_PROXY, localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
 import { fetchEdge } from './helpers/retiredWorkerRetry.js'
 import { lastCodeFor, messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
-import { acceptAgreement, callFn, makeClub } from './helpers/registrationFixtures.js'
-import { dpayMode, dpayReset, payMock, replayIpn, startDpayMock } from './helpers/dpayControl.js'
+import { acceptAgreement, callFn, createPublishedPaidEvent, makeClub } from './helpers/registrationFixtures.js'
+import { dpayMode, dpayReset, dpayTransactions, payMock, replayIpn, startDpayMock } from './helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from './helpers/dpayMock.js'
-import { db, expireNow, one, orderOf, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
+import { db, expireNow, one, orderOf, orderOk, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
 import { warsawDay } from './helpers/cart.js'
 import {
-  assertStockInvariant, buyShop, makeProduct, paidShop, setExtra, shopEvent, shownPickup, soldOf,
+  assertStockInvariant, buyShop, makeProduct, paidShop, pickupTicks, setExtra, shopEvent, shownPickup, soldOf,
 } from './helpers/shop.js'
 import { PICKUP_TEXT_VERSION, SHOP_ORDER_REFUSALS } from '../../supabase/functions/_shared/registration/shop.js'
 import { SERVICE_REGULAMIN_VERSION } from '../../supabase/functions/_shared/registration/giftVouchers.js'
@@ -60,8 +61,8 @@ async function shop({ stock = 10, name = 'Koszulka', session = owner, ...eventOp
 }
 
 const randomIp = () => `198.51.100.${crypto.randomInt(1, 255)}`
-async function call(body, { session = null, ip = randomIp(), headers = {} } = {}) {
-  const res = await fetchEdge(`${localEnv().functionsUrl}/create-shop-order`, {
+async function call(body, { session = null, ip = randomIp(), headers = {}, fn = 'create-shop-order' } = {}) {
+  const res = await fetchEdge(`${localEnv().functionsUrl}/${fn}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json', ...EDGE_PROXY, 'x-forwarded-for': ip, 'user-agent': 'shop-test',
@@ -273,6 +274,122 @@ test('SH-38 buying and paying again after closes_at, until the order\'s own expi
   await refused(p.orderId, p.session, 'paid', 'cancel-my-order')
 })
 
+const payOrder = (b, over = {}, opts = {}) => call({ orderId: b.orderId, ...over }, { session: b.session, fn: 'pay-order', ...opts })
+const attemptsOf = async (b) => (await rows('payment_attempts', { order_id: b.orderId })).length
+
+test('SH-138 pay-order after the club changed the pickup: refused with the current one until the buyer ticks it', async () => {
+  const s = await shop()
+  const b = await bought(s)
+  assert.equal(await attemptsOf(b), 1, 'the first payment asks nothing twice')
+  const first = await shownPickup(s.event.eventId)
+  const refused = async (over, what) => {
+    const known = (await dpayTransactions()).length
+    const r = await payOrder(b, over)
+    assert.deepEqual([r.status, r.body.code], [409, 'pickup_changed'], `${what}: ${r.text}`)
+    assert.equal(r.body.error, 'Zmieniło się miejsce lub czas odbioru. Sprawdź je przed zapłatą.')
+    assert.deepEqual(r.body.pickup, await shownPickup(s.event.eventId), what)
+    assert.equal(r.body.data, undefined)
+    assert.deepEqual([await attemptsOf(b), (await pickupTicks(b.orderId)).length], [1, 1], `${what}: nothing written`)
+    assert.equal((await dpayTransactions()).length, known, `${what}: dpay was not asked`)
+  }
+  await setSettings(s.event.eventId, { place_details: 'Hala' })
+  const second = await shownPickup(s.event.eventId)
+  await refused({}, 'a page that sends no tick')
+  await refused({ pickupOnly: true, shownPickup: first }, 'a page left open with the old pickup')
+  await refused({ pickupOnly: true }, 'a tick for nothing')
+  for (const pickupOnly of [false, 'true', undefined]) await refused({ pickupOnly, shownPickup: second }, `no tick: ${pickupOnly}`)
+  await setSettings(s.event.eventId, { place_details: 'Szkoła' })
+  await refused({ pickupOnly: true, shownPickup: second }, 'changed again before the click')
+
+  const tick = { pickupOnly: true, shownPickup: await shownPickup(s.event.eventId) }
+  await dpayMode({ registerFails: true })
+  assert.equal((await payOrder(b, tick)).status, 502)
+  assert.equal((await pickupTicks(b.orderId)).length, 1, 'no payment opened, so no tick is stored')
+  await dpayMode({ registerFails: false })
+
+  const paid = await payOrder(b, tick, { ip: '198.51.100.200', headers: { 'user-agent': 'second browser' } })
+  assert.equal(paid.status, 200, paid.text)
+  assert.ok(paid.body.data.redirectUrl)
+  const [old, now] = await pickupTicks(b.orderId)
+  assert.deepEqual([old.detail, old.user_agent], [first, 'shop-test'])
+  assert.deepEqual([now.detail, now.text_version, now.ip, now.user_agent], [tick.shownPickup, PICKUP_TEXT_VERSION, '198.51.100.200', 'second browser'])
+  const view = async () => (await callFn('order-status', b.session, { orderId: b.orderId })).body.data.shop
+  assert.equal((await view()).pickupChanged, false, 'the newest tick counts')
+  assert.equal((await payOrder(b)).status, 200)
+  assert.equal((await pickupTicks(b.orderId)).length, 2)
+})
+
+test('SH-138 pay-order with the pickup removed: its own refusal with the contact; the order can still be cancelled', async () => {
+  const s = await shop()
+  await setSettings(s.event.eventId, { contact_phone: '500600700' })
+  const b = await bought(s)
+  const shown = await shownPickup(s.event.eventId)
+  assert.equal((await db().from('office_hours').delete().eq('event_id', s.event.eventId)).error, null)
+  for (const over of [{}, { pickupOnly: true, shownPickup: shown }]) {
+    const r = await payOrder(b, over)
+    assert.deepEqual([r.status, r.body], [409, {
+      error: 'Organizator nie podał teraz miejsca odbioru, więc zamówienia nie można opłacić. Kontakt: zapisy@klub.example, 500600700',
+      code: 'pickup_missing',
+    }])
+  }
+  assert.equal(await attemptsOf(b), 1)
+  assert.equal((await callFn('cancel-my-order', b.session, { orderId: b.orderId })).status, 200)
+  // A payment that was on its way comes back in full.
+  await payMock(b.txn, 'paid')
+  const [refund] = await rows('refunds', { order_id: b.orderId })
+  assert.deepEqual([refund.reason, refund.amount], ['cancelled', 2 * SHIRT + MUG])
+})
+
+test('SH-138 pay-order of an entry: no pickup is asked, and a tick sent along is ignored', async () => {
+  const event = await createPublishedPaidEvent(owner)
+  const email = runnerEmail('entry')
+  const { orderId } = await orderOk(event, { emails: [email] })
+  const b = { orderId, session: await sessionFor(email) }
+  for (const over of [{}, { pickupOnly: true, shownPickup: { place: 'X' } }]) assert.equal((await payOrder(b, over)).status, 200)
+  assert.equal(await attemptsOf(b), 2)
+  assert.equal((await rows('order_acceptances', { order_id: orderId })).length, 0)
+})
+
+test('SH-139 the pickup changes between the new order and its first payment: 409 for a new tick, the order cancelled, its pieces back', async () => {
+  const s = await shop()
+  const email = runnerEmail('first-pay')
+  const session = await sessionFor(email)
+  const sql = postgres(localEnv().dbUrl, { max: 1, onnotice: () => {} })
+  // LOCAL stack only: the club's change lands right after this event's order was made.
+  const during = async (change, run) => {
+    await sql.unsafe(`
+      CREATE OR REPLACE FUNCTION public.test_shop_pickup_moves() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.kind = 'pickup_only' AND EXISTS (SELECT 1 FROM public.orders o WHERE o.id = NEW.order_id AND o.event_id = '${s.event.eventId}') THEN
+          ${change};
+        END IF;
+        RETURN NEW;
+      END $$;
+      DROP TRIGGER IF EXISTS test_shop_pickup_moves ON public.order_acceptances;
+      CREATE TRIGGER test_shop_pickup_moves AFTER INSERT ON public.order_acceptances
+        FOR EACH ROW EXECUTE FUNCTION public.test_shop_pickup_moves();`)
+    try { return await run() } finally {
+      await sql.unsafe('DROP TRIGGER IF EXISTS test_shop_pickup_moves ON public.order_acceptances; DROP FUNCTION IF EXISTS public.test_shop_pickup_moves();')
+    }
+  }
+  const buy = async () => call(await buyBody(s, email), { session })
+  const nothingLeft = async (n) => {
+    const orders = await ordersOf(s.event)
+    assert.deepEqual(orders.map((o) => o.status), Array(n).fill('cancelled'))
+    for (const o of orders) assert.equal((await rows('payment_attempts', { order_id: o.id })).length, 0)
+    assert.equal(await soldOf(s.M.id), 0)
+  }
+  try {
+    const moved = await during(`UPDATE public.registration_settings SET place_details = 'Hala' WHERE event_id = '${s.event.eventId}'`, buy)
+    assert.deepEqual([moved.status, moved.body.code, moved.body.error], [409, 'pickup_changed', SHOP_ORDER_REFUSALS.pickup_changed[1]], moved.text)
+    assert.deepEqual(moved.body.pickup, await shownPickup(s.event.eventId))
+    await nothingLeft(1)
+    const gone = await during(`DELETE FROM public.office_hours WHERE event_id = '${s.event.eventId}'`, buy)
+    assert.deepEqual([gone.status, gone.body.code], [409, 'shop_closed'], gone.text)
+    await nothingLeft(2)
+  } finally { await sql.end() }
+})
+
 test('SH-39 dpay down: 502 names the order, which keeps its stock and is paid from the order page', async () => {
   const s = await shop()
   await dpayMode({ registerFails: true })
@@ -307,17 +424,19 @@ test('SH-43 order-status shows the buyer the products, the current pickup and th
       { lineId: lineOf(s.K), name: 'Kubek', variant: 'Kubek', qty: 1, amount: MUG, refunded: 0, withdrawnAt: null },
     ],
     pickup: ticked,
+    pickupChanged: false,
     pickupRemoved: false,
     contact: { email: 'zapisy@klub.example', phone: '500600700' },
   })
 
   await setSettings(s.event.eventId, { place_details: 'Nowa polana' })
   const moved = await shownPickup(s.event.eventId)
-  assert.deepEqual((await read()).shop.pickup, moved, 'the current pickup, not the ticked one')
+  const { shop: now } = await read()
+  assert.deepEqual([now.pickup, now.pickupChanged], [moved, true], 'the current pickup, not the ticked one')
   const { error } = await db().from('office_hours').delete().eq('event_id', s.event.eventId)
   assert.equal(error, null)
   const gone = (await read()).shop
-  assert.deepEqual([gone.pickup, gone.pickupRemoved], [ticked, true], 'the ticked one, marked, when the club has none now')
+  assert.deepEqual([gone.pickup, gone.pickupRemoved, gone.pickupChanged], [ticked, true, false], 'the ticked one, marked, when the club has none now')
   const listed = (await callFn('my-registrations', b.session, {})).body.purchases
   assert.deepEqual(listed.map((p) => [p.orderId, p.pickupRemoved]), [[b.orderId, true]])
 

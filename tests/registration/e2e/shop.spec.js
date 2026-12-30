@@ -620,6 +620,112 @@ test('SH-103 390 px, unpaid: the pickup first, the products and the deadline; pa
   await context.close()
 })
 
+const CHANGED = 'Zmieniło się miejsce lub czas odbioru.'
+const TICK_ERROR = 'Zaznacz, że odbierzesz zamówienie na miejscu.'
+const pickupTicks = async (orderId) => (await rows('order_acceptances', { order_id: orderId, kind: 'pickup_only' }))
+  .sort((a, b) => a.accepted_at.localeCompare(b.accepted_at)).map((t) => t.detail.place)
+const attemptsOf = async (orderId) => (await rows('payment_attempts', { order_id: orderId })).length
+const movePlace = (race, place) => setSettings(race.eventId, { place_details: place })
+
+for (const viewport of [PHONE, { width: 1280, height: 800 }]) {
+  test(`SH-142 ${viewport.width} px, unpaid, the club changed the pickup: the page says so and shows the new one; no payment without the new tick`, async ({ browser }) => {
+    const race = await shopRace()
+    const order = await placed(race)
+    await movePlace(race, 'Hala Sportowa')
+    const context = await contextFor(browser, order.email, { viewport })
+    const page = await context.newPage()
+    await page.goto('/profil/zapisy')
+    await page.getByTestId('zapisy-purchase').getByRole('link', { name: 'Zapłać' }).click()
+    await expect(page).toHaveURL(new RegExp(`/zamowienie/${order.orderId}$`))
+    const changed = page.getByTestId('order-pickup-changed')
+    await expect(changed).toContainText(CHANGED)
+    await expect(changed).toContainText('Nieborowice, Hala Sportowa')
+    await expect(page.getByTestId('pickup-box')).toContainText('Nieborowice, Hala Sportowa')
+    await expect(pickupTick(page)).not.toBeChecked()
+    await expect(page.getByText(`Rozumiem, że zamówienie odbiorę tylko na miejscu (Nieborowice, Hala Sportowa, ${dotted(race.eventDate)}) i że nie będzie wysłane.`)).toBeVisible()
+    await shopWords(page)
+
+    await page.getByTestId('order-pay').click()
+    await expect(page.getByText(TICK_ERROR)).toBeInViewport({ ratio: 1 })
+    await expect(pickupTick(page)).toHaveAttribute('aria-invalid', 'true')
+    await shopWords(page)
+    expect(await attemptsOf(order.orderId)).toBe(1)
+
+    await pickupTick(page).check()
+    await expect(page.getByText(TICK_ERROR)).toHaveCount(0)
+    await page.getByTestId('order-pay').click()
+    await expect(page).toHaveURL(PAY_PAGE)
+    expect(await pickupTicks(order.orderId)).toEqual(['Nieborowice', 'Nieborowice, Hala Sportowa'])
+
+    // Ticked now: back on the order's page nothing is asked again.
+    await page.goto(`/zamowienie/${order.orderId}`)
+    await expect(page.getByTestId('order-pay')).toBeVisible()
+    await expect(changed).toHaveCount(0)
+    await expect(pickupTick(page)).toHaveCount(0)
+    await page.getByTestId('order-pay').click()
+    await expect(page).toHaveURL(PAY_PAGE)
+    expect(await pickupTicks(order.orderId)).toHaveLength(2)
+    await context.close()
+  })
+}
+
+test('SH-143 390 px, unpaid, the club removed the pickup: no „Zapłać”, the contact; the buyer cancels', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  await db().from('office_hours').delete().eq('event_id', race.eventId).throwOnError()
+  const { context, page } = await orderPage(browser, order)
+  await expect(page.getByTestId('order-no-pickup')).toHaveText('Organizator nie podał teraz miejsca odbioru, więc zamówienia nie można opłacić.')
+  await expect(page.getByTestId('order-pay')).toHaveCount(0)
+  await expect(pickupTick(page)).toHaveCount(0)
+  await expect(page.getByTestId('pickup-box').getByRole('link', { name: 'zapisy@klub.example' })).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('main')).not.toContainText('Nieborowice')
+  await shopWords(page)
+  await page.goto('/profil/zapisy')
+  await expect(page.getByTestId('zapisy-purchase').getByRole('link', { name: 'Zapłać' })).toHaveCount(0)
+  await page.getByTestId('zapisy-purchase').getByRole('link', { name: 'Zamówienie' }).click()
+  await page.getByRole('button', { name: 'Anuluj zamówienie' }).click()
+  await expect(page.getByTestId('order-cancel-confirm')).toContainText('Zamówione sztuki wrócą do sprzedaży. Jeśli wpłata jest w drodze, zwrócimy ją w całości.')
+  await expect(page.getByTestId('order-cancel-confirm')).not.toContainText('Nie pobraliśmy')
+  await page.getByRole('button', { name: 'Tak, anuluj' }).click()
+  await opensAtTop(page, 'Zamówienie anulowane')
+  await context.close()
+})
+
+test('SH-144 390 px, a page left open: the old pickup is refused, the new one is shown for a tick, a second change empties it, a removed one ends the payment', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  const { context, page } = await orderPage(browser, order)
+  const payButton = page.getByTestId('order-pay')
+  const changed = page.getByTestId('order-pickup-changed')
+  await expect(payButton).toBeVisible()
+  await expect(changed).toHaveCount(0)
+
+  await movePlace(race, 'Hala')
+  await payButton.click()
+  await expect(changed).toContainText('Nieborowice, Hala')
+  await expect(changed.getByText(CHANGED)).toBeInViewport({ ratio: 1 })
+  await expect(pickupTick(page)).not.toBeChecked()
+  await pickupTick(page).check()
+
+  // Changed again after the tick, before the click.
+  await movePlace(race, 'Szkoła')
+  await payButton.click()
+  await expect(changed).toContainText('Nieborowice, Szkoła')
+  await expect(pickupTick(page)).not.toBeChecked()
+  expect(await attemptsOf(order.orderId)).toBe(1)
+  expect(await pickupTicks(order.orderId)).toEqual(['Nieborowice'])
+  await shopWords(page)
+
+  await pickupTick(page).check()
+  await db().from('office_hours').delete().eq('event_id', race.eventId).throwOnError()
+  await payButton.click()
+  await expect(page.getByTestId('order-no-pickup')).toBeInViewport({ ratio: 1 })
+  await expect(payButton).toHaveCount(0)
+  expect(await attemptsOf(order.orderId)).toBe(1)
+  await shopWords(page)
+  await context.close()
+})
+
 test('SH-104 390 px: the buyer leaves dpay and comes back tomorrow: expired, nothing paid, back to the shop; just past the deadline there is no „Zapłać”', async ({ browser }) => {
   const race = await shopRace()
   const order = await placed(race)

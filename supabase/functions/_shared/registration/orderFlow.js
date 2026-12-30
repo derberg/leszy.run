@@ -81,12 +81,22 @@ async function rows(query) {
 export const PAYMENTS_OFF = 'Płatności online są chwilowo niedostępne.'
 export const DPAY_DOWN = 'Nie udało się połączyć z operatorem płatności. Spróbuj ponownie.'
 
+/** registration_check_shop_pickup's refusal as startPaymentAttempt answers it → { refused, pickup? }, or null. */
+export function pickupRefusal(error) {
+  if (error?.message === 'pickup_missing') return { refused: 'pickup_missing' }
+  if (error?.message === 'pickup_changed') return { refused: 'pickup_changed', pickup: JSON.parse(error.details) }
+  return null
+}
+
 /**
  * Registers a dpay transaction for a pending order and hands out its address (D5-24): the logged
  * register call, then add_payment_attempt, which re-checks under the order lock.
  * → { redirectUrl }, or { refused } and the caller words the answer:
  *   'dpay_unconfigured' (cfg is null), 'dpay_unavailable' (dpay did not register it),
- *   'full' / 'not_payable' (add_payment_attempt refused).
+ *   'full' / 'not_payable' (add_payment_attempt refused);
+ *   'pickup_changed' with `pickup`, the current one, / 'pickup_missing': a shop order whose buyer did not tick
+ *   the pickup there is now. `tick` is their tick given with this payment ({ shownPickup, textVersion, ip,
+ *   userAgent }, shop orders only), stored with the attempt.
  * Any other add_payment_attempt error is thrown.
  * `cancelOnFailure` is for an order made by this same request: unless a redirect was handed out,
  * for any reason including a throw, the order is cancelled (P3-R7), and a failed cancel raises
@@ -94,7 +104,7 @@ export const DPAY_DOWN = 'Nie udało się połączyć z operatorem płatności. 
  * it from the order page (pay-order), because dpay failing is no reason to lose the signup.
  * pay-order leaves it off, because a pending order keeps its payment window.
  */
-export async function startPaymentAttempt(admin, cfg, { orderId, total, cancelOnFailure = false }) {
+export async function startPaymentAttempt(admin, cfg, { orderId, total, tick = null, cancelOnFailure = false }) {
   let handedOut = false
   let keepPending = false
   let cancelReason = 'create_order_aborted'
@@ -117,7 +127,7 @@ export async function startPaymentAttempt(admin, cfg, { orderId, total, cancelOn
     }
 
     const { data: attemptId, error: aErr } = await admin.rpc('add_payment_attempt', {
-      p_order_id: orderId, p_txn: txn.transactionId, p_grosze: total,
+      p_order_id: orderId, p_txn: txn.transactionId, p_grosze: total, ...(tick ? { p_tick: tick } : {}),
     })
     if (aErr) {
       // A transaction we never hand out: nobody can pay it.
@@ -125,6 +135,11 @@ export async function startPaymentAttempt(admin, cfg, { orderId, total, cancelOn
       if (aErr.message === 'full' || aErr.message === 'not_payable') {
         cancelReason = 'attempt_refused'
         return { refused: aErr.message }
+      }
+      const stale = pickupRefusal(aErr)
+      if (stale) {
+        cancelReason = 'attempt_refused'
+        return stale
       }
       throw aErr
     }
@@ -383,7 +398,9 @@ async function voucherView(admin, order, settings, lineRows) {
 // withdrew from it, or null. The pickup is the current
 // one (registration_raw's shopPickup), as the order page must show; when the club has taken the place or
 // the hours away, the last one the buyer was told of (pickup_told, else what they ticked), with
-// `pickupRemoved: true`: the buyer must not be shown it as valid.
+// `pickupRemoved: true`: the buyer must not be shown it as valid. `pickupChanged`: the current one is not what
+// the buyer ticked last, so an unpaid order asks for a new tick (registration_check_shop_pickup) and the
+// confirmation says that it changed. Both sides are jsonb, which writes equal values the same way.
 async function shopView(admin, order, settings, lineRows, once) {
   const lineIds = lineRows.map((l) => l.id)
   const [variants, refunds, withdrawals, ticks, clubRow, rawRow] = await Promise.all([
@@ -391,7 +408,8 @@ async function shopView(admin, order, settings, lineRows, once) {
       .in('id', lineRows.map((l) => l.extra_variant_id))),
     rows(admin.from('refunds').select('order_line_id, amount').in('order_line_id', lineIds).eq('dpay_status', 'accepted')),
     rows(admin.from('shop_withdrawals').select('withdrawn_at, items').eq('order_id', order.id)),
-    rows(admin.from('order_acceptances').select('detail').eq('order_id', order.id).eq('kind', 'pickup_only').limit(1)),
+    rows(admin.from('order_acceptances').select('detail').eq('order_id', order.id).eq('kind', 'pickup_only')
+      .order('accepted_at', { ascending: false }).order('id', { ascending: false }).limit(1)),
     settings?.club_id
       ? once(`club:${settings.club_id}`, () => admin.from('clubs').select('name').eq('id', settings.club_id).maybeSingle())
       : { data: null },
@@ -422,6 +440,7 @@ async function shopView(admin, order, settings, lineRows, once) {
     shop: {
       items,
       pickup: current ?? order.pickup_told ?? ticks[0]?.detail ?? null,
+      pickupChanged: current !== null && JSON.stringify(current) !== JSON.stringify(ticks[0]?.detail ?? null),
       pickupRemoved: current === null,
       contact: { email: settings?.contact_email ?? null, phone: settings?.contact_phone ?? null },
     },

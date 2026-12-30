@@ -81,10 +81,14 @@ export function shopEndedText({ status, cancelledReason, latePayment }) {
 export const endedAsksClub = ({ cancelledReason, latePayment }) =>
   cancelledReason === 'organizer_cancelled' || !['none', 'returning'].includes(latePayment)
 
+const payable = (p, now) => p.status === 'pending' && payLinkOpen(p.expiresAt, now)
+
 /** A row of „Zakupy ze sklepiku” from one of my-registrations' purchases. */
 export const purchaseRow = (p, now = new Date()) => ({
   items: shopOrderItems(p.items),
-  payable: p.status === 'pending' && payLinkOpen(p.expiresAt, now),
+  payable: payable(p, now),
+  // The way to the order's page, where it is paid. With no pickup now there is no payment.
+  action: payable(p, now) && !p.pickupRemoved ? 'Zapłać' : 'Zamówienie',
   pickup: p.status === 'refunded' ? null
     : p.status !== 'pending' && nothingToCollect(p.items) ? 'Odstąpienie od umowy złożone.'
     : p.pickup && !p.pickupRemoved ? `Odbiór na miejscu: ${p.pickup.place}` : PICKUP_ASK,

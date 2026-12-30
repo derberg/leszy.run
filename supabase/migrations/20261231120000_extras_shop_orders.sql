@@ -4,6 +4,7 @@
 --   * create_shop_order: a pending order of extras alone (orders.kind 'shop'), its lines and the two
 --     ticks. Unlike a voucher order it claims its stock at once, as a runner's extras do.
 --   * registration_confirm_shop: confirm_order's shop branch.
+--   * registration_check_shop_pickup: may a payment start with the pickup the buyer ticked?
 --   * claim_shop_confirmations: a lost confirmation e-mail for the registration-jobs resend.
 --
 -- Recreated from its latest body on main, changed only where marked `Changed here (extras shop)`:
@@ -404,16 +405,61 @@ END $$;
 REVOKE EXECUTE ON FUNCTION public.confirm_order(uuid, text, integer, text) FROM public, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.confirm_order(uuid, text, integer, text) TO service_role;
 
--- ---------------------------------------------------------------- add_payment_attempt (from 20261030160000)
+-- ---------------------------------------------------------------- registration_check_shop_pickup
 
-CREATE OR REPLACE FUNCTION public.add_payment_attempt(p_order_id uuid, p_txn text, p_grosze integer) RETURNS uuid
+-- May a payment of this shop order start? The pickup the buyer ticked must be the current one.
+-- p_tick = { shownPickup, textVersion, ip, userAgent }: the tick given with this payment, shownPickup as the page
+-- showed it; null: none, and the buyer's newest stored tick must be the current pickup.
+-- → the pickup to store as a further tick, or null when the newest stored one is it already.
+-- Raises pickup_missing (the club has no pickup now) and pickup_changed (the current one as its DETAIL).
+-- add_payment_attempt decides with it, under the order's lock. pay-order also asks it first, so that a page with
+-- an old pickup starts nothing at dpay. The settings are held FOR SHARE: „Opublikuj zmiany” (FOR UPDATE)
+-- cannot change the pickup before the attempt is there.
+CREATE FUNCTION public.registration_check_shop_pickup(p_order_id uuid, p_tick jsonb) RETURNS jsonb
   LANGUAGE plpgsql
   SECURITY DEFINER
   SET search_path = ''
 AS $$
 DECLARE
-  o      public.orders%ROWTYPE;
-  v_id   uuid;
+  v_event  uuid;
+  v_pickup jsonb;
+  v_ticked jsonb;
+BEGIN
+  SELECT rs.event_id INTO v_event FROM public.registration_settings rs
+   WHERE rs.event_id = (SELECT o.event_id FROM public.orders o WHERE o.id = p_order_id)
+     FOR SHARE;
+  v_pickup := public.registration_shop_pickup(v_event);
+  IF v_pickup IS NULL THEN
+    RAISE EXCEPTION 'pickup_missing';
+  END IF;
+  SELECT a.detail INTO v_ticked FROM public.order_acceptances a
+   WHERE a.order_id = p_order_id AND a.kind = 'pickup_only'
+   ORDER BY a.accepted_at DESC, a.id DESC
+   LIMIT 1;
+  IF (CASE WHEN p_tick IS NULL THEN v_ticked ELSE p_tick->'shownPickup' END) IS DISTINCT FROM v_pickup THEN
+    RAISE EXCEPTION 'pickup_changed' USING DETAIL = v_pickup::text;
+  END IF;
+  RETURN CASE WHEN v_ticked IS DISTINCT FROM v_pickup THEN v_pickup END;
+END $$;
+REVOKE EXECUTE ON FUNCTION public.registration_check_shop_pickup(uuid, jsonb) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.registration_check_shop_pickup(uuid, jsonb) TO service_role;
+
+-- ---------------------------------------------------------------- add_payment_attempt (from 20261030160000)
+
+-- Changed here (extras shop): p_tick, the buyer's tick for the current pickup, given with this payment; stored
+-- (registration_check_shop_pickup says when) in this transaction, so never without the attempt. Without it, and
+-- for every order that is not a shop order, everything is as before.
+DROP FUNCTION public.add_payment_attempt(uuid, text, integer);
+CREATE FUNCTION public.add_payment_attempt(p_order_id uuid, p_txn text, p_grosze integer, p_tick jsonb DEFAULT NULL) RETURNS uuid
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path = ''
+AS $$
+DECLARE
+  o        public.orders%ROWTYPE;
+  v_id     uuid;
+  v_pickup jsonb;
+  v_ip     inet;
 BEGIN
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
   IF NOT FOUND OR o.status <> 'pending' OR o.expires_at <= now() THEN
@@ -425,6 +471,10 @@ BEGIN
   IF o.kind <> 'shop' AND NOT EXISTS (SELECT 1 FROM public.registration_settings rs
                   WHERE rs.event_id = o.event_id AND rs.closes_at > now()) THEN
     RAISE EXCEPTION 'not_payable';
+  END IF;
+  -- Changed here (extras shop): no payment for a pickup the buyer did not tick.
+  IF o.kind = 'shop' THEN
+    v_pickup := public.registration_check_shop_pickup(o.id, p_tick);
   END IF;
   IF p_grosze IS DISTINCT FROM o.total THEN
     RAISE EXCEPTION 'amount_mismatch';
@@ -438,10 +488,21 @@ BEGIN
   INSERT INTO public.payment_attempts (order_id, dpay_transaction_id, grosze)
   VALUES (o.id, p_txn, p_grosze)
   RETURNING id INTO v_id;
+  -- Changed here (extras shop): the new tick beside the old one. clock_timestamp(): the order's lock is held,
+  -- so the ticks are dated in the order they were stored, which now() (the start) does not promise.
+  IF v_pickup IS NOT NULL THEN
+    BEGIN
+      v_ip := nullif(p_tick->>'ip', '')::inet;
+    EXCEPTION WHEN others THEN
+      v_ip := NULL;
+    END;
+    INSERT INTO public.order_acceptances (order_id, kind, text_version, detail, accepted_at, ip, user_agent)
+    VALUES (o.id, 'pickup_only', p_tick->>'textVersion', v_pickup, clock_timestamp(), v_ip, left(nullif(p_tick->>'userAgent', ''), 500));
+  END IF;
   RETURN v_id;
 END $$;
-REVOKE EXECUTE ON FUNCTION public.add_payment_attempt(uuid, text, integer) FROM public, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.add_payment_attempt(uuid, text, integer) TO service_role;
+REVOKE EXECUTE ON FUNCTION public.add_payment_attempt(uuid, text, integer, jsonb) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.add_payment_attempt(uuid, text, integer, jsonb) TO service_role;
 
 -- ---------------------------------------------------------------- organizer_mark_paid_offline (from 20261221233000)
 
