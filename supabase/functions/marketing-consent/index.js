@@ -8,13 +8,13 @@ import { MARKETING_CONSENT_VERSION, marketingConsentFullText } from '../_shared/
 //   { action: 'state' }                                   → { data: { status } }
 //   { action: 'decide', decision, source, textVersion }   → { data: { status } }, the resulting status
 // status: none | granted | declined | withdrawn. The profile comes from the session and the filed text
-// from the server, never from the body. Granting any text version but the current one is 409. A refusal
-// is never an error: „Nie, dziękuję” to an old text withdraws a consent given elsewhere and otherwise
-// files nothing, because the person did not see the current text.
+// from the server, never from the body: the words shown at `source`. Granting any text version but the
+// current one is 409. A refusal is never an error: „Nie, dziękuję” to an old text withdraws a consent
+// given elsewhere and otherwise files nothing, because the person did not see the current text.
 
 const DECISIONS = ['granted', 'declined', 'withdrawn']
 // email_link and account_deleted are written only by the server.
-const SOURCES = ['onboarding', 'registration', 'settings']
+const SOURCES = ['onboarding', 'registration', 'profile', 'settings']
 
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
@@ -53,7 +53,7 @@ Deno.serve(async (req) => {
     p_profile_id: session.userId,
     p_decision: body.decision === 'declined' && !currentText ? 'withdrawn' : body.decision,
     p_text_version: MARKETING_CONSENT_VERSION,
-    p_text: marketingConsentFullText(),
+    p_text: marketingConsentFullText(body.source),
     p_source: body.source,
   })
   if (error) {
