@@ -9,7 +9,7 @@
 // early February, the plain gift otherwise. Drawn with sharp like generate-event-og.js; api/event-og.js
 // points fontconfig at og-fonts/ first.
 import sharp from 'sharp'
-import { escapeXml, formatPolishDate, truncate } from './generate-event-og.js'
+import { escapeXml, formatPolishDate, truncate, fitSize } from './generate-event-og.js'
 
 import { OCCASIONS } from './voucherArtLayers.js'
 import { frameFor, renderScene } from './voucherScene.js'
@@ -42,16 +42,6 @@ function wrap(text, max, lines) {
   if (!kept[lines - 1].endsWith('…')) kept[lines - 1] = `${kept[lines - 1].slice(0, max - 1)}…`
   return kept
 }
-
-// The size that fits the longest of `lines` into `width` px, at most `size`. A glyph is about `k` of
-// the font size wide (0.44 in Barlow Condensed upper case and in Rajdhani), M and W about 0.64 and
-// I, J, 1, dots and spaces about 0.24, plus `spacing` px each.
-const em = (ch, k) => (/[MWmw]/.test(ch) ? 0.64 : /[IJ1il.,·:'\s]/.test(ch) ? 0.24 : k)
-const fitSize = (lines, size, width, { k = 0.44, spacing = 0 } = {}) => Math.min(size, ...lines.map((l) => {
-  const n = Math.max(1, l.length)
-  const ems = [...l].reduce((sum, ch) => sum + em(ch, k), 0) || k
-  return Math.floor((width - spacing * n) / ems)
-}))
 
 // The footer address, or the bare domain when the address would need a font under 18 px (a long slug).
 const fit = (footer, size, width) => (fitSize([footer], size, width, { spacing: 2 }) >= 18 ? footer : footer.split('/')[0])

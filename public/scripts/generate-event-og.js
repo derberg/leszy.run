@@ -44,6 +44,16 @@ export function truncate(str, max) {
   return str.length > max ? str.slice(0, max - 1) + '\u2026' : str
 }
 
+// The size that fits the longest of `lines` into `width` px, at most `size`. A glyph is about `k` of
+// the font size wide (0.44 in Barlow Condensed upper case and in Rajdhani), M and W about 0.64 and
+// I, J, 1, dots and spaces about 0.24, plus `spacing` px each.
+const em = (ch, k) => (/[MWmw]/.test(ch) ? 0.64 : /[IJ1il.,·:'\s]/.test(ch) ? 0.24 : k)
+export const fitSize = (lines, size, width, { k = 0.44, spacing = 0 } = {}) => Math.min(size, ...lines.map((l) => {
+  const n = Math.max(1, l.length)
+  const ems = [...l].reduce((sum, ch) => sum + em(ch, k), 0) || k
+  return Math.floor((width - spacing * n) / ems)
+}))
+
 function wrapTitle(text, maxCharsPerLine) {
   if (text.length <= maxCharsPerLine) return [text]
   // Split at word boundary closest to middle
@@ -288,6 +298,7 @@ const FORMATS = {
 export async function renderLeszyrunEventOg(event, { footer = 'leszy.run', signedUp = false, format = 'link' } = {}) {
   const { W, H, k } = FORMATS[format] || FORMATS.link
   const cx = W / 2
+  const textW = W - 120 // the text's room: 60 px free on both sides
   // Characters per line scale with the canvas width over the type size.
   const fit = (chars) => Math.floor(chars * (W / 1200) / k)
   const logoSvg = readFileSync(resolve(ROOT, 'public/logo-z-napisem.svg'), 'utf-8')
@@ -297,7 +308,7 @@ export async function renderLeszyrunEventOg(event, { footer = 'leszy.run', signe
 
   const nameRaw = truncate(event.name || 'Wydarzenie', 70).toUpperCase()
   const nameLines = wrapTitle(nameRaw, fit(34))
-  const nameSize = Math.round((nameLines.length > 1 ? 40 : (nameRaw.length > fit(26) ? 44 : 54)) * k)
+  const nameSize = fitSize(nameLines, Math.round((nameLines.length > 1 ? 40 : (nameRaw.length > fit(26) ? 44 : 54)) * k), textW, { spacing: 2 })
   const dateLine = [formatPolishDate(event.date), (event.location || '').toUpperCase()].filter(Boolean).join('  ·  ')
   // The signed-up link image spends the description's room on its banner and call.
   const blurbLines = !event.blurb || (signedUp && format === 'link') ? []
@@ -328,10 +339,11 @@ export async function renderLeszyrunEventOg(event, { footer = 'leszy.run', signe
   }
 
   if (dateLine) {
-    const size = Math.round(26 * k)
+    const shown = truncate(dateLine, 70)
+    const size = fitSize([shown], Math.round(26 * k), textW, { spacing: 3 })
     y += 4 * k
     parts.push(`<text x="${cx}" y="${y}" font-family="'Barlow Condensed', Arial, sans-serif" font-weight="700"
-      font-size="${size}" letter-spacing="3" text-anchor="middle" fill="${YELLOW}">${escapeXml(truncate(dateLine, 70))}</text>`)
+      font-size="${size}" letter-spacing="3" text-anchor="middle" fill="${YELLOW}">${escapeXml(shown)}</text>`)
     y += size
   }
 
@@ -380,9 +392,17 @@ export async function renderLeszyrunEventOg(event, { footer = 'leszy.run', signe
     parts.push(`<text x="${cx}" y="${y}" font-family="'Barlow Condensed', Arial, sans-serif" font-weight="800"
       font-size="${size}" letter-spacing="${3 * k}" text-anchor="middle" fill="${TEXT_BRIGHT}">ZAPISZ SIĘ TEŻ!</text>`)
     if (format === 'story') {
-      y += 14 * k + 24 * k
-      parts.push(`<text x="${cx}" y="${y}" font-family="'Rajdhani', Arial, sans-serif" font-weight="600"
-        font-size="${Math.round(24 * k)}" letter-spacing="2" text-anchor="middle" fill="${YELLOW}">${escapeXml(footer)}</text>`)
+      // An address too long for one line breaks before the event's own part, and only then shrinks.
+      const full = Math.round(24 * k)
+      const cut = footer.lastIndexOf('/') + 1
+      const lines = cut && fitSize([footer], full, textW, { spacing: 2 }) < full ? [footer.slice(0, cut), footer.slice(cut)] : [footer]
+      const urlSize = fitSize(lines, full, textW, { spacing: 2 })
+      y += 14 * k
+      for (const line of lines) {
+        y += 24 * k
+        parts.push(`<text x="${cx}" y="${y}" font-family="'Rajdhani', Arial, sans-serif" font-weight="600"
+        font-size="${urlSize}" letter-spacing="2" text-anchor="middle" fill="${YELLOW}">${escapeXml(line)}</text>`)
+      }
     }
   }
 
