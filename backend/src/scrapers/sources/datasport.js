@@ -87,12 +87,28 @@ function isKidsHeading(text, raceDate) {
 // A row is "od dnia | do dnia | 90.00 PLN", or "100 | 89.00 PLN" when the tiers
 // are sold by number of entries. Only the first table under a heading is read:
 // the later ones are for some entrants only (a resident card, "65 lat"), as is a
-// cell that says more than the amount ("60.00 PLN (Dla roczników: 2009 - 2018)").
+// cell that says more than the amount ("60.00 PLN (Dla roczników: 2009 - 2018)"),
+// unless its birth years take in every adult (coversAdults).
 // A children's fee counts only when the event has no other, and a free start
 // beside a paid one does not make the race free.
 //
 // The deadline is the last tier end, and none when a tier ends after the race:
 // then the page does not say when signup closes.
+// "Dla roczników: 1900 - 2010" on a 2027 race is everybody who may start, so its
+// fee is the fee of the race. "1900 - 1967" is a senior discount and
+// "2007 - 2012" a youth one: neither takes in both a 20- and a 60-year-old.
+function coversAdults(from, to, raceDate) {
+  if (!raceDate) return false
+  const year = Number(raceDate.slice(0, 4))
+  return Number(from) <= year - 60 && Number(to) >= year - 20
+}
+
+function readFee(cell, raceDate) {
+  const fee = cell.match(/^(\d+(?:[.,]\d+)?)\s*PLN(?:\s*\(Dla roczników:\s*(\d{4})\s*-\s*(\d{4})\))?$/i)
+  if (!fee || (fee[2] && !coversAdults(fee[2], fee[3], raceDate))) return null
+  return parseFloat(fee[1].replace(',', '.'))
+}
+
 function readPriceTiers($, section, raceDate) {
   const adult = []
   const kids = []
@@ -111,20 +127,22 @@ function readPriceTiers($, section, raceDate) {
     tableRead = true
     $(el).find('tr').each((_, tr) => {
       const cells = $(tr).find('td').map((_, td) => $(td).text().trim()).get()
-      const fee = (cells[cells.length - 1] || '').match(/^(\d+(?:[.,]\d+)?)\s*PLN$/i)
-      if (fee) (isKids ? kids : adult).push(parseFloat(fee[1].replace(',', '.')))
+      const fee = readFee(cells[cells.length - 1] || '', raceDate)
+      if (fee !== null) (isKids ? kids : adult).push(fee)
 
       const end = cells.length === 3 && /^\d{4}-\d{2}-\d{2}$/.test(cells[1]) ? cells[1] : null
       if (end && raceDate && end > raceDate) afterRace = true
       if (end && (!deadline || end > deadline)) deadline = end
     })
   })
+  const hasTiers = Boolean(deadline || adult.length || kids.length)
   if (afterRace) deadline = null
 
   const all = adult.length ? adult : kids
   const paid = all.filter(fee => fee > 0)
   const fees = paid.length ? paid : all
   return {
+    hasTiers,
     priceFrom: fees.length ? Math.min(...fees) : null,
     priceTo: fees.length ? Math.max(...fees) : null,
     registrationDeadline: deadline,
@@ -190,8 +208,9 @@ async function fetchDetailPage(eventId, raceDate = null) {
 // good — 25 BIEG MARATOŃCZYKA (12775, 2026-12-20) among them. The regulamin has
 // the same problem: organizers list the distances months before they upload the
 // rules, so 47. Półmaraton Wiązowski (12859, 2027-02-28) was skipped as complete
-// and its rules would never have been seen. A stored future row missing either
-// is read again; a past race is left alone.
+// and its rules would never have been seen. The fee and the deadline come from
+// the same page. A stored future row missing any of them is read again; a past
+// race is left alone.
 //
 // knownRows comes from the raw table and is empty unless the source declares
 // knownColumns, so a known id with no stored row keeps the old skip rather than
@@ -200,7 +219,10 @@ function needsDetail(entry, knownIds, knownRows, today) {
   if (!knownIds.has(entry.sourceId)) return true
   const known = knownRows.get(entry.sourceId)
   if (!known) return false
-  return (!known.distances || !known.regulamin_url) && String(known.date) >= today
+  // A fee of 0 is a free race, so only an absent one counts as missing.
+  const incomplete = !known.distances || !known.regulamin_url
+    || known.price_from == null || !known.registration_deadline
+  return incomplete && String(known.date) >= today
 }
 
 // Should this entry be written at all?
@@ -229,6 +251,25 @@ function shouldEmitRow(detail, isKnown) {
 // from. A fresh URL replaces the stored one; an absent one leaves it standing.
 function keepStoredRegulamin(fresh, known) {
   return fresh || (known && known.regulamin_url) || null
+}
+
+// The fee and deadline to store for an entry that is being read again: what the
+// page says now, or the stored values when it shows no fee table at all. They
+// are taken as one set, because a table that is there and gives no deadline
+// (its last tier ends after the race) means the stored one no longer holds.
+function keepStoredTiers(detail, known) {
+  if (known && !detail?.hasTiers) {
+    return {
+      price_from: known.price_from ?? null,
+      price_to: known.price_to ?? null,
+      registration_deadline: known.registration_deadline ?? null,
+    }
+  }
+  return {
+    price_from: detail?.priceFrom ?? null,
+    price_to: detail?.priceTo ?? null,
+    registration_deadline: detail?.registrationDeadline ?? null,
+  }
 }
 
 async function scrape({ knownIds = new Set(), knownRows = new Map(), today } = {}) {
@@ -315,9 +356,7 @@ async function scrape({ knownIds = new Set(), knownRows = new Map(), today } = {
         distances,
         registration_url: registrationUrl,
         regulamin_url: keepStoredRegulamin(regulaminUrl, known),
-        price_from: detail?.priceFrom ?? null,
-        price_to: detail?.priceTo ?? null,
-        registration_deadline: detail?.registrationDeadline ?? null,
+        ...keepStoredTiers(detail, known),
         source: 'datasport',
         source_url: `${BASE_URL}/zawody_files/zawody${entry.sourceId}.html`,
         source_id: entry.sourceId,

@@ -102,22 +102,13 @@ const sources = [
     // regulamin_url, because organizers upload the rules after listing the
     // distances. regulamin_url is read back too, so a re-check that finds no
     // anchor keeps the stored PDF instead of deleting it (see
-    // keepStoredRegulamin in sources/datasport.js).
-    knownColumns: 'source_id, date, distances, regulamin_url',
-    // scrape() emits price_from, price_to and registration_deadline off the fee
-    // tables, but scraper_datasport has none of these columns ("42703 column
-    // scraper_datasport.registration_deadline does not exist", checked
-    // 2026-10-01), so they are dropped here and no published row changes yet.
-    // Mapping them before the columns exist fails every insert. One migration
-    // opens it:
-    //
-    //   ALTER TABLE scraper_datasport ADD COLUMN IF NOT EXISTS price_from numeric;
-    //   ALTER TABLE scraper_datasport ADD COLUMN IF NOT EXISTS price_to numeric;
-    //   ALTER TABLE scraper_datasport ADD COLUMN IF NOT EXISTS registration_deadline date;
-    //
-    // then map the three below (?? null for the prices, 0 is a free race), add
-    // them to knownColumns, make needsDetail re-read a future row that lacks
-    // them, and keep the stored value when a later read finds no table.
+    // keepStoredRegulamin in sources/datasport.js). The fee and the deadline
+    // come from the fee tables of the same page and follow the same two rules
+    // (keepStoredTiers).
+    knownColumns: 'source_id, date, distances, regulamin_url, price_from, price_to, registration_deadline',
+    // The regulamin (step 8.1) knows these better than the page's headings and
+    // fee tables, so a re-merged row only fills what is still empty.
+    fillOnlyFields: ['distances', 'price_from', 'price_to', 'registration_deadline'],
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
@@ -125,6 +116,9 @@ const sources = [
       distances: raw.distances || null,
       registration_url: raw.registration_url || null,
       regulamin_url: raw.regulamin_url || null,
+      price_from: raw.price_from ?? null,
+      price_to: raw.price_to ?? null,
+      registration_deadline: raw.registration_deadline || null,
       source_id: raw.source_id,
       source_url: raw.source_url || null,
     }),
@@ -1332,6 +1326,56 @@ export function incomingWinsOver(existing, incoming) {
   return getPriority(incoming.source) < getPriority(existing.source)
 }
 
+/**
+ * The scraper_all columns a raw row writes onto the row it matched.
+ *
+ * A winning source replaces stored values, except in its `fillOnlyFields`, which
+ * only fill an empty one. That is for a field the regulamin describes better than
+ * the source's page: on 2026-12-30 a re-merge of datasport's stored rows would
+ * have replaced "8 km, 14 km, 29 km, 42 km, 72 km, 102 km" with
+ * "42.2 km, 21.1 km" (13025) and 37 fee ranges read from the regulamin.
+ *
+ * @returns {{ updates: object, overwrittenFields: string[], filledFields: string[] }}
+ */
+export function mergeRawFields(existing, row, source, incomingWins) {
+  const updates = {}
+  const overwrittenFields = []
+  const filledFields = []
+  const scraperAuthoritative = new Set(source.overwriteFields || [])
+  const additive = new Set(source.additiveFields || [])
+  const fillOnly = new Set(source.fillOnlyFields || [])
+  // price_from and price_to are one range: half of it is never filled from
+  // another document than the half already stored.
+  const hasPrice = !isEmpty(existing.price_from) || !isEmpty(existing.price_to)
+  for (const key of RAW_MERGE_FIELDS) {
+    let newVal = row[key]
+    if (newVal === null || newVal === undefined) continue
+    if (Array.isArray(newVal) && newVal.length === 0) continue
+    if (additive.has(key)) {
+      newVal = unionArray(existing[key], newVal)
+      if (!newVal) continue
+    }
+    if (fillOnly.has(key)) {
+      const stored = key === 'price_from' || key === 'price_to' ? hasPrice : !isEmpty(existing[key])
+      if (stored) continue
+      updates[key] = newVal
+      filledFields.push(key)
+      continue
+    }
+
+    if (incomingWins || scraperAuthoritative.has(key)) {
+      updates[key] = newVal
+      if (!isEmpty(existing[key]) && JSON.stringify(existing[key]) !== JSON.stringify(newVal)) {
+        overwrittenFields.push(key)
+      }
+    } else if (isEmpty(existing[key])) {
+      updates[key] = newVal
+      filledFields.push(key)
+    }
+  }
+  return { updates, overwrittenFields, filledFields }
+}
+
 function mergeSourceLinks(existingLinks, newLink) {
   const links = Array.isArray(existingLinks) ? [...existingLinks] : []
   // Dedupe by (source, source_id) pair — same source can legitimately have
@@ -1681,30 +1725,7 @@ async function mergeIntoScraperAll({ dryRun = false } = {}) {
               source_id: raw.source_id,
             })
 
-            const updates = {}
-            const overwrittenFields = []
-            const filledFields = []
-            const scraperAuthoritative = new Set(source.overwriteFields || [])
-            const additive = new Set(source.additiveFields || [])
-            for (const key of RAW_MERGE_FIELDS) {
-              let newVal = row[key]
-              if (newVal === null || newVal === undefined) continue
-              if (Array.isArray(newVal) && newVal.length === 0) continue
-              if (additive.has(key)) {
-                newVal = unionArray(existing[key], newVal)
-                if (!newVal) continue
-              }
-
-              if (incomingWins || scraperAuthoritative.has(key)) {
-                updates[key] = newVal
-                if (!isEmpty(existing[key]) && JSON.stringify(existing[key]) !== JSON.stringify(newVal)) {
-                  overwrittenFields.push(key)
-                }
-              } else if (isEmpty(existing[key])) {
-                updates[key] = newVal
-                filledFields.push(key)
-              }
-            }
+            const { updates, overwrittenFields, filledFields } = mergeRawFields(existing, row, source, incomingWins)
 
             if (incomingWins) {
               updates.source = source.name

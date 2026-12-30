@@ -558,6 +558,8 @@ Each scraper writes raw data into its own table. These are the raw scraper outpu
 | distances | text | From h4 headings (e.g., "10 km, 5 km") or the stats JSON |
 | registration_url | text | The liveds.datasport.pl `/queue/?redirect_url=…` sign-up link |
 | regulamin_url | text | PDF link |
+| price_from, price_to | numeric | Lowest and highest fee of the first fee table under each heading |
+| registration_deadline | date | End of the last fee tier; empty when a tier ends after the race |
 | source_id | text | UNIQUE, zawody number |
 | source_url | text | Per-event detail page |
 | scraped_at | timestamptz | |
@@ -719,17 +721,20 @@ Parses `.event-list-box` elements:
 - Source ID: `zawodyNNN` from href (else `name-date`)
 
 Phase 2, detail pages:
-Fetches `zawody_files/zawodyNNN.html` for each new event, and again for a known future event that still has no distances or no regulamin.
+Fetches `zawody_files/zawodyNNN.html` for each new event, and again for a known future event that still has no distances, regulamin, fee or deadline.
 - Finds `<section id="features">` (buttons area), then reads `<h4>` headings in the next `<section>`. These are race category names (e.g., "Bieg 10km", "Półmaraton 21,0975 km", "Nordic Walking 10 km")
 - Extracts km from heading text, metres ("Bieg 1963 m"), named distances (półmaraton → 21.1, maraton → 42.2) and time durations (e.g., "4h"). A number after a multiplier ("4x5km") is a relay leg and is not read.
 - A "Panel zapisów" page has no headings; its categories come from `/statcont/statystyki{id}.json`, read for digits only.
 - Regulamin: the link whose href contains `regulaminy/regulamin_{eventId}.pdf`. A re-read that finds no such link keeps the stored URL.
+- Fee and deadline: the first fee table under each heading. A row for some birth years only is skipped, unless the range takes in every adult ("1900 - 2010"). A children's fee counts only when there is no other. The deadline is the end of the last tier, empty when a tier ends after the race. A re-read page with no fee table keeps the stored values.
+- Distances, fee and deadline are `fillOnlyFields`: a re-merge fills them in `scraper_all` when empty and never replaces a value the regulamin gave.
 - Registration URL: `https://liveds.datasport.pl/queue/?redirect_url=` + the encoded `https://online.datasport.pl/zapisy/portal/form/?zawody={id}&co=form`, the link datasport's own "Zapisz się na zawody" button uses.
 
 ### Raw output fields
 ```
 { name, date, location, distances (comma string from h4 headings or stats JSON),
   registration_url (queue link), regulamin_url (PDF link),
+  price_from, price_to, registration_deadline (fee tables),
   source: 'datasport', source_url (per-event detail page), source_id (event number) }
 ```
 
