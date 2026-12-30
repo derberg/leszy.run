@@ -188,3 +188,10 @@ test('a source without fillOnlyFields still replaces its own values', () => {
   assert.deepEqual(out.updates, { price_from: 60, distances: '6 km' })
   assert.deepEqual(out.overwrittenFields.sort(), ['distances', 'price_from'])
 })
+
+test("a re-merge keeps the children's flag, which datasport never states", () => {
+  const source = sources.find(s => s.name === 'datasport')
+  // mergeIntoScraperAll builds the row with is_kids: raw.is_kids || false.
+  const out = mergeRawFields({ is_kids: true }, { is_kids: false }, source, true)
+  assert.deepEqual(out, { updates: {}, overwrittenFields: [], filledFields: [] })
+})
