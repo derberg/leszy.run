@@ -2,8 +2,8 @@
 
 **Administrator:** Wookiee Łukasz Górnicki, ul. Wierzbowa 2, 44-144 Nieborowice, NIP 6292248418, REGON 385416140, prowadzący serwis Leszy.run
 **Kontakt:** lukasz@leszy.run
-**Data ostatniej aktualizacji:** 2026-12-28
-**Wersja:** 1.18
+**Data ostatniej aktualizacji:** 2026-12-30
+**Wersja:** 1.19
 
 ## Rola Leszy.run
 
@@ -12,12 +12,12 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 ## 1. Rejestracja i prowadzenie kont użytkowników
 
 - **Cel:** Umożliwienie użytkownikom zakładania kont, edycji profili, śledzenia własnej aktywności biegowej.
-- **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy o świadczenie usług elektronicznych.
-- **Kategorie danych:** email, username, display_name, telefon (opcjonalnie), data urodzenia, płeć, miasto, województwo, klub.
+- **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy o świadczenie usług elektronicznych; dziennik akceptacji — Art. 6(1)(f) RODO: wykazanie akceptacji i zgody (art. 5 ust. 2 i art. 7 ust. 1 RODO).
+- **Kategorie danych:** email, username, display_name, telefon (opcjonalnie), data urodzenia, płeć, miasto, województwo, klub. Dziennik akceptacji (`consent_log`): akceptacja Regulaminu i polityki prywatności przy pierwszym logowaniu (`terms`) oraz wybór zalogowanego użytkownika w banerze cookie (`cookies`) — identyfikator konta, decyzja, rodzaj, wersja polityki, data i godzina, adres IP, identyfikator przeglądarki. Wybór osoby niezalogowanej pozostaje tylko w jej przeglądarce.
 - **Kategorie osób:** zarejestrowani użytkownicy serwisu Leszy.run (osoby fizyczne).
 - **Odbiorcy:** Supabase, Inc. (hosting bazy danych); Twilio / SendGrid (dostarczanie emaili transakcyjnych).
 - **Transfery poza EOG:** Supabase i SendGrid mogą przetwarzać dane w USA pod EU Standard Contractual Clauses.
-- **Okres przechowywania:** bezterminowo, aż do żądania usunięcia konta przez użytkownika (soft delete).
+- **Okres przechowywania:** bezterminowo, aż do żądania usunięcia konta przez użytkownika (soft delete). Dziennik akceptacji — bezterminowo (dowód); usunięcie konta usuwa z niego adres IP i identyfikator przeglądarki.
 - **Środki bezpieczeństwa:** szyfrowanie at-rest (Supabase), RLS (Row-Level Security), uwierzytelnianie magic-link OTP, rate limiting na endpointach OTP, audit log działań administracyjnych.
 
 ## 2. Pomiar czasu w biegach
@@ -296,10 +296,23 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 - **Okres przechowywania:** do usunięcia gwiazdki albo konta; obserwowane biegi są w eksporcie danych i usuwane przy usunięciu konta.
 - **Środki bezpieczeństwa:** link wypisania to identyfikator konta i jego podpis HMAC (klucz tylko w funkcjach), który pozwala wyłącznie wyłączyć podsumowanie; parametry linku nie trafiają do analityki.
 
+## 18. Marketing e-mail (`marketing_consents`)
+
+- **Cel:** Wysyłanie informacji handlowych i marketingowych o nowościach i usługach LESZY.RUN, o biegach i o ofertach partnerów serwisu, wyłącznie do osób, których zgoda obowiązuje; prowadzenie rejestru odpowiedzi na pytanie o zgodę. Nadawcą jest LESZY.RUN; organizatorzy i partnerzy nie dostają adresów. Na razie zbierane są tylko zgody; żadna wiadomość marketingowa nie jest jeszcze wysyłana. Cotygodniowe podsumowanie (pkt 17) jest osobną czynnością.
+- **Podstawa prawna:** wysyłka — Art. 6(1)(a) RODO (zgoda) w związku z art. 398 ustawy — Prawo komunikacji elektronicznej; przechowywanie odpowiedzi — Art. 6(1)(f) RODO: wykazanie, że zgoda została udzielona lub wycofana (art. 5 ust. 2 i art. 7 ust. 1 RODO), obrona przed roszczeniami, a przy odmowie także to, żeby nie pytać ponownie. Zgoda jest dobrowolna, nigdy nie jest zaznaczona z góry i nie jest warunkiem konta, klubu ani zapisu.
+- **Kategorie danych:** `marketing_consents` — identyfikator konta, decyzja (`granted` / `declined` / `withdrawn`), pełna treść zgody i jej wersja, miejsce odpowiedzi (`source`: pierwsze logowanie, po zapisie na bieg, ustawienia, link w wiadomości, usunięcie konta), data i godzina. Bez adresu IP i identyfikatora przeglądarki. Wycofanie zapisuje treść tej zgody, którą kończy. Do wysyłki: adres e-mail z konta (`profiles.email`).
+- **Kategorie osób:** zarejestrowani użytkownicy serwisu, którzy odpowiedzieli na pytanie o zgodę. Puste pole przy pierwszym logowaniu nie tworzy wpisu.
+- **Odbiorcy:** Supabase (baza, funkcje `marketing-consent` i `marketing-unsubscribe`); Twilio / SendGrid (wysyłka, gdy zostanie uruchomiona).
+- **Transfery poza EOG:** jak w pkt 1 (Supabase, SendGrid: USA pod EU SCC).
+- **Okres przechowywania:** zgoda i jej wycofanie — do wycofania zgody lub usunięcia konta, a potem jako dowód przez okres przedawnienia roszczeń; odmowa — do usunięcia konta, a potem przez ten sam okres. Okres czeka na potwierdzenie prawnika. Automatyczne usuwanie po tym okresie nie jest jeszcze wdrożone (pozycja do wdrożenia przed upływem pierwszego okresu).
+- **Prawa osób:** wycofanie zgody linkiem w wiadomości (bez logowania) albo w ustawieniach profilu; eksport (`export-my-data`) obejmuje wszystkie odpowiedzi osoby. Usunięcie konta (`delete-my-account`) dopisuje wycofanie obowiązującej zgody i usuwa adres e-mail z profilu; wpisy zostają powiązane tylko z identyfikatorem zanonimizowanego konta (art. 17 ust. 3 lit. e RODO).
+- **Środki bezpieczeństwa:** RLS i `REVOKE ALL … FROM anon, authenticated`; tabela tylko do dopisywania, dostęp wyłącznie przez funkcje z kluczem usługi (SELECT, INSERT); konto ustalane z sesji, a treść zgody wstawia serwer, nie przeglądarka; lista odbiorców tylko z funkcji `marketing_consent_recipients()` (ostatnia odpowiedź to zgoda, konto istnieje i ma adres); link wypisania to identyfikator konta i jego podpis HMAC, który pozwala wyłącznie wycofać tę zgodę.
+
 ## Historia zmian
 
 | Wersja | Data | Opis |
 |---|---|---|
+| 1.19 | 2026-12-30 | Dodano sekcję 18 (marketing e-mail: zgoda Art. 6(1)(a) RODO i art. 398 Prawa komunikacji elektronicznej, rejestr odpowiedzi `marketing_consents` bez adresu IP i przeglądarki, wycofanie linkiem lub w ustawieniach, eksport i usuwanie konta). Pkt 1: dziennik akceptacji `consent_log` (akceptacja przy pierwszym logowaniu, wybór w banerze cookie). |
 | 1.18 | 2026-12-28 | Sekcje 15 i 16: osoba, która zgłosiła kogoś innego, może poprawić adres, na który wysłano prośbę o akceptację regulaminu, dopóki trwa oczekiwanie na zgodę. |
 | 1.17 | 2026-12-21 | Pkt 14a: vouchery prezentowe (zamówienie vouchera, dedykacja i podpis „Od kogo” usuwane 30 dni po zawodach, akceptacje warunku o wygaśnięciu bez zwrotu przechowywane z dowodami płatności 5 lat, dedykacja i podpis „Od kogo” zamówienia wygasłego bez płatności lub anulowanego usuwane 30 dni po wygaśnięciu lub anulowaniu, kod zamaskowany w panelu i eksporcie CSV Organizatora, sekcja „Kupione vouchery” w „Moich zapisach” Kupującego, przypomnienie wysyłane przez Organizatora, eksport i usuwanie konta; voucher także na konkurencję dziecięcą, zapis osoby niepełnoletniej z voucherem składa jej opiekun). |
 | 1.16 | 2026-12-21 | Dodano sekcję 17 (obserwowane biegi i cotygodniowe podsumowanie e-mailem: podstawa Art. 6(1)(b) zamiast zgody, włączone dla każdego konta, wypisanie linkiem w każdej wiadomości). |

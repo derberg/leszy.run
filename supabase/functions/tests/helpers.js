@@ -9,19 +9,12 @@ export const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
 })
 
-/** Creates an auth user + profile + session in DB. Returns { user, sessionToken, email }. */
+/** Creates a profile + session in DB. Returns { user, sessionToken, email }. */
 export async function createTestSession(suffix = 'test') {
   const email = `test-${suffix}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}@test.leszy.run`
 
-  // Create a real auth.users row so tables whose user_id FK references auth.users
-  // (e.g. consent_log) can be seeded against this session. The profile id matches
-  // the auth user id (profiles.id FK → auth.users.id).
-  const { data: created, error: authError } = await supabaseAdmin.auth.admin.createUser({
-    email,
-    email_confirm: true,
-  })
-  if (authError) throw authError
-  const userId = created.user.id
+  // A profile is the whole account: like production, there is no auth.users row.
+  const userId = crypto.randomUUID()
 
   const sessionToken = crypto.randomBytes(32).toString('hex')
   try {
@@ -36,8 +29,8 @@ export async function createTestSession(suffix = 'test') {
       .insert({ id: sessionToken, user_id: userId, email, expires_at: expiresAt })
     if (sessionError) throw sessionError
   } catch (err) {
-    // Clean up the auth user we just created so it doesn't accumulate as an orphan.
-    try { await supabaseAdmin.auth.admin.deleteUser(userId) } catch { /* best-effort */ }
+    // Clean up the profile we just created so it doesn't accumulate as an orphan.
+    await supabaseAdmin.from('profiles').delete().eq('id', userId)
     throw err
   }
 
@@ -49,10 +42,9 @@ export async function createTestSession(suffix = 'test') {
 export const E2E_MARKER = '[e2e-test]'
 
 /**
- * Deletes everything a test user generated, then the session(s), profile, and
- * auth user. Content rows MUST go first: profiles.user_id FKs are ON DELETE
- * SET NULL, so deleting the profile first orphans reports/feedback and they
- * become invisible to user_id-based cleanup (this is exactly how test junk
+ * Deletes everything a test user generated, then the session(s) and profile.
+ * Content rows MUST go first: their user_id FKs to profiles are ON DELETE SET
+ * NULL, so deleting the profile first orphans reports/feedback and they become invisible to user_id-based cleanup (this is exactly how test junk
  * leaked into the admin moderation tabs).
  */
 export async function cleanupUser(userId) {
@@ -68,7 +60,7 @@ export async function cleanupUser(userId) {
   await supabaseAdmin.from('profiles').update({ club_id: null }).eq('id', userId)
   await supabaseAdmin.from('auth_sessions').delete().eq('user_id', userId)
   await supabaseAdmin.from('profiles').delete().eq('id', userId)
-  // Best-effort: remove the auth.users row created in createTestSession.
+  // Best-effort: test accounts made before createTestSession stopped creating auth.users rows had one.
   try { await supabaseAdmin.auth.admin.deleteUser(userId) } catch { /* ignore */ }
 }
 

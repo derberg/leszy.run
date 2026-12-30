@@ -2,15 +2,20 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import AuthGuard from '../components/AuthGuard.jsx'
 import ClubPicker from '../components/ClubPicker.jsx'
+import MarketingConsentText, { MarketingConsentLabel } from '../components/MarketingConsentText.jsx'
 import Navbar from '../components/Navbar.jsx'
 import useAuth, { clearAuthCache } from '../hooks/useAuth.js'
 import { callFunction } from '../lib/auth.js'
 import useSeo from '../hooks/useSeo.js'
 import { supabase } from '../lib/supabase.js'
 import { logConsentServerSide } from '../lib/logConsent.js'
+import { decideMarketingConsent, getMarketingConsent } from '../lib/marketingConsent.js'
 import useInvitePreview from '../hooks/useInvitePreview.js'
 import { inviteFromPath } from '../lib/inviteLink.js'
 import { safeFromPath } from '../lib/safeFrom.js'
+
+// The account exists by then: the form does not wait longer than this for the consent to be saved.
+const CONSENT_TIMEOUT_MS = 5000
 
 function OnboardingForm() {
   useSeo({ title: 'Ustaw profil — Leszy.run', path: '/onboarding', noindex: true })
@@ -35,6 +40,8 @@ function OnboardingForm() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [marketing, setMarketing] = useState(false)
+  const [askMarketing, setAskMarketing] = useState(false)
   const [usernameStatus, setUsernameStatus] = useState('idle') // idle | checking | available | taken
   const usernameRef = useRef(username)
   usernameRef.current = username
@@ -42,6 +49,16 @@ function OnboardingForm() {
   useEffect(() => {
     if (user?.username) navigate(nextPath, { replace: true })
   }, [user, navigate])
+
+  // A registration skips this form, so the person may have answered already (on „Zapisano” or the order
+  // page): the box is there only for one who never did, not while that is read nor when it cannot be.
+  useEffect(() => {
+    let active = true
+    getMarketingConsent()
+      .then((status) => { if (active && status === 'none') setAskMarketing(true) })
+      .catch(() => { /* no box: the settings still offer the choice */ })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     if (!/^[a-z0-9_]{3,30}$/.test(username)) {
@@ -73,7 +90,20 @@ function OnboardingForm() {
         username: username.toLowerCase(),
         ...(displayName ? { display_name: displayName } : {}),
       })
-      await logConsentServerSide('accepted')
+      logConsentServerSide('accepted', 'terms') // not awaited: the form does not wait for the log
+      // Unticked files nothing. A failed or hanging save does not hold up the account, which already
+      // exists: the consent can be given later in the settings.
+      if (marketing) {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), CONSENT_TIMEOUT_MS)
+        try {
+          await decideMarketingConsent('granted', 'onboarding', { signal: controller.signal })
+        } catch (err) {
+          console.warn('[marketing consent] not saved:', err)
+        } finally {
+          clearTimeout(timer)
+        }
+      }
       // The cached user still has no username, and it counts as fresh for a
       // day. Left in place, the invite page read it and sent the new account
       // back here, round and round.
@@ -176,6 +206,22 @@ function OnboardingForm() {
                 Akceptuję <a href="/regulamin" target="_blank" rel="noopener" className="text-apex-yellow underline">Regulamin</a> oraz <a href="/polityka-prywatnosci" target="_blank" rel="noopener" className="text-apex-yellow underline">Politykę prywatności</a> serwisu Leszy.run.
               </span>
             </label>
+            {askMarketing && (
+              <div className="flex items-start gap-2">
+                <input
+                  id="marketing-consent"
+                  type="checkbox"
+                  checked={marketing}
+                  onChange={e => setMarketing(e.target.checked)}
+                  aria-describedby="marketing-consent-text"
+                  className="mt-1 accent-apex-yellow"
+                />
+                <div className="space-y-1">
+                  <label htmlFor="marketing-consent" className="block text-sm text-apex-text"><MarketingConsentLabel /></label>
+                  <MarketingConsentText id="marketing-consent-text" />
+                </div>
+              </div>
+            )}
             <button
               type="submit"
               disabled={submitting}

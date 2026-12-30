@@ -8,29 +8,18 @@
 // the switch in Profil → Ustawienia still works.
 //
 // Plain JS on Web Crypto: the edge functions and the node:test suite share it.
-import { sameSecret } from './sameSecret.js'
+import { unsubscribeQuery, unsubscribeToken, unsubscribeTokenValid } from './unsubscribeToken.js'
 
 const PURPOSE = 'weekly-digest-unsubscribe:'
-const encoder = new TextEncoder()
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-
-function base64url(bytes) {
-  let s = ''
-  for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b)
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
 
 /** The token for this profile id. */
-export async function digestUnsubscribeToken(userId, key) {
-  if (!key) throw new Error('digest unsubscribe: no signing key')
-  const k = await crypto.subtle.importKey('raw', encoder.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  return base64url(await crypto.subtle.sign('HMAC', k, encoder.encode(PURPOSE + userId)))
+export function digestUnsubscribeToken(userId, key) {
+  return unsubscribeToken(PURPOSE, userId, key)
 }
 
 /** True when token is this id's token. A malformed id or an empty key never matches. */
-export async function digestUnsubscribeValid(userId, token, key) {
-  if (typeof userId !== 'string' || !UUID_RE.test(userId) || !key) return false
-  return sameSecret(String(token ?? ''), await digestUnsubscribeToken(userId, key))
+export function digestUnsubscribeValid(userId, token, key) {
+  return unsubscribeTokenValid(PURPOSE, userId, token, key)
 }
 
 /**
@@ -38,7 +27,7 @@ export async function digestUnsubscribeValid(userId, token, key) {
  * List-Unsubscribe address a mail client POSTs to (through the /edge proxy).
  */
 export function digestUnsubscribeUrls(siteUrl, userId, token) {
-  const q = `u=${encodeURIComponent(userId)}&t=${encodeURIComponent(token)}`
+  const q = unsubscribeQuery(userId, token)
   return {
     pageUrl: `${siteUrl}/wypisz-podsumowanie?${q}`,
     oneClickUrl: `${siteUrl}/edge/digest-unsubscribe?${q}`,

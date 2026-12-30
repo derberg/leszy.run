@@ -5,6 +5,7 @@ import { callFunction } from '../../lib/auth.js'
 import { eventPageModel } from '../../lib/eventPageModel.js'
 import PageTop from '../../components/registration/PageTop.jsx'
 import DoneActions from '../../components/registration/DoneActions.jsx'
+import MarketingConsentCard from '../../components/MarketingConsentCard.jsx'
 import RegisteredPerson from '../../components/registration/RegisteredPerson.jsx'
 import { doneHeadline, orderPeople, personGroupLabel, showsConsentTags } from '../../lib/consentTag.js'
 import { captainTeamPath } from '../../lib/teamPage.js'
@@ -87,6 +88,7 @@ function Done({ raw }) {
       ))}
       <DoneActions model={model} raw={raw} eventHref={eventPath(raw.slug)} teamHref={captainTeamPath(raw.slug, rows)}
         first={{ uid: first.id, name: `${first.firstName} ${first.lastName}`, competition: first.competition, startTime: first.startTime }} />
+      <MarketingConsentCard />
     </div>
   )
 }

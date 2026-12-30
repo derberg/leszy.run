@@ -44,6 +44,9 @@
 >   `notification_preferences`, `gate_crossings`, `checkins`, `checkin_documents`,
 >   `checkpoint_observations`), and new functions no longer get EXECUTE for PUBLIC, anon or
 >   authenticated by default. `consent_log` is written only by the `log-consent` edge function.
+> - `20261230110000_consent_log_profiles_and_kind.sql` made `consent_log.user_id` reference
+>   `profiles` (it referenced `auth.users`, so no insert had ever succeeded) and added `kind`
+>   (`terms`, `cookies` or NULL). RLS, policies and grants are unchanged; the service role only.
 > - `participants_public` (latest definition in `20261118100000_team_timing.sql`) also exposes
 >   `team_id` and `team_leg`, and hides removed participants (`removed_at`) and registrations
 >   still awaiting consent.
@@ -192,7 +195,7 @@ The `participants_public` view comment in `rls-policies.sql` says "Direct table 
 | consent_log: select own | SELECT | `auth.uid() = user_id` | — | User reads own consent decisions only | OK |
 | consent_log: insert own | INSERT | — | `auth.uid() = user_id` | User inserts own consent record only | OK |
 
-**Assessment:** No UPDATE/DELETE policy — correct, consent records are immutable. Service_role (backend) can still insert entries for anon consent (when `user_id = NULL`). This is intentional. **OK.**
+**Assessment:** No UPDATE/DELETE policy — correct, consent records are immutable. The service role (the `log-consent` edge function) writes the rows, only for a logged-in person, and `delete-my-account` nulls `ip_inet` and `user_agent` on them. Both policies admit nothing, see "Other later changes" above. **OK.**
 
 ---
 

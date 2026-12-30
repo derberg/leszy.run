@@ -4,9 +4,7 @@ import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { getSession } from '../_shared/session.js'
 import { registeredByNames } from '../_shared/registration/registeredBy.js'
 import { addressSha256 } from '../_shared/sendgridEvents.js'
-import { giftVoucherStatus } from '../_shared/registration/giftVouchers.js'
-
-const POLICY_VERSION = '2026-06-04'
+import { SERVICE_REGULAMIN_VERSION, giftVoucherStatus } from '../_shared/registration/giftVouchers.js'
 
 // PostgREST answers at most 1000 rows per request, so a list that can grow is
 // read in pages; a bare select would silently truncate an Art. 15 export.
@@ -181,7 +179,7 @@ Deno.serve(async (req) => {
     clubMemberships, ownedClubsRaw, membershipLog, raceEntries, invitesToMe,
     organizerAgreements, organizerActions, payoutHistory, waitlistRequests,
     registrationsByProfile, registrationsByEmail, guardianByProfile, guardianByEmail,
-    ordersByProfile, ordersByEmail, eventPayoutHistory,
+    ordersByProfile, ordersByEmail, eventPayoutHistory, marketingConsents,
   ] = await Promise.all([
     supabaseAdmin.from('profiles').select('*').eq('id', userId).single(),
     supabaseAdmin.from('user_badges').select('*').eq('user_id', userId),
@@ -261,6 +259,9 @@ Deno.serve(async (req) => {
     fetchAll(() => supabaseAdmin.from('event_payout_history')
       .select('id, event_id, old, new, changed_at, registration_settings(name)')
       .eq('changed_by', userId).order('changed_at').order('id'), 'event_payout_history'),
+    fetchAll(() => supabaseAdmin.from('marketing_consents')
+      .select('decision, text_version, text, source, created_at')
+      .eq('profile_id', userId).order('id'), 'marketing_consents'),
   ])
 
   const orderRows = [...new Map([...ordersByProfile, ...ordersByEmail].map((o) => [o.id, o])).values()]
@@ -567,10 +568,12 @@ Deno.serve(async (req) => {
 
   const body = {
     exported_at: new Date().toISOString(),
-    policy_version_at_export: POLICY_VERSION,
+    // The privacy policy and the service regulamin share one version.
+    policy_version_at_export: SERVICE_REGULAMIN_VERSION,
     account: profile.data || null,
     badges: userBadges.data || [],
     consent_log: consentLog.data || [],
+    marketing_consents: marketingConsents,
     favorites: favorites.data || [],
     contributions: {
       calendar_event_reports: eventReports.data || [],

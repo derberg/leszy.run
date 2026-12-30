@@ -303,6 +303,11 @@ policy bases it on Art. 6(1)(b)). Every e-mail carries a one-click unsubscribe: 
 `SUPABASE_SERVICE_ROLE_KEY` (`_shared/digestUnsubscribe.js`), so rotating that key breaks the
 links already sent; the switch in Profil → Ustawienia keeps working.
 
+Marketing e-mails (none is sent yet) use the same key for their withdrawal links,
+`/wypisz-marketing` and `/edge/marketing-unsubscribe` (`_shared/marketingUnsubscribe.js`), so a rotation
+breaks those too. A person can then withdraw only in Profil → Ustawienia, while the link in a message
+already sent is one of the two ways the consent text promises: plan the rotation with that in mind.
+
 ### Check
 
 ```sql

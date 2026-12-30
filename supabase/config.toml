@@ -346,6 +346,14 @@ entrypoint = "./functions/weekly-digest/index.js"
 verify_jwt = false
 entrypoint = "./functions/digest-unsubscribe/index.js"
 
+[functions.marketing-consent]
+verify_jwt = false
+entrypoint = "./functions/marketing-consent/index.js"
+
+[functions.marketing-unsubscribe]
+verify_jwt = false
+entrypoint = "./functions/marketing-unsubscribe/index.js"
+
 [functions.update-event-payout]
 verify_jwt = false
 entrypoint = "./functions/update-event-payout/index.js"

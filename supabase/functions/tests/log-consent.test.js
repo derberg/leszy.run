@@ -18,17 +18,12 @@ describe('log-consent', () => {
   let sessionToken, userId
 
   before(async () => {
-    // Create a real auth.users row so consent_log FK is satisfied
+    // A profile is the whole account (consent_log.user_id references profiles; no auth.users row),
+    // as auth-verify-code creates it in production.
     const email = `test-log-consent-${Date.now()}@test.leszy.run`
-    const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
-      email,
-      email_confirm: true,
-    })
-    if (authError) throw authError
-    userId = authData.user.id
-
-    // Seed a profile (mirrors what auth-verify-code does in production)
-    await supabaseAdmin.from('profiles').insert({ id: userId, email })
+    userId = crypto.randomUUID()
+    const { error: profileError } = await supabaseAdmin.from('profiles').insert({ id: userId, email })
+    if (profileError) throw profileError
 
     // Create a session token
     sessionToken = crypto.randomBytes(32).toString('hex')
@@ -43,7 +38,6 @@ describe('log-consent', () => {
     await supabaseAdmin.from('consent_log').delete().eq('user_id', userId)
     await supabaseAdmin.from('auth_sessions').delete().eq('user_id', userId)
     await supabaseAdmin.from('profiles').delete().eq('id', userId)
-    await supabaseAdmin.auth.admin.deleteUser(userId)
   })
 
   it('returns 401 for anonymous request (no session cookie)', async () => {
@@ -57,7 +51,7 @@ describe('log-consent', () => {
   it('inserts a row in consent_log for authenticated request', async () => {
     const { status, data } = await post(
       'log-consent',
-      { decision: 'accepted', policyVersion: '1.0' },
+      { decision: 'accepted', kind: 'terms', policyVersion: '1.0' },
       sessionToken,
     )
     assert.equal(status, 200)
@@ -66,7 +60,7 @@ describe('log-consent', () => {
     // Verify row was actually inserted (use service role to bypass RLS)
     const { data: rows, error } = await supabaseAdmin
       .from('consent_log')
-      .select('user_id, decision, policy_version')
+      .select('user_id, decision, kind, policy_version')
       .eq('user_id', userId)
       .eq('decision', 'accepted')
       .eq('policy_version', '1.0')
@@ -74,6 +68,7 @@ describe('log-consent', () => {
     assert.ok(rows.length >= 1)
     assert.equal(rows[0].user_id, userId)
     assert.equal(rows[0].decision, 'accepted')
+    assert.equal(rows[0].kind, 'terms')
     assert.equal(rows[0].policy_version, '1.0')
   })
 

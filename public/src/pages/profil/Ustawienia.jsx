@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import useSeo from '../../hooks/useSeo.js'
 import { useProfil } from './context.js'
 import useClub from '../../hooks/useClub.js'
 import { manageMember } from '../../lib/clubs.js'
 import DangerZone from './DangerZone.jsx'
+import MarketingConsentText, { MarketingConsentLabel } from '../../components/MarketingConsentText.jsx'
+import { consentErrorMessage, decideMarketingConsent, getMarketingConsent } from '../../lib/marketingConsent.js'
 import { PUBLIC_CLUB_PAGE_SHIPPED } from '../../lib/clubPage.js'
 import {
   sectionTitle,
@@ -19,6 +21,59 @@ function Row({ label, children }) {
     <div>
       <div className="text-[9px] font-mono text-apex-muted mb-0.5">{label}</div>
       {children}
+    </div>
+  )
+}
+
+// The marketing consent is a log of its own, not a profile field, so it is read and saved apart from
+// handleSave. The box shows the new answer while it is being saved and springs back when that fails.
+// While saving it is dimmed, not disabled: a disabled box would drop the keyboard focus.
+function MarketingConsentSetting() {
+  const [granted, setGranted] = useState(null) // null until the state is read
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    getMarketingConsent()
+      .then((status) => { if (active) setGranted(status === 'granted') })
+      .catch(() => { if (active) setError('Nie udało się odczytać zgody. Odśwież stronę.') })
+    return () => { active = false }
+  }, [])
+
+  async function change(next) {
+    if (saving) return
+    setSaving(true)
+    setError(null)
+    setGranted(next)
+    try {
+      const status = await decideMarketingConsent(next ? 'granted' : 'withdrawn', 'settings')
+      setGranted(status === 'granted')
+    } catch (err) {
+      setGranted(!next)
+      setError(consentErrorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div data-testid="marketing-consent-setting" aria-busy={saving}
+      className={`flex items-start gap-2 mb-3 ${saving ? 'opacity-50 pointer-events-none' : ''}`}>
+      <input
+        id="marketing-consent"
+        type="checkbox"
+        checked={!!granted}
+        disabled={granted === null}
+        onChange={(e) => change(e.target.checked)}
+        aria-describedby="marketing-consent-text"
+        className="mt-0.5 accent-apex-yellow"
+      />
+      <div className="space-y-1">
+        <label htmlFor="marketing-consent" className="block font-sans text-xs text-apex-text cursor-pointer"><MarketingConsentLabel /></label>
+        <MarketingConsentText id="marketing-consent-text" size="text-xs" />
+        {error && <p role="alert" className="text-apex-red-text font-sans text-xs">{error}</p>}
+      </div>
     </div>
   )
 }
@@ -135,6 +190,7 @@ export default function Ustawienia() {
             <span className="block text-[10px] text-apex-muted">W poniedziałek, gdy w obserwowanych biegach ruszą zapisy albo zbliża się ich koniec.</span>
           </span>
         </label>
+        <MarketingConsentSetting />
         <label className="flex items-start gap-2 cursor-pointer">
           <input
             data-testid="toggle-club-visibility"
