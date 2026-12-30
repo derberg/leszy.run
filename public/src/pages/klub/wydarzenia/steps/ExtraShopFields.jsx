@@ -8,10 +8,13 @@ import { Field, cardClass, cellInput, monoLabel } from '../wizardUi.jsx'
 // extra, because every offer must show it; the switch only decides that it is required. It stays folded
 // behind „Producent i bezpieczeństwo” until the switch is on or one of its fields has an error.
 
+// What „Producentem jest klub” replaces, in the order on screen.
+const CLUB_KEYS = ['producerName', 'producerEmail', 'producerAddress']
 const PRODUCER_KEYS = ['producerName', 'producerAddress', 'producerEmail', 'euResponsible', 'safetyInfo']
 
 export default function ExtraShopFields({ row, errors, readOnly, onChange, onSwitchOn, onClubProducer }) {
   const noteId = useId()
+  const box = useRef(null)
   const [open, setOpen] = useState(row.shopEnabled)
   const [filling, setFilling] = useState(false)
   const [fillError, setFillError] = useState(null)
@@ -33,7 +36,10 @@ export default function ExtraShopFields({ row, errors, readOnly, onChange, onSwi
     setFilling(true)
     setFillError(null)
     try {
-      await onClubProducer()
+      const filled = await onClubProducer()
+      // To the first field left blank, so a click that knows nothing still answers.
+      const blank = filled && CLUB_KEYS.find((k) => !filled[k])
+      if (blank) box.current?.querySelector(`[name="${blank}"]`)?.focus()
     } catch {
       setFillError('Nie udało się pobrać danych klubu. Spróbuj ponownie.')
     } finally {
@@ -42,7 +48,9 @@ export default function ExtraShopFields({ row, errors, readOnly, onChange, onSwi
   }
 
   const input = (key, props = {}) => (p) => (
-    <input {...p} name={key} className={`${cellInput} w-full`} value={row[key]} onChange={set(key)} {...props} />
+    // Read-only while the club's details load, so nothing typed meanwhile is replaced.
+    <input {...p} name={key} className={`${cellInput} w-full`} value={row[key]} onChange={set(key)}
+      readOnly={filling && CLUB_KEYS.includes(key)} {...props} />
   )
 
   return (
@@ -57,7 +65,7 @@ export default function ExtraShopFields({ row, errors, readOnly, onChange, onSwi
       </div>
 
       {/* A summary works in a disabled fieldset too: a member may read the data. */}
-      <details open={open || hasError} data-testid="extra-producer">
+      <details ref={box} open={open || hasError} data-testid="extra-producer">
         <summary className={`${monoLabel} cursor-pointer w-fit py-1.5 hover:text-apex-text-bright`}
           onClick={(e) => { e.preventDefault(); setOpen(hasError || !open) }}>
           Producent i bezpieczeństwo

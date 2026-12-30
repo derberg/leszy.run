@@ -134,12 +134,12 @@ test('SH-67 a wrong producer e-mail is refused with the switch off too; a produc
   assert.ok(extrasSection([card], LIVE).cardErrors[card.key])
 })
 
-test('SH-68 „Producentem jest klub” fills what is known, leaves the rest, and keeps what was typed after the click', () => {
-  const row = { ...extraRow(server()), producerName: 'Szwalnia', producerAddress: 'ul. Krawiecka 1' }
-  const owner = withClubProducer(row, { name: 'Klub Leśny', address: 'ul. Leśna 1', email: 'klub@las.example' }, row)
-  assert.deepEqual([owner.producerName, owner.producerAddress, owner.producerEmail], ['Klub Leśny', 'ul. Leśna 1', 'klub@las.example'])
-  const admin = withClubProducer(row, { name: 'Klub Leśny', address: undefined, email: null }, row)
-  assert.deepEqual([admin.producerName, admin.producerAddress, admin.producerEmail], ['Klub Leśny', 'ul. Krawiecka 1', ''])
-  const typed = withClubProducer({ ...row, producerEmail: 'nowy@las.example' }, { name: 'Klub Leśny', email: 'klub@las.example' }, row)
-  assert.deepEqual([typed.producerName, typed.producerEmail], ['Klub Leśny', 'nowy@las.example'])
+test('SH-68 „Producentem jest klub” replaces name, address and e-mail as one set: what is not known becomes blank, the rest of the card stays', () => {
+  const row = { ...extraRow(server()), producerName: 'Szwalnia', producerAddress: 'ul. Krawiecka 1', producerEmail: 'gpsr@szwalnia.example', euResponsible: 'Importer UE', safetyInfo: 'Prać w 30°C.' }
+  const set = (r) => [r.producerName, r.producerAddress, r.producerEmail]
+  assert.deepEqual(set(withClubProducer(row, { name: 'Klub Leśny', address: 'ul. Leśna 1', email: 'klub@las.example' })), ['Klub Leśny', 'ul. Leśna 1', 'klub@las.example'])
+  const admin = withClubProducer(row, { name: 'Klub Leśny', address: undefined, email: null })
+  assert.deepEqual(set(admin), ['Klub Leśny', '', ''])
+  assert.deepEqual({ ...admin, producerName: 'Szwalnia', producerAddress: 'ul. Krawiecka 1', producerEmail: 'gpsr@szwalnia.example' }, row)
+  assert.deepEqual(set(withClubProducer(row, {})), ['', '', ''])
 })

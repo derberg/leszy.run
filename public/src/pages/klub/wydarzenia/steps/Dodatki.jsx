@@ -244,11 +244,13 @@ export default function Dodatki({ event, liveEvent, queue, saveState, readOnly, 
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  async function fillClubProducer(clicked) {
+  /** → the filled card, or null once the step is gone. */
+  async function fillClubProducer(key) {
     const payout = await getClubPayout(club.id)
-    if (!mounted.current) return
+    if (!mounted.current) return null
     const details = { name: payout?.legalName, address: payout?.address, email: event.clubContact?.email }
-    apply(latest.current.map((r) => (r.key === clicked.key ? withClubProducer(r, details, clicked) : r)))
+    apply(latest.current.map((r) => (r.key === key ? withClubProducer(r, details) : r)))
+    return latest.current.find((r) => r.key === key) ?? null
   }
 
   // Input that does not validate yet keeps the organizer on this step (P2-R27).
@@ -265,7 +267,7 @@ export default function Dodatki({ event, liveEvent, queue, saveState, readOnly, 
         {rows.map((r, i) => (
           <ExtraCard key={r.key} row={r} n={i + 1} competitions={competitions} imageUrl={imageUrl(r.imageUploadId)}
             errors={cardErrors[r.key]} published={published} readOnly={readOnly} uploading={uploading === r.key} shopLive={shopLive}
-            onChange={change} onImage={(f) => onImage(r.key, f)} onRemove={() => remove(r.key)} onClubProducer={() => fillClubProducer(r)} />
+            onChange={change} onImage={(f) => onImage(r.key, f)} onRemove={() => remove(r.key)} onClubProducer={() => fillClubProducer(r.key)} />
         ))}
         {uploadError && <p role="alert" className="text-apex-red font-sans text-sm">{uploadError}</p>}
         {Object.keys(serverErrors).length > 0 && <FieldError message={Object.values(serverErrors).join(' ')} />}

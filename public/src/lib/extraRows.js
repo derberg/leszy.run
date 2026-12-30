@@ -174,12 +174,9 @@ export function toggleCompetition(categoryIds, allIds, id) {
 export const competitionOn = (categoryIds, id) => !categoryIds.length || categoryIds.includes(id)
 
 /**
- * „Producentem jest klub”: the club's details the signed-in role may read, over what the card holds.
- * A detail that is not known leaves its field as it is. `clicked` is the row at the click: a field
- * typed in since, while the details were loading, keeps that text.
+ * „Producentem jest klub”: the club's name, address and e-mail replace the producer's as one set. What
+ * the signed-in role may not read, or the club has not entered, becomes blank: another producer's
+ * address must never stay beside the club's name.
  */
-export function withClubProducer(row, { name, address, email }, clicked) {
-  const known = Object.entries({ producerName: name, producerAddress: address, producerEmail: email })
-    .filter(([k, v]) => v && row[k] === clicked[k])
-  return { ...row, ...Object.fromEntries(known) }
-}
+export const withClubProducer = (row, { name, address, email }) =>
+  ({ ...row, producerName: name ?? '', producerAddress: address ?? '', producerEmail: email ?? '' })

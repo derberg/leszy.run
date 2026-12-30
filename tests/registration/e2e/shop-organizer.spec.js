@@ -144,7 +144,7 @@ test('SH-69 the switch without a producer or picture shows the errors; filled in
   await ctx.close()
 })
 
-test('SH-70 „Producentem jest klub” gives an admin the legal name only and keeps what is typed until the click; a member reads the data', async ({ browser }) => {
+test('SH-70 „Producentem jest klub” replaces the producer as one set: an admin gets the legal name and blanks the rest; a failed fetch changes nothing; a member reads the data', async ({ browser }) => {
   test.setTimeout(90_000)
   const { club, event, legalName, email, dodatki } = await raceWithExtra()
   const ctx = await contextFor(browser, club.adminEmail)
@@ -153,22 +153,49 @@ test('SH-70 „Producentem jest klub” gives an admin the legal name only and k
   const card = page.getByTestId('extra')
   await summary(card).click()
   const name = card.getByLabel('Producent', { exact: true })
+  const address = card.getByLabel('Adres producenta')
+  const mail = card.getByLabel('E-mail producenta')
+  const fill = card.getByRole('button', { name: 'Producentem jest klub' })
   await name.fill('Szwalnia')
-  await card.getByLabel('Adres producenta').fill('ul. Krawiecka 1')
-  // The switch does not touch typed text; the button does, where it knows the value.
-  await card.getByLabel('E-mail producenta').fill('gpsr@szwalnia')
-  await expect(card.getByLabel('E-mail producenta')).toHaveAccessibleDescription('Podaj poprawny adres e-mail.')
+  await address.fill('ul. Krawiecka 1')
+  await card.getByLabel(/^Osoba odpowiedzialna w UE/).fill('Importer UE')
+  await card.getByLabel('Ostrzeżenia').fill('Prać w 30°C.')
+  await mail.fill('gpsr@szwalnia')
+  await expect(mail).toHaveAccessibleDescription('Podaj poprawny adres e-mail.')
+  // The switch does not touch typed text.
   await toggle(card).check()
   await expect(name).toHaveValue('Szwalnia')
   await toggle(card).uncheck()
-  await card.getByRole('button', { name: 'Producentem jest klub' }).click()
+
+  await page.route('**/get-club-payout', (route) => route.abort())
+  await fill.click()
+  await expect(card.getByRole('alert')).toHaveText('Nie udało się pobrać danych klubu. Spróbuj ponownie.')
+  await expect(name).toHaveValue('Szwalnia')
+  await expect(address).toHaveValue('ul. Krawiecka 1')
+  await expect(mail).toHaveValue('gpsr@szwalnia')
+  await page.unroute('**/get-club-payout')
+
+  // The address an admin may not read is blanked, never left from the other producer.
+  await fill.click()
   await expect(name).toHaveValue(legalName)
-  await expect(card.getByLabel('E-mail producenta')).toHaveValue(email)
-  await expect(card.getByLabel('Adres producenta')).toHaveValue('ul. Krawiecka 1')
+  await expect(mail).toHaveValue(email)
+  await expect(address).toHaveValue('')
+  await expect(address).toBeFocused()
   // Saved with the switch off: the producer belongs to every extra.
   await expect.poll(() => stagedExtra(event.eventId), { timeout: 15_000 }).toMatchObject({
-    shop_enabled: false, producer_name: legalName, producer_address: 'ul. Krawiecka 1', producer_email: email,
+    shop_enabled: false, producer_name: legalName, producer_address: null, producer_email: email,
+    eu_responsible: 'Importer UE', safety_info: 'Prać w 30°C.',
   })
+
+  // A club that has entered nothing: all three blank, the first one focused.
+  await db().from('club_payout_details').delete().eq('club_id', club.clubId).throwOnError()
+  await db().from('clubs').update({ contact_email: null }).eq('id', club.clubId).throwOnError()
+  await page.reload()
+  await summary(card).click()
+  await address.fill('ul. Krawiecka 1')
+  await fill.click()
+  await expect(name).toBeFocused()
+  for (const field of [name, address, mail]) await expect(field).toHaveValue('')
   await ctx.close()
 
   await db().from('extras').update({ producer_name: 'Szwalnia' }).eq('event_id', event.eventId).throwOnError()
