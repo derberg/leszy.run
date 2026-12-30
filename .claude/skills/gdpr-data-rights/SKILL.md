@@ -113,6 +113,7 @@ Every accept or reject choice on the cookie banner is stored in the browser (`lo
   - takes its addresses only from `marketing_consent_recipients()` (last answer `granted`, live account, non-blank address), read in pages of 1000. Its `text_version` is that of the grant in force: a person who agreed to an older text gets only what that text covers;
   - puts the withdrawal link and the one-click headers in every message (`marketingUnsubscribeUrls`, `listUnsubscribeHeaders`);
   - calls `sendEmail` with `noTracking: true`: the consent covers no open or click tracking.
+- Text version `2026-12-31` names only „ofertach od LESZY.RUN”; partner offers are spelled out only in policy §3. Do not send a partner's offer on the strength of this version until open point 9 in `docs/legal/zapisy/zmiany-polityki-prywatnosci.md` is settled or a new version names them.
 - `marketing_consents` has no purge yet. ROPA section 18 keeps the rows as evidence for the limitation period after a withdrawal or an account deletion, so a purge must be built before the first such period ends.
 
 ## Retention
