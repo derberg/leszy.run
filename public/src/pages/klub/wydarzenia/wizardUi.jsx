@@ -7,6 +7,19 @@ export function FieldError({ message }) {
   return <p className="text-apex-red font-sans text-sm mt-1.5">{message}</p>
 }
 
+/** A labelled input whose error is linked to it. */
+export function Field({ label, error, className = '', children }) {
+  const id = useId()
+  const errorId = `${id}-error`
+  return (
+    <div className={`flex flex-col gap-1.5 min-w-0 ${className}`}>
+      <label htmlFor={id} className={monoLabel}>{label}</label>
+      {children({ id, 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? errorId : undefined })}
+      {error && <p id={errorId} className="text-apex-red font-sans text-sm">{error}</p>}
+    </div>
+  )
+}
+
 // The owner's warning under a field whose change touches sold gift vouchers (giftVoucherWarnings).
 export function GiftVoucherNotes({ lines, testId = 'gift-voucher-warning' }) {
   if (!lines?.length) return null

@@ -1,19 +1,23 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { uploadExtraImage } from '../../../../lib/organizer.js'
+import { getClubPayout, uploadExtraImage } from '../../../../lib/organizer.js'
 import { resizePoster } from '../../../../lib/resizePoster.js'
 import { publicFileUrl } from '../../../../lib/registrationFiles.js'
 import { EXTRA_DESCRIPTION_MAX, MAX_EXTRAS, MAX_VARIANTS } from '@registration/sections.js'
 import {
   addVariant, assignExtraIds, competitionOn, extraRow, extraSold, extrasSection, newExtraRow, toggleCompetition,
+  withClubProducer,
 } from '../../../../lib/extraRows.js'
+import { useKlub } from '../../context.js'
 import { btnGhost } from '../../settingsUi.js'
-import { FieldError, Lock, Seg, cardClass, cellInput, monoLabel, sectionErrors } from '../wizardUi.jsx'
+import { Field, FieldError, Lock, Seg, cardClass, cellInput, monoLabel, sectionErrors } from '../wizardUi.jsx'
+import ExtraShopFields, { ShopLink } from './ExtraShopFields.jsx'
 
 // A5b: products sold with the entry, each with an image, a price, an order deadline, an optional
 // description the runner reads under the name (not money, so a sale never locks it), variants
 // with a stock and the competitions that offer it. The list autosaves as one section (staged
 // after publish). Ruling 10 after publish: an extra with a sold variant keeps its price and
-// stays, and a sold variant stays with at least what sold.
+// stays, and a sold variant stays with at least what sold. While the extras shop is live each card
+// ends with „Można kupić bez zapisu” and the producer (ExtraShopFields.jsx).
 
 const removeBtn = 'inline-flex items-center justify-center w-10 h-10 shrink-0 border border-apex-border-bright text-apex-muted hover:text-apex-text-bright font-sans text-xl leading-none rounded-none'
 
@@ -28,24 +32,11 @@ function readDataUrl(blob) {
   })
 }
 
-/** A labelled input whose error is linked to it. */
-function Field({ label, error, className = '', children }) {
-  const id = useId()
-  const errorId = `${id}-error`
-  return (
-    <div className={`flex flex-col gap-1.5 min-w-0 ${className}`}>
-      <label htmlFor={id} className={monoLabel}>{label}</label>
-      {children({ id, 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? errorId : undefined })}
-      {error && <p id={errorId} className="text-apex-red font-sans text-sm">{error}</p>}
-    </div>
-  )
-}
-
 // An error shows once its field has been left, or the whole card has: typing the first letter of
 // a name must not light up the price and date the organizer has not reached yet.
 const shownFields = (errors, seen) => Object.fromEntries(Object.entries(errors).filter(([k]) => seen.has('*') || seen.has(k)))
 
-function ExtraCard({ row, n, competitions, imageUrl, errors, published, readOnly, uploading, onChange, onImage, onRemove }) {
+function ExtraCard({ row, n, competitions, imageUrl, errors, published, readOnly, uploading, shopLive, onChange, onImage, onRemove, onClubProducer }) {
   const pick = useRef(null)
   const [seen, setSeen] = useState(() => new Set(row.id ? ['*'] : []))
   const sold = published && extraSold(row)
@@ -166,6 +157,11 @@ function ExtraCard({ row, n, competitions, imageUrl, errors, published, readOnly
           {fields.categoryIds && <FieldError message={fields.categoryIds} />}
         </div>
 
+        {shopLive && (
+          <ExtraShopFields row={row} errors={fields} readOnly={readOnly} onChange={onChange} onClubProducer={onClubProducer}
+            onSwitchOn={() => see('imageUploadId', 'producerName', 'producerAddress', 'producerEmail')} />
+        )}
+
         {!sold && !readOnly && (
           <button type="button" className={`${btnGhost} self-start`} onClick={onRemove}>Usuń dodatek</button>
         )}
@@ -174,8 +170,10 @@ function ExtraCard({ row, n, competitions, imageUrl, errors, published, readOnly
   )
 }
 
-export default function Dodatki({ event, queue, saveState, readOnly, reload, onSaved, reportInvalid }) {
+export default function Dodatki({ event, liveEvent, queue, saveState, readOnly, reload, onSaved, reportInvalid }) {
+  const { club } = useKlub()
   const settings = event.settings
+  const shopLive = event.shopLive === true
   const state = settings.state
   const published = state !== 'draft'
   const [rows, setRows] = useState(() => (event.extras ?? []).map(extraRow))
@@ -198,13 +196,13 @@ export default function Dodatki({ event, queue, saveState, readOnly, reload, onS
 
   // Read when the save starts, so it carries ids the previous save returned.
   const sectionNow = () => {
-    const s = extrasSection(latest.current, { state, eventDate: settings.eventDate ?? null })
+    const s = extrasSection(latest.current, { state, eventDate: settings.eventDate ?? null, shopLive })
     sent.current = { keys: s.sentKeys, variantKeys: s.sentVariantKeys }
     return s.value
   }
 
   function apply(next) {
-    const s = extrasSection(next, { state, eventDate: settings.eventDate ?? null })
+    const s = extrasSection(next, { state, eventDate: settings.eventDate ?? null, shopLive })
     latest.current = s.rows
     setRows(s.rows)
     setCardErrors(s.cardErrors)
@@ -239,23 +237,40 @@ export default function Dodatki({ event, queue, saveState, readOnly, reload, onS
     }
   }
 
+  // „Producentem jest klub”: an admin gets the legal name only (get-club-payout), the e-mail is the
+  // club's public one.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  async function fillClubProducer(clicked) {
+    const payout = await getClubPayout(club.id)
+    if (!mounted.current) return
+    const details = { name: payout?.legalName, address: payout?.address, email: event.clubContact?.email }
+    apply(latest.current.map((r) => (r.key === clicked.key ? withClubProducer(r, details, clicked) : r)))
+  }
+
   // Input that does not validate yet keeps the organizer on this step (P2-R27).
   const firstError = Object.values(cardErrors)
-    .map((e) => [...Object.values(e.fields), ...Object.values(e.variants).flatMap((v) => Object.values(v))].join(' '))
+    .map((e) => [...new Set([...Object.values(e.fields), ...Object.values(e.variants).flatMap((v) => Object.values(v))])].join(' '))
     .find(Boolean)
   useEffect(() => { reportInvalid?.('extras', firstError ? { items: firstError } : null) }, [firstError, reportInvalid])
   useEffect(() => () => reportInvalid?.('extras', null), [reportInvalid])
 
   return (
-    <fieldset disabled={readOnly} className="space-y-4 min-w-0" data-testid="dodatki-step">
-      {rows.map((r, i) => (
-        <ExtraCard key={r.key} row={r} n={i + 1} competitions={competitions} imageUrl={imageUrl(r.imageUploadId)}
-          errors={cardErrors[r.key]} published={published} readOnly={readOnly} uploading={uploading === r.key}
-          onChange={change} onImage={(f) => onImage(r.key, f)} onRemove={() => remove(r.key)} />
-      ))}
-      {uploadError && <p role="alert" className="text-apex-red font-sans text-sm">{uploadError}</p>}
-      {Object.keys(serverErrors).length > 0 && <FieldError message={Object.values(serverErrors).join(' ')} />}
-      {!readOnly && <button type="button" className={btnGhost} disabled={rows.length >= MAX_EXTRAS} onClick={add}>+ Dodatek</button>}
-    </fieldset>
+    <div className="space-y-4 min-w-0">
+      <ShopLink event={liveEvent ?? event} />
+      <fieldset disabled={readOnly} className="space-y-4 min-w-0" data-testid="dodatki-step">
+        {rows.map((r, i) => (
+          <ExtraCard key={r.key} row={r} n={i + 1} competitions={competitions} imageUrl={imageUrl(r.imageUploadId)}
+            errors={cardErrors[r.key]} published={published} readOnly={readOnly} uploading={uploading === r.key} shopLive={shopLive}
+            onChange={change} onImage={(f) => onImage(r.key, f)} onRemove={() => remove(r.key)} onClubProducer={() => fillClubProducer(r)} />
+        ))}
+        {uploadError && <p role="alert" className="text-apex-red font-sans text-sm">{uploadError}</p>}
+        {Object.keys(serverErrors).length > 0 && <FieldError message={Object.values(serverErrors).join(' ')} />}
+        {!readOnly && <button type="button" className={btnGhost} disabled={rows.length >= MAX_EXTRAS} onClick={add}>+ Dodatek</button>}
+      </fieldset>
+    </div>
   )
 }
