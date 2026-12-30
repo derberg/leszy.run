@@ -8,9 +8,9 @@ import { MARKETING_CONSENT_VERSION, marketingConsentFullText } from '../_shared/
 //   { action: 'state' }                                   → { data: { status } }
 //   { action: 'decide', decision, source, textVersion }   → { data: { status } }, the resulting status
 // status: none | granted | declined | withdrawn. The profile comes from the session and the filed text
-// from the server, never from the body: the words shown at `source`. Granting any text version but the current one is 409. A refusal
-// is never an error: „Nie, dziękuję” to an old text withdraws a consent given elsewhere and otherwise
-// files nothing, because the person did not see the current text.
+// from the server, never from the body: the words shown at `source`. Granting any text version but the
+// current one is 409. A refusal is never an error: „Nie, dziękuję” to an old text withdraws a consent
+// given elsewhere and otherwise files nothing, because the person did not see the current text.
 
 const DECISIONS = ['granted', 'declined', 'withdrawn']
 // email_link and account_deleted are written only by the server.

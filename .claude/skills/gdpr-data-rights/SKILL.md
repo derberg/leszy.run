@@ -102,7 +102,7 @@ Every accept or reject choice on the cookie banner is stored in the browser (`lo
 
 ## Marketing e-mail consent
 
-`marketing_consents` (`20261230100000_marketing_consents.sql`, source list widened in `20261231100000_marketing_consents_profile_source.sql`) is an append-only log per profile: decision, source, and the exact text and its version. The newest row is the current state, and no row means the person never answered. The service role holds only SELECT and INSERT.
+`marketing_consents` (`20261230100000_marketing_consents.sql`, source list widened in `20261230120000_marketing_consents_profile_source.sql`) is an append-only log per profile: decision, source, and the exact text and its version. The newest row is the current state, and no row means the person never answered. The service role holds only SELECT and INSERT.
 
 - Text: `supabase/functions/_shared/marketingConsentText.js`, shared by the public app and the functions: a question on the cards (`registration`, `profile`), a label at the checkboxes (`onboarding`, `settings`), one body under both. `marketingConsentFullText(source)` is what gets filed, so a row holds the words that place showed. Any change to the question, the label or the body needs a new `MARKETING_CONSENT_VERSION`. The function files its own text, never the client's, and answers 409 to a grant from a page that shows an older version. „Nie, dziękuję” from such a page withdraws an existing consent and otherwise files nothing.
 - Writes go only through `record_marketing_consent()`, which locks the profile row. A repeat adds no row, except a grant of another text version. `declined` after `granted` is stored as `withdrawn`. A `withdrawn` row copies the version and text of the grant it ends, never the current text.
