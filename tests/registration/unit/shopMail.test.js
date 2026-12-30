@@ -46,6 +46,21 @@ test('SH-40 the confirmation opens with the pickup rule, then the place, the hou
   }
 })
 
+test('SH-109 the club has removed its pickup: the confirmation says whom to ask, never the old place', () => {
+  const m = confirmation({ pickupRemoved: true })
+  assert.equal(m.subject, 'Odbiór na miejscu — Bieg Łosia')
+  assert.equal(m.text.split('\n')[0], FIRST_LINE)
+  assert.ok(m.html.startsWith(`<p><strong>${FIRST_LINE}</strong></p>`), m.html)
+  for (const body of [m.text, m.html]) {
+    const order = [FIRST_LINE, 'Zapytaj organizatora o miejsce i godziny odbioru.', 'biuro@klub.example', 'Koszulka 2027, L × 2'].map((s) => body.indexOf(s))
+    assert.ok(order.every((at) => at >= 0), body)
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), 'the contact stands by the question')
+    assert.equal(body.split('biuro@klub.example').length, 2, 'the contact once')
+    assert.doesNotMatch(body, /Puszcza|17:00|05\.03\.2027|06\.03\.2027|Miejsce odbioru|Godziny odbioru|Data zawodów|undefined|null/)
+  }
+  assert.ok(confirmation({ pickupRemoved: false }).text.includes('Puszcza, Polana 1'))
+})
+
 test('SH-40 withdrawing: before pickup and within 14 days of pickup, online before race day, directly with the organizer later', () => {
   for (const body of [confirmation().text, confirmation().html]) {
     assert.match(body, /Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia\./)

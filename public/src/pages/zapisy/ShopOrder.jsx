@@ -5,7 +5,7 @@ import { CancelOrder, PayDeadline, usePayOrder } from '../../components/registra
 import PageTop from '../../components/registration/PageTop.jsx'
 import { PickupBox, ShopContact } from '../../components/registration/PickupBox.jsx'
 import { primaryBtn, secondaryBtn, sectionCls } from '../../components/registration/ui.js'
-import { orderPickup, shopEndedText, shopOrderItems, shopOrderState } from '../../lib/shopOrder.js'
+import { endedAsksClub, orderPickup, shopEndedText, shopOrderItems, shopOrderState } from '../../lib/shopOrder.js'
 import { shopOpen, shopPath } from '../../lib/shopPage.js'
 import { eventPath } from './RegistrationEventPage.jsx'
 
@@ -18,7 +18,7 @@ import { eventPath } from './RegistrationEventPage.jsx'
 // paid      → the pickup, the products (one refunded in full struck off, a part refund with the pieces
 //             left), the contact, how to withdraw
 // refunded  → every product given back: nothing to collect
-// expired / cancelled → why, and „Wróć do sklepiku” while the shop sells something
+// expired / cancelled → why, what became of a payment that came too late, and „Wróć do sklepiku” while the shop sells something
 
 const headlineCls = 'font-display font-extrabold text-[32px] leading-none uppercase'
 
@@ -70,13 +70,14 @@ function Contact({ contact }) {
   )
 }
 
-function Pending({ orderId, order, raw, polling, timeup, back, onAgain }) {
-  const { busy, message, pay } = usePayOrder({ orderId, order, raw, onAgain })
+function Pending({ orderId, order, raw, polling, back, onAgain }) {
+  // `closed` turns true on a page left open past the deadline, too.
+  const { busy, message, closed: timeup, pay } = usePayOrder({ orderId, order, raw, onAgain })
   return (
     <>
       <PickupBox view={orderPickup(order.shop)} contact={order.shop.contact} />
       <div className={`border p-[18px] flex flex-col gap-1 ${timeup ? 'border-apex-border-bright' : 'border-apex-cyan'}`}>
-        <span className={`font-mono text-xs uppercase ${timeup ? 'text-apex-muted' : 'text-apex-cyan-text'}`}>Do zapłaty · {formatPln(order.total)}</span>
+        {!timeup && <span className="font-mono text-xs uppercase text-apex-cyan-text">Do zapłaty · {formatPln(order.total)}</span>}
         <h1 className={`${headlineCls} text-apex-text-bright`}>{timeup ? 'Czas na wpłatę minął' : 'Zamówienie czeka na wpłatę'}</h1>
         {!timeup && <PayDeadline expiresAt={order.expiresAt} />}
       </div>
@@ -149,13 +150,13 @@ function Ended({ order, back }) {
         <h1 className={`${headlineCls} text-apex-text-bright`}>{order.status === 'expired' ? 'Zamówienie wygasło' : 'Zamówienie anulowane'}</h1>
         <p className="text-lg text-apex-text-bright">{shopEndedText(order)}</p>
       </div>
-      {order.cancelledReason === 'organizer' && <Contact contact={order.shop.contact} />}
+      {endedAsksClub(order) && <Contact contact={order.shop.contact} />}
       {back}
     </>
   )
 }
 
-const TEST_ID = { pending: 'pending', timeup: 'pending', paid: 'paid', refunded: 'refunded', expired: 'ended', cancelled: 'ended' }
+const TEST_ID = { pending: 'pending', paid: 'paid', refunded: 'refunded', expired: 'ended', cancelled: 'ended' }
 
 /** @param {{ orderId: string, order: object, raw: object|null, polling: boolean, onAgain: () => void }} props */
 export default function ShopOrder({ orderId, order, raw, polling, onAgain }) {
@@ -163,14 +164,15 @@ export default function ShopOrder({ orderId, order, raw, polling, onAgain }) {
   const slug = raw?.slug ?? order.event.slug
   const race = slug ? <Link to={eventPath(slug)} className={secondaryBtn} data-testid="order-event-link">Strona zawodów</Link> : null
   // Until /api/event answers, the shop: its page says so itself when nothing is on sale.
+  // An outline while a payment may still be on its way: a second purchase is not the next step then.
+  const backCls = state === 'pending' ? secondaryBtn : `${primaryBtn} flex items-center justify-center`
   const back = slug && (!raw || shopOpen(raw))
-    ? <Link to={shopPath(slug)} className={`${primaryBtn} flex items-center justify-center`} data-testid="shop-order-again">Wróć do sklepiku</Link>
+    ? <Link to={shopPath(slug)} className={backCls} data-testid="shop-order-again">Wróć do sklepiku</Link>
     : race
   return (
     <div className="flex flex-col gap-4" data-testid={`shop-order-${TEST_ID[state]}`}>
       <PageTop back={slug ? { to: eventPath(slug), label: 'Zawody' } : null} right={order.event.name} />
-      {(state === 'pending' || state === 'timeup')
-        && <Pending orderId={orderId} order={order} raw={raw} polling={polling} timeup={state === 'timeup'} back={back} onAgain={onAgain} />}
+      {state === 'pending' && <Pending orderId={orderId} order={order} raw={raw} polling={polling} back={back} onAgain={onAgain} />}
       {state === 'paid' && <Paid order={order} raw={raw} refunded={refunded} race={race} />}
       {state === 'refunded' && <Returned order={order} refunded={refunded} race={race} />}
       {(state === 'expired' || state === 'cancelled') && <Ended order={order} back={back} />}

@@ -675,6 +675,57 @@ test('SH-106 the club cancels an unpaid order, and its payment arrives later: ea
   await context.close()
 })
 
+test('SH-111 390 px: the payment came too late and its refund is not confirmed, or cannot be checked: the club\'s contact, never „Nic nie zapłacono”', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  await expireNow(order.orderId)
+  const { context, page } = await orderPage(browser, order)
+  const ended = page.getByTestId('shop-order-ended')
+  await expect(ended).toContainText('Nic nie zapłacono.')
+  const { dpay_transaction_id: txn } = await one('payment_attempts', { order_id: order.orderId })
+  await db().from('extras').update({ shop_enabled: false }).eq('event_id', race.eventId).throwOnError()
+  await db().from('orders').update({ expires_at: minutesFromNow(-30) }).eq('id', order.orderId).throwOnError()
+  // dpay blocks the refund (409): stored as rejected.
+  await dpayMode({ refundPending: true })
+  await payMock(txn, 'paid')
+  await expect.poll(async () => (await rows('refunds', { order_id: order.orderId }))[0]?.dpay_status, { timeout: 15_000 }).toBe('rejected')
+  await page.reload()
+  await expect(ended).toContainText('Zwrot nie jest jeszcze potwierdzony. Zapytaj o niego organizatora.')
+  await expect(ended).not.toContainText(/Nic nie zapłacono|Zwracamy/)
+  await expect(ended.getByRole('link', { name: 'zapisy@klub.example' })).toBeInViewport({ ratio: 1 })
+  await shopWords(page)
+
+  // The function could not read the refunds.
+  await page.route('**/order-status', async (route) => {
+    const res = await route.fetch()
+    const body = await res.json()
+    await route.fulfill({ response: res, json: { data: { ...body.data, latePayment: 'unknown' } } })
+  })
+  await page.reload()
+  await expect(ended).toContainText('Nie udało się sprawdzić, czy wpłata dotarła.')
+  await expect(ended).not.toContainText('Nic nie zapłacono')
+  await expect(ended.getByRole('link', { name: 'zapisy@klub.example' })).toBeVisible()
+  await context.close()
+})
+
+test('SH-112 390 px: a page left open past the deadline drops „Zapłać” and „Anuluj zamówienie” by itself', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  await db().from('orders').update({ expires_at: new Date(Date.now() + 8_000).toISOString() }).eq('id', order.orderId).throwOnError()
+  const { context, page } = await orderPage(browser, order)
+  await expect(page.getByTestId('order-pay')).toBeVisible()
+  // Reads hang from here on (a failed one would redraw the page too): only the page's own clock can tell.
+  await page.route('**/order-status', () => {})
+  await expect(page.getByRole('heading', { name: 'Czas na wpłatę minął' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('order-pay')).toHaveCount(0)
+  await expect(page.getByTestId('order-cancel')).toHaveCount(0)
+  await expect(page.locator('main')).not.toContainText(/do zapłaty/i)
+  // A payment may still be on its way: buying again is not the main button.
+  await expect(page.getByRole('link', { name: 'Wróć do sklepiku' })).not.toHaveClass(/bg-apex-yellow/)
+  await shopWords(page)
+  await context.close()
+})
+
 test('SH-107 390 px: the club removes its pickup: the order page and „Moje zapisy” say whom to ask, never the old place', async ({ browser }) => {
   const race = await shopRace()
   const order = await placed(race)

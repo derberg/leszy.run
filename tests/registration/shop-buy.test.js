@@ -292,7 +292,7 @@ test('SH-43 order-status shows the buyer the products, the current pickup and th
   const ticked = await shownPickup(s.event.eventId)
 
   const d = await read()
-  assert.deepEqual([d.kind, d.status, d.total, d.lateRefund, d.lines], ['shop', 'pending', 2 * SHIRT + MUG, false, []])
+  assert.deepEqual([d.kind, d.status, d.total, d.latePayment, d.lines], ['shop', 'pending', 2 * SHIRT + MUG, null, []])
   assert.deepEqual(d.amounts, { entryTotal: 0, extrasTotal: 2 * SHIRT + MUG, donation: 0, total: 2 * SHIRT + MUG, refunded: 0 })
   assert.deepEqual(d.shop, {
     items: [
@@ -375,7 +375,7 @@ test('SH-45 a payment that comes back: one e-mail naming the products and the re
   await refundMail(stock, /zabrakło zamówionych sztuk/)
   assert.equal((await mails(stock.email, 'Odbiór', 0)).length, 0, 'no confirmation')
   const view = (await callFn('order-status', stock.session, { orderId: stock.orderId })).body.data
-  assert.deepEqual([view.status, view.lateRefund, view.amounts.refunded], ['expired', true, 2 * SHIRT + MUG])
+  assert.deepEqual([view.status, view.latePayment, view.amounts.refunded], ['expired', 'returning', 2 * SHIRT + MUG])
 
   const s2 = await shop()
   const closed = await lateOrder(s2)
@@ -396,4 +396,35 @@ test('SH-45 a payment that comes back: one e-mail naming the products and the re
   await refundMail(twice, /już opłacone/)
   assert.equal((await mails(twice.email, 'Odbiór na miejscu — ')).length, 1, 'the order stays confirmed')
   assert.equal((await orderOf(twice.orderId)).status, 'paid')
+})
+
+test('SH-110 a late payment whose refund was refused, or has no clear answer, is still told to the buyer', async () => {
+  const s = await shop()
+  const ends = {
+    expired: async (b) => {
+      await expireNow(b.orderId)
+      await setOrder(b.orderId, { expires_at: new Date(Date.now() - 30 * 60_000).toISOString() })
+    },
+    buyer_cancelled: async (b) => assert.equal((await callFn('cancel-my-order', b.session, { orderId: b.orderId })).status, 200),
+    organizer: async (b) => assert.ifError((await rpc('cancel_order', { p_order_id: b.orderId, p_reason: 'organizer' })).error),
+  }
+  const latePayment = async (b) => (await callFn('order-status', b.session, { orderId: b.orderId })).body.data.latePayment
+  const orders = []
+  for (const end of Object.keys(ends)) {
+    for (const outcome of ['rejected', 'unknown']) {
+      const b = await bought(s)
+      await ends[end](b)
+      assert.equal(await latePayment(b), 'none', end)
+      orders.push({ ...b, end, outcome })
+    }
+  }
+  await setExtra(s.shirt.id, { shop_enabled: false }) // the expired ones cannot be accepted any more
+  for (const b of orders) {
+    const paid = await rpc('confirm_order', { p_order_id: b.orderId, p_txn: b.txn, p_grosze: 2 * SHIRT + MUG, p_source: 'ipn' })
+    assert.equal(paid.data?.outcome, 'late_refund', JSON.stringify(paid))
+    assert.equal(await latePayment(b), 'returning', b.end)
+    const [refund] = await rows('refunds', { order_id: b.orderId })
+    assert.ifError((await rpc('settle_refund', { p_refund_id: refund.id, p_outcome: b.outcome })).error)
+    assert.equal(await latePayment(b), 'unclear', `${b.end} ${b.outcome}`)
+  }
 })

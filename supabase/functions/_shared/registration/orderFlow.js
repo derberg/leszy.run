@@ -623,7 +623,8 @@ async function deliverConfirmation(admin, orderId) {
   // Refunded in full before a lost confirmation was sent again: there is nothing left to collect.
   if (view.kind === 'shop' && view.shop.items.every((i) => i.refunded >= i.amount)) return false
   // The buyer is told this pickup now, so claim_shop_pickup_notices tells only a later change. Stamped with
-  // the value the e-mail shows, never read again: a change made meanwhile differs from it and is told.
+  // the value the e-mail shows, never read again: a change made meanwhile differs from it and is told. With the
+  // pickup removed the e-mail says whom to ask, and the last known one is stamped: a new one differs from it.
   if (view.kind === 'shop') await stampPickupTold(admin, orderId, view.shop.pickup)
   try {
     const { tags, ...mail } = view.kind === 'shop' ? shopPaidMail(view) : await confirmationMail(admin, view)

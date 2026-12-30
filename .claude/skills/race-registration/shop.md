@@ -43,9 +43,9 @@ order page, payment, refunds, the jobs and the panel's list.
   each, at most 2 unpaid orders per buyer and race. The displayed total and the shown pickup are only compared
   (`price_changed:<grosze>`, `pickup_changed`). `expires_at` is 24 hours, or the end of the earliest „Zamówienia do” day.
 - `confirm_order` → `registration_confirm_shop` (outcome `shop_paid`). Until 5 minutes past `expires_at` the club's
-  later changes do not matter. Later the products must still be on sale and in stock, otherwise the
-  whole payment goes back (`late_refund`: `unavailable`, `closed`, `stock`). An expired order whose buyer was erased is
-  always refunded.
+  later changes do not matter; an order the expiry job got to first still needs its pieces to be in stock. Later
+  the products must also still be on sale. Otherwise the whole payment goes back (`late_refund`: `unavailable`,
+  `closed`, `stock`). An expired order whose buyer was erased is always refunded.
 - `add_payment_attempt` skips the `closes_at` check for a shop order. `organizer_mark_paid_offline` and
   `extend_order_window` refuse it (`shop_order`).
 - `registration_shop_pickup`, `claim_shop_confirmations`, `claim_shop_pickup_notices`: below.
@@ -89,9 +89,9 @@ settles with the buyer directly. Goods nobody collected are not refunded automat
 - A change is always e-mailed to every buyer with something left to collect; the club cannot switch it off.
   `claim_shop_pickup_notices` compares the current pickup with `pickup_told` (else the tick) and stamps it in the same
   statement: one e-mail per change, none for a change taken back, none after race day. The confirmation stamps
-  `pickup_told` with the pickup it showed.
+  `pickup_told` with the pickup it showed, or with the last known one when the club has none.
 - A removed pickup sends nothing until there is a new one. Meanwhile `loadOrderView` returns the last one told with
-  `pickupRemoved: true`, and the order page and „Moje zapisy” say „Zapytaj organizatora o miejsce i godziny odbioru.”
+  `pickupRemoved: true`, and the confirmation e-mail, the order page and „Moje zapisy” say „Zapytaj organizatora o miejsce i godziny odbioru.”
   instead. Never show `shop.pickup` without checking the flag.
 
 ## The club's panel
@@ -109,8 +109,10 @@ settles with the buyer directly. Goods nobody collected are not refunded automat
   keeps the cart. Always noindex. `shopOpen()` opens the page; the race page links to it only while a piece is left
   (`shopSells()`).
 - `ShopOrder.jsx` (from `Zamowienie.jsx`), rules and texts in `public/src/lib/shopOrder.js`: unpaid, past the deadline, paid,
-  refunded, expired, cancelled. Each `cancelled_reason` has its own sentence, and „Nic nie zapłacono.” never appears after
-  a payment that came too late.
+  refunded, expired, cancelled. Each `cancelled_reason` has its own sentence. „Nic nie zapłacono.” needs `order-status`'s
+  `latePayment: 'none'` (`latePaymentOf` in `refundedTotals.js`). After a payment that came too late the page says it is
+  going back (`returning`), or gives the club's contact when the refund was refused or has no clear answer (`unclear`)
+  or a read failed (`unknown`).
 - „Zakupy ze sklepiku” in `profil/Zapisy.jsx`: hidden when empty, and above „Moje zapisy” while an order is unpaid, because
   the shop's messages send the buyer there to pay it.
 - Shared: `PickupBox.jsx` (box, details, contact) and `OrderActions.jsx` (deadline, „Zapłać”, „Anuluj”) in

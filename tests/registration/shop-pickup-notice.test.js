@@ -265,6 +265,40 @@ test('SH-63 a change while the confirmation is being sent is told by the next no
   assert.deepEqual([row.before, row.after], [shown, await shownPickup(s.event.eventId)])
 })
 
+test('SH-109 the pickup is removed before the confirmation goes out, at once or re-sent by the job: it says whom to ask; a new pickup is told', async () => {
+  const s = await shop()
+  const buy = async (tag) => {
+    const email = runnerEmail(tag)
+    const { orderId } = await paidShop(s.event, { email, items: [{ variantId: s.M.id, qty: 1 }] })
+    return { orderId, email }
+  }
+  const atOnce = await buy('pickup-gone')
+  const resent = await buy('pickup-gone-job')
+  const ticked = await shownPickup(s.event.eventId)
+  const { date } = ticked.hours[0]
+  assert.ifError((await db().from('office_hours').delete().eq('event_id', s.event.eventId)).error)
+
+  assert.equal(await sendOrderConfirmation(db(), atOnce.orderId), true)
+  await setOrder(resent.orderId, { paid_at: ago(11) })
+  await jobs()
+  for (const b of [atOnce, resent]) {
+    const sent = (await messagesTo(b.email)).filter((m) => m.subject.startsWith('Odbiór na miejscu — '))
+    assert.equal(sent.length, 1)
+    for (const body of [sent[0].text, sent[0].html]) {
+      assert.ok(body.includes('Zapytaj organizatora o miejsce i godziny odbioru.') && body.includes('zapisy@klub.example'), body)
+      assert.ok(!body.includes('Polana Leśna') && !body.includes(ticked.hours[0].from), body)
+    }
+    assert.deepEqual((await orderOf(b.orderId)).pickup_told, ticked, 'the last known one')
+    await setOrder(b.orderId, { confirmation_sent_at: ago(30) })
+  }
+
+  assert.ifError((await db().from('office_hours').insert({
+    event_id: s.event.eventId, starts_at: `${date}T06:00:00Z`, ends_at: `${date}T07:00:00Z`,
+  })).error)
+  await jobs()
+  for (const b of [atOnce, resent]) assert.equal((await notices(b.email)).length, 1)
+})
+
 /** A claimed confirmation sent through a stubbed SendGrid: `status`, or a broken connection for null. Nothing leaves. */
 async function confirmThrough(status, orderId) {
   const { Deno: deno, fetch: realFetch } = globalThis

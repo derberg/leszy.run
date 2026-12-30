@@ -8,7 +8,7 @@ import { orderForSession } from '../_shared/registration/orderAccess.js'
 import { json, NOT_FOUND } from '../_shared/registration/registrationRequest.js'
 import { loadOrderView, logPaymentEvent, orderAmountsOf, settleConfirmOutcome } from '../_shared/registration/orderFlow.js'
 import { transferViews } from '../_shared/registration/transfers.js'
-import { acceptedRefundTotals } from '../_shared/registration/refundedTotals.js'
+import { acceptedRefundTotals, latePaymentOf } from '../_shared/registration/refundedTotals.js'
 
 // The poll fallback for a missing IPN: only attempts older than this are asked about (dpay's
 // IPN normally lands first), at most this many, and at most once per order per CHECK_GAP_MS.
@@ -144,7 +144,8 @@ async function voucherBlock(admin, view) {
 // inUse (an entry awaiting payment has taken the code), refundPending (the organizer's refund of it
 // is reserved, not settled: the code is out of use), competition, isKids (a kids competition), categoryId (the voucher's competition, for its link), occasion, dedication, from,
 // event: { name, slug, eventDate, place, organizer: { name, logoUrl, websiteUrl } | null } } | null, lines: [].
-// An extras shop order (kind 'shop') adds total, lateRefund and shop: { items: [{ lineId, name, variant,
+// An extras shop order (kind 'shop') adds total, latePayment ('none' | 'returning' | 'unclear' | 'unknown',
+// refundedTotals.js, for an expired or cancelled order, else null) and shop: { items: [{ lineId, name, variant,
 // qty, amount, refunded (grosze dpay paid back for the line) }], pickup: { place, hours, date } (the
 // current one, or with pickupRemoved true the last one the buyer was told of), pickupRemoved, contact:
 // { email, phone } }, lines: [], and closesAt null: it is payable until expiresAt.
@@ -204,9 +205,12 @@ Deno.serve(async (req) => {
     // so no consent or transfer block on the page. A gift voucher order (kind 'voucher'): its voucher.
     // An extras shop order (kind 'shop'): its products and pickup.
     let kindFields = {}
-    if (view.kind !== 'registration') {
+    if (view.kind === 'shop') {
+      const ended = view.order.status === 'expired' || view.order.status === 'cancelled'
+      kindFields = { total: view.order.total, latePayment: ended ? await latePaymentOf(admin, orderId) : null, shop: view.shop }
+    } else if (view.kind !== 'registration') {
       // lateRefund: a payment that arrived when the surcharge could no longer move the entry (or the
-      // voucher could no longer be issued, or the shop order accepted) is being
+      // voucher could no longer be issued) is being
       // (or was) paid back in full (confirm_order's late_refund, an automatic refund not rejected).
       const { data: late, error: lateErr } = await admin.from('refunds').select('id')
         .eq('order_id', orderId).eq('kind', 'automatic').neq('dpay_status', 'rejected').limit(1)
@@ -222,7 +226,7 @@ Deno.serve(async (req) => {
         : {
             total: view.order.total,
             lateRefund: (late ?? []).length > 0,
-            ...(view.kind === 'shop' ? { shop: view.shop } : { voucher: await voucherBlock(admin, view) }),
+            voucher: await voucherBlock(admin, view),
           }
     }
     return json({

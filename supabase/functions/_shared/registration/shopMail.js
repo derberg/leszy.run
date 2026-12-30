@@ -2,11 +2,11 @@
 // refund of a payment and the club's refund of a product. Pure, like emails.js: every input is passed in,
 // amounts are integer grosze shown through formatPln. The club is the seller, the goods are collected on
 // site only, and nothing is payable to LESZY.RUN. The wording of these e-mails lives here, except the
-// sentences the pages share (shop.js: NO_SHIPPING, SHOP_WITHDRAWAL).
+// sentences the pages share (shop.js: NO_SHIPPING, PICKUP_ASK, SHOP_WITHDRAWAL).
 import { formatPln } from './money.js'
 import { escapeHtml, htmlBlock, isoDay, textBlock } from './emails.js'
 import { handoutUnits } from './extrasList.js'
-import { NO_SHIPPING, SHOP_WITHDRAWAL } from './shop.js'
+import { NO_SHIPPING, PICKUP_ASK, SHOP_WITHDRAWAL } from './shop.js'
 
 const PICKUP_ONLY = `Zamówienie odbierzesz tylko na miejscu. ${NO_SHIPPING}`
 
@@ -48,17 +48,20 @@ function contactText(contact) {
  * „Odbiór na miejscu — <wydarzenie>”, after payment. event { name }, club { name } (the seller),
  * items [{ name, variant, qty, amount, refunded? }], total (the order's, grosze), pickup { place, hours: [{ date, from, to,
  * note }], date }, contact { email, phone } (either may be null), orderUrl (the order page).
+ * pickupRemoved: the club has no pickup now and `pickup` is an old one, so the e-mail says whom to ask instead.
  *
  * A lost confirmation can be sent after refunds: a product refunded in full is left out, a part refund
  * is shown and the total is what the buyer has paid less what came back.
  */
-export function shopConfirmationEmail({ event, club, items, total, pickup, contact, orderUrl }) {
+export function shopConfirmationEmail({ event, club, items, total, pickup, pickupRemoved = false, contact, orderUrl }) {
   const seller = club?.name ?? 'Organizator'
-  const collect = pickupBlock(pickup)
+  const contactLine = contactText(contact)
+  const collect = pickupRemoved
+    ? { text: [PICKUP_ASK, contactLine], html: `<p>${escapeHtml(PICKUP_ASK)}<br>${escapeHtml(contactLine)}</p>` }
+    : pickupBlock(pickup)
   const products = items.filter((i) => (i.refunded ?? 0) < i.amount).map((i) => [itemLabel(i), paidLabel(i)])
   const back = items.reduce((n, i) => n + (i.refunded ?? 0), 0)
   const sum = [[back ? 'Razem po zwrotach' : 'Razem', formatPln(total - back)], ['Sprzedawca', seller]]
-  const contactLine = contactText(contact)
   const accepted = `Płatność za zakupy w sklepiku zawodów ${event.name} została przyjęta.`
   const note = 'To potwierdzenie płatności, nie jest paragonem ani fakturą.'
 
@@ -72,8 +75,7 @@ export function shopConfirmationEmail({ event, club, items, total, pickup, conta
     ...textBlock(products),
     ...textBlock(sum),
     '',
-    contactLine,
-    '',
+    ...(pickupRemoved ? [] : [contactLine, '']),
     SHOP_WITHDRAWAL,
     '',
     `Twoje zamówienie: ${orderUrl}`,
@@ -88,7 +90,7 @@ export function shopConfirmationEmail({ event, club, items, total, pickup, conta
     `<p>${escapeHtml(accepted)}</p>`,
     htmlBlock(products),
     htmlBlock(sum),
-    `<p>${escapeHtml(contactLine)}</p>`,
+    pickupRemoved ? '' : `<p>${escapeHtml(contactLine)}</p>`,
     `<p>${escapeHtml(SHOP_WITHDRAWAL)}</p>`,
     `<p><a href="${escapeHtml(orderUrl)}">Twoje zamówienie</a>: ${escapeHtml(orderUrl)}</p>`,
     `<p>${escapeHtml(note)}</p>`,

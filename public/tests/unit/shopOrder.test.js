@@ -7,7 +7,7 @@ const NOW = new Date('2027-04-01T10:00:00Z')
 const SHIRT = { lineId: 'a', name: 'Koszulka 2027', variant: 'L', qty: 2, amount: 16000, refunded: 0 }
 const MUG = { lineId: 'b', name: 'Kubek', variant: 'Kubek', qty: 1, amount: 3500, refunded: 0 }
 const order = (over = {}, items = [SHIRT, MUG]) => ({
-  kind: 'shop', status: 'paid', total: 19500, lateRefund: false, cancelledReason: null, expiresAt: '2027-04-01T12:00:00Z',
+  kind: 'shop', status: 'paid', total: 19500, latePayment: null, cancelledReason: null, expiresAt: '2027-04-01T12:00:00Z',
   // A second payment given back counts in amounts.refunded: the page never reads that.
   amounts: { total: 19500, refunded: 19500 }, shop: { items }, ...over,
 })
@@ -26,33 +26,39 @@ test('SH-99 the products: named once, with what is left to collect after refunds
 })
 
 test('SH-99 the state: a refund counts by the products, never by a second payment given back', () => {
-  assert.deepEqual(shopOrderState(order(), NOW), { state: 'paid', refunded: 0 })
-  assert.deepEqual(shopOrderState(order({}, [SHIRT, { ...MUG, refunded: 3500 }]), NOW), { state: 'paid', refunded: 3500 })
-  assert.deepEqual(shopOrderState(order({}, [{ ...SHIRT, refunded: 16000 }, { ...MUG, refunded: 3500 }]), NOW), { state: 'refunded', refunded: 19500 })
-  assert.equal(shopOrderState(order({ status: 'pending' }), NOW).state, 'pending')
-  assert.equal(shopOrderState(order({ status: 'pending', expiresAt: '2027-04-01T10:00:00Z' }), NOW).state, 'timeup', 'before the job expires it')
-  assert.equal(shopOrderState(order({ status: 'expired' }), NOW).state, 'expired')
-  assert.equal(shopOrderState(order({ status: 'cancelled' }), NOW).state, 'cancelled')
+  assert.deepEqual(shopOrderState(order()), { state: 'paid', refunded: 0 })
+  assert.deepEqual(shopOrderState(order({}, [SHIRT, { ...MUG, refunded: 3500 }])), { state: 'paid', refunded: 3500 })
+  assert.deepEqual(shopOrderState(order({}, [{ ...SHIRT, refunded: 16000 }, { ...MUG, refunded: 3500 }])), { state: 'refunded', refunded: 19500 })
+  assert.equal(shopOrderState(order({ status: 'pending' })).state, 'pending')
+  assert.equal(shopOrderState(order({ status: 'expired' })).state, 'expired')
+  assert.equal(shopOrderState(order({ status: 'cancelled' })).state, 'cancelled')
 })
 
-test('SH-100 why an order ended: its own words for every reason, and „Nic nie zapłacono” only when nothing was', () => {
-  const text = (status, cancelledReason = null, lateRefund = false) => shopEndedText({ status, cancelledReason, lateRefund })
-  assert.equal(text('expired'), 'Nic nie zapłacono.')
-  assert.match(text('cancelled', 'organizer'), /^Organizator anulował/)
-  assert.match(text('cancelled', 'buyer_cancelled'), /na Twoją prośbę/)
-  const paidBack = [
-    ['expired', null, true], ['cancelled', 'organizer', true], ['cancelled', 'buyer_cancelled', true], ['cancelled', 'dpay_unconfigured', true],
-    // The reason itself says that a payment came: a refund the bank refused is still the club's debt.
-    ...['stock', 'closed', 'unavailable'].flatMap((r) => [['cancelled', r, true], ['cancelled', r, false]]),
-  ].map((a) => text(...a))
-  for (const t of paidBack) {
-    assert.match(t, /zwracamy (ją )?w całości/i, t)
-    assert.doesNotMatch(t, /Nic nie zapłacono/, t)
-  }
-  assert.equal(new Set(['organizer', 'buyer_cancelled', 'stock', 'closed', 'unavailable'].map((r) => text('cancelled', r, true))).size, 5)
-  for (const r of ['attempt_refused', 'create_order_aborted', null]) assert.match(text('cancelled', r), /Nic nie zapłacono/)
-  for (const t of [...paidBack, text('expired'), text('cancelled', 'organizer'), text('cancelled', 'buyer_cancelled'), text('cancelled')]) {
-    assert.doesNotMatch(t, /zgłoszeni|zapis|konkurencj|start|voucher|undefined|null/i, t)
+const REASONS = ['organizer', 'buyer_cancelled', 'stock', 'closed', 'unavailable']
+const ended = (status, cancelledReason, latePayment) => shopEndedText({ status, cancelledReason, latePayment })
+
+test('SH-100 why an order ended: its own words for every reason, and „Nic nie zapłacono” only when that is known', () => {
+  assert.equal(ended('expired', null, 'none'), 'Nic nie zapłacono.')
+  assert.equal(ended('cancelled', 'organizer', 'none'), 'Organizator anulował to zamówienie. Nic nie zapłacono.')
+  assert.equal(ended('cancelled', 'buyer_cancelled', 'none'), 'Zamówienie anulowano na Twoją prośbę. Nic nie zapłacono.')
+  for (const r of ['dpay_unconfigured', 'attempt_refused', 'create_order_aborted', null]) assert.match(ended('cancelled', r, 'none'), /Nic nie zapłacono/)
+  assert.equal(new Set(REASONS.map((r) => ended('cancelled', r, 'returning'))).size, 5)
+
+  const cases = [['expired', null], ...[...REASONS, 'dpay_unconfigured', null].map((r) => ['cancelled', r])]
+  for (const [status, reason] of cases) {
+    const at = `${status} ${reason}`
+    assert.match(ended(status, reason, 'returning'), /Płatność dotarła .*Zwracamy ją w całości\.$/, at)
+    // dpay refused the refund, or nobody knows whether it went out: no promise, the club is asked.
+    assert.match(ended(status, reason, 'unclear'), /Płatność dotarła .*Zwrot nie jest jeszcze potwierdzony\. Zapytaj o niego organizatora\.$/, at)
+    assert.doesNotMatch(ended(status, reason, 'unclear'), /Zwracamy/, at)
+    // The read failed (or an answer without the field): nothing is claimed about the money.
+    for (const unknown of ['unknown', undefined]) assert.match(ended(status, reason, unknown), /Zapytaj .*organizatora/, at)
+    for (const late of ['returning', 'unclear', 'unknown', undefined]) {
+      assert.doesNotMatch(ended(status, reason, late), /Nic nie zapłacono/, `${at} ${late}`)
+    }
+    for (const late of ['none', 'returning', 'unclear', 'unknown']) {
+      assert.doesNotMatch(ended(status, reason, late), /zgłoszeni|zapis|konkurencj|start|voucher|undefined|null/i)
+    }
   }
 })
 

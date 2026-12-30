@@ -18,14 +18,13 @@ export const shopOrderItems = (items) => items.map((i) => {
 })
 
 /**
- * What the order's page shows. `timeup`: unpaid past its deadline, before the expiry job ran. `refunded`
- * (grosze) adds up the products: order-status's amounts.refunded also counts a second payment given back,
+ * What the order's page shows (a pending order past its deadline is the page's own to tell: usePayOrder's
+ * `closed`). `refunded` (grosze) adds up the products: order-status's amounts.refunded also counts a second payment given back,
  * after which everything still waits for pickup.
- * @returns {{ state: 'pending'|'timeup'|'paid'|'refunded'|'expired'|'cancelled', refunded: number }}
+ * @returns {{ state: 'pending'|'paid'|'refunded'|'expired'|'cancelled', refunded: number }}
  */
-export function shopOrderState(order, now = new Date()) {
+export function shopOrderState(order) {
   const refunded = order.shop.items.reduce((n, i) => n + i.refunded, 0)
-  if (order.status === 'pending') return { state: payLinkOpen(order.expiresAt, now) ? 'pending' : 'timeup', refunded }
   if (order.status === 'paid') return { state: refundState(order.total, refunded) === 'full' ? 'refunded' : 'paid', refunded }
   return { state: order.status, refunded }
 }
@@ -33,25 +32,40 @@ export function shopOrderState(order, now = new Date()) {
 /** The pickup as the page words it, or null when the club has none now: an old place is never shown as valid. */
 export const orderPickup = ({ pickup, pickupRemoved }) => (pickup && !pickupRemoved ? pickupView(pickup) : null)
 
-const NOTHING_PAID = 'Nic nie zapłacono.'
 // A payment came and could not be accepted (registration_confirm_shop's reasons).
 const TOO_LATE = {
-  stock: 'Płatność dotarła po terminie, a zamówionych sztuk już zabrakło. Zwracamy ją w całości.',
-  closed: 'Płatność dotarła po terminie, gdy sprzedaż tych produktów była już zakończona. Zwracamy ją w całości.',
-  unavailable: 'Płatność dotarła po terminie, gdy sklepik nie sprzedawał już tych produktów. Zwracamy ją w całości.',
+  stock: 'Płatność dotarła po terminie, a zamówionych sztuk już zabrakło.',
+  closed: 'Płatność dotarła po terminie, gdy sprzedaż tych produktów była już zakończona.',
+  unavailable: 'Płatność dotarła po terminie, gdy sklepik nie sprzedawał już tych produktów.',
 }
 const CANCELLED = {
   organizer: 'Organizator anulował to zamówienie.',
   buyer_cancelled: 'Zamówienie anulowano na Twoją prośbę.',
 }
+const RETURNING = 'Zwracamy ją w całości.'
+const UNCLEAR = 'Zwrot nie jest jeszcze potwierdzony. Zapytaj o niego organizatora.'
+const own = (texts, key) => (Object.hasOwn(texts, key ?? '') ? texts[key] : null)
 
-/** Why an expired or cancelled order ended, and what happened with the money. */
-export function shopEndedText({ status, cancelledReason, lateRefund }) {
-  if (status === 'expired') return lateRefund ? 'Płatność dotarła po terminie. Zwracamy ją w całości.' : NOTHING_PAID
-  if (Object.hasOwn(TOO_LATE, cancelledReason ?? '')) return TOO_LATE[cancelledReason]
-  const why = Object.hasOwn(CANCELLED, cancelledReason ?? '') ? CANCELLED[cancelledReason] : 'To zamówienie nie jest już ważne.'
-  return `${why} ${lateRefund ? 'Płatność dotarła później. Zwracamy ją w całości.' : NOTHING_PAID}`
+/**
+ * Why an expired or cancelled order ended, and what happened with the money: order-status's latePayment.
+ * „Nic nie zapłacono.” only for 'none'; an answer that is missing or not known promises nothing.
+ */
+export function shopEndedText({ status, cancelledReason, latePayment }) {
+  const reason = status === 'cancelled' ? cancelledReason : null
+  const why = status === 'expired' ? '' : `${own(CANCELLED, reason) ?? 'To zamówienie nie jest już ważne.'} `
+  const refund = latePayment === 'returning' ? RETURNING : UNCLEAR
+  const tooLate = own(TOO_LATE, reason)
+  if (tooLate) return `${tooLate} ${refund}`
+  if (latePayment === 'none') return `${why}Nic nie zapłacono.`
+  if (latePayment === 'returning' || latePayment === 'unclear') {
+    return `${why}Płatność dotarła ${status === 'expired' ? 'po terminie' : 'później'}. ${refund}`
+  }
+  return `${why}Nie udało się sprawdzić, czy wpłata dotarła. Zapytaj o nią organizatora.`
 }
+
+/** Whether the ended order's page names the club's contact: it cancelled, or the money is a question for it. */
+export const endedAsksClub = ({ cancelledReason, latePayment }) =>
+  cancelledReason === 'organizer' || !['none', 'returning'].includes(latePayment)
 
 /** A row of „Zakupy ze sklepiku” from one of my-registrations' purchases. */
 export const purchaseRow = (p, now = new Date()) => ({
