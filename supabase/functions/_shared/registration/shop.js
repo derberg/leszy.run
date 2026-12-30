@@ -113,6 +113,32 @@ export function keepStoredShop(item, stored) {
   return { ...item, ...Object.fromEntries(kept.map((c) => [c, stored[c]])) }
 }
 
+/**
+ * Finds the stored shop columns behind an item of an extras save: by id, the staged ones over the live.
+ * An extra that is only staged has no id yet, so an item without one is matched to it by its exact
+ * name, when no other id-less item, staged or sent, has that name.
+ * @param {{ sent: object[], staged: object[], live: object[] }} p the save's items, the staged items
+ *   (snake_case) and the public.extras rows
+ * @returns {(item: object) => object|null}
+ */
+export function storedShopFor({ sent, staged, live }) {
+  const nameOf = (x) => (typeof x?.name === 'string' ? x.name.trim() : '')
+  const only = (items, name) => {
+    const found = items.filter((x) => x && !x.id && nameOf(x) === name)
+    return found.length === 1 ? found[0] : null
+  }
+  const byId = (rows, id) => rows.find((x) => x.id?.toLowerCase() === id)
+  return (item) => {
+    if (item?.id) {
+      const id = String(item.id).toLowerCase()
+      const row = keepStoredShop(byId(staged, id) ?? {}, byId(live, id))
+      return Object.keys(row).length ? row : null
+    }
+    const name = nameOf(item)
+    return name && only(sent, name) ? only(staged, name) : null
+  }
+}
+
 /** registration_raw's `producer` of a snake_case row: null when nothing is filled in. */
 export function producerOf(row) {
   const p = {

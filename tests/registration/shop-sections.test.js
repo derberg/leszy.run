@@ -159,6 +159,51 @@ test('SH-12 published: the switch is staged, shown as „Dodatki”, kept by an 
   assert.deepEqual(r.body.blocking, [{ key: 'shop_pickup', label: PICKUP_LABEL }])
 })
 
+/** A published event whose one plain extra is live, and that extra as an old client sends it. */
+async function publishedWithShirt() {
+  const event = await createPublishedFreeEvent(owner, { office: OFFICE })
+  ok(await save(event.eventId, { items: [shirt(event, { imageUploadId: await image(event.eventId) })] }))
+  ok(await publishChanges(event.eventId))
+  const [item] = await oldClientItems(event)
+  return { event, item }
+}
+
+test('SH-10 published, the shop closed meanwhile: an old client\'s save keeps the staged switch and producer, and they are published', async () => {
+  const { event, item } = await publishedWithShirt()
+  ok(await save(event.eventId, { items: [{ ...item, shopEnabled: true, ...PRODUCER }] }))
+  ok(await save(event.eventId, { items: [{ ...item, name: 'Koszulka 2027' }] }, OFF))
+  ok(await publishChanges(event.eventId))
+  assert.deepEqual(await stored(event.eventId), STORED)
+})
+
+test('SH-10 published: an old client\'s save keeps the shop fields of a new, still staged extra, and they are published', async () => {
+  for (const headers of [{}, OFF]) {
+    const event = await createPublishedFreeEvent(owner, { office: OFFICE })
+    const imageUploadId = await image(event.eventId)
+    ok(await save(event.eventId, { items: [shirt(event, { imageUploadId, shopEnabled: true, ...PRODUCER })] }))
+    ok(await save(event.eventId, { items: [shirt(event, { imageUploadId, price: '90' })] }, headers))
+    ok(await publishChanges(event.eventId))
+    assert.deepEqual(await stored(event.eventId), STORED)
+  }
+})
+
+test('SH-9 the shop\'s rules run on the values as they will be stored: a field error on save, for a draft and a published event', async () => {
+  const inDraft = await draft()
+  ok(await save(inDraft.eventId, { items: [await shopShirt(inDraft)] }))
+  const { event, item } = await publishedWithShirt()
+  ok(await save(event.eventId, { items: [{ ...item, shopEnabled: true, ...PRODUCER }] }))
+  for (const [eventId, x] of [[inDraft.eventId, (await oldClientItems(inDraft))[0]], [event.eventId, item]]) {
+    for (const headers of [{}, OFF]) {
+      const blank = await save(eventId, { items: [{ ...x, producerName: '' }] }, headers)
+      assert.equal(blank.status, 422)
+      assert.deepEqual(blank.body.fields, { producerName: 'Podaj dane producenta.' })
+      const free = await save(eventId, { items: [{ ...x, price: '0' }] }, headers)
+      assert.equal(free.status, 422)
+      assert.deepEqual(free.body.fields, { price: 'W sklepiku cena musi być wyższa od 0.' })
+    }
+  }
+})
+
 test('SH-13 /api/event and the preview: producer data for every extra that has it, the pickup while the shop sells, neither while it is not live', async () => {
   const event = await draft()
   ok(await save(event.eventId, { items: [

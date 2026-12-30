@@ -6,7 +6,7 @@ import { validateSection } from '../../../supabase/functions/_shared/registratio
 import { publishChecklist } from '../../../supabase/functions/_shared/registration/checklist.js'
 import { changeDiff, mergedChecklistInput, officeHoursOf } from '../../../supabase/functions/_shared/registration/changeDiff.js'
 import {
-  SHOP_FIELDS, keepStoredShop, payloadWithoutShop, producerOf, rawForShop,
+  SHOP_FIELDS, keepStoredShop, payloadWithoutShop, producerOf, rawForShop, storedShopFor,
 } from '../../../supabase/functions/_shared/registration/shop.js'
 import { shopLiveFor } from '../../../supabase/functions/_shared/registration/moneyLive.js'
 
@@ -78,6 +78,33 @@ test('SH-10 keepStoredShop fills only the keys an item lacks', () => {
   assert.deepEqual(keepStoredShop(item, STORED), { ...item, ...STORED })
   assert.deepEqual(keepStoredShop({ ...item, shop_enabled: false, safety_info: null }, STORED), { ...item, ...STORED, shop_enabled: false, safety_info: null })
   assert.deepEqual(keepStoredShop(item, undefined), item)
+})
+
+test('SH-10 storedShopFor: the staged fields over the live ones by id; a staged extra with no id by a name only it has', () => {
+  const A = '44444444-4444-4444-8444-444444444444'
+  const off = { ...STORED, shop_enabled: false }
+  const find = (sent, staged, live = []) => sent.map(storedShopFor({ sent, staged, live })).map((r) => r?.shop_enabled ?? null)
+  assert.deepEqual(find([{ id: A.toUpperCase() }], [{ id: A, ...STORED }], [{ id: A, ...off }]), [true])
+  assert.deepEqual(find([{ id: A }], [{ id: A, name: 'Kubek' }], [{ id: A, ...off }]), [false], 'staged without the fields')
+  const cup = { id: null, name: 'Kubek', ...STORED }
+  assert.deepEqual(find([{ name: ' Kubek ' }, { name: 'Czapka' }], [cup]), [true, null])
+  assert.deepEqual(find([{ name: 'kubek' }], [cup]), [null], 'the exact name')
+  assert.deepEqual(find([{ name: 'Kubek' }, { name: 'Kubek' }], [cup]), [null, null], 'sent twice')
+  assert.deepEqual(find([{ name: 'Kubek' }], [cup, cup]), [null], 'staged twice')
+  assert.deepEqual(find([{ name: 'Kubek' }], [{ ...cup, id: A }]), [null], 'a staged one with an id is matched by it')
+})
+
+test('SH-9 stored shop fields count in the rules and in the value; an own error stays; a sent switch is still refused while the shop is off', () => {
+  const at = (over, shopLive) => check(over, { shopLive, storedShop: () => STORED })
+  for (const shopLive of [true, false]) {
+    const [x] = at({ price: '90' }, shopLive).value.items
+    assert.deepEqual(Object.fromEntries(Object.keys(STORED).map((c) => [c, x[c]])), STORED)
+    assert.deepEqual(at({ producerName: '' }, shopLive).errors, { producerName: 'Podaj dane producenta.' })
+    assert.deepEqual(at({ price: '0', imageUploadId: null }, shopLive).errors, { price: 'W sklepiku cena musi być wyższa od 0.', imageUploadId: 'Dodaj zdjęcie produktu.' })
+    assert.deepEqual(at({ producerEmail: 'a@' }, shopLive).errors, { producerEmail: 'Podaj poprawny adres e-mail.' })
+    assert.equal(at({ shopEnabled: false, producerName: '' }, shopLive).ok, true)
+  }
+  assert.deepEqual(at({ shopEnabled: true }, false).errors, { shopEnabled: 'Sklepik będzie dostępny wkrótce.' })
 })
 
 // ---------------------------------------------------------------- the checklist
