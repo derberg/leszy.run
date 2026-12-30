@@ -46,7 +46,7 @@ describe('marketing consent text', () => {
   it('is version 2026-12-30, word for word', () => {
     assert.equal(MARKETING_CONSENT_VERSION, '2026-12-30')
     assert.equal(MARKETING_CONSENT_LABEL, 'Chcę dostawać e-maile o nowościach, biegach i ofertach od LESZY.RUN')
-    assert.equal(MARKETING_CONSENT_BODY, 'Zgadzam się, aby Wookiee Łukasz Górnicki, prowadzący serwis LESZY.RUN, wysyłał na adres e-mail mojego konta informacje handlowe i marketingowe: o funkcjach i usługach LESZY.RUN (w tym o zapisach online dla organizatorów), o biegach innych organizatorów i o ofertach partnerów serwisu, i w tym celu przetwarzał mój adres e-mail. Organizatorzy i partnerzy nie dostają mojego adresu. Zgodę mogę wycofać w każdej chwili linkiem w wiadomości albo w ustawieniach profilu. Brak zgody nie wpływa na konto, klub ani zapisy na biegi.')
+    assert.equal(MARKETING_CONSENT_BODY, 'LESZY.RUN będzie Ci wysyłać e-maile marketingowe: o nowościach i usługach serwisu, o biegach i o ofertach partnerów. Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili linkiem w mailu albo w ustawieniach profilu.')
     assert.equal(marketingConsentFullText(), `${MARKETING_CONSENT_LABEL}\n\n${MARKETING_CONSENT_BODY}`)
   })
 })

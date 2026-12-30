@@ -82,7 +82,7 @@ test('none → granted → withdrawn → granted: each change is a row, a repeat
   const p = await newPerson()
   assert.equal(await stateOf(p), 'none')
   await decideOk(p, 'granted', 'granted', { source: 'onboarding' })
-  await decideOk(p, 'granted', 'granted', { source: 'club' })
+  await decideOk(p, 'granted', 'granted', { source: 'registration' })
   assert.equal(await stateOf(p), 'granted')
   await decideOk(p, 'withdrawn', 'withdrawn')
   await decideOk(p, 'withdrawn', 'withdrawn')
@@ -117,14 +117,14 @@ test('an old page: „Nie, dziękuję” files nothing when there is no consent,
   for (const textVersion of ['2026-01-01', undefined]) await decideOk(p, 'declined', 'none', { textVersion })
   assert.deepEqual(await log(p.profileId), [])
   await decideOk(p, 'granted', 'granted')
-  await decideOk(p, 'declined', 'withdrawn', { source: 'club', textVersion: '2026-01-01' })
-  assert.deepEqual(await decisions(p.profileId), ['granted/settings', 'withdrawn/club'])
+  await decideOk(p, 'declined', 'withdrawn', { source: 'registration', textVersion: '2026-01-01' })
+  assert.deepEqual(await decisions(p.profileId), ['granted/settings', 'withdrawn/registration'])
 })
 
 test('a withdrawal carries the text that was granted, not the current one: settings, a decline, the e-mail link, account deletion', async () => {
   const ways = {
     settings: (p) => decideOk(p, 'withdrawn', 'withdrawn'),
-    club: (p) => decideOk(p, 'declined', 'withdrawn', { source: 'club' }),
+    registration: (p) => decideOk(p, 'declined', 'withdrawn', { source: 'registration' }),
     email_link: async (p) => {
       const r = await callFn('marketing-unsubscribe', null, { u: p.profileId, t: await unsubscribeToken(p.profileId) })
       assert.equal(r.status, 200, JSON.stringify(r.body))
@@ -159,20 +159,20 @@ test('declined: stored on the first answer only; it can be changed to granted; w
   const p = await newPerson()
   await decideOk(p, 'withdrawn', 'none')
   assert.deepEqual(await log(p.profileId), [])
-  await decideOk(p, 'declined', 'declined', { source: 'club' })
   await decideOk(p, 'declined', 'declined', { source: 'registration' })
+  await decideOk(p, 'declined', 'declined', { source: 'settings' })
   await decideOk(p, 'withdrawn', 'declined')
-  assert.deepEqual(await decisions(p.profileId), ['declined/club'])
+  assert.deepEqual(await decisions(p.profileId), ['declined/registration'])
   await decideOk(p, 'granted', 'granted')
-  assert.deepEqual(await decisions(p.profileId), ['declined/club', 'granted/settings'])
+  assert.deepEqual(await decisions(p.profileId), ['declined/registration', 'granted/settings'])
 })
 
 test('„Nie, dziękuję” in a tab left open after the consent was given elsewhere withdraws it', async () => {
   const p = await newPerson()
   await decideOk(p, 'granted', 'granted')
-  await decideOk(p, 'declined', 'withdrawn', { source: 'club' })
-  assert.deepEqual(await decisions(p.profileId), ['granted/settings', 'withdrawn/club'])
-  await decideOk(p, 'declined', 'withdrawn', { source: 'club' })
+  await decideOk(p, 'declined', 'withdrawn', { source: 'registration' })
+  assert.deepEqual(await decisions(p.profileId), ['granted/settings', 'withdrawn/registration'])
+  await decideOk(p, 'declined', 'withdrawn', { source: 'registration' })
   assert.equal((await log(p.profileId)).length, 2)
 })
 
@@ -185,10 +185,10 @@ test('five grants at once leave one row', async () => {
   // the row lock this part fails.
   const people = await Promise.all(Array.from({ length: 10 }, newPerson))
   for (const { profileId } of people) {
-    const args = { p_profile_id: profileId, p_decision: 'granted', p_text_version: 'v', p_text: 't', p_source: 'club' }
+    const args = { p_profile_id: profileId, p_decision: 'granted', p_text_version: 'v', p_text: 't', p_source: 'registration' }
     const answers = await Promise.all(Array.from({ length: 5 }, () => rpc('record_marketing_consent', args)))
     assert.deepEqual(answers.map((r) => r.error ?? r.data), Array(5).fill('granted'))
-    assert.deepEqual(await decisions(profileId), ['granted/club'])
+    assert.deepEqual(await decisions(profileId), ['granted/registration'])
   }
 })
 
@@ -196,7 +196,7 @@ test('a bad action, decision or source is 400 and stores nothing; the server-onl
   const p = await newPerson()
   const bad = [
     { decision: 'accepted' }, { decision: undefined }, { decision: ['granted'] },
-    { source: 'email_link' }, { source: 'account_deleted' }, { source: 'elsewhere' }, { source: undefined },
+    { source: 'email_link' }, { source: 'account_deleted' }, { source: 'elsewhere' }, { source: 'club' }, { source: undefined },
     { action: 'delete' }, { action: undefined },
   ]
   for (const over of bad) {
@@ -249,13 +249,15 @@ test('the log is append-only: the service role cannot change or delete a row', a
   assert.deepEqual(await log(p.profileId), before)
 })
 
-test('record_marketing_consent refuses an unknown profile, a deleted one and an unknown decision', async () => {
+test('record_marketing_consent refuses an unknown profile, a deleted one, an unknown decision and an unknown source', async () => {
   const p = await newPerson()
   const args = { p_decision: 'granted', p_text_version: 'v', p_text: 't', p_source: 'settings' }
   const unknown = await rpc('record_marketing_consent', { ...args, p_profile_id: crypto.randomUUID() })
   assert.match(unknown.error?.message ?? '', /profile_not_found/)
   const odd = await rpc('record_marketing_consent', { ...args, p_profile_id: p.profileId, p_decision: 'maybe' })
   assert.match(odd.error?.message ?? '', /invalid_decision/)
+  const place = await rpc('record_marketing_consent', { ...args, p_profile_id: p.profileId, p_source: 'club' })
+  assert.match(place.error?.message ?? '', /marketing_consents_source_check/)
   assert.ifError((await db().from('profiles').update({ deleted_at: new Date().toISOString() }).eq('id', p.profileId)).error)
   const deleted = await rpc('record_marketing_consent', { ...args, p_profile_id: p.profileId })
   assert.match(deleted.error?.message ?? '', /profile_not_found/)

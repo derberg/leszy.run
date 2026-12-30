@@ -13,7 +13,7 @@ CREATE TABLE public.marketing_consents (
   text_version text NOT NULL,
   text         text NOT NULL,
   source       text NOT NULL
-    CHECK (source IN ('onboarding', 'registration', 'club', 'settings', 'email_link', 'account_deleted')),
+    CHECK (source IN ('onboarding', 'registration', 'settings', 'email_link', 'account_deleted')),
   created_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX marketing_consents_profile_idx ON public.marketing_consents (profile_id, id DESC);

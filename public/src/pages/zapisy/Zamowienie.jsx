@@ -171,7 +171,7 @@ function Paid({ order, raw, model, onAgain }) {
         <DoneActions model={model} raw={raw} eventHref={eventPath(raw.slug)} teamHref={captainTeamPath(order.event.slug, order.lines)}
           first={{ uid: `${order.event.slug}-${first.name}`, name: first.name, competition: first.competition, startTime: first.startTime }} />
       )}
-      {!(order.amounts.refunded > 0) && <MarketingConsentCard source="registration" />}
+      {!(order.amounts.refunded > 0) && <MarketingConsentCard />}
     </div>
   )
 }

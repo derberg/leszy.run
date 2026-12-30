@@ -10,11 +10,10 @@ const btn = 'min-h-11 px-3 border border-apex-border-bright text-apex-text-brigh
 const focusOn = (el) => { el?.focus({ preventScroll: true }) }
 
 /**
- * Asks for the marketing consent once: shown only to a person who has never decided anywhere. Renders
- * nothing until the state is read, or when it cannot be.
- * @param {{ source: 'registration'|'club' }} p
+ * Asks for the marketing consent once, after a registration: shown only to a person who has never decided
+ * anywhere. Renders nothing until the state is read, or when it cannot be.
  */
-export default function MarketingConsentCard({ source }) {
+export default function MarketingConsentCard() {
   const [view, setView] = useState('hidden') // hidden | ask | granted
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -32,7 +31,7 @@ export default function MarketingConsentCard({ source }) {
     setBusy(true)
     setError(null)
     try {
-      await decideMarketingConsent(decision, source)
+      await decideMarketingConsent(decision, 'registration')
       setView(decision === 'granted' ? 'granted' : 'hidden')
     } catch (err) {
       setError(consentErrorMessage(err))

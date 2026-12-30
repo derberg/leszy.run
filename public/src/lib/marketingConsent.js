@@ -14,7 +14,7 @@ export async function getMarketingConsent() {
  * Files a decision about the text this page shows. Rejects with a message to show; a grant from a page
  * older than the current text is a 409. A refusal from such a page may answer „none”: it is still taken.
  * @param {'granted'|'declined'|'withdrawn'} decision
- * @param {'onboarding'|'registration'|'club'|'settings'} source
+ * @param {'onboarding'|'registration'|'settings'} source
  * @param {{ signal?: AbortSignal }} [options] `signal` of a caller that gives up waiting
  * @returns {Promise<'none'|'granted'|'declined'|'withdrawn'>} the resulting status
  */

@@ -1,14 +1,13 @@
 import crypto from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
-import { CLUB_STARTS_ANCHOR } from '../../../public/src/lib/accountMenu.js'
 import { admin, localEnv, resetThrottle, sessionFor } from '../helpers/stack.js'
 import { callFn, createPublishedFreeEvent, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
 import { orderOf, orderOk, person as entrant } from '../helpers/orders.js'
 import { payMock } from '../helpers/dpayControl.js'
 
 // MC-1…MC-11: the marketing e-mail consent where the public app asks for it (first login, after a free
-// or paid registration, the club panel, the settings) and the page its withdrawal link opens. The server side is
+// or paid registration, the settings) and the page its withdrawal link opens. The server side is
 // tests/registration/marketing-consent.test.js.
 
 const ZT = '00000000-0000-4000-8000-0000000000c1'
@@ -57,21 +56,7 @@ async function register(person) {
   return `/events/${event.slug}/zapisano`
 }
 
-/** The person's own new club; `role` other than owner puts them in it as that, under the seed owner. */
-async function club(person, role = 'owner') {
-  const { profileId: seedOwner } = await sessionFor(ACTOR_EMAILS.owner)
-  const id = crypto.randomUUID()
-  const slug = `zgoda-${person.tag}`
-  ok(await admin().from('clubs').insert({
-    id, name: `Klub ${person.tag}`, normalized_name: `klub ${person.tag}`, slug, is_public: true,
-    owner_id: role === 'owner' ? person.profileId : seedOwner,
-  }))
-  ok(await admin().from('club_members').insert({ club_id: id, user_id: person.profileId, role, status: 'active', joined_at: new Date().toISOString() }))
-  ok(await admin().from('profiles').update({ club_id: id }).eq('id', person.profileId))
-  return `/klub/${slug}/panel`
-}
-
-/** What the log holds for the person: ['granted/club', …]. */
+/** What the log holds for the person: ['granted/registration', …]. */
 async function log({ profileId }) {
   const { data, error } = await admin().from('marketing_consents').select('decision, source').eq('profile_id', profileId).order('id')
   ok({ error })
@@ -125,11 +110,10 @@ async function fullTextShown(page, scope) {
 }
 
 for (const width of [390, 1280]) {
-  test(`MC-1 ${width} px: consent given after a registration; the card is gone there, after a reload and in the club panel`, async ({ browser }) => {
+  test(`MC-1 ${width} px: consent given after a registration; the card is gone there and after a reload`, async ({ browser }) => {
     const person = await newPerson(browser, { width })
     const { page } = person
     const done = await register(person)
-    const panel = await club(person)
 
     await page.goto(done)
     await fullTextShown(page, card(page))
@@ -158,19 +142,15 @@ for (const width of [390, 1280]) {
     await openAsked(page, done)
     await expect(page.getByTestId('done')).toBeVisible()
     await expect(card(page)).toHaveCount(0)
-    await openAsked(page, panel)
-    await expect(page.getByText('Moje członkostwo')).toBeVisible()
-    await expect(card(page)).toHaveCount(0)
     await person.context.close()
   })
 
-  test(`MC-2 ${width} px: a refusal in the club panel, by keyboard; the card is gone there, after a reload and after a registration`, async ({ browser }) => {
+  test(`MC-2 ${width} px: a refusal after a registration, by keyboard; the card is gone there and after a reload`, async ({ browser }) => {
     const person = await newPerson(browser, { width })
     const { page } = person
     const done = await register(person)
-    const panel = await club(person)
 
-    await page.goto(panel)
+    await page.goto(done)
     await fullTextShown(page, card(page))
     expect(await singleLine(yes(page))).toBe(true)
     expect(await singleLine(no(page))).toBe(true)
@@ -182,11 +162,8 @@ for (const width of [390, 1280]) {
     await expect(no(page)).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(card(page)).toHaveCount(0)
-    expect(await log(person)).toEqual(['declined/club'])
+    expect(await log(person)).toEqual(['declined/registration'])
 
-    await openAsked(page, panel)
-    await expect(page.getByText('Moje członkostwo')).toBeVisible()
-    await expect(card(page)).toHaveCount(0)
     await openAsked(page, done)
     await expect(page.getByTestId('done')).toBeVisible()
     await expect(card(page)).toHaveCount(0)
@@ -194,23 +171,12 @@ for (const width of [390, 1280]) {
   })
 }
 
-test('MC-3 a club admin and a member are not asked in the panel', async ({ browser }) => {
-  for (const role of ['admin', 'member']) {
-    const person = await newPerson(browser)
-    await person.page.goto(await club(person, role))
-    await expect(person.page.getByText('Moje członkostwo')).toBeVisible()
-    await person.page.waitForLoadState('networkidle')
-    await expect(card(person.page)).toHaveCount(0)
-    await person.context.close()
-  }
-})
-
 test('MC-4 the card: a failed save says so and keeps both buttons; a failed read shows no card', async ({ browser }) => {
   const person = await newPerson(browser)
   const { page } = person
-  const panel = await club(person)
+  const done = await register(person)
   await failDecisions(page)
-  await page.goto(panel)
+  await page.goto(done)
   for (const button of [yes, no]) {
     await button(page).click()
     await expect(card(page).getByRole('alert')).toHaveText(SERVER_ERROR)
@@ -221,8 +187,8 @@ test('MC-4 the card: a failed save says so and keeps both buttons; a failed read
 
   await page.unroute('**/edge/marketing-consent')
   await page.route('**/edge/marketing-consent', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }))
-  await openAsked(page, panel)
-  await expect(page.getByText('Moje członkostwo')).toBeVisible()
+  await openAsked(page, done)
+  await expect(page.getByTestId('done')).toBeVisible()
   await expect(card(page)).toHaveCount(0)
   await person.context.close()
 })
@@ -230,10 +196,10 @@ test('MC-4 the card: a failed save says so and keeps both buttons; a failed read
 test('MC-4 no readable answer from the server: the card and the settings say it in Polish', async ({ browser }) => {
   const person = await newPerson(browser)
   const { page } = person
-  const panel = await club(person)
+  const done = await register(person)
   for (const how of ['dropped', 'html', 'json']) {
     await loseDecisions(page, how)
-    await page.goto(panel)
+    await page.goto(done)
     await yes(page).click()
     await expect(card(page).getByRole('alert')).toHaveText(SERVER_ERROR)
     await expect(yes(page)).toBeEnabled()
@@ -247,32 +213,14 @@ test('MC-4 no readable answer from the server: the card and the settings say it 
   await person.context.close()
 })
 
-test('MC-10 „Starty klubowiczów”: the section stays at the top and no card pushes it down; the plain panel asks', async ({ browser }) => {
-  const person = await newPerson(browser)
-  const { page } = person
-  const panel = await club(person)
-  await page.setViewportSize({ width: 390, height: 500 }) // short enough for the section to reach the top
-  await page.goto(`${panel}#${CLUB_STARTS_ANCHOR}`)
-  const heading = page.getByText('Nadchodzące biegi, które śledzą klubowicze')
-  await expect(heading).toBeInViewport()
-  await page.waitForLoadState('networkidle')
-  await expect(card(page)).toHaveCount(0)
-  expect(await heading.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(120)
-
-  await page.goto('/profil/ustawienia')
-  await page.goto(panel)
-  await expect(yes(page)).toBeVisible()
-  await person.context.close()
-})
-
 test('MC-5 a page opened before the text changed: the grant is refused with a readable message, the refusal closes the card', async ({ browser }) => {
   const person = await newPerson(browser)
   const { page } = person
-  const panel = await club(person)
+  const done = await register(person)
   await page.route('**/edge/marketing-consent', (route) => (isState(route)
     ? route.continue()
     : route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), textVersion: '2020-01-01' }) })))
-  await page.goto(panel)
+  await page.goto(done)
   await yes(page).click()
   await expect(card(page).getByRole('alert')).toHaveText('Treść zgody się zmieniła. Odśwież stronę i spróbuj ponownie.')
   await expect(yes(page)).toBeEnabled()
@@ -374,14 +322,18 @@ test.describe('MC-6 the first login', () => {
     const { page } = person
     await fillOnboarding(person)
     await expect(box(page)).not.toBeChecked()
-    await expect(box(page)).not.toHaveAttribute('required')
+    // Only the username and the regulamin box are required.
+    const required = page.locator('form :required')
+    await expect(required).toHaveCount(2)
+    await expect(required.first()).toHaveAttribute('id', 'username')
+    await expect(page.getByRole('checkbox', { name: /Akceptuję Regulamin/ })).toHaveAttribute('required')
     await fullTextShown(page, page.locator('form'))
     expect(await noOverflow(page)).toBe(true)
     await submit(page).click()
     await expect(page).toHaveURL(/\/profil/)
     expect(await username(person)).toBe(`zgoda_${person.tag}`)
     expect(await log(person)).toEqual([])
-    await page.goto(await club(person))
+    await page.goto(await register(person))
     await expect(yes(page)).toBeVisible()
     await person.context.close()
   })

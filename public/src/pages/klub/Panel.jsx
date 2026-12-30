@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import useSeo from '../../hooks/useSeo.js'
 import StarButton from '../../components/StarButton.jsx'
-import MarketingConsentCard from '../../components/MarketingConsentCard.jsx'
 import MembershipVisibilityChoice from '../../components/MembershipVisibilityChoice.jsx'
 import { eventPath } from '../../lib/slugify.js'
 import { manageMember } from '../../lib/clubs.js'
@@ -150,9 +149,6 @@ export default function Panel() {
       </div>
 
       <MyMembership />
-
-      {/* Not on the way to the section below: the card loads later and would push it off the screen. */}
-      {me.role === 'owner' && hash !== `#${CLUB_STARTS_ANCHOR}` && <MarketingConsentCard source="club" />}
 
       <div id={CLUB_STARTS_ANCHOR} className="scroll-mt-20">
         <div className={sectionTitle}>Nadchodzące biegi, które śledzą klubowicze</div>

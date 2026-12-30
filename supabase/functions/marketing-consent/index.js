@@ -14,7 +14,7 @@ import { MARKETING_CONSENT_VERSION, marketingConsentFullText } from '../_shared/
 
 const DECISIONS = ['granted', 'declined', 'withdrawn']
 // email_link and account_deleted are written only by the server.
-const SOURCES = ['onboarding', 'registration', 'club', 'settings']
+const SOURCES = ['onboarding', 'registration', 'settings']
 
 Deno.serve(async (req) => {
   const guard = guardRequest(req)

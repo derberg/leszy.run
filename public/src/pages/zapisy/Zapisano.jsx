@@ -88,7 +88,7 @@ function Done({ raw }) {
       ))}
       <DoneActions model={model} raw={raw} eventHref={eventPath(raw.slug)} teamHref={captainTeamPath(raw.slug, rows)}
         first={{ uid: first.id, name: `${first.firstName} ${first.lastName}`, competition: first.competition, startTime: first.startTime }} />
-      <MarketingConsentCard source="registration" />
+      <MarketingConsentCard />
     </div>
   )
 }
