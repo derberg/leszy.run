@@ -12,7 +12,7 @@ Terms: regulamin §6a and organizer agreement §9a.
 
 | What arrives | Deadline | What to do |
 |---|---|---|
-| Order from a market surveillance authority | 2 working days (Art. 22(4)) | Stop the sale or remove the offer as ordered. Tell the authority by e-mail what was done, using its contact on the Safety Gate portal. Tell the club. |
+| Order from a market surveillance authority | 2 working days (Art. 22(4)) | Stop the sale, remove the offer or show the warning, as ordered (a warning goes into the extra's „Opis”). Tell the authority by e-mail what was done, using its contact on the Safety Gate portal. Tell the club. |
 | Safety notice from anyone | 3 working days (Art. 22(8)) | Ask the club for the producer's details and documents. If the product may be dangerous, stop the sale. Answer the sender. |
 | Notice of an accident caused by a product sold here | without delay (Art. 22(12)(e)) | Tell the club and the producer. If it is a serious risk or somebody was hurt, report it in the Safety Business Gateway. |
 
@@ -30,12 +30,18 @@ There is no operator button.
    database under the root CLAUDE.md rules for database writes. Check the event for unpublished
    „Dodatki” changes first: publishing them later would bring the old date back.
 2. An unpaid order placed before that day can still be paid. The club cancels such orders in its
-   organizer panel, or refunds the product after payment.
+   organizer panel, which cancels the race entry too, so it tells the runner to sign up again without the
+   product. Or it refunds the product after payment.
 
 ## Recall or safety warning (Art. 22(12)(a))
 
-- Make sure every buyer is told directly. „Eksport dodatków” in the organizer panel lists who ordered the
-  product; bulk messages there cannot be filtered by product. The club writes, or the operator does.
+- Make sure every buyer is told directly; the club writes, or the operator does. The operator builds the
+  list from the database: every `order_lines` row whose `extra_variant_id` is a variant of the product, in an
+  order that was ever paid (`paid_at` is set), joined to `orders.buyer_email`, whatever the entry's state
+  and refunds. A buyer who deleted the account has no address left: the public notice below is for them.
+  Do not use „Eksport dodatków” for this: it is a hand-out list without withdrawn, cancelled and refunded
+  entries, and a child's guardian address in it is purged 30 days after the race. Bulk messages in the
+  organizer panel cannot be filtered by product.
 - A written recall notice needs the heading „Odzyskanie produktu ze względów bezpieczeństwa” and the
   contents listed in Art. 36(2).
 - Publish the recall on leszy.run. There is no ready page for it: add a notice when it happens.

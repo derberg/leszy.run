@@ -120,7 +120,7 @@ Organizator:
 ## §9a. Bezpieczeństwo produktów
 
 1. Organizator jest sprzedawcą produktów, które oferuje w Serwisie (np. koszulek). Zobowiązuje się oferować wyłącznie produkty zgodne z rozporządzeniem (UE) 2023/988 w sprawie ogólnego bezpieczeństwa produktów i z innymi przepisami o bezpieczeństwie produktów.
-2. W ofercie każdego produktu Organizator podaje: nazwę, adres pocztowy i adres e-mail producenta, a jeżeli producent ma siedzibę poza Unią Europejską — także osoby odpowiedzialnej w Unii; zdjęcie i rodzaj produktu; wymagane ostrzeżenia i informacje o bezpieczeństwie w języku polskim (art. 19 rozporządzenia).
+2. W ofercie każdego produktu Organizator podaje: nazwę, adres pocztowy i adres e-mail producenta, a jeżeli producent ma siedzibę poza Unią Europejską — także osoby odpowiedzialnej w Unii; zdjęcie, rodzaj i inne dane pozwalające zidentyfikować produkt; wymagane ostrzeżenia i informacje o bezpieczeństwie w języku polskim (art. 19 rozporządzenia).
 3. Jeżeli produkt jest sprzedawany pod nazwą lub znakiem (logo) Organizatora, producentem w rozumieniu rozporządzenia jest Organizator, także gdy produkt wykonał ktoś inny (art. 3 pkt 8 i art. 13 rozporządzenia).
 4. Organizator niezwłocznie, najpóźniej następnego dnia roboczego, informuje Usługodawcę na adres lukasz@leszy.run o produkcie, który może być niebezpieczny, odpowiada na pytania Usługodawcy w tej sprawie i współpracuje z nim przy wycofaniu produktu i powiadomieniu osób, które go kupiły.
 5. Usługodawca może wstrzymać sprzedaż produktu w Serwisie lub usunąć jego ofertę, gdy nakaże to organ nadzoru rynku, gdy produkt może być niebezpieczny albo gdy w ofercie brakuje danych z ust. 2. Informuje o tym Organizatora, podając powód.

@@ -19,10 +19,10 @@ export async function clubRole(admin, clubId, userId) {
  */
 export const AGREEMENT_CHANGES = Object.freeze([
   'Nowy §9a o bezpieczeństwie produktów (np. koszulek), oparty na rozporządzeniu (UE) 2023/988: Organizator jest ich sprzedawcą i zobowiązuje się oferować wyłącznie produkty zgodne z przepisami o bezpieczeństwie produktów (§9a ust. 1).',
-  'W ofercie każdego produktu Organizator podaje nazwę, adres pocztowy i adres e-mail producenta (przy producencie spoza Unii także osoby odpowiedzialnej w Unii), zdjęcie i rodzaj produktu oraz wymagane ostrzeżenia i informacje o bezpieczeństwie w języku polskim; dane można wpisać w polu „Opis” w kroku „Dodatki” (§9a ust. 2).',
+  'W ofercie każdego produktu Organizator podaje nazwę, adres pocztowy i adres e-mail producenta (przy producencie spoza Unii także osoby odpowiedzialnej w Unii), zdjęcie, rodzaj i inne dane pozwalające zidentyfikować produkt oraz wymagane ostrzeżenia i informacje o bezpieczeństwie w języku polskim; dane można wpisać w polu „Opis” w kroku „Dodatki” (§9a ust. 2).',
   'Producentem produktu sprzedawanego pod nazwą lub logo Organizatora jest w rozumieniu przepisów Organizator, także gdy produkt wykonał ktoś inny (§9a ust. 3).',
-  'Organizator niezwłocznie, najpóźniej następnego dnia roboczego, informuje Usługodawcę o produkcie, który może być niebezpieczny, odpowiada na jego pytania w tej sprawie i współpracuje przy wycofaniu produktu i powiadomieniu osób, które go kupiły (§9a ust. 4).',
-  'Usługodawca może wstrzymać sprzedaż produktu lub usunąć jego ofertę na nakaz organu, gdy produkt może być niebezpieczny albo gdy brakuje danych producenta, zdjęcia lub ostrzeżeń; informuje o tym Organizatora (§9a ust. 5).',
+  'Organizator niezwłocznie, najpóźniej następnego dnia roboczego, informuje Usługodawcę na adres lukasz@leszy.run o produkcie, który może być niebezpieczny, odpowiada na jego pytania w tej sprawie i współpracuje przy wycofaniu produktu i powiadomieniu osób, które go kupiły (§9a ust. 4).',
+  'Usługodawca może wstrzymać sprzedaż produktu lub usunąć jego ofertę na nakaz organu, gdy produkt może być niebezpieczny albo gdy w ofercie brakuje danych z §9a ust. 2; informuje o tym Organizatora, podając powód (§9a ust. 5).',
   'Organizator zwalnia Usługodawcę z odpowiedzialności za roszczenia Uczestników i osób trzecich i zwraca mu uzasadnione koszty obrony także wtedy, gdy roszczenia wynikają z naruszenia przez Organizatora §9a; nie dotyczy to Organizatora będącego konsumentem albo osobą fizyczną, o której mowa w art. 385⁵ Kodeksu cywilnego (§12 ust. 5 i 6).',
   'Zmiany umowy są aktualizacjami: nowa wersja obowiązuje od dnia wysłania informacji e-mailem, a kto się z nią nie zgadza, zgłasza to w ciągu 7 dni na lukasz@leszy.run (§13 ust. 6).',
 ])
