@@ -529,6 +529,12 @@ Deno.serve(async (req) => {
       }
     }
 
+    // 1d-bis. The log of the regulamin acceptance and the cookie choices stays as evidence, without the
+    // device traces (as consent_acceptances above).
+    const { error: logErr } = await supabaseAdmin.from('consent_log')
+      .update({ ip_inet: null, user_agent: null }).eq('user_id', profile.id)
+    if (logErr) console.error('delete-my-account: consent_log trace cleanup failed:', logErr.message)
+
     // 1e. Withdraw the marketing e-mail consent, if given; its rows stay as evidence. Before step 2,
     // because the RPC refuses a deleted profile. A failure does not stop the deletion:
     // marketing_consent_recipients() leaves deleted profiles out anyway.

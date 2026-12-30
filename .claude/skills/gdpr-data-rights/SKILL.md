@@ -61,6 +61,7 @@ Account and login:
 - It deletes the favourites and the `club_members` and `club_membership_log` rows.
 - It revokes every `auth_sessions` row. A soft delete fires no FK cascade, so without this the browser that just deleted the account kept a valid 90-day cookie and could write the erased fields back. It also deletes the address's outstanding `auth_codes`.
 - It withdraws a given marketing e-mail consent (`withdrawn` / `account_deleted`) before the profile is soft-deleted, because `record_marketing_consent` refuses a deleted profile. The `marketing_consents` rows stay as evidence of the consent. A failure is logged and does not stop the deletion.
+- It nulls `ip_inet` and `user_agent` on their `consent_log` rows, which stay.
 - It retires the address in `deleted_email_hashes`, as a SHA-256, never the plaintext. `auth-request-code` and `auth-verify-code` refuse a retired address (`_shared/requestCode.js`, `_shared/verifyCode.js`), which is what makes "email is NOT released after deletion" true. This used to rest on a `supabase.auth.admin` ban, which could never work: this app creates no `auth.users` rows (`auth-verify-code` mints a profile with `crypto.randomUUID()`), so the ban failed and the error was swallowed.
 
 Race registrations:
@@ -93,7 +94,11 @@ A username is claimed once, at onboarding, and cannot be changed (`_shared/usern
 
 ## Consent log
 
-Every accept or reject choice on the cookie banner is stored in the browser (`localStorage`: decision, timestamp, `policyVersion`, `userAgent`). For a logged-in user it also goes to the `consent_log` table through the `log-consent` edge function (decision, policy version, IP, user agent). Onboarding logs an acceptance the same way.
+Every accept or reject choice on the cookie banner is stored in the browser (`localStorage`: decision, timestamp, `policyVersion`, `userAgent`). For a logged-in user it also goes to the `consent_log` table through the `log-consent` edge function: decision, `kind`, policy version, IP, user agent. Finishing the first-login screen (`Onboarding.jsx`) logs an acceptance the same way. `kind` tells the two apart: `terms` = the regulamin and privacy policy at first login, `cookies` = the banner, NULL = sent by a page older than the column.
+
+- `user_id` references `profiles` (`20261230110000_consent_log_profiles_and_kind.sql`). Before that it referenced `auth.users`, where this app has no rows, so every insert failed: the log holds nothing from before that migration.
+- `public/src/lib/logConsent.js` retries a failure once, then only warns in the console; nobody waits for it. 401 (not logged in) is not a failure.
+- `export-my-data` returns the rows. `delete-my-account` keeps them and nulls `ip_inet` and `user_agent`.
 
 ## Marketing e-mail consent
 

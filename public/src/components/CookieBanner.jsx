@@ -100,7 +100,7 @@ export default function CookieBanner() {
     loadGA()
     setChanged(false)
     setVisible(false)
-    logConsentServerSide(record.decision)
+    logConsentServerSide(record.decision, 'cookies')
   }
 
   function reject() {
@@ -108,7 +108,7 @@ export default function CookieBanner() {
     removeGA()
     setChanged(false)
     setVisible(false)
-    logConsentServerSide(record.decision)
+    logConsentServerSide(record.decision, 'cookies')
   }
 
   // The banner is fixed, so without reserved space it covers whatever happens to

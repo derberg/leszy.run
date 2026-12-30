@@ -90,7 +90,7 @@ function OnboardingForm() {
         username: username.toLowerCase(),
         ...(displayName ? { display_name: displayName } : {}),
       })
-      await logConsentServerSide('accepted')
+      logConsentServerSide('accepted', 'terms') // not awaited: the form does not wait for the log
       // Unticked files nothing. A failed or hanging save does not hold up the account, which already
       // exists: the consent can be given later in the settings.
       if (marketing) {

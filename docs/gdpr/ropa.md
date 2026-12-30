@@ -12,12 +12,12 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 ## 1. Rejestracja i prowadzenie kont użytkowników
 
 - **Cel:** Umożliwienie użytkownikom zakładania kont, edycji profili, śledzenia własnej aktywności biegowej.
-- **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy o świadczenie usług elektronicznych.
-- **Kategorie danych:** email, username, display_name, telefon (opcjonalnie), data urodzenia, płeć, miasto, województwo, klub.
+- **Podstawa prawna:** Art. 6(1)(b) RODO — wykonanie umowy o świadczenie usług elektronicznych; dziennik akceptacji — Art. 6(1)(f) RODO: wykazanie akceptacji i zgody (art. 5 ust. 2 i art. 7 ust. 1 RODO).
+- **Kategorie danych:** email, username, display_name, telefon (opcjonalnie), data urodzenia, płeć, miasto, województwo, klub. Dziennik akceptacji (`consent_log`): akceptacja Regulaminu i polityki prywatności przy pierwszym logowaniu (`terms`) oraz wybór zalogowanego użytkownika w banerze cookie (`cookies`) — identyfikator konta, decyzja, rodzaj, wersja polityki, data i godzina, adres IP, identyfikator przeglądarki. Wybór osoby niezalogowanej pozostaje tylko w jej przeglądarce.
 - **Kategorie osób:** zarejestrowani użytkownicy serwisu Leszy.run (osoby fizyczne).
 - **Odbiorcy:** Supabase, Inc. (hosting bazy danych); Twilio / SendGrid (dostarczanie emaili transakcyjnych).
 - **Transfery poza EOG:** Supabase i SendGrid mogą przetwarzać dane w USA pod EU Standard Contractual Clauses.
-- **Okres przechowywania:** bezterminowo, aż do żądania usunięcia konta przez użytkownika (soft delete).
+- **Okres przechowywania:** bezterminowo, aż do żądania usunięcia konta przez użytkownika (soft delete). Dziennik akceptacji — bezterminowo (dowód); usunięcie konta usuwa z niego adres IP i identyfikator przeglądarki.
 - **Środki bezpieczeństwa:** szyfrowanie at-rest (Supabase), RLS (Row-Level Security), uwierzytelnianie magic-link OTP, rate limiting na endpointach OTP, audit log działań administracyjnych.
 
 ## 2. Pomiar czasu w biegach
@@ -312,7 +312,7 @@ Leszy.run / Łukasz Górnicki jest **jedynym administratorem (controller)** dla 
 
 | Wersja | Data | Opis |
 |---|---|---|
-| 1.19 | 2026-12-30 | Dodano sekcję 18 (marketing e-mail: zgoda Art. 6(1)(a) RODO i art. 398 Prawa komunikacji elektronicznej, rejestr odpowiedzi `marketing_consents` bez adresu IP i przeglądarki, wycofanie linkiem lub w ustawieniach, eksport i usuwanie konta). |
+| 1.19 | 2026-12-30 | Dodano sekcję 18 (marketing e-mail: zgoda Art. 6(1)(a) RODO i art. 398 Prawa komunikacji elektronicznej, rejestr odpowiedzi `marketing_consents` bez adresu IP i przeglądarki, wycofanie linkiem lub w ustawieniach, eksport i usuwanie konta). Pkt 1: dziennik akceptacji `consent_log` (akceptacja przy pierwszym logowaniu, wybór w banerze cookie). |
 | 1.18 | 2026-12-28 | Sekcje 15 i 16: osoba, która zgłosiła kogoś innego, może poprawić adres, na który wysłano prośbę o akceptację regulaminu, dopóki trwa oczekiwanie na zgodę. |
 | 1.17 | 2026-12-21 | Pkt 14a: vouchery prezentowe (zamówienie vouchera, dedykacja i podpis „Od kogo” usuwane 30 dni po zawodach, akceptacje warunku o wygaśnięciu bez zwrotu przechowywane z dowodami płatności 5 lat, dedykacja i podpis „Od kogo” zamówienia wygasłego bez płatności lub anulowanego usuwane 30 dni po wygaśnięciu lub anulowaniu, kod zamaskowany w panelu i eksporcie CSV Organizatora, sekcja „Kupione vouchery” w „Moich zapisach” Kupującego, przypomnienie wysyłane przez Organizatora, eksport i usuwanie konta; voucher także na konkurencję dziecięcą, zapis osoby niepełnoletniej z voucherem składa jej opiekun). |
 | 1.16 | 2026-12-21 | Dodano sekcję 17 (obserwowane biegi i cotygodniowe podsumowanie e-mailem: podstawa Art. 6(1)(b) zamiast zgody, włączone dla każdego konta, wypisanie linkiem w każdej wiadomości). |

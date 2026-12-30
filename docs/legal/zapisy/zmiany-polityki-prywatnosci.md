@@ -79,24 +79,27 @@ Obowiązująca Polityka (wersja `2026-12-22`, polska i angielska) opisuje już K
 
 Przy wdrożeniu reszty tego projektu akapit z sekcji 1 trzeba połączyć z nowym brzmieniem sekcji 1 (Organizator jako administrator dla wszystkich zapisów), żeby wyjątek nie dublował zasady.
 
-## Zgoda na e-maile marketingowe — wersja `2027-01-01`
+## Zgoda na e-maile marketingowe i dziennik akceptacji — wersja `2027-01-01`
 
 **Status:** treść gotowa w kodzie, czeka na potwierdzenie prawnika; zmiana nie jest wdrażana przed tym potwierdzeniem.
 **Dotyczy:** `PolitykaPrywatnosci.jsx`, `PrivacyPolicy.jsx` (te same zmiany po angielsku), `POLICY_VERSION` 2026-12-31 → 2027-01-01, ROPA pkt 18. Lista `/podmioty-przetwarzajace` bez zmian: SendGrid ma tam cel „Wysyłka wiadomości email”. Treść Regulaminu bez zmian, ale nowa `POLICY_VERSION` zmienia też wersję i datę wyświetlaną w Regulaminie.
 **Data wersji:** `POLICY_VERSION` i `SERVICE_REGULAMIN_VERSION` (`supabase/functions/_shared/registration/giftVouchers.js`) ustawia się przy scaleniu na dzień publikacji, obie na tę samą datę.
 **Treść zgody** (wersja tekstu `2026-12-30`, `supabase/functions/_shared/marketingConsentText.js`): „Chcę dostawać e-maile o nowościach, biegach i ofertach od LESZY.RUN” i pod spodem: „LESZY.RUN będzie Ci wysyłać e-maile marketingowe: o nowościach i usługach serwisu, o biegach i o ofertach partnerów. Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili linkiem w mailu albo w ustawieniach profilu.” Dalej jest link „Polityka prywatności”. Treść nie wymienia Administratora z nazwy: robi to sekcja 1 Polityki, do której prowadzi link.
 **Stan:** ta wersja tylko zbiera zgody; żadna wiadomość marketingowa nie jest jeszcze wysyłana.
+**Dziennik akceptacji (`consent_log`):** do tej wersji zapis nie działał (błędny klucz obcy) i tabela na produkcji jest pusta. Dziennik obejmuje więc tylko akceptacje i wybory od wdrożenia tej wersji.
 
 | Sekcja | Obecnie | Nowe brzmienie |
 |---|---|---|
+| 2 | (brak) | Akceptacja Regulaminu i polityki prywatności oraz wybór w banerze cookie (użytkownicy zalogowani): identyfikator konta, decyzja, rodzaj (akceptacja przy pierwszym logowaniu albo wybór w banerze cookie), wersja polityki, data i godzina, adres IP i identyfikator przeglądarki. Wybór w banerze osoby niezalogowanej zapisujemy tylko w jej przeglądarce. |
 | 2 | (brak) | Zgoda na e-maile marketingowe: Twoje odpowiedzi na pytanie o zgodę: identyfikator konta, decyzja (zgoda, odmowa albo wycofanie zgody), pełna treść zgody i jej wersja, miejsce, w którym odpowiedź padła (np. ustawienia profilu), oraz data i godzina. Nie zapisujemy przy tym adresu IP ani identyfikatora przeglądarki. |
 | 3 | (brak) | E-maile marketingowe: informacje handlowe i marketingowe o nowościach i usługach LESZY.RUN, o biegach i o ofertach partnerów serwisu — Art. 6(1)(a) RODO w związku z art. 398 ustawy — Prawo komunikacji elektronicznej (zgoda). Wysyłamy je na adres e-mail konta i tylko do osób, których zgoda obowiązuje. Nadawcą jest wyłącznie LESZY.RUN; organizatorzy i partnerzy nie dostają Twojego adresu. Zgoda jest dobrowolna, a jej brak nie wpływa na konto, klub ani zapisy na biegi. Odpowiedzi przechowujemy, aby wykazać, że zgoda została udzielona lub wycofana, i bronić się przed roszczeniami, a odmowę także po to, żeby nie pytać ponownie — Art. 6(1)(f) RODO (uzasadniony interes). Zgoda ta nie dotyczy cotygodniowego podsumowania obserwowanych biegów, które wyłącza się osobno. |
 | 4 | (brak) | Zgoda na e-maile marketingowe: zapis udzielonej zgody i jej wycofania — do wycofania zgody lub usunięcia konta, a potem jako dowód przez okres przedawnienia roszczeń; zapis odmowy — do usunięcia konta, a potem przez ten sam okres. Po usunięciu konta zapisy są powiązane tylko z identyfikatorem zanonimizowanego konta, bez adresu e-mail. |
+| 4 | Logi zgody (consent_log): bezterminowo (dowód zgody). | Logi zgody (consent_log): bezterminowo (dowód zgody). Przy usunięciu konta usuwamy z nich adres IP i identyfikator przeglądarki, a zapis pozostaje powiązany tylko z identyfikatorem zanonimizowanego konta. |
 | 5 | Twilio Inc. / SendGrid (email transakcyjny) | Twilio Inc. / SendGrid (email transakcyjny, a za zgodą odbiorcy także marketingowy) |
 | 6 | Cofnięcie zgody: link „Zarządzaj cookies" w stopce w każdej chwili. | Cofnięcie zgody: w każdej chwili. Pliki cookie: link „Zarządzaj cookies" w stopce. E-maile marketingowe: link w każdej takiej wiadomości albo ustawienia profilu w /profil. Cofnięcie zgody nie wpływa na zgodność z prawem przetwarzania, którego dokonano przed jej cofnięciem. |
 | Wersja | 2026-12-31 | 2027-01-01 |
 
-Do potwierdzenia: pkt 8–11 listy „Do weryfikacji”.
+Do potwierdzenia: pkt 8–12 listy „Do weryfikacji”.
 
 ---
 
@@ -113,3 +116,4 @@ Do potwierdzenia: pkt 8–11 listy „Do weryfikacji”.
 9. **„Partnerzy serwisu” w treści zgody** — czy ogólne określenie, bez listy nazw i branż, jest wystarczająco konkretne dla zgody z art. 6 ust. 1 lit. a RODO i art. 398 Prawa komunikacji elektronicznej.
 10. **Kwalifikacja cotygodniowego podsumowania** — czy podsumowanie obserwowanych biegów jest informacją handlową lub marketingiem bezpośrednim w rozumieniu art. 398 Prawa komunikacji elektronicznej (zob. wyrok TSUE C-654/23) i czy podstawa z art. 6 ust. 1 lit. b RODO wystarcza. Polityka tego nie rozstrzyga: mówi tylko, że zgoda marketingowa go nie dotyczy.
 11. **Administrator w treści zgody marketingowej** — treść zgody wymienia tylko nazwę serwisu LESZY.RUN, a Administratora (Wookiee Łukasz Górnicki) wskazuje dopiero sekcja 1 Polityki prywatności, do której prowadzi link przy zgodzie. Czy to wystarcza, żeby zgoda była świadoma (motyw 42 RODO: osoba powinna znać co najmniej tożsamość administratora i cele) i spełniała wymagania art. 398 Prawa komunikacji elektronicznej.
+12. **Podstawa prawna dziennika akceptacji (`consent_log`)** — sekcja 3 Polityki nie wymienia podstawy przechowywania akceptacji Regulaminu i wyborów w banerze cookie razem z adresem IP i identyfikatorem przeglądarki. ROPA pkt 1 przyjmuje Art. 6(1)(f) RODO (wykazanie akceptacji i zgody). Czy to właściwa podstawa, czy trzeba ją dopisać do sekcji 3 i czy przechowywanie bezterminowe jest uzasadnione.

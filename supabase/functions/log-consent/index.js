@@ -5,6 +5,8 @@ import { getSession } from '../_shared/session.js'
 import { clientIp } from '../_shared/clientIp.js'
 
 const VALID_DECISIONS = ['accepted', 'rejected', 'withdrawn']
+// terms = the regulamin and privacy policy at first login, cookies = the cookie banner.
+const VALID_KINDS = ['terms', 'cookies']
 
 function json(body, status, req, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -40,6 +42,7 @@ Deno.serve(async (req) => {
   }
 
   const { decision, policyVersion } = body
+  const kind = body.kind ?? null // a tab opened before the kind existed sends none
 
   if (!decision || !VALID_DECISIONS.includes(decision)) {
     return json({ error: 'Invalid decision. Must be one of: accepted, rejected, withdrawn' }, 400, req)
@@ -47,6 +50,10 @@ Deno.serve(async (req) => {
 
   if (!policyVersion || typeof policyVersion !== 'string' || policyVersion.trim() === '') {
     return json({ error: 'policyVersion is required and must be a non-empty string' }, 400, req)
+  }
+
+  if (kind !== null && !VALID_KINDS.includes(kind)) {
+    return json({ error: 'Invalid kind. Must be one of: terms, cookies' }, 400, req)
   }
 
   const ipInet = await clientIp(req)
@@ -58,6 +65,7 @@ Deno.serve(async (req) => {
     .insert({
       user_id: session.userId,
       decision,
+      kind,
       policy_version: policyVersion,
       ip_inet: ipInet,
       user_agent: userAgent,
