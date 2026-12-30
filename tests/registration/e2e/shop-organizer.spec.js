@@ -357,6 +357,17 @@ test('SH-82 „Zakupy bez zapisu”: hidden without purchases; refund of one pro
   await expect(page.getByTestId('tile-income-shop')).toHaveText('sklepik: 195,00 zł')
   expect((await rows('order_lines', { order_id: paid.orderId })).map((l) => l.refunded).sort((a, b) => a - b)).toEqual([0, 8000])
 
+  // A product given back elsewhere meanwhile: refused, and the only one left is picked with its amount.
+  await menu('Ola Leśna', 'Zwróć wpłatę')
+  await dialog.getByRole('radio', { name: /^Kubek/ }).check()
+  await db().from('order_lines').update({ refunded: 3500 }).eq('order_id', paid.orderId).eq('amount', 3500).throwOnError()
+  await dialog.getByRole('button', { name: /^Zwróć 35,00/ }).click()
+  await expect(dialog.getByTestId('refund-line')).toHaveCount(1)
+  await expect(dialog.getByTestId('refund-line')).toContainText('Koszulka')
+  await expect(dialog.getByRole('textbox')).toHaveValue('80')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
   // 390 px: cards, no sideways scroll, no wrapped label, with the menu open too.
   await fitsPhone(page)
   await page.setViewportSize({ width: 390, height: 844 })

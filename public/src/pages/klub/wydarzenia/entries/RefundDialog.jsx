@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from 'react'
+import { Fragment, useEffect, useId, useState } from 'react'
 import { formatDpayValue, formatPln } from '@registration/money.js'
 import { parsePriceGrosze } from '@registration/sections.js'
 import { callFunction } from '../../../../lib/auth.js'
@@ -73,6 +73,10 @@ export default function RefundDialog({ row, team, charity = false, onClose, onDo
     setPicked(line.id)
     setAmounts(Object.fromEntries(lines.map((l) => [l.id, l.id === line.id ? amountText(remainingOf(l)) : ''])))
   }
+
+  // The list was read again after a refusal and one product is left: it is the one to refund.
+  const only = pickOne && lines.length === 1 ? lines[0] : null
+  useEffect(() => { if (only && only.id !== picked) pick(only) })
 
   async function refund() {
     setBusy(true)

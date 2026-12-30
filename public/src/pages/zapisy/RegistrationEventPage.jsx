@@ -12,6 +12,7 @@ import {
   voucherPageModel, withKodPlace, freeLabel,
   withKod,
 } from '../../lib/giftVoucherPage.js'
+import { SHOP_LINK, shopOpen, shopPath } from '../../lib/shopPage.js'
 import { labelCls, linkCls } from '../../components/registration/ui.js'
 import PartnerLogos from '../../components/PartnerLogos.jsx'
 import ClubLogoTile from '../../components/ClubLogoTile.jsx'
@@ -377,6 +378,10 @@ export function EventFrame({ raw, now, preview = false, tab = 'event', links, ch
           )}
           <SignUpPanel m={m} form={form} startList={tab === 'list' ? null : startList} opensLabel={opensLabel} />
           {gift && <GiftVoucherButton slug={raw.slug} />}
+          {/* The extras shop is not tied to the registration window: the link stays when sign-up is closed. */}
+          {live && shopOpen(raw, now) && (
+            <Link to={shopPath(raw.slug)} className={`mt-3 min-h-11 flex items-center text-[15px] leading-snug ${linkCls}`} data-testid="shop-link">{SHOP_LINK}</Link>
+          )}
         </aside>
         <div className="lg:order-1 flex flex-col gap-8 min-w-0">{children(m)}</div>
       </div>

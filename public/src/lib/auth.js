@@ -75,6 +75,8 @@ async function callEdge(name, body, { keepalive = false, signal } = {}) {
     // create-voucher-order: the server's voucher validity (409 valid_until_changed) and new total (409 price_changed).
     if (typeof data.validUntil === 'string') err.validUntil = data.validUntil
     if (Number.isInteger(data.total)) err.total = data.total
+    // create-shop-order: where and when the goods are collected now (409 pickup_changed).
+    if (data.pickup && typeof data.pickup === 'object') err.pickup = data.pickup
     if (data.data && typeof data.data === 'object') err.data = data.data
     const retryAfter = Number(res.headers.get('retry-after'))
     if (Number.isFinite(retryAfter) && retryAfter > 0) err.retryAfterSec = retryAfter

@@ -160,3 +160,24 @@ describe('injectShareMeta: the gift voucher page (/events/<slug>/voucher)', () =
     assert.match(vercel.functions['api/event-og.js'].includeFiles, /scripts\/voucher-art\/\*\.svgfrag/)
   })
 })
+
+describe('SH-88 injectShareMeta: the shop page (/events/<slug>/sklep)', () => {
+  const html = injectShareMeta(shell, { ...eventShareFields(registration, null), noindex: false }, 'niebocross-2027', { shop: true })
+
+  it('has the shop title, its own address, the race image and the pickup rule, and is never indexed', () => {
+    assert.match(html, /<title>Sklepik — NieboCross 2027 — Leszy\.run<\/title>/)
+    assert.equal(meta(html, 'property', 'og:title'), 'Sklepik — NieboCross 2027 — Leszy.run')
+    assert.equal(meta(html, 'property', 'og:url'), 'https://www.leszy.run/events/niebocross-2027/sklep')
+    assert.match(html, /<link rel="canonical" href="https:\/\/www\.leszy\.run\/events\/niebocross-2027\/sklep"/)
+    assert.equal(meta(html, 'property', 'og:image'), 'https://www.leszy.run/api/event-og?slug=niebocross-2027')
+    assert.match(meta(html, 'property', 'og:description'), /Tylko odbiór na miejscu\. Nie wysyłamy zamówień\./)
+    assert.equal(meta(html, 'name', 'robots'), 'noindex, follow')
+  })
+
+  it('vercel.json sends /events/<slug>/sklep to event-page before the catch-all', () => {
+    const vercel = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'))
+    const rule = vercel.rewrites.find((r) => r.source === '/events/:slug/sklep')
+    assert.equal(rule?.destination, '/api/event-page?slug=:slug&shop=1')
+    assert.ok(vercel.rewrites.indexOf(rule) < vercel.rewrites.findIndex((r) => r.source.startsWith('/(events|profil')))
+  })
+})

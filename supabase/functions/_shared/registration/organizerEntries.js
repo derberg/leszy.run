@@ -73,8 +73,8 @@ const groupBy = (items, key) => {
 
 /**
  * Every registration of the event in sign-up order, with the panel's fields.
- * `guardianEmail: true` adds a child's guardian address (the CSV's „E-mail opiekuna”); the panel
- * never gets it) and a shop buyer's (`email`). → { rows, counts, teams, competitions, event, partners,
+ * `guardianEmail: true` (the exports) adds a child's guardian address (the CSV's „E-mail opiekuna”) and
+ * a shop buyer's (`email`); the panel gets neither. → { rows, counts, teams, competitions, event, partners,
  * extras, shopOrders }
  *
  * Rows keep Plans 2–5's fields (id, name, competition, ageGroupLabel, status, createdAt,

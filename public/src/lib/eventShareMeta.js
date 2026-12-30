@@ -105,9 +105,10 @@ export function truncate(s, max) {
  * the image with that banner. og:url keeps `?z=1`, because Facebook reads the
  * tags of og:url's page; the canonical stays the plain page.
  */
-export function injectShareMeta(shell, fields, slug, { signedUp = false, voucher = false } = {}) {
+export function injectShareMeta(shell, fields, slug, { signedUp = false, voucher = false, shop = false } = {}) {
   const date = polishDate(fields.date)
   if (voucher) return injectVoucherMeta(shell, fields, slug)
+  if (shop) return injectShopMeta(shell, fields, slug)
   const title = signedUp
     ? `Jestem na liście startowej: ${[fields.name, date].filter(Boolean).join(' — ')}`
     : [fields.name, date].filter(Boolean).join(' — ') + ' — Leszy.run'
@@ -160,21 +161,36 @@ export function voucherOgOccasion(now = new Date()) {
 export const voucherShareImage = (slug, now = new Date()) =>
   `${SITE}/api/event-og?slug=${slug}&v=voucher&o=${voucherOgOccasion(now)}`
 
+/** The extras shop's title, description and share image (the race's own card); Sklep.jsx's useSeo() uses them too. */
+export const shopShareTitle = (name) => `Sklepik — ${name}`
+export const shopShareDescription = (name) =>
+  `Koszulki i gadżety zawodów ${name} bez zapisu na bieg. Tylko odbiór na miejscu. Nie wysyłamy zamówień.`
+export const shopShareImage = (slug) => `${SITE}/api/event-og?slug=${slug}`
+
 /**
  * The gift voucher page (/events/<slug>/voucher): its own title, canonical and
  * og:url, and the voucher image (api/event-og.js &v=voucher). Robots as the event page.
+ * The same title and description as the page's own useSeo() (pages/zapisy/Voucher.jsx).
  */
-function injectVoucherMeta(shell, fields, slug) {
-  // The same title and description as the page's own useSeo() (pages/zapisy/Voucher.jsx).
-  const title = `${voucherShareTitle(fields.name)} — Leszy.run`
-  const description = voucherShareDescription(fields.name)
-  const url = `${SITE}/events/${slug}/voucher`
-  const image = escapeAttr(voucherShareImage(slug))
-  const t = escapeAttr(title)
-  const d = escapeAttr(description)
+const injectVoucherMeta = (shell, fields, slug) => injectSubPageMeta(shell, {
+  title: voucherShareTitle(fields.name), description: voucherShareDescription(fields.name),
+  url: `${SITE}/events/${slug}/voucher`, image: voucherShareImage(slug), noindex: fields.noindex,
+})
+
+/** The extras shop (/events/<slug>/sklep): never indexed, as Sklep.jsx's useSeo() says. */
+const injectShopMeta = (shell, fields, slug) => injectSubPageMeta(shell, {
+  title: shopShareTitle(fields.name), description: shopShareDescription(fields.name),
+  url: `${SITE}/events/${slug}/sklep`, image: shopShareImage(slug), noindex: true,
+})
+
+function injectSubPageMeta(shell, page) {
+  const { url } = page
+  const image = escapeAttr(page.image)
+  const t = escapeAttr(`${page.title} — Leszy.run`)
+  const d = escapeAttr(page.description)
   let html = shell.replace(/<title>[^<]*<\/title>/, `<title>${t}</title>`)
   html = setAttr(html, /(<meta name="description" content=")[^"]*"/, d)
-  html = setAttr(html, /(<meta name="robots" content=")[^"]*"/, fields.noindex ? 'noindex, follow' : 'index, follow')
+  html = setAttr(html, /(<meta name="robots" content=")[^"]*"/, page.noindex ? 'noindex, follow' : 'index, follow')
   html = setAttr(html, /(<link rel="canonical" href=")[^"]*"/, url)
   html = setAttr(html, /(<meta property="og:title" content=")[^"]*"/, t)
   html = setAttr(html, /(<meta property="og:description" content=")[^"]*"/, d)

@@ -1,0 +1,414 @@
+import crypto from 'node:crypto'
+import { test, expect, ACTOR_EMAILS } from './fixtures.js'
+import { opensAtTop } from './screen.js'
+import { png } from './png.js'
+import { admin, resetThrottle, sessionFor } from '../helpers/stack.js'
+import { lastCodeFor, messagesTo } from '../helpers/emailCapture.js'
+import { callFn, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
+import { dpayReset, payMock } from '../helpers/dpayControl.js'
+import { DPAY_MOCK_PORT } from '../helpers/dpayMock.js'
+import { minutesFromNow, one, orderOf, rows, runnerEmail } from '../helpers/orders.js'
+
+// The extras shop's page /events/<slug>/sklep and its link on the race page. What matters most: a buyer
+// sees before choosing and before paying that the order is picked up on site and nothing is shipped.
+// The shop is live here through the local test switch. Playwright loads the Deno-side modules as
+// CommonJS, so nothing here imports supabase/functions/_shared.
+
+const ZT = '00000000-0000-4000-8000-0000000000c1'
+const PAY_PAGE = new RegExp(`localhost:${DPAY_MOCK_PORT}\\/pay\\/`)
+const LINK = 'Kup koszulkę lub gadżet bez zapisu (odbiór na miejscu)'
+const EMPTY = 'W sklepiku nie ma teraz nic do kupienia.'
+const PRODUCER = { producer_name: 'Szwalnia Sp. z o.o.', producer_address: 'ul. Krawiecka 1, 44-100 Gliwice', producer_email: 'gpsr@szwalnia.example' }
+
+const db = () => admin()
+/** A Warsaw calendar day `days` from today, as YYYY-MM-DD. */
+const day = (days) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw' }).format(new Date(minutesFromNow(days * 1440)))
+const longDay = (iso) => new Intl.DateTimeFormat('pl-PL', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${iso}T12:00:00Z`))
+const dotted = (iso) => iso.split('-').reverse().join('.')
+
+let owner
+
+test.beforeAll(async () => {
+  owner = await sessionFor(ACTOR_EMAILS.owner)
+  const status = await callFn('organizer-status', owner, { clubId: ZT })
+  if (!status.body.data.agreementAccepted) {
+    await callFn('accept-organizer-agreement', owner, { clubId: ZT, version: status.body.data.version })
+  }
+  await dpayReset()
+})
+test.beforeEach(() => resetThrottle())
+
+/** One extra on sale in the shop, with a picture → { id, variants: { [label]: id } }. */
+async function product(event, { name = 'Koszulka 2027', price = 8000, stock = { S: 0, M: 3, L: 20 }, ...over } = {}) {
+  const image = await callFn('upload-registration-file', owner, {
+    eventId: event.eventId, kind: 'extra', dataUrl: `data:image/png;base64,${png().toString('base64')}`, fileName: 'produkt.png',
+  })
+  expect(image.status, JSON.stringify(image.body)).toBe(201)
+  const { data } = await db().from('extras').insert({
+    event_id: event.eventId, name, price, order_until: day(20), description: 'Bawełna organiczna, krój prosty.',
+    image_upload_id: image.body.data.uploadId, shop_enabled: true, ...PRODUCER, ...over,
+  }).select('id').single().throwOnError()
+  const variants = {}
+  for (const [i, [label, n]] of Object.entries(stock).entries()) {
+    const v = await db().from('extra_variants').insert({ extra_id: data.id, label, stock: n, sort_order: i }).select('id').single().throwOnError()
+    variants[label] = v.data.id
+  }
+  return { id: data.id, variants }
+}
+
+/** A race whose sign-up opens tomorrow (the shop does not wait for it), with a shirt and a mug in the shop. */
+async function shopRace(options = {}) {
+  const event = await createPublishedPaidEvent(owner, {
+    opensOn: day(1), office: { sameAsEvent: true, hours: [{ date: day(29), from: '17:00', to: '20:00' }, { date: day(30), from: '07:00', to: '09:30' }] }, ...options,
+  })
+  const shirt = await product(event)
+  const mug = await product(event, { name: 'Kubek', price: 3500, stock: { Kubek: 5 }, sort_order: 2 })
+  return { ...event, shirt, mug, shop: `/events/${event.slug}/sklep` }
+}
+
+async function contextFor(browser, email, options = {}) {
+  const context = await browser.newContext(options)
+  const { token } = await sessionFor(email)
+  await context.addCookies([{ name: 'leszy_session', value: token, domain: 'localhost', path: '/', httpOnly: true, secure: false, sameSite: 'Lax' }])
+  return context
+}
+
+const card = (page, name) => page.getByTestId('shop-product').filter({ has: page.getByRole('heading', { name }) })
+const more = (page, name) => page.getByRole('button', { name: `Więcej sztuk: ${name}`, exact: true })
+const less = (page, name) => page.getByRole('button', { name: `Mniej sztuk: ${name}`, exact: true })
+const pickupTick = (page) => page.getByRole('checkbox', { name: /^Rozumiem, że zamówienie odbiorę tylko na miejscu/ })
+const serviceTick = (page) => page.getByRole('checkbox', { name: /Regulamin serwisu/ })
+const pay = (page) => page.getByTestId('shop-pay')
+
+async function fillBuyer(page, email, { first = 'Ola', last = 'Leśna' } = {}) {
+  await page.getByLabel('Imię').fill(first)
+  await page.getByLabel('Nazwisko').fill(last)
+  await page.getByLabel('E-mail').fill(email)
+}
+
+/** No sideways scroll, and no button whose label wraps or overflows. */
+async function fits(page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  expect(await page.locator('main button:visible').evaluateAll((els) => els.filter((e) => {
+    const range = document.createRange()
+    range.selectNodeContents(e)
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1 || e.scrollWidth > e.clientWidth + 1
+  }).map((e) => e.textContent))).toEqual([])
+}
+
+for (const [width, height] of [[390, 844], [1280, 800]]) {
+  test(`SH-89 ${width} px: „Tylko odbiór na miejscu”, „Nie wysyłamy zamówień.”, the place, days and hours on the first screen, above the first product`, async ({ actors }) => {
+    const race = await shopRace()
+    const page = await actors.viewer.newPage()
+    await page.setViewportSize({ width, height })
+    await page.goto(`/events/${race.slug}`)
+    await page.getByRole('link', { name: LINK }).click()
+    await expect(page).toHaveURL(new RegExp(`${race.shop}$`))
+
+    const box = page.getByTestId('pickup-box')
+    await expect(box).toBeInViewport({ ratio: 1 })
+    await expect(box.getByRole('heading', { name: 'Tylko odbiór na miejscu' })).toBeInViewport({ ratio: 1 })
+    const never = box.getByText('Nie wysyłamy zamówień.', { exact: true })
+    await expect(never).toBeInViewport({ ratio: 1 })
+    expect(await never.evaluate((e) => Number.parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
+    const place = 'Nieborowice'
+    for (const text of [place, `${longDay(day(29))}, 17:00–20:00`, `${longDay(day(30))}, 07:00–09:30`]) await expect(box).toContainText(text)
+    // The products start on the first screen, below the box.
+    const first = page.getByTestId('shop-product').first()
+    await expect(first).toBeInViewport()
+    const [b, p] = [await box.boundingBox(), await first.boundingBox()]
+    expect(b.y + b.height).toBeLessThanOrEqual(p.y)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+    // The same words beside the total, and the tick names the place and the date.
+    const summary = page.getByTestId('shop-summary')
+    await expect(summary).toContainText('Tylko odbiór na miejscu. Nie wysyłamy zamówień.')
+    await expect(summary.getByTestId('pickup-details')).toHaveText(await box.getByTestId('pickup-details').textContent())
+    await expect(page.getByText(`Rozumiem, że zamówienie odbiorę tylko na miejscu (${place}, ${dotted(race.eventDate)}) i że nie będzie wysłane.`)).toBeVisible()
+
+    await expect(page).toHaveTitle(/^Sklepik — /)
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, follow')
+    await fits(page)
+  })
+}
+
+test('SH-90 390 px, no session: two sizes and a mug → the code step → dpay → the order page; the ticks and the pickup shown are stored', async ({ browser }) => {
+  const race = await shopRace()
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.goto(race.shop)
+  await expect(pay(page)).toBeDisabled()
+  await expect(pickupTick(page)).not.toBeChecked()
+  await expect(serviceTick(page)).not.toBeChecked()
+
+  // „Producent i bezpieczeństwo” folds open.
+  const shirt = card(page, 'Koszulka 2027')
+  await expect(shirt.getByText('ul. Krawiecka 1, 44-100 Gliwice')).toBeHidden()
+  await shirt.getByText('Producent i bezpieczeństwo').click()
+  await expect(shirt.getByText('ul. Krawiecka 1, 44-100 Gliwice')).toBeVisible()
+
+  await more(page, 'Koszulka 2027, M').click()
+  await shirt.getByRole('button', { name: 'Dodaj inny wariant' }).click()
+  await expect(shirt.getByTestId('shop-row')).toHaveCount(2)
+  await more(page, 'Koszulka 2027, L').click()
+  await more(page, 'Kubek').click()
+  await expect(page.getByTestId('shop-lines').getByRole('listitem')).toHaveText([/Koszulka 2027, M × 1\s*80,00 zł/, /Koszulka 2027, L × 2\s*160,00 zł/, /Kubek × 1\s*35,00 zł/])
+  await expect(page.getByTestId('shop-total')).toHaveText('275,00 zł')
+  await expect(pay(page)).toHaveText('Zamawiam i płacę 275,00 zł')
+  const email = runnerEmail('sklep')
+  await fillBuyer(page, email)
+  await pickupTick(page).check()
+  await serviceTick(page).check()
+  await fits(page)
+  await pay(page).click()
+
+  await opensAtTop(page, 'Sprawdź skrzynkę')
+  await expect(page.getByTestId('shop-code-pickup')).toHaveText('Tylko odbiór na miejscu. Nie wysyłamy zamówień.')
+  await expect(page.getByTestId('code-step')).not.toContainText(/zgłoszeni|zapisu/)
+  await fits(page)
+  let code = null
+  await expect.poll(async () => { code = await lastCodeFor(email); return code }, { timeout: 15_000 }).toBeTruthy()
+  await page.getByLabel('Kod (6 cyfr)').fill(code)
+  await page.getByRole('button', { name: 'Zamawiam i płacę 275,00 zł' }).click()
+  await expect(page).toHaveURL(PAY_PAGE)
+  await expect(page.getByTestId('amount')).toHaveText('275.00')
+
+  const [order] = await rows('orders', { buyer_email: email })
+  expect(order).toMatchObject({ kind: 'shop', total: 27500, entry_total: 0, buyer_name: 'Ola Leśna' })
+  expect((await rows('order_lines', { order_id: order.id })).map((l) => [l.extra_variant_id, l.qty]).sort()).toEqual([
+    [race.shirt.variants.M, 1], [race.shirt.variants.L, 2], [race.mug.variants.Kubek, 1]].sort())
+  const acceptances = await rows('order_acceptances', { order_id: order.id })
+  expect(acceptances.map((a) => a.kind).sort()).toEqual(['pickup_only', 'service_regulamin'])
+  const { detail } = acceptances.find((a) => a.kind === 'pickup_only')
+  expect(detail).toMatchObject({ place: 'Nieborowice', date: race.eventDate })
+  expect(detail.hours).toHaveLength(2)
+  expect(await rows('registrations', { event_id: race.eventId })).toHaveLength(0)
+
+  // Leaving dpay's page unpaid, and paying: the order page opens either way.
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/zamowienie/${order.id}$`))
+  await expect(page.locator('main')).toContainText('275,00 zł')
+  await payMock((await one('payment_attempts', { order_id: order.id })).dpay_transaction_id, 'paid')
+  await expect.poll(async () => (await orderOf(order.id)).status, { timeout: 15_000 }).toBe('paid')
+  await page.goto(`/zamowienie/${order.id}`)
+  await expect(page.locator('main')).toContainText('275,00 zł')
+  expect(errors).toEqual([])
+  await expect.poll(async () => (await messagesTo(email)).filter((m) => JSON.stringify(m).includes('Odbiór na miejscu — ')).length, { timeout: 15_000 }).toBe(1)
+  await context.close()
+})
+
+test('SH-91 390 px: nothing is sent without the pickup tick, the regulamin or the buyer, and the first error is on the screen', async ({ browser }) => {
+  const race = await shopRace()
+  const email = runnerEmail('sklep')
+  const context = await contextFor(browser, email, { viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  let sent = 0
+  await page.route(/\/edge\/(create-shop-order|auth-request-code)/, (r) => { sent++; return r.abort() })
+  await page.goto(race.shop)
+  // The session's address is filled in.
+  await expect(page.getByLabel('E-mail')).toHaveValue(email)
+  await more(page, 'Kubek').click()
+  await pay(page).click()
+  await expect(page.getByTestId('shop-first-error')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByLabel('Imię')).toBeFocused()
+
+  await fillBuyer(page, email)
+  await serviceTick(page).check()
+  await pay(page).click()
+  await expect(page.getByTestId('shop-pickup-tick-error')).toHaveText('Zaznacz, że odbierzesz zamówienie na miejscu.')
+  await expect(page.getByTestId('shop-pickup-tick-error')).toBeInViewport({ ratio: 1 })
+  await expect(pickupTick(page)).toBeFocused()
+  await expect(pickupTick(page)).toHaveAccessibleDescription('Zaznacz, że odbierzesz zamówienie na miejscu.')
+
+  await pickupTick(page).check()
+  await expect(page.getByTestId('shop-pickup-tick-error')).toHaveCount(0)
+  await serviceTick(page).uncheck()
+  await pay(page).click()
+  await expect(page.getByTestId('shop-service-tick-error')).toBeInViewport({ ratio: 1 })
+  expect(sent).toBe(0)
+  await context.close()
+})
+
+test('SH-92 the club changes the price, then the pickup, while the shop is open: the new value is shown, the tick is empty again, the cart stays', async ({ browser }) => {
+  const race = await shopRace()
+  const email = runnerEmail('sklep')
+  const context = await contextFor(browser, email, { viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.goto(race.shop)
+  await more(page, 'Koszulka 2027, M').click()
+  await more(page, 'Koszulka 2027, M').click()
+  await fillBuyer(page, email)
+  await pickupTick(page).check()
+  await serviceTick(page).check()
+
+  await db().from('extras').update({ price: 9000 }).eq('id', race.shirt.id).throwOnError()
+  await pay(page).click()
+  const message = page.getByTestId('shop-message')
+  await expect(message).toHaveText('Cena się zmieniła. Sprawdź podsumowanie.')
+  await expect(message).toBeInViewport({ ratio: 1 })
+  await expect(page.getByTestId('shop-total')).toHaveText('180,00 zł')
+  await expect(pay(page)).toHaveText('Zamawiam i płacę 180,00 zł')
+  await expect(card(page, 'Koszulka 2027').getByTestId('shop-price')).toHaveText('90,00 zł')
+  await expect(card(page, 'Koszulka 2027').getByTestId('shop-qty')).toHaveText('2')
+  await expect(pickupTick(page)).not.toBeChecked()
+  await expect(serviceTick(page)).toBeChecked()
+
+  await db().from('registration_settings').update({ office_same_as_event: false, office_address: 'Hala Sportowa, ul. Długa 5, Zabrze' })
+    .eq('event_id', race.eventId).throwOnError()
+  await pickupTick(page).check()
+  await pay(page).click()
+  await expect(message).toHaveText('Miejsce, godziny lub data odbioru się zmieniły. Sprawdź je i zaznacz pole jeszcze raz.')
+  await expect(message).toBeInViewport({ ratio: 1 })
+  for (const id of ['pickup-box', 'shop-summary']) await expect(page.getByTestId(id)).toContainText('Hala Sportowa, ul. Długa 5, Zabrze')
+  await expect(page.getByText(/odbiorę tylko na miejscu \(Hala Sportowa, ul\. Długa 5, Zabrze, /)).toBeInViewport({ ratio: 1 })
+  await expect(pickupTick(page)).not.toBeChecked()
+  await expect(card(page, 'Koszulka 2027').getByTestId('shop-qty')).toHaveText('2')
+  expect(await rows('orders', { buyer_email: email })).toHaveLength(0)
+
+  await pay(page).click()
+  await expect(page.getByTestId('shop-pickup-tick-error')).toBeVisible()
+  await pickupTick(page).check()
+  await pay(page).click()
+  await expect(page).toHaveURL(PAY_PAGE)
+  await expect(page.getByTestId('amount')).toHaveText('180.00')
+  const [order] = await rows('orders', { buyer_email: email })
+  expect((await one('order_acceptances', { order_id: order.id, kind: 'pickup_only' })).detail.place).toBe('Hala Sportowa, ul. Długa 5, Zabrze')
+  await context.close()
+})
+
+test('SH-92 the pickup changes between the code and the order: the form comes back with the message on the screen, and no second code is asked', async ({ browser }) => {
+  const race = await shopRace()
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  const email = runnerEmail('sklep')
+  await page.goto(race.shop)
+  await more(page, 'Kubek').click()
+  await fillBuyer(page, email)
+  await pickupTick(page).check()
+  await serviceTick(page).check()
+  await pay(page).click()
+  await opensAtTop(page, 'Sprawdź skrzynkę')
+  await db().from('office_hours').delete().eq('event_id', race.eventId).throwOnError()
+  await db().from('office_hours').insert({ event_id: race.eventId, starts_at: `${day(30)}T06:00:00Z`, ends_at: `${day(30)}T07:00:00Z` }).throwOnError()
+  let code = null
+  await expect.poll(async () => { code = await lastCodeFor(email); return code }, { timeout: 15_000 }).toBeTruthy()
+  await page.getByLabel('Kod (6 cyfr)').fill(code)
+  await page.getByRole('button', { name: /^Zamawiam i płacę/ }).click()
+  await expect(page.getByTestId('shop-message')).toBeInViewport({ ratio: 1 })
+  await expect(page.getByTestId('pickup-box').getByRole('listitem')).toHaveCount(1)
+  await expect(pickupTick(page)).not.toBeChecked()
+  await pickupTick(page).check()
+  await pay(page).click()
+  await expect(page).toHaveURL(PAY_PAGE)
+  await context.close()
+})
+
+test('SH-93 sold out: a variant cannot be picked, a product says „Wyprzedane”; stock gone while choosing is shown on its row', async ({ browser }) => {
+  const race = await shopRace()
+  await product(race, { name: 'Czapka', price: 4000, stock: { Czapka: 0 }, sort_order: 3 })
+  const email = runnerEmail('sklep')
+  const context = await contextFor(browser, email, { viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.goto(race.shop)
+  await expect(card(page, 'Czapka').getByTestId('shop-sold-out')).toHaveText('Wyprzedane')
+  await expect(card(page, 'Czapka').getByRole('button')).toHaveCount(0)
+  const shirt = card(page, 'Koszulka 2027')
+  await expect(shirt.getByLabel('Wariant').locator('option').first()).toHaveText('S · wyprzedane')
+  await expect(shirt.getByLabel('Wariant').locator('option').first()).toBeDisabled()
+  for (let i = 0; i < 3; i++) await more(page, 'Koszulka 2027, M').click()
+  await expect(more(page, 'Koszulka 2027, M')).toBeDisabled()
+  await expect(shirt.getByTestId('shop-row-hint')).toHaveText('Zostało tylko 3 szt.')
+
+  await db().from('extra_variants').update({ stock: 1 }).eq('id', race.shirt.variants.M).throwOnError()
+  await fillBuyer(page, email)
+  await pickupTick(page).check()
+  await serviceTick(page).check()
+  await pay(page).click()
+  await expect(page.getByTestId('shop-message')).toHaveText('Wyprzedane: nie ma już tylu sztuk wybranego produktu.')
+  await expect(shirt.getByTestId('shop-row-hint')).toHaveText('Zostało tylko 1 szt.')
+  // Paying again leads to the row, not to the server.
+  await pickupTick(page).check()
+  await pay(page).click()
+  await expect(shirt.getByTestId('shop-row-hint')).toBeInViewport({ ratio: 1 })
+  await less(page, 'Koszulka 2027, M').click()
+  await expect(shirt.getByTestId('shop-qty')).toHaveText('1')
+  await expect(page.getByTestId('shop-total')).toHaveText('80,00 zł')
+  await pay(page).click()
+  await expect(page).toHaveURL(PAY_PAGE)
+
+  // Everything sold out: the products stay to be read, there is nothing to order.
+  await db().from('extra_variants').update({ stock: 0 }).in('id', [race.shirt.variants.L, race.mug.variants.Kubek]).throwOnError()
+  await page.goto(race.shop)
+  await expect(page.getByTestId('shop-sold-out')).toHaveCount(3)
+  await expect(pay(page)).toHaveCount(0)
+  await context.close()
+})
+
+test('SH-94 nothing on sale, its last day over, or a closed race: the empty shop leads to the race, which has no shop link', async ({ actors }) => {
+  const race = await shopRace()
+  const page = await actors.viewer.newPage()
+  const empty = async () => {
+    await page.goto(race.shop)
+    await expect(page.getByTestId('shop-empty')).toContainText(EMPTY)
+    await expect(page.getByTestId('pickup-box')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Strona zawodów' })).toHaveAttribute('href', `/events/${race.slug}`)
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, follow')
+    await page.goto(`/events/${race.slug}`)
+    await expect(page.getByTestId('registration-event-page')).toBeVisible()
+    await expect(page.getByTestId('shop-link')).toHaveCount(0)
+  }
+  const extras = (values) => db().from('extras').update(values).eq('event_id', race.eventId).throwOnError()
+  await extras({ order_until: day(-1) })
+  await empty()
+  await extras({ order_until: day(20), shop_enabled: false })
+  await empty()
+  await extras({ shop_enabled: true })
+  await page.goto(`/events/${race.slug}`)
+  await expect(page.getByTestId('shop-link')).toHaveText(LINK)
+  await db().from('registration_settings').update({ state: 'closed' }).eq('event_id', race.eventId).throwOnError()
+  await empty()
+})
+
+test('SH-95 the keyboard alone buys, and a long name, place and note fit 390 px', async ({ browser }) => {
+  const race = await shopRace({ name: `Międzynarodowy Półmaraton Konstantynopolitańczykiewiczowski ${crypto.randomBytes(3).toString('hex')}` })
+  await db().from('extras').update({ name: 'Koszulka okolicznościowa Konstantynopolitańczykowianeczka' }).eq('id', race.shirt.id).throwOnError()
+  await db().from('extra_variants').update({ label: 'Damska, rozmiar XXL, wariant długi z kapturem' }).eq('id', race.shirt.variants.M).throwOnError()
+  await db().from('registration_settings').update({
+    office_same_as_event: false, office_address: 'Konstantynopolitańczykowianeczkowskokonstantynopolitańska 123, Pilchowice',
+  }).eq('event_id', race.eventId).throwOnError()
+  const email = runnerEmail('sklep')
+  const context = await contextFor(browser, email, { viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await page.goto(race.shop)
+  await expect(page.getByTestId('shop-form')).toBeVisible()
+  await fits(page)
+
+  await more(page, 'Kubek').focus()
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Enter')
+  await expect(card(page, 'Kubek').getByTestId('shop-qty')).toHaveText('5')
+  // The button that can do no more keeps the focus.
+  await expect(more(page, 'Kubek')).toBeFocused()
+  const type = async (target, text) => {
+    await page.keyboard.press('Tab')
+    await expect(target).toBeFocused()
+    await page.keyboard.type(text)
+  }
+  await type(page.getByLabel('Imię'), 'Ola')
+  await type(page.getByLabel('Nazwisko'), 'Leśna')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(pickupTick(page)).toBeFocused()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(pay(page)).toBeFocused()
+  await fits(page)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(PAY_PAGE)
+  await expect(page.getByTestId('amount')).toHaveText('175.00')
+  await context.close()
+})
