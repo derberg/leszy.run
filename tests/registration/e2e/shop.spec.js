@@ -887,10 +887,10 @@ test('SH-128 390 px, weeks after the race: the button is there; a bad address is
   const confirm = form.getByTestId('shop-withdraw-confirm')
   await form.getByLabel('Imię i nazwisko').fill(' ')
   await form.getByLabel('E-mail do potwierdzenia').fill('ola@')
-  // The input's own check speaks as soon as it is left, and the button stays under the pointer.
+  // Nothing is said on leaving the field, so the button stays under the pointer.
   await confirm.click()
   await expect(form).toContainText('Wpisz imię i nazwisko.')
-  await expect(form).toContainText('Podaj poprawny adres e-mail.')
+  await expect(form).toContainText('Brakuje części po znaku @.')
   await expect(form.getByLabel('Imię i nazwisko')).toBeFocused()
   await form.getByLabel('Imię i nazwisko').fill('Aleksandra Leśna')
   const bounce = runnerEmail('bounce')
@@ -971,7 +971,7 @@ test('SH-130 the state of the receipt is the one SendGrid gave: also on a page t
   await other.close()
 })
 
-test('SH-131 390x844: the button of a one-product order starts on the first screen, and no message of the e-mail field moves the confirm button', async ({ browser }) => {
+test('SH-131 390x844: the button of a one-product order starts on the first screen, and the e-mail field speaks only after the confirm button', async ({ browser }) => {
   const race = await shopRace()
   const order = await placed(race, { shirtOnly: true })
   await payNow(order.orderId)
@@ -989,12 +989,29 @@ test('SH-131 390x844: the button of a one-product order starts on the first scre
   await open.click()
   const input = page.getByLabel('E-mail do potwierdzenia')
   const confirm = page.getByTestId('shop-withdraw-confirm')
-  const { y } = await confirm.boundingBox()
-  for (const [typed, message] of [['ola@', 'Brakuje części po znaku @.'], ['ółka@gmial.com', 'Adres e-mail nie może mieć polskich liter'], ['ola.lesna@gmial.com', 'Czy chodziło o']]) {
+  const form = page.getByTestId('shop-withdraw-form')
+  // Within the form: a click may scroll the page.
+  const buttonAt = async () => (await confirm.boundingBox()).y - (await form.boundingBox()).y
+  const y = await buttonAt()
+  const SAID = /Brakuje|nie może|Czy chodziło/
+  let release
+  const answered = new Promise((resolve) => { release = resolve })
+  for (const [typed, message] of [['ola@', 'Brakuje części po znaku @.'], ['ółka@gmial.com', 'Czy chodziło o olka@gmail.com?'], ['ola.lesna@gmial.com', null]]) {
     await input.fill(typed)
     await input.blur()
-    await expect(page.getByTestId('shop-withdraw-form')).toContainText(message)
-    expect((await confirm.boundingBox()).y, typed).toBe(y)
+    await expect(form).not.toContainText(SAID)
+    expect(await buttonAt(), typed).toBeCloseTo(y, 1)
+    if (!message) continue
+    await confirm.click()
+    await expect(form).toContainText(message)
+    await expect(input).toBeFocused()
   }
+  // A typo in a provider's name never blocks: the offer comes with the click that files the statement.
+  await page.route('**/withdraw-shop-order', async (route) => { await answered; await route.continue() })
+  await confirm.click()
+  await expect(form).toContainText('Czy chodziło o ola.lesna@gmail.com?')
+  release()
+  await expect(page.getByTestId('shop-withdraw-filed')).toContainText('ola.lesna@gmial.com')
+  expect(await rows('shop_withdrawals', { order_id: order.orderId })).toHaveLength(1)
   await context.close()
 })

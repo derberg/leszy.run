@@ -355,6 +355,43 @@ test('SH-118 given up 6 hours after the statement: one last try, one alert each;
   assert.doesNotMatch(JSON.stringify(alerts), /Leśna|@/)
 })
 
+test('SH-118 a day after the statement nothing is sent or promised any more, also when the last try left no trace', async () => {
+  const s = await shop()
+  const o = await bought(s)
+  await withdraw(o)
+  const [w] = await statements(o.orderId)
+  await notAccepted(w.id)
+  const sent = async () => [(await receipts(o.email)).length, (await toClub(s.contact)).length]
+  await triedAgo(w.id, 60)
+  await age(w.id, 24 * 60 + 1)
+  assert.deepEqual(receiptOf(await withdraw(o)), ['failed'])
+  await jobs()
+  assert.deepEqual(await sent(), [1, 1])
+  await age(w.id, 23 * 60 + 50)
+  assert.deepEqual(receiptOf(await withdraw(o)), ['retry'])
+  await jobs()
+  assert.deepEqual(await sent(), [2, 2])
+})
+
+test('SH-118 a refusal of our key, our account or a slow request is for now; any other 4xx is for good', async () => {
+  const s = await shop()
+  const o = await bought(s)
+  await withdraw(o)
+  const [w] = await statements(o.orderId)
+  const refuse = (status, options) => sendWithdrawalMail(db(), w.id, 'receipt', {
+    claimed: true, ...options, deliver: () => Promise.reject(Object.assign(new Error('refused'), { status })),
+  })
+  await notAccepted(w.id)
+  for (const status of [401, 403, 408, 429, 500, 503]) assert.equal(await refuse(status), 'retry', String(status))
+  assert.deepEqual(await mailAlerts(o.orderId), [])
+  assert.equal(await refuse(401, { last: true }), 'failed', 'within the same 6 hours')
+  assert.equal((await mailAlerts(o.orderId)).length, 1)
+  for (const status of [400, 413]) {
+    await sql`update public.shop_withdrawals set receipt_failed_at = null where id = ${w.id}`
+    assert.equal(await refuse(status), 'failed', String(status))
+  }
+})
+
 test('SH-118 the receipt of each statement has its own state; an address of a deleted account gets no re-send and no alert', async () => {
   const s = await shop()
   const o = await bought(s)

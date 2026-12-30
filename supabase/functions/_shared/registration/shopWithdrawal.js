@@ -66,8 +66,10 @@ async function deliverWithdrawalMail(admin, id, mail) {
   return true
 }
 
-/** The same request would be refused again: SendGrid's 4xx, but 429, or a race with no contact address. */
-const refusedForGood = (err) => err?.permanent === true || (err?.status >= 400 && err.status < 500 && err.status !== 429)
+// A 4xx that says nothing of the e-mail: our key or account (401, 403), a slow request (408), too many (429).
+const TEMPORARY = new Set([401, 403, 408, 429])
+/** The same request would be refused again: any other 4xx, or a race with no contact address. */
+const refusedForGood = (err) => err?.permanent === true || (err?.status >= 400 && err.status < 500 && !TEMPORARY.has(err.status))
 
 /**
  * One try of one of the two e-mails: claimed (a stamp) before it is sent, and stamped as sent only once SendGrid

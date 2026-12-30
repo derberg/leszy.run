@@ -25,7 +25,7 @@ CREATE TABLE public.shop_withdrawals (
   withdrawn_at    timestamptz NOT NULL DEFAULT now(),
   -- Of the receipt, and of the e-mail to the club: when it was last claimed for sending, when SendGrid accepted
   -- it, and when it was given up (refused for good, too old, or the address is of a deleted account). With
-  -- neither of the last two it is sent again.
+  -- neither of the last two it is sent again, until a day after the statement.
   receipt_claimed_at timestamptz,
   receipt_sent_at    timestamptz,
   receipt_failed_at  timestamptz,
@@ -53,7 +53,7 @@ GRANT SELECT, UPDATE (name, email, receipt_claimed_at, receipt_sent_at, receipt_
 -- full, is left out; a request with nothing new gets the statements there are.
 -- → { created: the new statement's id or null, withdrawals: [{ id, withdrawnAt, email, items, receipt }] },
 --   the statements that name any of the lines, oldest first; receipt: 'sent' (accepted by SendGrid), 'failed'
---   (given up) or 'retry' (neither: registration-jobs sends it again).
+--   (given up, or a day after the statement) or 'retry' (neither: registration-jobs sends it again).
 -- Raises invalid_person, invalid_lines, not_found (also somebody else's order), not_shop, not_paid,
 -- nothing_left.
 CREATE FUNCTION public.file_shop_withdrawal(p_order_id uuid, p_profile_id uuid, p_line_ids uuid[], p_name text, p_email text)
@@ -110,7 +110,8 @@ BEGIN
 
   SELECT jsonb_agg(jsonb_build_object('id', w.id, 'withdrawnAt', w.withdrawn_at, 'email', w.email, 'items', w.items,
                      'receipt', CASE WHEN w.receipt_sent_at IS NOT NULL THEN 'sent'
-                                     WHEN w.receipt_failed_at IS NOT NULL THEN 'failed' ELSE 'retry' END) ORDER BY w.withdrawn_at, w.id)
+                                     WHEN w.receipt_failed_at IS NOT NULL OR w.withdrawn_at <= now() - interval '1 day' THEN 'failed'
+                                     ELSE 'retry' END) ORDER BY w.withdrawn_at, w.id)
     INTO v_filed
     FROM public.shop_withdrawals w
    WHERE w.order_id = o.id
@@ -129,7 +130,8 @@ GRANT  EXECUTE ON FUNCTION public.file_shop_withdrawal(uuid, uuid, uuid[], text,
 -- Claims the statements whose e-mail SendGrid has not accepted, 15 minutes after the last claim (after the
 -- statement when nobody claimed it): no answer, a refusal for now, or a function that died. Unlike a payment
 -- confirmation it may arrive twice: that does no harm, and a missing receipt breaches a duty. `last`: the
--- statement is 6 hours old, so this try is the last one. p_mail: 'receipt' (to the buyer, never for an erased
+-- statement is 6 hours old, so this try is the last one. Nothing is claimed a day after the statement, so a try
+-- that never gets to its stamp cannot repeat without end. p_mail: 'receipt' (to the buyer, never for an erased
 -- address) or 'club' (also after the buyer deleted the account: the club still has to answer it).
 CREATE FUNCTION public.claim_shop_withdrawal_mails(p_mail text, p_limit integer)
   RETURNS TABLE(withdrawal_id uuid, last boolean)
@@ -144,7 +146,8 @@ BEGIN
   RETURN QUERY
   WITH due AS (
     SELECT w.id FROM public.shop_withdrawals w
-     WHERE CASE p_mail
+     WHERE w.withdrawn_at > now() - interval '1 day'
+       AND CASE p_mail
              WHEN 'receipt' THEN w.receipt_sent_at IS NULL AND w.receipt_failed_at IS NULL AND w.email IS NOT NULL
                              AND coalesce(w.receipt_claimed_at, w.withdrawn_at) <= now() - interval '15 minutes'
              ELSE w.club_sent_at IS NULL AND w.club_failed_at IS NULL

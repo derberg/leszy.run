@@ -105,8 +105,8 @@ for a reason or a tick.
   one breaches a duty.
   - Step 7e re-sends what was claimed 15 or more minutes ago and never accepted (no answer, a refusal for now, a crash). The job
     runs every 15 minutes, so a re-send comes 15 to 30 minutes after the last try. The first try past 6 hours after the
-    statement is the last one: then `email_failed`.
-  - A 4xx other than 429, or a race with no contact address, is refused for good: `email_failed` at once, no re-send. A
+    statement is the last one: then `email_failed`. Nothing is claimed a day after the statement, whatever happened.
+  - A 4xx other than 401, 403, 408 and 429, or a race with no contact address, is refused for good: `email_failed` at once, no re-send. A
     deleted account's address gets nothing and no alert.
   - `withdraw-shop-order` answers `receipt` for each statement: `sent` (from the sent stamp only), `retry` (it will be sent
     again) or `failed`; the page then gives the club's contact.

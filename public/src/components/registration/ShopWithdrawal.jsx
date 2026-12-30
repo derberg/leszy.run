@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { SHOP_WITHDRAWAL_MONEY, SHOP_WITHDRAWAL_PAGE, WITHDRAWAL_NAME_MAX, WITHDRAW_BUTTON, WITHDRAW_CONFIRM, withdrawalStatement } from '@registration/shop.js'
+import { SHOP_WITHDRAWAL_MONEY, SHOP_WITHDRAWAL_PAGE, WITHDRAWAL_NAME_MAX, WITHDRAW_BUTTON, WITHDRAW_CONFIRM, validateWithdrawal, withdrawalStatement } from '@registration/shop.js'
+import { emailProblem } from '@registration/emailAddress.js'
 import { warsawDateTime } from '@registration/dates.js'
 import { callFunction } from '../../lib/auth.js'
 import { withdrawalItems } from '../../lib/shopOrder.js'
@@ -58,6 +59,7 @@ function Form({ orderId, order, items, onFiled, onStale, onClose }) {
   const [off, setOff] = useState(() => new Set()) // the products left out: all are chosen at the start
   const [name, setName] = useState(order.buyer?.name ?? '')
   const [email, setEmail] = useState(order.buyer?.email ?? '')
+  const [emailChecked, setEmailChecked] = useState(false) // since the confirm button; typing takes it back
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState({}) // { name, email, lines, form }
   const form = useRef(null)
@@ -75,6 +77,9 @@ function Form({ orderId, order, items, onFiled, onStale, onClose }) {
     if (busy) return
     const lineIds = items.filter((i) => !off.has(i.lineId)).map((i) => i.lineId)
     if (!lineIds.length) { show({ lines: 'Wybierz co najmniej jeden produkt.' }); return }
+    setEmailChecked(true)
+    const { fields } = validateWithdrawal({ lineIds, name, email })
+    if (fields) { show(fields.email ? { ...fields, email: emailProblem(email) ?? fields.email } : fields); return }
     setBusy(true)
     setErrors({})
     try {
@@ -125,10 +130,11 @@ function Form({ orderId, order, items, onFiled, onStale, onClose }) {
           aria-invalid={errors.name ? 'true' : undefined} aria-describedby={errors.name ? 'withdraw-name-error' : undefined} />
         {errors.name && <p id="withdraw-name-error" className={errorCls}>{errors.name}</p>}
       </div>
-      {/* Room for the field's messages, which appear on leaving it: the button must not move from under the pointer. */}
-      <div className="flex flex-col gap-1.5 min-h-[158px]">
+      {/* Its messages come only with the confirm button, never on leaving the field: they would move the button from under the pointer. */}
+      <div className="flex flex-col gap-1.5">
         <label htmlFor="withdraw-email" className={labelCls}>E-mail do potwierdzenia</label>
-        <EmailInput id="withdraw-email" autoComplete="email" value={email} onChange={setEmail} error={errors.email} errorClassName={errorCls} data-field="email" />
+        <EmailInput id="withdraw-email" autoComplete="email" value={email} checked={emailChecked}
+          onChange={(v) => { setEmail(v); setEmailChecked(false); setErrors((e) => ({ ...e, email: undefined })) }} error={errors.email} errorClassName={errorCls} data-field="email" />
       </div>
       <div className="flex flex-col gap-3">
         <button type="submit" disabled={busy} className={`${primaryBtn} max-sm:text-[17px] max-sm:tracking-normal`} data-testid="shop-withdraw-confirm">
