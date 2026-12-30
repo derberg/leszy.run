@@ -327,6 +327,8 @@ test.describe('MC-6 the first login', () => {
     await expect(required).toHaveCount(2)
     await expect(required.first()).toHaveAttribute('id', 'username')
     await expect(page.getByRole('checkbox', { name: /Akceptuję Regulamin/ })).toHaveAttribute('required')
+    // Marked like the username, the other required field.
+    await expect(page.getByRole('checkbox', { name: 'Akceptuję Regulamin oraz Politykę prywatności serwisu Leszy.run *', exact: true })).toBeVisible()
     await fullTextShown(page.locator('form'))
     expect(await noOverflow(page)).toBe(true)
     await submit(page).click()
