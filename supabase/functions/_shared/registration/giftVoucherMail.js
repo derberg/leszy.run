@@ -155,6 +155,7 @@ export function giftVoucherReminderEmail({ event, voucher, daysLeft, voucherUrl,
 
 // Why the payment comes back: confirm_order's late refund reasons, its double payment, and an
 // organizer's refund. 'late' is the neutral sentence for a reason with none of its own.
+const PAID_TWICE = 'Voucher był już opłacony, a ta płatność była kolejną. Twój voucher pozostaje ważny.'
 const REFUND_REASONS = {
   late: 'Płatność dotarła, gdy voucher nie mógł już zostać wydany.',
   full: 'Zanim płatność dotarła, inne osoby zajęły ostatnie wolne miejsca w tej konkurencji, więc voucher nie mógł zostać wydany.',
@@ -166,7 +167,8 @@ const REFUND_REASONS = {
   // An expired order paid after the validity it fixed (registration_confirm_voucher).
   gift_expired: 'Płatność dotarła po upływie daty ważności vouchera, więc voucher nie mógł już zostać wydany.',
   cancelled: 'Płatność dotarła po anulowaniu zamówienia vouchera.',
-  double_payment: 'Voucher był już opłacony, a ta płatność była kolejną. Twój voucher pozostaje ważny.',
+  double_payment: PAID_TWICE,
+  double: PAID_TWICE, // the name executeRefund (orderFlow.js) gives a double payment
   organizer: 'Organizator zwrócił płatność za voucher.',
 }
 

@@ -310,6 +310,33 @@ test('GV-C4 a replayed IPN gives already_confirmed and no second voucher; a canc
   await assertLateRefund(out, cancelled, 'cancelled', held + 1, categoryId)
 })
 
+test('GV-C4b a second payment of a paid voucher order is refunded in full, and its e-mail says the voucher stays valid', async () => {
+  const event = await giftEvent()
+  const [categoryId] = event.categoryIds
+  await dpayReset()
+  const email = runnerEmail('gift-twice')
+  const bought = await buyVoucher(event, { email })
+  // Two payment pages opened, both paid. The second is a real mock transaction, its IPN dropped, so
+  // dpay accepts the refund.
+  const first = await attemptFor(bought.orderId, bought.total)
+  const reg = await registerTransaction(nodeCfg(), { orderId: bought.orderId, grosze: bought.total })
+  await dpayMode({ dropIpn: true })
+  await attemptFor(bought.orderId, bought.total, reg.transactionId)
+  await payMock(reg.transactionId, 'paid')
+  assert.equal((await confirmOk(bought.orderId, first.txn, bought.total)).outcome, 'voucher_issued')
+
+  const out = await confirmOk(bought.orderId, reg.transactionId, bought.total)
+  assert.equal(out.outcome, 'double_payment')
+  const settled = await settleConfirmOutcome(db(), nodeCfg(), { ...out, orderId: bought.orderId, txn: reg.transactionId })
+  assert.equal(settled.refund, 'accepted')
+  const mail = (await mailTo(email)).filter((m) => m.subject.startsWith('Zwrot płatności za voucher'))
+  assert.equal(mail.length, 1)
+  assert.match(mail[0].text, /Voucher był już opłacony, a ta płatność była kolejną\. Twój voucher pozostaje ważny\./)
+  assert.doesNotMatch(mail[0].text, /nie mógł już zostać wydany/)
+  assert.equal((await orderOf(bought.orderId)).status, 'paid')
+  touched.add(categoryId)
+})
+
 test('GV-C5 the job re-sends a lost voucher confirmation once; never to an erased or retired address', async () => {
   const event = await giftEvent()
   const elevenMinutesAgo = new Date(Date.now() - 11 * 60_000).toISOString()
