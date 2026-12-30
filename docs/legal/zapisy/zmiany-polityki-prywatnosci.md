@@ -116,6 +116,15 @@ Do potwierdzenia: pkt 8–12 listy „Do weryfikacji”.
 | Treść pod spodem | LESZY.RUN będzie Ci wysyłać e-maile marketingowe: o nowościach i usługach serwisu, o biegach i o ofertach partnerów. Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili linkiem w mailu albo w ustawieniach profilu. | Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili. |
 | Link | Polityka prywatności | Polityka prywatności |
 
+## Treść zgody marketingowej — wersja tekstu `2027-01-01`
+
+**Status:** treść zatwierdzona przez właściciela 30.12.2026.
+**Dotyczy:** `supabase/functions/_shared/marketingConsentText.js`, tylko karta (po zapisie na bieg i na górze profilu). Pole wyboru, Polityka i `POLICY_VERSION` bez zmian. Zgody udzielone na wcześniejszy tekst zachowują swoją treść. Zakaz wysyłania ofert partnerów (pkt 9 listy „Do weryfikacji”) dotyczy też tej wersji.
+
+| Element | Było (`2026-12-31`) | Jest (`2027-01-01`) |
+|---|---|---|
+| Karta: treść pod pytaniem | Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili. | Partnerzy nie dostaną Twojego adresu. Zrezygnujesz w każdej chwili. To coś innego niż cotygodniowe podsumowanie obserwowanych biegów. |
+
 ---
 
 ## Do weryfikacji

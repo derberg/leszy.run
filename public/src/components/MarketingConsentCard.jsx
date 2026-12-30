@@ -49,7 +49,7 @@ export default function MarketingConsentCard({ source, status, onAnswered, class
   return (
     <section aria-labelledby={titleId} data-testid="marketing-consent-card" className={`${box} flex flex-col gap-2.5`}>
       <h2 id={titleId} className="font-sans font-bold text-base leading-snug text-apex-text-bright">{MARKETING_CONSENT_QUESTION}</h2>
-      <MarketingConsentText />
+      <MarketingConsentText card />
       <div className="grid grid-cols-2 gap-2 max-w-sm">
         <button type="button" disabled={busy} onClick={() => decide('granted')} className={btn}>Tak, chcę</button>
         <button type="button" disabled={busy} onClick={() => decide('declined')} className={btn}>Nie, dziękuję</button>
