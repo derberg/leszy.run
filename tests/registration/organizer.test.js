@@ -2,12 +2,12 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { localEnv, admin, sessionFor, EDGE_PROXY } from './helpers/stack.js'
 import { startCapture, messagesTo, clearMessages } from './helpers/emailCapture.js'
-import { AGREEMENT_CHANGES } from '../../supabase/functions/_shared/organizer.js'
+import { AGREEMENT_CHANGES, ORGANIZER_AGREEMENT_VERSION } from '../../supabase/functions/_shared/organizer.js'
 
 const OPERATOR = 'operator@leszy.test' // PIPELINE_ALERT_EMAIL in functions.env
 const ZT = '00000000-0000-4000-8000-0000000000c1' // enabled
 const IK = '00000000-0000-4000-8000-0000000000c2' // disabled
-const VERSION = '2026-12-v8'
+const VERSION = ORGANIZER_AGREEMENT_VERSION
 
 let stopCapture
 before(async () => {

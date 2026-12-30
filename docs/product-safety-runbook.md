@@ -8,24 +8,43 @@ since 2026-12-30. The contact point for authorities and consumers is lukasz@lesz
 
 Terms: regulamin §6a and organizer agreement §9a.
 
+## What to do
+
 | What arrives | Deadline | What to do |
 |---|---|---|
 | Order from a market surveillance authority | 2 working days (Art. 22(4)) | Stop the sale or remove the offer as ordered. Tell the authority by e-mail what was done, using its contact on the Safety Gate portal. Tell the club. |
 | Safety notice from anyone | 3 working days (Art. 22(8)) | Ask the club for the producer's details and documents. If the product may be dangerous, stop the sale. Answer the sender. |
-| Club reports a dangerous product | at once | Stop the sale. The club, as seller or producer, reports it in the [Safety Business Gateway](https://webgate.ec.europa.eu/safety-business-gateway/) and prepares the recall notice. Help it reach everyone who bought the product (Art. 22(12)). |
-| LESZY.RUN itself learns that a product sold here is dangerous, or of an accident | at once | Stop the sale, tell the club, and report through the Safety Business Gateway (Art. 22(12)). |
+| Notice of an accident caused by a product sold here | without delay (Art. 22(12)(e)) | Tell the club and the producer. If it is a serious risk or somebody was hurt, report it in the Safety Business Gateway. |
 
-When a product is recalled, or buyers need a safety warning, LESZY.RUN also (Art. 22(12)(a)):
+**LESZY.RUN files its own report** in the
+[Safety Business Gateway](https://webgate.ec.europa.eu/safety-business-gateway/) at once whenever it
+knows that a product sold here is dangerous, whoever told it: a club, a buyer, an authority
+(Art. 22(12)(d)). The club's or the producer's own report does not replace it.
 
-- makes sure every buyer is told directly. The buyers are the paid orders that hold the product; the
-  club writes to them from its organizer panel, or the operator does it by e-mail;
-- publishes the recall on leszy.run. There is no ready page for it: add a notice when it happens.
+## Stopping a sale
 
-A club that often offers non-compliant products is warned first and then has its registrations switched
-off (Art. 22(11)): use the `registration-operator` skill.
+There is no operator button.
 
-Stopping a sale: there is no operator button. The club sets „Zamówienia do” of the extra to a past day
-and publishes the change; the form then no longer offers it. If the club does not act in time, the
-operator changes the same field in the database under the root CLAUDE.md rules for database writes.
+1. The club sets „Zamówienia do” of the extra to a past day and publishes the change. The form then no
+   longer offers it. If the club does not act in time, the operator changes the same field in the
+   database under the root CLAUDE.md rules for database writes. Check the event for unpublished
+   „Dodatki” changes first: publishing them later would bring the old date back.
+2. An unpaid order placed before that day can still be paid. The club cancels such orders in its
+   organizer panel, or refunds the product after payment.
+
+## Recall or safety warning (Art. 22(12)(a))
+
+- Make sure every buyer is told directly. „Eksport dodatków” in the organizer panel lists who ordered the
+  product; bulk messages there cannot be filtered by product. The club writes, or the operator does.
+- A written recall notice needs the heading „Odzyskanie produktu ze względów bezpieczeństwa” and the
+  contents listed in Art. 36(2).
+- Publish the recall on leszy.run. There is no ready page for it: add a notice when it happens.
+
+## A club that often offers non-compliant products (Art. 22(11))
+
+Warn it first. If it goes on, stop the sale of all its products as above and tell it in writing that it may
+not add new ones. For a gross breach, end the agreement under §13 ust. 3. Do not switch the club off
+(`registration-operator` refuses that for a club with a published event): it would lose the panel it needs
+for refunds and for writing to buyers.
 
 Keep every notice, order and answer in the lukasz@leszy.run mailbox.
