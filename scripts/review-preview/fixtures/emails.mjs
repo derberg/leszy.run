@@ -564,6 +564,17 @@ export default [
     }],
   },
   {
+    id: 'shopPickupChangedEmail',
+    title: 'Extras shop — the club changed the pickup place, hours and the race date after the purchase',
+    module: 'registration/shopMail.js',
+    export: 'shopPickupChangedEmail',
+    args: [{
+      event: EVENT, before: SHOP_PICKUP,
+      after: { place: 'Testowo, hala sportowa, ul. Szkolna 1', hours: [{ date: '2027-05-21', from: '16:00', to: '19:00', note: null }], date: '2027-05-22' },
+      contact: { email: 'zapisy@klub-testowy.example', phone: '500 000 000' }, orderUrl: ORDER_URL,
+    }],
+  },
+  {
     id: 'shopOrganizerRefundEmail/full',
     title: 'Extras shop — the club refunded a product in full',
     module: 'registration/shopMail.js',
@@ -576,6 +587,13 @@ export default [
     module: 'registration/shopMail.js',
     export: 'shopOrganizerRefundEmail',
     args: [{ event: EVENT, item: { ...SHOP_ITEMS[0], refunded: 8000 }, grosze: 8000, organizer: ORGANIZER, orderUrl: ORDER_URL }],
+  },
+  {
+    id: 'shopOrganizerRefundEmail/part-again',
+    title: 'Extras shop — a second part refund, with the total given back',
+    module: 'registration/shopMail.js',
+    export: 'shopOrganizerRefundEmail',
+    args: [{ event: EVENT, item: { ...SHOP_ITEMS[0], refunded: 8000 }, grosze: 5000, organizer: ORGANIZER, orderUrl: ORDER_URL }],
   },
   {
     id: 'shopRefundedEmail/stock',

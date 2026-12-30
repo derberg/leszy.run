@@ -1,7 +1,9 @@
 // Extras shop, task 4: the shop buyer's e-mails (shopMail.js). Pure builders.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { shopConfirmationEmail, shopOrganizerRefundEmail, shopRefundedEmail } from '../../../supabase/functions/_shared/registration/shopMail.js'
+import {
+  shopConfirmationEmail, shopOrganizerRefundEmail, shopPickupChangedEmail, shopRefundedEmail,
+} from '../../../supabase/functions/_shared/registration/shopMail.js'
 
 // The guard of noParticipantFees.test.js (G-76), word for word.
 const FORBIDDEN = /wspieram|nie tym razem|wesprzesz|wspierasz|wsparci|obsługa płatności|opłat\p{L}* za obsług|doliczamy/iu
@@ -137,6 +139,37 @@ test('SH-46 the club\'s refund of a product: its name, the amount, whether it st
   assert.doesNotMatch(piece.text + price.text, /nie czeka/)
   const evil = '<img src=x>'
   assert.ok(!clubRefund({ name: evil }, { event: { name: evil }, organizer: { name: evil } }).html.includes('<img'))
+})
+
+test('SH-47 a later part refund adds the running total; the first one and a full refund do not', () => {
+  const again = clubRefund({ refunded: 8000 }, { grosze: 5000 })
+  for (const body of [again.text, again.html]) assert.ok(body.includes('Łącznie zwrócono 80,00 zł z 160,00 zł.'), body)
+  assert.doesNotMatch(clubRefund({ refunded: 8000 }).text, /Łącznie/)
+  assert.doesNotMatch(clubRefund({ refunded: 16000 }).text, /Łącznie/)
+})
+
+const MOVED = { place: 'Hala sportowa', hours: [{ date: '2027-03-12', from: '16:00', to: '19:00', note: null }], date: '2027-03-13' }
+const pickupChanged = (over = {}) => shopPickupChangedEmail({
+  event: EVENT, before: PICKUP, after: MOVED, contact: { email: 'biuro@klub.example', phone: '500 600 700' }, orderUrl: ORDER_URL, ...over,
+})
+
+test('SH-65 the pickup change: the new place, hours and date, then the old ones, the contact and the order page', () => {
+  const m = pickupChanged()
+  assert.equal(m.subject, 'Zmiana odbioru — Bieg Łosia')
+  for (const body of [m.text, m.html]) {
+    const order = ['Bieg Łosia', 'Hala sportowa', '12.03.2027, 16:00–19:00', '13.03.2027', 'Puszcza, Polana 1', '05.03.2027, 17:00–20:00',
+      '06.03.2027, 08:00–10:00 (namiot biura)', 'biuro@klub.example, 500 600 700', ORDER_URL].map((s) => body.indexOf(s))
+    assert.ok(order.every((at) => at >= 0), `${order}: ${body}`)
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), body)
+    assert.ok(body.includes('Nie wysyłamy zamówień.'))
+    assert.doesNotMatch(body, /zgłoszeni|zapis|konkurencj|voucher|null|undefined/i)
+    assert.doesNotMatch(body, FORBIDDEN)
+  }
+  assert.match(pickupChanged({ contact: { email: null, phone: null } }).text, /na stronie zawodów/)
+  const evil = '<img src=x>'
+  const bad = { place: evil, hours: [{ date: '2027-03-05', from: '17:00', to: '20:00', note: evil }], date: '2027-03-06' }
+  const html = pickupChanged({ event: { name: evil }, before: bad, after: bad, contact: { email: evil, phone: evil } }).html
+  assert.ok(!html.includes('<img') && html.includes('&lt;img'))
 })
 
 test('no shop e-mail words a charge payable to LESZY.RUN', () => {

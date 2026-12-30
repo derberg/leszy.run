@@ -175,7 +175,20 @@ export async function ownPendingOrder(admin, eventId, people, profileId) {
 }
 
 /**
- * The order as its buyer sees it, or null when there is none.
+ * A reader for loadOrderView's `once`: the rows of an event are read once and shared by every order
+ * loaded with the same reader. A query builder runs each time it is awaited, so its promise is kept.
+ */
+export function readOnce() {
+  const reads = new Map()
+  return (key, read) => {
+    if (!reads.has(key)) reads.set(key, Promise.resolve(read()))
+    return reads.get(key)
+  }
+}
+
+/**
+ * The order as its buyer sees it, or null when there is none. `once` (readOnce) shares the event's rows
+ * between several shop orders.
  * → { kind: 'registration', order, settings, club, lines: [{ registrationId, cancelled, firstName,
  *     lastName, competition, ageGroupLabel, startTime, amount }] }, the live lines first, then the
  *     cancelled ones.
@@ -190,21 +203,21 @@ export async function ownPendingOrder(admin, eventId, people, profileId) {
  *   club, lines: [], shop: { items: [{ lineId, name, variant, qty, amount, refunded }], pickup: { place,
  *   hours, date }, contact: { email, phone } } }.
  */
-export async function loadOrderView(admin, orderId) {
+export async function loadOrderView(admin, orderId, { once = (_key, read) => read() } = {}) {
   const { data: order, error } = await admin.from('orders').select('*').eq('id', orderId).maybeSingle()
   if (error) throw error
   if (!order) return null
   const [lineRows, settingsRow] = await Promise.all([
     rows(admin.from('order_lines').select('id, kind, amount, qty, registration_id, extra_variant_id').eq('order_id', orderId).order('id')),
-    admin.from('registration_settings')
+    once(`settings:${order.event_id}`, () => admin.from('registration_settings')
       .select('event_id, name, slug, event_date, first_start_time, town_label, place_details, club_id, closes_at, contact_email, contact_phone')
-      .eq('event_id', order.event_id).maybeSingle(),
+      .eq('event_id', order.event_id).maybeSingle()),
   ])
   if (settingsRow.error) throw settingsRow.error
   const settings = settingsRow.data
   if (order.kind === 'surcharge') return surchargeView(admin, order, settings)
   if (order.kind === 'voucher') return voucherView(admin, order, settings, lineRows)
-  if (order.kind === 'shop') return shopView(admin, order, settings, lineRows)
+  if (order.kind === 'shop') return shopView(admin, order, settings, lineRows, once)
   const regIds = lineRows.filter((l) => l.registration_id).map((l) => l.registration_id)
   const regs = regIds.length
     ? await rows(admin.from('registrations')
@@ -368,7 +381,7 @@ async function voucherView(admin, order, settings, lineRows) {
 // whom to ask. `refunded` is what dpay accepted back for the line, in grosze. The pickup is the current
 // one (registration_raw's shopPickup), as the order page must show; when the club has taken the place or
 // the hours away, the last one the buyer was told of (pickup_told, else what they ticked).
-async function shopView(admin, order, settings, lineRows) {
+async function shopView(admin, order, settings, lineRows, once) {
   const lineIds = lineRows.map((l) => l.id)
   const [variants, refunds, ticks, clubRow, rawRow] = await Promise.all([
     rows(admin.from('extra_variants').select('id, label, sort_order, extras(name, sort_order)')
@@ -376,9 +389,9 @@ async function shopView(admin, order, settings, lineRows) {
     rows(admin.from('refunds').select('order_line_id, amount').in('order_line_id', lineIds).eq('dpay_status', 'accepted')),
     rows(admin.from('order_acceptances').select('detail').eq('order_id', order.id).eq('kind', 'pickup_only').limit(1)),
     settings?.club_id
-      ? admin.from('clubs').select('name').eq('id', settings.club_id).maybeSingle()
+      ? once(`club:${settings.club_id}`, () => admin.from('clubs').select('name').eq('id', settings.club_id).maybeSingle())
       : { data: null },
-    admin.rpc('registration_raw', { p_event_id: order.event_id }),
+    once(`raw:${order.event_id}`, () => admin.rpc('registration_raw', { p_event_id: order.event_id })),
   ])
   if (rawRow.error) throw rawRow.error
   const variantById = new Map(variants.map((v) => [v.id, v]))
@@ -606,6 +619,12 @@ async function deliverConfirmation(admin, orderId) {
   }
   // Refunded in full before a lost confirmation was sent again: there is nothing left to collect.
   if (view.kind === 'shop' && view.shop.items.every((i) => i.refunded >= i.amount)) return false
+  // The buyer is told this pickup now, so claim_shop_pickup_notices tells only a later change. Stamped with
+  // the value the e-mail shows, never read again: a change made meanwhile differs from it and is told.
+  if (view.kind === 'shop') {
+    const { error } = await admin.from('orders').update({ pickup_told: view.shop.pickup }).eq('id', orderId)
+    if (error) throw error
+  }
   const { tags, ...mail } = view.kind === 'shop' ? shopPaidMail(view) : await confirmationMail(admin, view)
   const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
   if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })

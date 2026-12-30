@@ -118,6 +118,8 @@ test('SH-47 partial refunds: each its own e-mail with what is left to collect; n
   assert.equal(sent.length, 3)
   assert.match(about('30,00')[0].text, /Do odbioru na miejscu zostaje: Koszulka, M × 2\./)
   assert.match(about('50,00')[0].text, /Do odbioru na miejscu zostaje: Koszulka, M × 1\./, 'a whole piece came back')
+  assert.match(about('50,00')[0].text, /Łącznie zwrócono 80,00 zł z 160,00 zł\./)
+  assert.doesNotMatch(about('30,00')[0].text, /Łącznie/)
   assert.match(about('80,00')[0].text, /nie czeka już na odbiór/)
   assert.equal(await soldOf(o.M.id), 2)
 })

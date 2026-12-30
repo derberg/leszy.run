@@ -1,0 +1,299 @@
+// Extras shop („Sklepik”), task 6: „Zmiana odbioru — …” to the buyers of paid shop orders when the
+// club changes the place, the hours or the race's date. claim_shop_pickup_notices and the job's
+// shop_pickup_notices step, and the confirmation's stamp of the pickup it shows. LOCAL stack plus the
+// e-mail capture. A claim covers every race, so the assertions are per order, never on the counts.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import postgres from 'postgres'
+import { localEnv, resetThrottle, sessionFor } from './helpers/stack.js'
+import { fetchEdge } from './helpers/retiredWorkerRetry.js'
+import { messagesTo, startCapture, tagsFor } from './helpers/emailCapture.js'
+import { CAPTURE_PORT } from './helpers/emailCaptureServer.js'
+import { acceptAgreement } from './helpers/registrationFixtures.js'
+import { db, one, orderOf, paidOrderOk, profileFor, rows, rpc, runnerEmail, setSettings } from './helpers/orders.js'
+import { buyShop, makeProduct, paidShop, shopEvent, shownPickup } from './helpers/shop.js'
+import { retireEmail } from '../../supabase/functions/_shared/deletedEmails.js'
+import { warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
+import { loadOrderView, readOnce, sendOrderConfirmation } from '../../supabase/functions/_shared/registration/orderFlow.js'
+
+const JOBS_SECRET = readFileSync(new URL('./functions.env', import.meta.url), 'utf8')
+  .match(/^REGISTRATION_JOBS_SECRET=(.*)$/m)?.[1]?.trim()
+const OWNER = 'owner@zatyrani-test.local'
+const SHIRT = 8000
+const MINUTE = 60_000
+const ago = (minutes) => new Date(Date.now() - minutes * MINUTE).toISOString()
+
+let owner, stopCapture
+before(async () => {
+  // SH-63 sends a confirmation from this process, to the same e-mail capture as the functions.
+  globalThis.Deno = { env: { get: (k) => (k === 'EMAIL_CAPTURE_URL' ? `http://127.0.0.1:${CAPTURE_PORT}/send` : undefined) } }
+  stopCapture = await startCapture()
+  await resetThrottle()
+  await acceptAgreement('zatyrani-test')
+  owner = await sessionFor(OWNER)
+})
+after(async () => { if (stopCapture) await stopCapture() })
+
+const setOrder = async (id, values) => assert.ifError((await db().from('orders').update(values).eq('id', id)).error)
+const movePlace = (event, place) => setSettings(event.eventId, { place_details: place })
+async function setHours(event, from, to) {
+  const { date } = (await shownPickup(event.eventId)).hours[0]
+  const at = (time) => new Date(`${date}T${time}:00Z`).toISOString()
+  assert.ifError((await db().from('office_hours').update({ starts_at: at(from), ends_at: at(to) }).eq('event_id', event.eventId)).error)
+}
+async function shop() {
+  const event = await shopEvent(owner, { placeDetails: 'Polana Leśna' })
+  const { variants: { M } } = await makeProduct(event, { name: 'Koszulka', price: SHIRT, variants: [['M', 20]] })
+  return { event, M }
+}
+/** A paid order whose confirmation went out long ago → { orderId, email, ticked }. */
+async function buyer({ event, M }, tag = 'pickup', qty = 1) {
+  const email = runnerEmail(tag)
+  const ticked = await shownPickup(event.eventId)
+  const { orderId } = await paidShop(event, { email, items: [{ variantId: M.id, qty }] })
+  await setOrder(orderId, { confirmation_sent_at: ago(30) })
+  return { orderId, email, ticked }
+}
+async function refundAll(orderId, grosze) {
+  const [line] = await rows('order_lines', { order_id: orderId })
+  const r = await rpc('reserve_organizer_refund', {
+    p_line_id: line.id, p_grosze: grosze, p_actor: await profileFor(OWNER), p_request_key: crypto.randomUUID(), p_registration_id: null,
+  })
+  assert.ifError(r.error)
+  assert.ifError((await rpc('finish_organizer_refund', { p_refund_id: r.data.refundId, p_outcome: 'accepted' })).error)
+}
+async function jobs() {
+  const res = await fetchEdge(`${localEnv().functionsUrl}/registration-jobs`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-jobs-secret': JOBS_SECRET }, body: '{}',
+  })
+  assert.equal(res.status, 200)
+  const { data } = await res.json()
+  assert.ok(!data.deferred.includes('shop_pickup_notices'), JSON.stringify(data))
+  return data
+}
+/** The buyer's „Zmiana odbioru” e-mails, oldest first. The job answers after it sent them. */
+const notices = async (email) => (await messagesTo(email)).filter((m) => m.subject.startsWith('Zmiana odbioru — '))
+const claim = async () => {
+  const r = await rpc('claim_shop_pickup_notices', { p_limit: 1000 })
+  assert.ifError(r.error)
+  return r.data
+}
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 1440 * MINUTE).toISOString().slice(0, 10)
+const dmy = (iso) => iso.split('-').reverse().join('.')
+
+test('SH-57 a changed place, changed hours and a changed race date each send one e-mail with the old and the new pickup', async () => {
+  const s = await shop()
+  const b = await buyer(s)
+  await jobs()
+  assert.equal((await notices(b.email)).length, 0, 'nothing changed yet')
+
+  let told = b.ticked
+  const changes = [
+    [() => movePlace(s.event, 'Hala sportowa'), (p) => p.place],
+    [() => setHours(s.event, '08:00', '09:30'), (p) => `${p.hours[0].from}–${p.hours[0].to}`],
+    [() => setSettings(s.event.eventId, { event_date: addDays(told.date, 1) }), (p) => dmy(p.date)],
+  ]
+  for (const [i, [change, shown]] of changes.entries()) {
+    await change()
+    const now = await shownPickup(s.event.eventId)
+    assert.notEqual(shown(now), shown(told))
+    await jobs()
+    await jobs()
+    const sent = await notices(b.email)
+    assert.equal(sent.length, i + 1, 'once per change')
+    const mail = sent.at(-1)
+    for (const body of [mail.text, mail.html]) {
+      assert.ok(body.includes(shown(now)) && body.includes(shown(told)), body)
+      assert.ok(body.indexOf(shown(now)) < body.indexOf(shown(told)), 'the new one first')
+      assert.ok(body.includes(`/zamowienie/${b.orderId}`))
+    }
+    assert.equal(tagsFor(mail, b.email).kind, 'shop_pickup_changed')
+    const o = await orderOf(b.orderId)
+    assert.deepEqual(o.pickup_told, now)
+    assert.ok(o.pickup_notice_sent_at)
+    told = now
+  }
+})
+
+test('SH-58 two quick changes send one e-mail with the last value; a change taken back sends nothing unless it was told', async () => {
+  const s = await shop()
+  const b = await buyer(s)
+  const before = (await one('registration_settings', { event_id: s.event.eventId })).place_details
+  await movePlace(s.event, 'Szkoła')
+  await movePlace(s.event, before)
+  await jobs()
+  assert.equal((await notices(b.email)).length, 0, 'back at what the buyer ticked')
+
+  await movePlace(s.event, 'Szkoła')
+  await movePlace(s.event, 'Hala sportowa')
+  await jobs()
+  const [mail, more] = await notices(b.email)
+  assert.equal(more, undefined)
+  assert.ok(mail.text.includes('Hala sportowa') && !mail.text.includes('Szkoła'), mail.text)
+
+  await movePlace(s.event, before)
+  await jobs()
+  const sent = await notices(b.email)
+  assert.equal(sent.length, 2, 'the buyer was sent to the hall, so the way back is told too')
+  assert.ok(sent[1].text.indexOf('Hala sportowa') > sent[1].text.indexOf(b.ticked.place), sent[1].text)
+})
+
+test('SH-59 only buyers with something left to collect: no runner, no unpaid, refunded, erased or retired buyer', async () => {
+  const s = await shop()
+  const part = await buyer(s, 'pickup-part', 2)
+  const full = await buyer(s, 'pickup-full')
+  const erased = await buyer(s, 'pickup-erased')
+  const retired = await buyer(s, 'pickup-retired')
+  await refundAll(part.orderId, SHIRT)
+  await refundAll(full.orderId, SHIRT)
+  await setOrder(erased.orderId, { buyer_email: null })
+  await retireEmail(db(), retired.email)
+  const unpaid = runnerEmail('pickup-unpaid')
+  const pending = await buyShop(s.event, { email: unpaid, items: [{ variantId: s.M.id, qty: 1 }] })
+  const runner = await paidOrderOk(s.event)
+  const runnerOrder = await orderOf(runner.orderId)
+
+  await movePlace(s.event, 'Hala sportowa')
+  await jobs()
+  assert.equal((await notices(part.email)).length, 1, 'one of two pieces still waits')
+  for (const email of [full.email, erased.email, retired.email, unpaid, runnerOrder.buyer_email]) {
+    assert.equal((await notices(email)).length, 0, email)
+  }
+  for (const id of [full.orderId, erased.orderId, pending.orderId, runner.orderId]) {
+    assert.equal((await orderOf(id)).pickup_notice_sent_at, null)
+  }
+  for (const id of [erased.orderId, retired.orderId]) {
+    assert.deepEqual((await rows('operator_alerts', { order_id: id })).filter((a) => /email/.test(a.kind)), [])
+  }
+})
+
+test('SH-60 up to the end of race day by the current date, in a published or a closed race', async () => {
+  const today = warsawToday()
+  const s = await shop()
+  const b = await buyer(s)
+  const claimed = async () => (await claim()).some((r) => r.order_id === b.orderId)
+  await setSettings(s.event.eventId, { event_date: addDays(today, -1), place_details: 'Hala sportowa' })
+  assert.equal(await claimed(), false, 'the race is over')
+  await setSettings(s.event.eventId, { event_date: today })
+  assert.equal(await claimed(), true, 'race day')
+  await setSettings(s.event.eventId, { event_date: addDays(today, 40), state: 'closed' })
+  assert.equal(await claimed(), true, 'moved to a later day, and closed')
+  assert.equal(await claimed(), false, 'told')
+})
+
+test('SH-61 a removed pickup sends nothing until there is a new one', async () => {
+  const s = await shop()
+  const b = await buyer(s)
+  const { date, from, to } = b.ticked.hours[0]
+  assert.ifError((await db().from('office_hours').delete().eq('event_id', s.event.eventId)).error)
+  assert.equal(await shownPickup(s.event.eventId), null)
+  await jobs()
+  assert.equal((await notices(b.email)).length, 0)
+  assert.equal((await orderOf(b.orderId)).pickup_told, null)
+
+  assert.ifError((await db().from('office_hours').insert({
+    event_id: s.event.eventId, starts_at: `${date}T06:00:00Z`, ends_at: `${date}T07:00:00Z`,
+  })).error)
+  await jobs()
+  const [mail] = await notices(b.email)
+  const now = (await shownPickup(s.event.eventId)).hours[0]
+  assert.ok(mail.text.includes(`${now.from}–${now.to}`) && mail.text.includes(`${from}–${to}`), mail.text)
+})
+
+test('SH-62 a failed send is alerted once and never repeated', async () => {
+  const s = await shop()
+  const b = await buyer(s, 'bounce')
+  await movePlace(s.event, 'Hala sportowa')
+  await jobs()
+  await jobs()
+  const alerts = await rows('operator_alerts', { order_id: b.orderId })
+  assert.deepEqual(alerts.map((a) => [a.kind, a.payload.template]), [['email_failed', 'shop_pickup_changed']])
+  assert.ok(!JSON.stringify(alerts[0].payload).includes(b.email))
+  assert.deepEqual((await orderOf(b.orderId)).pickup_told, await shownPickup(s.event.eventId), 'the claim is kept')
+})
+
+test('SH-63 the confirmation tells a change made between the tick and the payment, and it is not told again', async () => {
+  const s = await shop()
+  const email = runnerEmail('pickup-late')
+  const { orderId } = await paidShop(s.event, { email, items: [{ variantId: s.M.id, qty: 1 }] })
+  await movePlace(s.event, 'Hala sportowa')
+  await jobs()
+  assert.equal((await notices(email)).length, 0, 'the confirmation has not gone out: it will show the new place')
+
+  await setOrder(orderId, { paid_at: ago(11) })
+  await jobs()
+  const confirmations = (await messagesTo(email)).filter((m) => m.subject.startsWith('Odbiór na miejscu — '))
+  assert.equal(confirmations.length, 1)
+  assert.ok(confirmations[0].text.includes('Hala sportowa'), confirmations[0].text)
+  const o = await orderOf(orderId)
+  assert.deepEqual(o.pickup_told, await shownPickup(s.event.eventId))
+  assert.equal(o.pickup_notice_sent_at, null)
+
+  await setOrder(orderId, { confirmation_sent_at: ago(30) })
+  await jobs()
+  assert.equal((await notices(email)).length, 0)
+  await movePlace(s.event, 'Szkoła')
+  await jobs()
+  assert.equal((await notices(email)).length, 1)
+})
+
+test('SH-63 a change while the confirmation is being sent is told by the next notice', async () => {
+  const s = await shop()
+  const email = runnerEmail('pickup-race')
+  const { orderId } = await paidShop(s.event, { email, items: [{ variantId: s.M.id, qty: 1 }] })
+  const shown = await shownPickup(s.event.eventId)
+  // The club saves the new place just after the confirmation read the old one.
+  const admin = db()
+  const racing = new Proxy(admin, {
+    get(target, key) {
+      if (key !== 'rpc') return typeof target[key] === 'function' ? target[key].bind(target) : target[key]
+      return async (fn, args) => {
+        const r = await target.rpc(fn, args)
+        if (fn === 'registration_raw') await movePlace(s.event, 'Hala sportowa')
+        return r
+      }
+    },
+  })
+  assert.equal(await sendOrderConfirmation(racing, orderId), true)
+  assert.deepEqual((await orderOf(orderId)).pickup_told, shown, 'what the e-mail shows, not what is stored now')
+
+  await setOrder(orderId, { confirmation_sent_at: ago(30) })
+  const [row] = (await claim()).filter((r) => r.order_id === orderId)
+  assert.deepEqual([row.before, row.after], [shown, await shownPickup(s.event.eventId)])
+})
+
+test('SH-64 overlapping runs claim an order once; only the service role may claim', async () => {
+  const s = await shop()
+  const ids = []
+  for (let i = 0; i < 4; i++) ids.push((await buyer(s)).orderId)
+  await movePlace(s.event, 'Hala sportowa')
+  const claimed = (await Promise.all(Array.from({ length: 6 }, claim))).flat().map((r) => r.order_id).filter((id) => ids.includes(id))
+  assert.deepEqual(claimed.sort(), ids.sort())
+
+  const sql = postgres(localEnv().dbUrl, { max: 1, onnotice: () => {} })
+  try {
+    const grants = await sql`
+      select r.rolname, has_function_privilege(r.rolname, 'public.claim_shop_pickup_notices(integer)', 'execute') as ok
+        from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role') order by 1`
+    assert.deepEqual(grants.map((g) => g.ok), [false, false, true])
+  } finally { await sql.end() }
+})
+
+test('SH-56 several shop orders of a race read its data once, with the same result', async () => {
+  const s = await shop()
+  const ids = [(await buyer(s)).orderId, (await buyer(s)).orderId]
+  const alone = await Promise.all(ids.map((id) => loadOrderView(db(), id)))
+  const admin = db()
+  const reads = []
+  const counting = {
+    from: (table) => { reads.push(table); return admin.from(table) },
+    rpc: (fn, args) => { reads.push(fn); return admin.rpc(fn, args) },
+  }
+  const once = readOnce()
+  assert.deepEqual(await Promise.all(ids.map((id) => loadOrderView(counting, id, { once }))), alone)
+  for (const shared of ['registration_settings', 'clubs', 'registration_raw']) {
+    assert.equal(reads.filter((r) => r === shared).length, 1, shared)
+  }
+})

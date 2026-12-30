@@ -515,7 +515,8 @@ Deno.serve(async (req) => {
         .update({ buyer_email: null, buyer_name: null, offline_note: null, gift_dedication: null, gift_from: null }).in('id', ids)
       if (ordErr) console.error('delete-my-account: orders buyer_email cleanup failed:', ordErr.message)
       // The order-level ticks (gift voucher: service regulamin, forfeit sentence; shop: service regulamin,
-      // pickup only) stay as evidence of the accepted terms, without the buyer's ip and user agent (as consent_acceptances).
+      // pickup only) stay as evidence of the accepted terms, without the buyer's ip and user agent (as
+      // consent_acceptances).
       const { error: oaErr } = await supabaseAdmin.from('order_acceptances')
         .update({ ip: null, user_agent: null }).in('order_id', ids)
       if (oaErr) console.error('delete-my-account: order_acceptances cleanup failed:', oaErr.message)

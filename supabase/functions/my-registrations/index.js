@@ -9,7 +9,7 @@ import { changeTargetsByEvent } from '../_shared/registration/selfService.js'
 import { acceptedRefundTotals } from '../_shared/registration/refundedTotals.js'
 import { transferViews } from '../_shared/registration/transfers.js'
 import { awaitingMyConsent } from '../_shared/registration/ownConsent.js'
-import { loadOrderView } from '../_shared/registration/orderFlow.js'
+import { loadOrderView, readOnce } from '../_shared/registration/orderFlow.js'
 import { clubsWithAgreement } from '../_shared/organizer.js'
 
 function json(body, status, req) {
@@ -87,11 +87,13 @@ async function myVouchers(admin, me, orders) {
   return shapeMyVouchers({ userId: me, settings, orders, vouchers, competitions, lines, lineRefunded })
 }
 
-// „Zakupy ze sklepiku”: the session's shop orders as their order pages show them, five at a time.
+// „Zakupy ze sklepiku”: the session's shop orders as their order pages show them, five at a time, the
+// data of an event read once.
 async function myPurchases(admin, me, orders) {
   const views = []
+  const once = readOnce()
   for (let i = 0; i < orders.length; i += 5) {
-    views.push(...await Promise.all(orders.slice(i, i + 5).map((o) => loadOrderView(admin, o.id))))
+    views.push(...await Promise.all(orders.slice(i, i + 5).map((o) => loadOrderView(admin, o.id, { once }))))
   }
   return shapeMyPurchases({ userId: me, views })
 }
@@ -116,7 +118,10 @@ Deno.serve(async (req) => {
       .eq('buyer_profile_id', me).in('status', LISTED_ORDER_STATUSES).order('id'))
     const orders = bought.filter((o) => o.kind !== 'voucher' && o.kind !== 'shop')
     const vouchers = await myVouchers(admin, me, bought.filter((o) => o.kind === 'voucher' && o.status === 'paid'))
-    const purchases = await myPurchases(admin, me, bought.filter((o) => o.kind === 'shop'))
+    // Read beside everything below and awaited in the answer. The empty catch only keeps a failure from
+    // counting as unhandled until then.
+    const purchases = myPurchases(admin, me, bought.filter((o) => o.kind === 'shop'))
+    purchases.catch(() => {})
 
     const own = await allRows(() => admin.from('registrations').select(REG_COLUMNS)
       .in('status', LISTED_REGISTRATION_STATUSES)
@@ -210,7 +215,7 @@ Deno.serve(async (req) => {
       .map((regs) => transferViews(admin, regs, settings.find((s) => s.event_id === regs[0].event_id), me)))
     for (const map of views) for (const [id, view] of map) transfers.set(id, view)
 
-    return json({ data: shapeMyRegistrations({ awaitingMe, userId: me, email: session.email, settings, orders, registrations, competitions, refunded, liveOrderIds, captains, openSurcharges, enabledClubs, agreementClubs, changeTargets, transfers }), vouchers, purchases }, 200, req)
+    return json({ data: shapeMyRegistrations({ awaitingMe, userId: me, email: session.email, settings, orders, registrations, competitions, refunded, liveOrderIds, captains, openSurcharges, enabledClubs, agreementClubs, changeTargets, transfers }), vouchers, purchases: await purchases }, 200, req)
   } catch (err) {
     console.error('my-registrations error:', err?.message, err?.code)
     return json({ error: 'Internal server error' }, 500, req)
