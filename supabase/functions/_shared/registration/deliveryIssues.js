@@ -30,6 +30,8 @@ export const KIND_LABELS = {
   voucher_reminder: 'przypomnienie o voucherze',
   voucher_refunded: 'informacja o zwrocie za voucher',
   voucher_entry_cancelled: 'informacja o anulowaniu zgłoszenia opłaconego voucherem',
+  shop_confirmation: 'potwierdzenie zakupu w sklepiku',
+  shop_pickup_changed: 'informacja o zmianie odbioru',
 }
 
 export const OUTCOME_LABELS = {

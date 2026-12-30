@@ -21,6 +21,7 @@ import { kidsGroupLabels } from './kidsGroupLabels.js'
 import { deliverSurchargeChange, sendSurchargeRefunded } from './competitionChangeMail.js'
 import { giftVoucherIssuedEmail, giftVoucherRefundedEmail } from './giftVoucherMail.js'
 import { giftVoucherLink, giftVoucherStatus } from './giftVouchers.js'
+import { shopConfirmationEmail, shopRefundedEmail } from './shopMail.js'
 
 /**
  * Inserts an operator_alerts row → true when it is stored (or already was, by its key).
@@ -185,21 +186,25 @@ export async function ownPendingOrder(admin, eventId, people, profileId) {
  *   settings, club, lines: [], voucher: { id, code, status, validUntil, inUse, refundPending, competition, categoryId, occasion,
  *   dedication, from } | null }, the voucher null until the payment issued it (and for good when the
  *   payment was refunded instead).
+ * An extras shop order (orders.kind = 'shop') owns no entry either: → { kind: 'shop', order, settings,
+ *   club, lines: [], shop: { items: [{ lineId, name, variant, qty, amount, refunded }], pickup: { place,
+ *   hours, date }, contact: { email, phone } } }.
  */
 export async function loadOrderView(admin, orderId) {
   const { data: order, error } = await admin.from('orders').select('*').eq('id', orderId).maybeSingle()
   if (error) throw error
   if (!order) return null
   const [lineRows, settingsRow] = await Promise.all([
-    rows(admin.from('order_lines').select('id, kind, amount, registration_id').eq('order_id', orderId).order('id')),
+    rows(admin.from('order_lines').select('id, kind, amount, qty, registration_id, extra_variant_id').eq('order_id', orderId).order('id')),
     admin.from('registration_settings')
-      .select('event_id, name, slug, event_date, first_start_time, town_label, place_details, club_id, closes_at, contact_email')
+      .select('event_id, name, slug, event_date, first_start_time, town_label, place_details, club_id, closes_at, contact_email, contact_phone')
       .eq('event_id', order.event_id).maybeSingle(),
   ])
   if (settingsRow.error) throw settingsRow.error
   const settings = settingsRow.data
   if (order.kind === 'surcharge') return surchargeView(admin, order, settings)
   if (order.kind === 'voucher') return voucherView(admin, order, settings, lineRows)
+  if (order.kind === 'shop') return shopView(admin, order, settings, lineRows)
   const regIds = lineRows.filter((l) => l.registration_id).map((l) => l.registration_id)
   const regs = regIds.length
     ? await rows(admin.from('registrations')
@@ -357,6 +362,59 @@ async function voucherView(admin, order, settings, lineRows) {
     }
   }
   return { kind: 'voucher', order, settings, club: clubRow.data ?? null, lines: [], voucher }
+}
+
+// loadOrderView of an extras shop order: what was bought (in the shop's order), where to collect it and
+// whom to ask. `refunded` is what dpay accepted back for the line, in grosze. The pickup is the current
+// one (registration_raw's shopPickup), as the order page must show; when the club has taken the place or
+// the hours away, the last one the buyer was told of (pickup_told, else what they ticked).
+async function shopView(admin, order, settings, lineRows) {
+  const lineIds = lineRows.map((l) => l.id)
+  const [variants, refunds, ticks, clubRow, rawRow] = await Promise.all([
+    rows(admin.from('extra_variants').select('id, label, sort_order, extras(name, sort_order)')
+      .in('id', lineRows.map((l) => l.extra_variant_id))),
+    rows(admin.from('refunds').select('order_line_id, amount').in('order_line_id', lineIds).eq('dpay_status', 'accepted')),
+    rows(admin.from('order_acceptances').select('detail').eq('order_id', order.id).eq('kind', 'pickup_only').limit(1)),
+    settings?.club_id
+      ? admin.from('clubs').select('name').eq('id', settings.club_id).maybeSingle()
+      : { data: null },
+    admin.rpc('registration_raw', { p_event_id: order.event_id }),
+  ])
+  if (rawRow.error) throw rawRow.error
+  const variantById = new Map(variants.map((v) => [v.id, v]))
+  const of = (l) => variantById.get(l.extra_variant_id)
+  const items = [...lineRows]
+    .sort((a, b) => of(a).extras.sort_order - of(b).extras.sort_order
+      || of(a).extras.name.localeCompare(of(b).extras.name, 'pl') || of(a).sort_order - of(b).sort_order)
+    .map((l) => ({
+      lineId: l.id,
+      name: of(l).extras.name,
+      variant: of(l).label,
+      qty: l.qty,
+      amount: l.amount,
+      refunded: refunds.filter((r) => r.order_line_id === l.id).reduce((n, r) => n + r.amount, 0),
+    }))
+  return {
+    kind: 'shop',
+    order,
+    settings,
+    club: clubRow.data ?? null,
+    lines: [],
+    shop: {
+      items,
+      pickup: rawRow.data?.shopPickup ?? order.pickup_told ?? ticks[0]?.detail ?? null,
+      contact: { email: settings?.contact_email ?? null, phone: settings?.contact_phone ?? null },
+    },
+  }
+}
+
+/** „Odbiór na miejscu — …” for a paid shop order's view, with its tags. */
+function shopPaidMail(view) {
+  const { event, organizer, orderUrl } = orderEmailArgs(view)
+  return {
+    ...shopConfirmationEmail({ event, club: organizer, ...view.shop, total: view.order.total, orderUrl }),
+    tags: mailTags({ kind: 'shop_confirmation', toRole: 'buyer', eventId: view.order.event_id, orderId: view.order.id }),
+  }
 }
 
 /** „Twój voucher na …” for a paid voucher order's view, with its tags. */
@@ -546,7 +604,9 @@ async function deliverConfirmation(admin, orderId) {
     if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
     return true
   }
-  const { tags, ...mail } = await confirmationMail(admin, view)
+  // Refunded in full before a lost confirmation was sent again: there is nothing left to collect.
+  if (view.kind === 'shop' && view.shop.items.every((i) => i.refunded >= i.amount)) return false
+  const { tags, ...mail } = view.kind === 'shop' ? shopPaidMail(view) : await confirmationMail(admin, view)
   const res = await sendEmail({ to: view.order.buyer_email, ...mail, noTracking: true, tags })
   if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
   return true
@@ -655,7 +715,10 @@ async function sendRefundNotice(admin, orderId, grosze, reason) {
       if (res && res.ok === false) throw new Error(`e-mail not accepted (${res.status})`)
       return
     }
-    const build = (r) => paymentRefundedEmail({ event: args.event, order: args.order, amount: grosze, reason: r })
+    // A shop order's own wording: the products, never „zgłoszenie”.
+    const build = (r) => (view.kind === 'shop'
+      ? shopRefundedEmail({ event: args.event, order: args.order, items: view.shop.items, amount: grosze, reason: r })
+      : paymentRefundedEmail({ event: args.event, order: args.order, amount: grosze, reason: r }))
     let mail
     try { mail = build(reason) } catch { mail = build('late') } // a reason the e-mail has no sentence for
     const res = await sendEmail({ to: view.order.buyer_email, ...mail, tags: orderMailTags(view, 'auto_refund') })
@@ -733,6 +796,7 @@ async function verifyRefund(admin, cfg, { attemptId, txn, refundId, grosze }) {
  * Acts on one confirm_order result. `outcome` is that result ({ outcome, refund? }) plus
  * the `orderId` and `txn` it was called with.
  *   voucher_issued → „Twój voucher na …” (the gift voucher's confirmation), claimed the same way
+ *   shop_paid → „Odbiór na miejscu — …” (the shop order's confirmation), claimed the same way
  *   confirmed / late_confirmed  → the confirmation e-mail, then the consent requests to the
  *     group's added adults (issueOrderConsentRequests, at most once each)
  *   double_payment / late_refund → the full refund at dpay (no value: everything left),
@@ -755,9 +819,10 @@ export async function settleConfirmOutcome(admin, cfg, outcome) {
     await sendOrderConfirmation(admin, orderId)
     return { emailed: true }
   }
-  // A gift voucher was issued: „Twój voucher na …” to the buyer, claimed like a confirmation (the job
-  // resends a lost one). Nobody is registered, so there are no consent requests.
-  if (kind === 'voucher_issued') {
+  // A gift voucher was issued („Twój voucher na …”) or a shop order paid („Odbiór na miejscu — …”): one
+  // e-mail to the buyer, claimed like a confirmation (the job resends a lost one). Nobody is registered,
+  // so there are no consent requests.
+  if (kind === 'voucher_issued' || kind === 'shop_paid') {
     await sendOrderConfirmation(admin, orderId)
     return { emailed: true }
   }

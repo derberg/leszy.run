@@ -1,0 +1,107 @@
+// Extras shop, task 4: the shop buyer's e-mails (shopMail.js). Pure builders.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { shopConfirmationEmail, shopRefundedEmail } from '../../../supabase/functions/_shared/registration/shopMail.js'
+
+// The guard of noParticipantFees.test.js (G-76), word for word.
+const FORBIDDEN = /wspieram|nie tym razem|wesprzesz|wspierasz|wsparci|obsługa płatności|opłat\p{L}* za obsług|doliczamy/iu
+const FIRST_LINE = 'Zamówienie odbierzesz tylko na miejscu. Nie wysyłamy zamówień.'
+const ORDER_ID = '00000000-0000-4000-8000-0000000000aa'
+const ORDER_URL = `https://www.leszy.run/zamowienie/${ORDER_ID}`
+const EVENT = { name: 'Bieg Łosia' }
+const ITEMS = [
+  { name: 'Koszulka 2027', variant: 'L', qty: 2, amount: 16000 },
+  { name: 'Kubek', variant: 'Kubek', qty: 1, amount: 3500 },
+]
+const PICKUP = {
+  place: 'Puszcza, Polana 1',
+  hours: [
+    { date: '2027-03-05', from: '17:00', to: '20:00', note: null },
+    { date: '2027-03-06', from: '08:00', to: '10:00', note: 'namiot biura' },
+  ],
+  date: '2027-03-06',
+}
+const confirmation = (over = {}) => shopConfirmationEmail({
+  event: EVENT, club: { name: 'Klub Łosia' }, items: ITEMS, total: 19500, pickup: PICKUP,
+  contact: { email: 'biuro@klub.example', phone: '500 600 700' }, orderUrl: ORDER_URL, ...over,
+})
+const refund = (reason, over = {}) => shopRefundedEmail({ event: EVENT, order: { id: ORDER_ID }, items: ITEMS, amount: 19500, reason, ...over })
+
+test('SH-40 the confirmation opens with the pickup rule, then the place, the hours and the date, then the products', () => {
+  const m = confirmation()
+  assert.equal(m.subject, 'Odbiór na miejscu — Bieg Łosia')
+  assert.equal(m.text.split('\n')[0], FIRST_LINE)
+  assert.ok(m.html.startsWith(`<p><strong>${FIRST_LINE}</strong></p>`), m.html)
+  for (const body of [m.text, m.html]) {
+    const order = [FIRST_LINE, 'Puszcza, Polana 1', '05.03.2027, 17:00–20:00', '06.03.2027, 08:00–10:00 (namiot biura)', 'Data zawodów',
+      'Koszulka 2027, L × 2', 'Kubek × 1', '195,00 zł', 'Klub Łosia', '14 dni'].map((s) => body.indexOf(s))
+    assert.ok(order.every((at) => at >= 0), `${order}: ${body}`)
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), body)
+    assert.ok(body.includes('160,00 zł') && body.includes('35,00 zł'), 'each line has its amount')
+    assert.ok(body.includes('biuro@klub.example') && body.includes('500 600 700'), 'the contact')
+    assert.ok(body.includes(ORDER_URL), 'the order page')
+  }
+})
+
+test('SH-40 withdrawing: within 14 days of pickup, online before race day, directly with the organizer later', () => {
+  for (const body of [confirmation().text, confirmation().html]) {
+    assert.match(body, /w ciągu 14 dni od odbioru/)
+    assert.match(body, /Przed dniem zawodów organizator zwraca pieniądze online/)
+    assert.match(body, /Od dnia zawodów rozliczasz się z organizatorem bezpośrednio/)
+  }
+})
+
+test('SH-40 a contact with only an e-mail, only a phone, or neither', () => {
+  assert.match(confirmation({ contact: { email: 'biuro@klub.example', phone: null } }).text, /Kontakt: biuro@klub\.example$/m)
+  assert.match(confirmation({ contact: { email: null, phone: '500 600 700' } }).text, /Kontakt: 500 600 700$/m)
+  const none = confirmation({ contact: { email: null, phone: null } })
+  for (const body of [none.text, none.html]) {
+    assert.match(body, /na stronie zawodów/)
+    assert.doesNotMatch(body, /null|undefined/)
+  }
+})
+
+test('SH-41 every text the club writes is escaped in the HTML', () => {
+  const evil = '<img src=x onerror=alert(1)>&"\''
+  const args = {
+    event: { name: evil }, club: { name: evil }, items: [{ name: evil, variant: evil + '2', qty: 1, amount: 100 }],
+    pickup: { place: evil, hours: [{ date: '2027-03-05', from: '17:00', to: '20:00', note: evil }], date: '2027-03-06' },
+    contact: { email: evil, phone: evil }, orderUrl: ORDER_URL,
+  }
+  for (const m of [confirmation(args), refund('stock', args)]) {
+    assert.ok(!m.html.includes('<img'), m.html)
+    assert.ok(m.html.includes('&lt;img'))
+    assert.ok(m.text.includes(evil))
+  }
+})
+
+test('SH-42 a payment paid back: each reason its own sentence, the products named, never an entry or a competition', () => {
+  const seen = new Set()
+  for (const reason of ['stock', 'closed', 'unavailable', 'cancelled', 'double', 'late']) {
+    const m = refund(reason)
+    assert.equal(m.subject, 'Płatność zwrócona — Bieg Łosia')
+    for (const body of [m.text, m.html]) {
+      assert.ok(body.includes('Koszulka 2027, L × 2') && body.includes('Kubek × 1'), `${reason}: the products`)
+      assert.ok(body.includes('195,00 zł') && body.includes(ORDER_ID), reason)
+      assert.doesNotMatch(body, /zgłoszeni|zapis|konkurencj|start|voucher/i, `${reason}: ${body}`)
+    }
+    seen.add(m.text)
+  }
+  assert.equal(seen.size, 6)
+  assert.equal(refund('double_payment').text, refund('double').text)
+  assert.throws(() => refund('nope'))
+})
+
+test('SH-42 a double payment leaves the order alone; every other reason says there is nothing to collect', () => {
+  assert.doesNotMatch(refund('double').text, /nie zostało przyjęte/)
+  assert.match(refund('double').text, /już opłacone/)
+  for (const reason of ['stock', 'closed', 'unavailable', 'cancelled', 'late']) {
+    assert.match(refund(reason).text, /Zamówienie nie zostało przyjęte, więc nie ma czego odbierać\./, reason)
+  }
+})
+
+test('no shop e-mail words a charge payable to LESZY.RUN', () => {
+  for (const m of [confirmation(), refund('stock'), refund('double')]) {
+    for (const s of [m.subject, m.text, m.html]) assert.doesNotMatch(s, FORBIDDEN)
+  }
+})

@@ -45,7 +45,8 @@ import { giftVoucherLink } from './giftVouchers.js'
 //   7. lost confirmations (P3-R10): a paid order with no confirmation_sent_at 10 min after payment
 //      and at least one entry still confirmed (an order whose entries were all cancelled or
 //      refunded meanwhile is stamped and gets nothing, migration 20261102130000). A gift voucher's
-//      „Twój voucher na …” rides the same step (claim_voucher_confirmations): never claimed for an
+//      „Twój voucher na …” rides the same step (claim_voucher_confirmations), and so does a
+//      shop order's „Odbiór na miejscu — …” (claim_shop_confirmations): never claimed for an
 //      erased buyer address, and claimed but not sent to an address isEmailRetired reports.
 //   7b. refund e-mails (Plan 6, D6-23; no dpay, so it runs under P3-R16): an accepted organizer
 //      refund whose runner_notified_at is still null (organizer-refund gave its claim back after a
@@ -104,7 +105,7 @@ import { giftVoucherLink } from './giftVouchers.js'
 // secrets yet) steps 3, 5 and 8b are skipped and reported in `skipped` as dpay_not_configured, with
 // no alert; everything else runs and the heartbeat is still stamped.
 // POST body: {} from cron; { budgetMs } may only shorten the budget (tests).
-// → 200 { data: { checked, confirmed, reminders, expiredNotices, confirmationsResent, voucherConfirmationsResent,
+// → 200 { data: { checked, confirmed, reminders, expiredNotices, confirmationsResent, voucherConfirmationsResent, shopConfirmationsResent,
 //   refundEmails, refundRetries, stalledRefunds, consentRequestsIssued, consentEmailsResent, consentReminders,
 //   giftVouchersExpired, giftVoucherReminders, transferEmailsResent, agreementNotices, agreementNoticeEmails, externalRefundsChecked, externalRefundAlerts, externalRefundErrors,
 //   alertsEmailed, deferred: [step…], skipped: { step: reason } } }
@@ -443,6 +444,7 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
   const counts = {
     checked: 0, confirmed: 0, reminders: 0, expiredNotices: 0, confirmationsResent: 0, refundEmails: 0,
     surchargeReminders: 0, surchargeExpiredNotices: 0, surchargeConfirmationsResent: 0, voucherConfirmationsResent: 0,
+    shopConfirmationsResent: 0,
     giftVouchersExpired: 0, giftVoucherReminders: 0,
     refundRetries: 0, stalledRefunds: 0, consentRequestsIssued: 0, consentEmailsResent: 0, consentReminders: 0,
     transferEmailsResent: 0, agreementNotices: 0, agreementNoticeEmails: 0, externalRefundsChecked: 0, externalRefundAlerts: 0, externalRefundErrors: 0,
@@ -534,14 +536,19 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
       const changes = await rpcRows(admin, 'claim_surcharge_confirmations', { p_limit: LIMIT.confirmations })
       await eachLimited(changes, (id) => sendOrderConfirmation(admin, id, { claimed: true }))
       counts.surchargeConfirmationsResent = changes.length
-      // A lost „Twój voucher na …”. An address retired meanwhile (a deleted account) keeps the claim
-      // and gets nothing: never resent, and no alert, since nothing failed.
-      const gifts = await rpcRows(admin, 'claim_voucher_confirmations', { p_limit: LIMIT.confirmations })
-      await eachLimited(gifts, async (id) => {
-        if (await buyerRetired(admin, id)) return
-        await sendOrderConfirmation(admin, id, { claimed: true })
-        counts.voucherConfirmationsResent++
-      })
+      // A lost „Twój voucher na …” or „Odbiór na miejscu — …”. An address retired meanwhile (a deleted
+      // account) keeps the claim and gets nothing: never resent, and no alert, since nothing failed.
+      for (const [claim, count] of [
+        ['claim_voucher_confirmations', 'voucherConfirmationsResent'],
+        ['claim_shop_confirmations', 'shopConfirmationsResent'],
+      ]) {
+        const lost = await rpcRows(admin, claim, { p_limit: LIMIT.confirmations })
+        await eachLimited(lost, async (id) => {
+          if (await buyerRetired(admin, id)) return
+          await sendOrderConfirmation(admin, id, { claimed: true })
+          counts[count]++
+        })
+      }
     }],
     ['gift_vouchers', 2_000, async () => {
       const { data: expired, error } = await admin.rpc('expire_gift_vouchers')

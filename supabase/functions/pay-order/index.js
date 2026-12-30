@@ -18,13 +18,20 @@ const STATE_REFUSALS = {
   cancelled: [409, 'To zgłoszenie zostało anulowane. Zapisz się ponownie.'],
   expired: EXPIRED,
 }
+// An extras shop order is no entry: its own words, and its window is its own expires_at.
+const SHOP_REFUSALS = {
+  paid: [409, 'To zamówienie jest już opłacone.'],
+  cancelled: [409, 'To zamówienie zostało anulowane. Złóż nowe w sklepiku.'],
+  expired: [409, 'Zamówienie wygasło. Złóż nowe w sklepiku.'],
+}
 
 // POST { orderId } → 200 { data: { redirectUrl } }
 // A new dpay transaction for a pending order at its frozen total (a dpay transaction lives
 // minutes, the payment window hours to days, so one order may hold many attempts; ruling 1).
 // The buyer only: 401 without a session, 404 for anybody else's order or an unknown one.
 // 409 expired / paid / cancelled; 409 „Zapisy są zamknięte.” once registration has closed
-// (no new payment after closes_at); 409 full when the paid entries fill the competition (P3-R15); 502 when dpay does not register the transaction.
+// (no new payment after closes_at; never for a shop order, which is payable until its own
+// expires_at, owner decision 2026-12-30); 409 full when the paid entries fill the competition (P3-R15); 502 when dpay does not register the transaction.
 Deno.serve(async (req) => {
   const guard = guardRequest(req)
   if (guard) return guard
@@ -49,16 +56,20 @@ Deno.serve(async (req) => {
     const orderId = body?.orderId
     if (!isUuid(orderId)) return json(NOT_FOUND, 404, req)
 
-    const order = await orderForSession(admin, orderId, session, 'id, event_id, status, total, expires_at')
+    const order = await orderForSession(admin, orderId, session, 'id, event_id, kind, status, total, expires_at')
     if (!order) return json(NOT_FOUND, 404, req)
 
     const refuse = ([status, text], code) => json({ error: text, code }, status, req)
-    if (STATE_REFUSALS[order.status]) return refuse(STATE_REFUSALS[order.status], order.status)
-    if (new Date(order.expires_at) <= new Date()) return refuse(EXPIRED, 'expired')
-    const { data: rs, error: rsErr } = await admin.from('registration_settings')
-      .select('closes_at').eq('event_id', order.event_id).maybeSingle()
-    if (rsErr) throw rsErr
-    if (!rs?.closes_at || new Date(rs.closes_at) <= new Date()) return refuse(REFUSALS.closed, 'closed')
+    const isShop = order.kind === 'shop'
+    const states = isShop ? SHOP_REFUSALS : STATE_REFUSALS
+    if (states[order.status]) return refuse(states[order.status], order.status)
+    if (new Date(order.expires_at) <= new Date()) return refuse(states.expired, 'expired')
+    if (!isShop) {
+      const { data: rs, error: rsErr } = await admin.from('registration_settings')
+        .select('closes_at').eq('event_id', order.event_id).maybeSingle()
+      if (rsErr) throw rsErr
+      if (!rs?.closes_at || new Date(rs.closes_at) <= new Date()) return refuse(REFUSALS.closed, 'closed')
+    }
 
     // P3-R15: paid entries may have filled the competition since the order was made. Only
     // for the payer (no money moves into a full competition); confirm_order's claim decides.
@@ -79,7 +90,9 @@ Deno.serve(async (req) => {
     if (attempt.refused === 'dpay_unavailable') return json({ error: DPAY_DOWN, code: 'dpay_unavailable' }, 502, req)
     if (attempt.refused === 'full') return refuse(REFUSALS.full, 'full')
     const { data: now } = await admin.from('orders').select('status').eq('id', order.id).maybeSingle()
-    return now?.status === 'pending' ? refuse(REFUSALS.closed, 'closed') : refuse(STATE_REFUSALS[now?.status] ?? EXPIRED, now?.status ?? 'expired')
+    // Still pending but not payable: registration has closed, or a shop order's own window has ended.
+    if (now?.status === 'pending' && !isShop) return refuse(REFUSALS.closed, 'closed')
+    return states[now?.status] ? refuse(states[now.status], now.status) : refuse(states.expired, 'expired')
   } catch (err) {
     console.error('pay-order error:', err?.message, err?.code)
     return json({ error: 'Internal server error' }, 500, req)
