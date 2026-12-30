@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   shopConfirmationEmail, shopOrganizerRefundEmail, shopPickupChangedEmail, shopRefundedEmail,
 } from '../../../supabase/functions/_shared/registration/shopMail.js'
+import { SHOP_WITHDRAWAL } from '../../../supabase/functions/_shared/registration/shop.js'
 
 // The guard of noParticipantFees.test.js (G-76), word for word.
 const FORBIDDEN = /wspieram|nie tym razem|wesprzesz|wspierasz|wsparci|obsługa płatności|opłat\p{L}* za obsług|doliczamy/iu
@@ -45,9 +46,10 @@ test('SH-40 the confirmation opens with the pickup rule, then the place, the hou
   }
 })
 
-test('SH-40 withdrawing: within 14 days of pickup, online before race day, directly with the organizer later', () => {
+test('SH-40 withdrawing: before pickup and within 14 days of pickup, online before race day, directly with the organizer later', () => {
   for (const body of [confirmation().text, confirmation().html]) {
-    assert.match(body, /w ciągu 14 dni od odbioru/)
+    assert.match(body, /Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia\./)
+    assert.ok(body.includes(SHOP_WITHDRAWAL), 'the order page says the same')
     assert.match(body, /Przed dniem zawodów organizator zwraca pieniądze online/)
     assert.match(body, /Od dnia zawodów rozliczasz się z organizatorem bezpośrednio/)
   }

@@ -7,7 +7,7 @@ import { lastCodeFor, messagesTo } from '../helpers/emailCapture.js'
 import { callFn, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
 import { dpayMode, dpayReset, payMock } from '../helpers/dpayControl.js'
 import { DPAY_MOCK_PORT } from '../helpers/dpayMock.js'
-import { minutesFromNow, one, orderOf, rows, runnerEmail } from '../helpers/orders.js'
+import { expireNow, minutesFromNow, one, orderOf, rows, rpc, runnerEmail, setSettings } from '../helpers/orders.js'
 
 // The extras shop's page /events/<slug>/sklep and its link on the race page. What matters most: a buyer
 // sees before choosing and before paying that the order is picked up on site and nothing is shipped.
@@ -189,11 +189,11 @@ test('SH-90 390 px, no session: two sizes and a mug → the code step → dpay �
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goBack()
   await expect(page).toHaveURL(new RegExp(`/zamowienie/${order.id}$`))
-  await expect(page.locator('main')).toContainText('275,00 zł')
+  await expect(page.getByTestId('shop-order-pending')).toContainText('275,00 zł')
   await payMock((await one('payment_attempts', { order_id: order.id })).dpay_transaction_id, 'paid')
   await expect.poll(async () => (await orderOf(order.id)).status, { timeout: 15_000 }).toBe('paid')
   await page.goto(`/zamowienie/${order.id}`)
-  await expect(page.locator('main')).toContainText('275,00 zł')
+  await expect(page.getByTestId('shop-order-paid')).toContainText('275,00 zł')
   expect(errors).toEqual([])
   await expect.poll(async () => (await messagesTo(email)).filter((m) => JSON.stringify(m).includes('Odbiór na miejscu — ')).length, { timeout: 15_000 }).toBe(1)
   await context.close()
@@ -504,4 +504,224 @@ test('SH-98 the answer is lost after the order was made: the message says so and
   await expect(other.getByTestId('code-error')).toContainText(LOST)
   await expect(other.getByTestId('code-error').getByRole('link', { name: 'Moje zapisy' })).toBeInViewport({ ratio: 1 })
   await visitor.close()
+})
+
+// ---------------------------------------------------------------- the order page and „Moje zapisy”
+
+const ASK = 'Zapytaj organizatora o miejsce i godziny odbioru.'
+const PHONE = { width: 390, height: 844 }
+
+/** A signed-in buyer's order of two shirts (L) and a mug, unpaid → { orderId, email, session, lines }. */
+async function placed(race, { email = runnerEmail('sklep') } = {}) {
+  const session = await sessionFor(email)
+  const { data: raw } = await db().rpc('registration_raw', { p_event_id: race.eventId }).throwOnError()
+  const r = await callFn('create-shop-order', session, {
+    slug: race.slug, items: [{ variantId: race.shirt.variants.L, qty: 2 }, { variantId: race.mug.variants.Kubek, qty: 1 }],
+    buyer: { firstName: 'Ola', lastName: 'Leśna', email }, serviceRegulamin: true, pickupOnly: true, shownPickup: raw.shopPickup, displayedTotal: 19500,
+  })
+  expect(r.status, JSON.stringify(r.body)).toBe(201)
+  const { orderId } = r.body.data
+  const lines = await rows('order_lines', { order_id: orderId })
+  const line = (id) => lines.find((l) => l.extra_variant_id === id).id
+  return { orderId, email, session, shirt: line(race.shirt.variants.L), mug: line(race.mug.variants.Kubek) }
+}
+
+const payNow = async (orderId) => {
+  await payMock((await one('payment_attempts', { order_id: orderId })).dpay_transaction_id, 'paid')
+  await expect.poll(async () => (await orderOf(orderId)).status, { timeout: 15_000 }).toBe('paid')
+}
+const refund = async (lineId, grosze) => {
+  const r = await callFn('organizer-refund', owner, { lineId, grosze, requestKey: crypto.randomUUID() })
+  expect(r.status, JSON.stringify(r.body)).toBe(200)
+}
+
+/** The buyer's page of the order at 390 px. */
+async function orderPage(browser, order) {
+  const context = await contextFor(browser, order.email, { viewport: PHONE })
+  const page = await context.newPage()
+  await page.goto(`/zamowienie/${order.orderId}`)
+  return { context, page }
+}
+
+/** Nothing of an entry on a purchase's page (the club's own address left out), and it fits 390 px. */
+async function shopWords(page) {
+  const text = (await page.locator('main').innerText()).replaceAll('zapisy@klub.example', '')
+  expect(text).not.toMatch(/zgłoszeni|zapis|konkurencj|numer start|list[aęyi] startow|gwiazdk|obserwuj|undefined|null/i)
+  await fits(page)
+}
+
+/** The pickup box is on the first screen, above everything the page says of the order. */
+async function pickupFirst(page, headline) {
+  await opensAtTop(page, 'Nie wysyłamy zamówień.')
+  const box = page.getByTestId('pickup-box')
+  await expect(box).toBeInViewport({ ratio: 1 })
+  const head = page.getByRole('heading', { name: headline })
+  await expect(head).toBeInViewport({ ratio: 1 })
+  const [b, h] = [await box.boundingBox(), await head.boundingBox()]
+  expect(b.y + b.height).toBeLessThanOrEqual(h.y)
+}
+
+test('SH-103 390 px, unpaid: the pickup first, the products and the deadline; payable after registration closed; the buyer cancels', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  await setSettings(race.eventId, { opens_at: minutesFromNow(-3 * 1440), closes_at: minutesFromNow(-60) })
+  const { context, page } = await orderPage(browser, order)
+  await pickupFirst(page, 'Zamówienie czeka na wpłatę')
+  for (const text of ['Nieborowice', `${longDay(day(29))}, 17:00–20:00`]) await expect(page.getByTestId('pickup-box')).toContainText(text)
+  await expect(page.getByTestId('order-deadline')).toHaveText(/^Opłać do \d+\.\d+\.\d{4}, \d{2}:\d{2}$/)
+  await expect(page.getByTestId('shop-order-item')).toHaveText([/Koszulka 2027, L × 2\s*160,00 zł/, /Kubek × 1\s*35,00 zł/])
+  await expect(page.getByTestId('shop-order-total')).toHaveText('195,00 zł')
+  await shopWords(page)
+  await page.getByTestId('order-pay').click()
+  await expect(page).toHaveURL(PAY_PAGE)
+  await expect(page.getByTestId('amount')).toHaveText('195.00')
+
+  await page.goto(`/zamowienie/${order.orderId}`)
+  await page.getByRole('button', { name: 'Anuluj zamówienie' }).click()
+  await shopWords(page)
+  await page.getByRole('button', { name: 'Tak, anuluj' }).click()
+  await opensAtTop(page, 'Zamówienie anulowane')
+  await expect(page.getByTestId('shop-order-ended')).toContainText('na Twoją prośbę')
+  await expect(page.getByTestId('pickup-box')).toHaveCount(0)
+  await shopWords(page)
+  expect((await orderOf(order.orderId)).cancelled_reason).toBe('buyer_cancelled')
+  await page.getByRole('link', { name: 'Wróć do sklepiku' }).click()
+  await expect(page.getByTestId('shop-form')).toBeVisible()
+  await context.close()
+})
+
+test('SH-104 390 px: the buyer leaves dpay and comes back tomorrow: expired, nothing paid, back to the shop; just past the deadline there is no „Zapłać”', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  await db().from('orders').update({ expires_at: minutesFromNow(-1) }).eq('id', order.orderId).throwOnError()
+  const { context, page } = await orderPage(browser, order)
+  // The expiry job has not run yet.
+  await expect(page.getByRole('heading', { name: 'Czas na wpłatę minął' })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByTestId('order-pay')).toHaveCount(0)
+  await expect(page.getByTestId('order-cancel')).toHaveCount(0)
+  await shopWords(page)
+
+  await expireNow(order.orderId)
+  await page.reload()
+  await opensAtTop(page, 'Zamówienie wygasło')
+  await expect(page.getByTestId('shop-order-ended')).toContainText('Nic nie zapłacono.')
+  await expect(page.getByTestId('pickup-box')).toHaveCount(0)
+  await shopWords(page)
+  await page.getByRole('link', { name: 'Wróć do sklepiku' }).click()
+  await expect(page).toHaveURL(new RegExp(`${race.shop}$`))
+  await expect(page.getByTestId('shop-form')).toBeVisible()
+
+  // Nothing on sale any more: the way back is the race.
+  await db().from('extras').update({ shop_enabled: false }).eq('event_id', race.eventId).throwOnError()
+  await page.goto(`/zamowienie/${order.orderId}`)
+  await expect(page.getByRole('link', { name: 'Strona zawodów' })).toHaveAttribute('href', `/events/${race.slug}`)
+  await expect(page.getByRole('link', { name: 'Wróć do sklepiku' })).toHaveCount(0)
+  await context.close()
+})
+
+test('SH-105 390 px, paid: the pickup first, the products, the contact and how to withdraw; refunds leave the list, the last one leaves nothing to collect', async ({ browser }) => {
+  const race = await shopRace()
+  await setSettings(race.eventId, { contact_phone: '500600700' })
+  const order = await placed(race)
+  await payNow(order.orderId)
+  const { context, page } = await orderPage(browser, order)
+  await pickupFirst(page, 'Zamówienie opłacone')
+  const items = page.getByTestId('shop-order-item')
+  await expect(items).toHaveText([/Koszulka 2027, L × 2\s*160,00 zł/, /Kubek × 1\s*35,00 zł/])
+  await expect(page.getByTestId('shop-order-total')).toHaveText('195,00 zł')
+  await expect(page.getByRole('link', { name: 'zapisy@klub.example' })).toHaveAttribute('href', 'mailto:zapisy@klub.example')
+  await expect(page.getByRole('link', { name: '500600700' })).toHaveAttribute('href', 'tel:500600700')
+  await expect(page.getByTestId('shop-order-withdraw')).toContainText('Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia.')
+  await shopWords(page)
+
+  await refund(order.mug, 3500)
+  await refund(order.shirt, 8000)
+  await page.reload()
+  await expect(items.nth(1).locator('del')).toHaveText('Kubek × 1')
+  await expect(items.nth(1)).toContainText('Zwrócono 35,00 zł')
+  await expect(items.nth(0)).toContainText('Do odbioru: 1 szt. · Zwrócono 80,00 zł')
+  await expect(items.nth(0).locator('del')).toHaveCount(0)
+  await expect(page.getByTestId('shop-order-refunded-total')).toHaveText('115,00 zł')
+  await shopWords(page)
+
+  await refund(order.shirt, 8000)
+  await page.reload()
+  await opensAtTop(page, 'Zamówienie zwrócone')
+  await expect(page.getByTestId('shop-order-returned')).toContainText('Nie ma już nic do odbioru.')
+  await expect(items.locator('del')).toHaveCount(2)
+  await expect(page.getByTestId('pickup-box')).toHaveCount(0)
+  await shopWords(page)
+  await context.close()
+})
+
+test('SH-106 the club cancels an unpaid order, and its payment arrives later: each has its own words', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  const { error } = await rpc('cancel_order', { p_order_id: order.orderId, p_reason: 'organizer' })
+  expect(error).toBeNull()
+  const { context, page } = await orderPage(browser, order)
+  await opensAtTop(page, 'Zamówienie anulowane')
+  const ended = page.getByTestId('shop-order-ended')
+  await expect(ended).toContainText('Organizator anulował to zamówienie. Nic nie zapłacono.')
+  await expect(ended.getByRole('link', { name: 'zapisy@klub.example' })).toBeVisible()
+  await shopWords(page)
+
+  await payMock((await one('payment_attempts', { order_id: order.orderId })).dpay_transaction_id, 'paid')
+  await expect.poll(async () => (await rows('refunds', { order_id: order.orderId })).length, { timeout: 15_000 }).toBe(1)
+  await page.reload()
+  await expect(ended).toContainText('Zwracamy ją w całości.')
+  await expect(ended).not.toContainText('Nic nie zapłacono')
+  await shopWords(page)
+  await context.close()
+})
+
+test('SH-107 390 px: the club removes its pickup: the order page and „Moje zapisy” say whom to ask, never the old place', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  await payNow(order.orderId)
+  await db().from('office_hours').delete().eq('event_id', race.eventId).throwOnError()
+  const { context, page } = await orderPage(browser, order)
+  await pickupFirst(page, 'Zamówienie opłacone')
+  const box = page.getByTestId('pickup-box')
+  await expect(box).toContainText(ASK)
+  await expect(box.getByRole('link', { name: 'zapisy@klub.example' })).toBeVisible()
+  await expect(page.locator('main')).not.toContainText('Nieborowice')
+  await shopWords(page)
+  await page.goto('/profil/zapisy')
+  await expect(page.getByTestId('zapisy-purchase')).toContainText(ASK)
+  await expect(page.getByTestId('zapisy-purchase')).not.toContainText('Nieborowice')
+  await context.close()
+})
+
+test('SH-108 390 px, „Zakupy ze sklepiku” in „Moje zapisy”: hidden when empty; an unpaid order stands on the first screen and is paid from there', async ({ browser }) => {
+  const race = await shopRace()
+  const email = runnerEmail('sklep')
+  const context = await contextFor(browser, email, { viewport: PHONE })
+  const page = await context.newPage()
+  await page.goto('/profil/zapisy')
+  await expect(page.getByTestId('zapisy-empty')).toBeVisible()
+  await expect(page.getByTestId('zapisy-purchases')).toHaveCount(0)
+
+  const paid = await placed(race, { email })
+  await payNow(paid.orderId)
+  await refund(paid.mug, 3500)
+  const unpaid = await placed(race, { email })
+  await page.reload()
+  const list = page.getByTestId('zapisy-purchase')
+  await expect(list).toHaveCount(2)
+  await expect(list.nth(0)).toContainText('DO ZAPŁATY')
+  await expect(list.nth(0)).toContainText('Koszulka 2027, L × 2')
+  await expect(list.nth(0)).toContainText('195,00 zł')
+  await expect(list.nth(0)).toContainText('Odbiór na miejscu: Nieborowice')
+  await expect(list.nth(0)).toBeInViewport({ ratio: 1 })
+  await expect(list.nth(1)).toContainText('OPŁACONE')
+  await expect(list.nth(1)).toContainText('zwrot 35,00 zł')
+  await expect(list.nth(1).locator('del')).toHaveText('Kubek × 1')
+  await expect(list.nth(1).getByRole('link', { name: 'Zamówienie' })).toHaveAttribute('href', `/zamowienie/${paid.orderId}`)
+  await fits(page)
+  await list.nth(0).getByRole('link', { name: 'Zapłać' }).click()
+  await expect(page).toHaveURL(new RegExp(`/zamowienie/${unpaid.orderId}$`))
+  await page.getByTestId('order-pay').click()
+  await expect(page).toHaveURL(PAY_PAGE)
+  await context.close()
 })

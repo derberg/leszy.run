@@ -201,7 +201,7 @@ export function readOnce() {
  *   payment was refunded instead).
  * An extras shop order (orders.kind = 'shop') owns no entry either: → { kind: 'shop', order, settings,
  *   club, lines: [], shop: { items: [{ lineId, name, variant, qty, amount, refunded }], pickup: { place,
- *   hours, date }, contact: { email, phone } } }.
+ *   hours, date }, pickupRemoved, contact: { email, phone } } }.
  */
 export async function loadOrderView(admin, orderId, { once = (_key, read) => read() } = {}) {
   const { data: order, error } = await admin.from('orders').select('*').eq('id', orderId).maybeSingle()
@@ -380,7 +380,8 @@ async function voucherView(admin, order, settings, lineRows) {
 // loadOrderView of an extras shop order: what was bought (in the shop's order), where to collect it and
 // whom to ask. `refunded` is what dpay accepted back for the line, in grosze. The pickup is the current
 // one (registration_raw's shopPickup), as the order page must show; when the club has taken the place or
-// the hours away, the last one the buyer was told of (pickup_told, else what they ticked).
+// the hours away, the last one the buyer was told of (pickup_told, else what they ticked), with
+// `pickupRemoved: true`: the buyer must not be shown it as valid.
 async function shopView(admin, order, settings, lineRows, once) {
   const lineIds = lineRows.map((l) => l.id)
   const [variants, refunds, ticks, clubRow, rawRow] = await Promise.all([
@@ -407,6 +408,7 @@ async function shopView(admin, order, settings, lineRows, once) {
       amount: l.amount,
       refunded: refunds.filter((r) => r.order_line_id === l.id).reduce((n, r) => n + r.amount, 0),
     }))
+  const current = rawRow.data?.shopPickup ?? null
   return {
     kind: 'shop',
     order,
@@ -415,7 +417,8 @@ async function shopView(admin, order, settings, lineRows, once) {
     lines: [],
     shop: {
       items,
-      pickup: rawRow.data?.shopPickup ?? order.pickup_told ?? ticks[0]?.detail ?? null,
+      pickup: current ?? order.pickup_told ?? ticks[0]?.detail ?? null,
+      pickupRemoved: current === null,
       contact: { email: settings?.contact_email ?? null, phone: settings?.contact_phone ?? null },
     },
   }

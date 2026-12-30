@@ -1,12 +1,12 @@
 // The extras shop's e-mails to its buyer: the confirmation after payment, a changed pickup, an automatic
 // refund of a payment and the club's refund of a product. Pure, like emails.js: every input is passed in,
 // amounts are integer grosze shown through formatPln. The club is the seller, the goods are collected on
-// site only, and nothing is payable to LESZY.RUN. Every wording of these e-mails, the withdrawal paragraph
-// included, lives here.
+// site only, and nothing is payable to LESZY.RUN. The wording of these e-mails lives here, except the
+// sentences the pages share (shop.js: NO_SHIPPING, SHOP_WITHDRAWAL).
 import { formatPln } from './money.js'
 import { escapeHtml, htmlBlock, isoDay, textBlock } from './emails.js'
 import { handoutUnits } from './extrasList.js'
-import { NO_SHIPPING } from './shop.js'
+import { NO_SHIPPING, SHOP_WITHDRAWAL } from './shop.js'
 
 const PICKUP_ONLY = `Zamówienie odbierzesz tylko na miejscu. ${NO_SHIPPING}`
 
@@ -51,9 +51,6 @@ function contactText(contact) {
  *
  * A lost confirmation can be sent after refunds: a product refunded in full is left out, a part refund
  * is shown and the total is what the buyer has paid less what came back.
- *
- * The withdrawal paragraph promises only what the system does: organizer refunds go through dpay
- * until 00:00 on race day (registration_refund_cutoff), and never after it.
  */
 export function shopConfirmationEmail({ event, club, items, total, pickup, contact, orderUrl }) {
   const seller = club?.name ?? 'Organizator'
@@ -63,9 +60,6 @@ export function shopConfirmationEmail({ event, club, items, total, pickup, conta
   const sum = [[back ? 'Razem po zwrotach' : 'Razem', formatPln(total - back)], ['Sprzedawca', seller]]
   const contactLine = contactText(contact)
   const accepted = `Płatność za zakupy w sklepiku zawodów ${event.name} została przyjęta.`
-  const withdraw = 'Od umowy możesz odstąpić w ciągu 14 dni od odbioru zamówienia. Wystarczy, że napiszesz do organizatora. '
-    + 'Przed dniem zawodów organizator zwraca pieniądze online, tą samą drogą, którą zostały wysłane. '
-    + 'Od dnia zawodów rozliczasz się z organizatorem bezpośrednio.'
   const note = 'To potwierdzenie płatności, nie jest paragonem ani fakturą.'
 
   const text = [
@@ -80,7 +74,7 @@ export function shopConfirmationEmail({ event, club, items, total, pickup, conta
     '',
     contactLine,
     '',
-    withdraw,
+    SHOP_WITHDRAWAL,
     '',
     `Twoje zamówienie: ${orderUrl}`,
     '',
@@ -95,7 +89,7 @@ export function shopConfirmationEmail({ event, club, items, total, pickup, conta
     htmlBlock(products),
     htmlBlock(sum),
     `<p>${escapeHtml(contactLine)}</p>`,
-    `<p>${escapeHtml(withdraw)}</p>`,
+    `<p>${escapeHtml(SHOP_WITHDRAWAL)}</p>`,
     `<p><a href="${escapeHtml(orderUrl)}">Twoje zamówienie</a>: ${escapeHtml(orderUrl)}</p>`,
     `<p>${escapeHtml(note)}</p>`,
     '<p>LESZY.RUN</p>',

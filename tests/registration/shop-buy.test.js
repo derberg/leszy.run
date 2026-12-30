@@ -244,8 +244,9 @@ test('SH-38 buying and paying again after closes_at, until the order\'s own expi
   assert.equal(stranger.status, 404)
 
   // Past expires_at before the expiry job ran, then expired, cancelled and paid: the shop's own words.
-  const refused = async (orderId, session, code) => {
-    const r = await callFn('pay-order', session, { orderId })
+  // Cancelling („Anuluj zamówienie”) answers in the same words once the order has ended.
+  const refused = async (orderId, session, code, fn = 'pay-order') => {
+    const r = await callFn(fn, session, { orderId })
     assert.deepEqual([r.status, r.body.code], [409, code], JSON.stringify(r.body))
     assert.match(r.body.error, /amówienie/)
     assert.doesNotMatch(r.body.error, /głoszeni|zapis/i)
@@ -254,12 +255,15 @@ test('SH-38 buying and paying again after closes_at, until the order\'s own expi
   await refused(b.orderId, b.session, 'expired')
   await expireNow(b.orderId)
   await refused(b.orderId, b.session, 'expired')
+  await refused(b.orderId, b.session, 'expired', 'cancel-my-order')
   const c = await bought(s)
   assert.equal((await rpc('cancel_order', { p_order_id: c.orderId, p_reason: 'buyer_cancelled' })).error, null)
   await refused(c.orderId, c.session, 'cancelled')
+  await refused(c.orderId, c.session, 'cancelled', 'cancel-my-order')
   const p = await bought(s)
   await payMock(p.txn, 'paid')
   await refused(p.orderId, p.session, 'paid')
+  await refused(p.orderId, p.session, 'paid', 'cancel-my-order')
 })
 
 test('SH-39 dpay down: 502 names the order, which keeps its stock and is paid from the order page', async () => {
@@ -296,6 +300,7 @@ test('SH-43 order-status shows the buyer the products, the current pickup and th
       { lineId: lineOf(s.K), name: 'Kubek', variant: 'Kubek', qty: 1, amount: MUG, refunded: 0 },
     ],
     pickup: ticked,
+    pickupRemoved: false,
     contact: { email: 'zapisy@klub.example', phone: '500600700' },
   })
 
@@ -304,7 +309,10 @@ test('SH-43 order-status shows the buyer the products, the current pickup and th
   assert.deepEqual((await read()).shop.pickup, moved, 'the current pickup, not the ticked one')
   const { error } = await db().from('office_hours').delete().eq('event_id', s.event.eventId)
   assert.equal(error, null)
-  assert.deepEqual((await read()).shop.pickup, ticked, 'the ticked one when the club has none now')
+  const gone = (await read()).shop
+  assert.deepEqual([gone.pickup, gone.pickupRemoved], [ticked, true], 'the ticked one, marked, when the club has none now')
+  const listed = (await callFn('my-registrations', b.session, {})).body.purchases
+  assert.deepEqual(listed.map((p) => [p.orderId, p.pickupRemoved]), [[b.orderId, true]])
 
   assert.equal((await callFn('order-status', null, { orderId: b.orderId })).status, 401)
   assert.equal((await callFn('order-status', await sessionFor(runnerEmail('shop-other')), { orderId: b.orderId })).status, 404)

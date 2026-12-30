@@ -207,10 +207,10 @@ export function shapeMyVouchers({ userId, settings, orders, vouchers, competitio
  * @param {(object|null)[]} p.views loadOrderView's results for kind 'shop'
  * @param {Date} [p.now]
  * @returns {{ orderId: string, event: { id, slug, name, date }, items: { lineId, name, variant, qty, amount, refunded }[],
- *   total: number, refunded: number, pickup: { place, hours, date }|null, status: 'pending'|'paid'|'refunded',
+ *   total: number, refunded: number, pickup: { place, hours, date }|null, pickupRemoved: boolean, status: 'pending'|'paid'|'refunded',
  *   createdAt: string, expiresAt: string|null }[]} `total` is what was ordered; `refunded` what dpay gave
- *   back of the products; status 'refunded' once that is all of it. Events in compareEvents' order, the
- *   newest order first within one.
+ *   back of the products; status 'refunded' once that is all of it. `pickupRemoved`: the club has no pickup now, `pickup` is the
+ *   last one told. Unpaid orders first, then events in compareEvents' order, the newest order first within one.
  */
 export function shapeMyPurchases({ userId, views, now = new Date() }) {
   const today = warsawToday(now)
@@ -226,11 +226,13 @@ export function shapeMyPurchases({ userId, views, now = new Date() }) {
         total: order.total,
         refunded,
         pickup: shop.pickup,
+        pickupRemoved: shop.pickupRemoved === true,
         status: order.status === 'paid' && refunded >= order.total ? 'refunded' : order.status,
         createdAt: order.created_at,
         expiresAt: order.expires_at ?? null,
       }
     })
-    .sort((a, b) => compareEvents(eventOf(a), eventOf(b), today)
+    .sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending')
+      || compareEvents(eventOf(a), eventOf(b), today)
       || String(b.createdAt).localeCompare(String(a.createdAt)) || a.orderId.localeCompare(b.orderId))
 }

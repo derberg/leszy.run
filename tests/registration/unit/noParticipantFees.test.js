@@ -17,6 +17,7 @@ const RUNNER_FACING = [
   'public/src/lib/eventPageModel.js',
   'public/src/lib/giftVoucherPage.js',
   'public/src/lib/shopPage.js',
+  'public/src/lib/shopOrder.js',
   'public/src/lib/eventShareMeta.js',
   'public/src/lib/giftVoucherPdf.js',
   'public/src/lib/giftVoucherArt.js',

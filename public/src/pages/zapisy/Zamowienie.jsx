@@ -8,9 +8,9 @@ import { callFunction } from '../../lib/auth.js'
 import { eventPageModel } from '../../lib/eventPageModel.js'
 import { pollDelayMs } from '../../lib/orderPolling.js'
 import { paidOrderCancelled, refundState, surchargeEndedText } from '../../lib/orderOutcome.js'
-import { payLinkOpen } from '../../lib/checkout.js'
 import { captainTeamPath } from '../../lib/teamPage.js'
 import PageTop from '../../components/registration/PageTop.jsx'
+import { CancelOrder, PayDeadline, usePayOrder } from '../../components/registration/OrderActions.jsx'
 import DoneActions from '../../components/registration/DoneActions.jsx'
 import MarketingConsentCard from '../../components/MarketingConsentCard.jsx'
 import RegisteredPerson from '../../components/registration/RegisteredPerson.jsx'
@@ -21,6 +21,7 @@ import { doneHeadline, orderPeople, personGroupLabel, showsConsentTags } from '.
 import { labelCls, linkCls, primaryBtn, secondaryBtn } from '../../components/registration/ui.js'
 import { formatPln } from '@registration/money.js'
 import { eventPath, voucherPath } from './RegistrationEventPage.jsx'
+import ShopOrder from './ShopOrder.jsx'
 
 // RA5 for a paid order, at /zamowienie/:orderId: where dpay sends the runner
 // back (paid or not), and where the reminder e-mail points. The state is the
@@ -56,10 +57,8 @@ import { eventPath, voucherPath } from './RegistrationEventPage.jsx'
 // voucher (kind 'voucher', a gift voucher) → paid: GiftVoucherView (code, status, „Ważny do”, the
 //             gift texts, editable while unused); pending: „Zapłać” / „Anuluj” as above; expired /
 //             cancelled: GiftVoucherEnded, „Kup voucher ponownie” only while the event sells vouchers.
-
-const warsaw = new Intl.DateTimeFormat('pl-PL', {
-  timeZone: 'Europe/Warsaw', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit',
-})
+// shop (kind 'shop', extras bought without an entry) → ShopOrder.jsx, in every state.
+// Before the kind is known (signed out, not found) the page speaks of a „zamówienie”, true of them all.
 
 /** order-status for one order, re-read on the orderPolling schedule while it is pending. */
 function useOrderStatus(orderId) {
@@ -176,103 +175,6 @@ function Paid({ order, raw, model, onAgain }) {
   )
 }
 
-/**
- * „Anuluj zgłoszenie” with its confirm step in the page (never window.confirm). The order holds
- * no money, so nothing is refunded; a payment still on its way is refunded in full by the server.
- */
-const CANCEL_COPY = {
-  label: 'Anuluj zgłoszenie',
-  question: 'Na pewno anulować zgłoszenie?',
-  text: 'Zgłoszenie zniknie z listy, a Ty możesz od razu zapisać się ponownie. Nie pobraliśmy żadnej opłaty; jeśli wpłata jest właśnie w drodze, zwrócimy ją w całości.',
-}
-
-function CancelOrder({ orderId, prominent, onDone, copy = CANCEL_COPY }) {
-  const [asking, setAsking] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-
-  async function cancel() {
-    setBusy(true)
-    setError(null)
-    try {
-      await callFunction('cancel-my-order', { orderId })
-      onDone()
-    } catch (err) {
-      setBusy(false)
-      setError(err.status == null ? 'Nie udało się połączyć. Spróbuj ponownie.' : err.message)
-      if (err.status === 409) onDone()
-    }
-  }
-
-  if (!asking) {
-    return (
-      <button type="button" onClick={() => setAsking(true)} className={prominent ? primaryBtn : secondaryBtn}
-        data-testid="order-cancel" data-variant={prominent ? 'primary' : 'secondary'}>
-        {copy.label}
-      </button>
-    )
-  }
-  return (
-    <div className="border border-apex-red p-[18px] flex flex-col gap-3" data-testid="order-cancel-confirm" role="group" aria-labelledby="order-cancel-q">
-      <span id="order-cancel-q" className="font-display font-extrabold text-2xl leading-none uppercase text-apex-text-bright">{copy.question}</span>
-      <p className="text-base">{copy.text}</p>
-      <div className="flex flex-col sm:flex-row gap-3">
-        <button type="button" onClick={cancel} disabled={busy} className={primaryBtn}>{busy ? 'Chwileczkę…' : 'Tak, anuluj'}</button>
-        <button type="button" onClick={() => { setAsking(false); setError(null) }} disabled={busy} className={secondaryBtn}>Nie, zostaw</button>
-      </div>
-      {error && <p className="text-apex-red text-base" role="alert">{error}</p>}
-    </div>
-  )
-}
-
-/**
- * „Zapłać” of a pending order (a registration's or a surcharge's): pay-order starts a new dpay
- * transaction at the frozen total; a page left open across closes_at drops the button then.
- */
-function usePayOrder({ orderId, order, raw, onAgain }) {
-  const [busy, setBusy] = useState(false)
-  // The signup page lands here when dpay refused the first payment (create-order / register-team 502).
-  const [message, setMessage] = useState(useLocation().state?.payError ?? null)
-  const [, tick] = useState(0)
-  const closesAt = order.closesAt ?? raw?.closesAt ?? null
-  const closed = !payLinkOpen(closesAt)
-
-  // A page left open across closes_at drops „Zapłać” at that moment.
-  useEffect(() => {
-    const until = Date.parse(closesAt ?? '') - Date.now()
-    if (!(until > 0) || until > 2 ** 31 - 1) return undefined
-    const t = setTimeout(() => tick((n) => n + 1), until + 50)
-    return () => clearTimeout(t)
-  }, [closesAt])
-
-  // Back from dpay into a page kept in the back/forward cache: not stuck at „Chwileczkę…”,
-  // and the status read again.
-  useEffect(() => {
-    const onShow = (e) => {
-      if (!e.persisted) return
-      setBusy(false)
-      onAgain()
-    }
-    window.addEventListener('pageshow', onShow)
-    return () => window.removeEventListener('pageshow', onShow)
-  }, [onAgain])
-
-  async function pay() {
-    setBusy(true)
-    setMessage(null)
-    try {
-      const r = await callFunction('pay-order', { orderId })
-      window.location.assign(r.data.redirectUrl)
-    } catch (err) {
-      setBusy(false)
-      setMessage(err.status == null ? 'Nie udało się połączyć. Spróbuj ponownie.' : err.message)
-      if (err.status === 409) onAgain()
-    }
-  }
-
-  return { busy, message, closed, pay }
-}
-
 function Pending({ orderId, order, raw, polling, onAgain }) {
   const { busy, message, closed, pay } = usePayOrder({ orderId, order, raw, onAgain })
   const teamHref = captainTeamPath(order.event.slug, order.lines)
@@ -283,9 +185,7 @@ function Pending({ orderId, order, raw, polling, onAgain }) {
       <div className="border border-apex-cyan p-[18px] flex flex-col gap-1">
         <span className="font-mono text-xs uppercase text-apex-cyan">Czeka na wpłatę · {formatPln(order.amounts.total)}</span>
         <span className="font-display font-extrabold text-[32px] leading-none uppercase text-apex-text-bright">Zgłoszenie czeka na wpłatę</span>
-        {order.expiresAt && (
-          <span className="text-base font-semibold text-apex-text-bright" data-testid="order-deadline">Opłać do {warsaw.format(new Date(order.expiresAt))}</span>
-        )}
+        <PayDeadline expiresAt={order.expiresAt} />
       </div>
       {orderPeople(order.lines).map((l, i) => <Person key={l.registrationId ?? `${l.name}-${i}`} line={l} />)}
       {teamHref && <Link to={teamHref} className={linkCls} data-testid="order-team-link">Zarządzaj składem</Link>}
@@ -446,9 +346,7 @@ function SurchargePending({ orderId, order, raw, polling, onAgain, total }) {
         <span className="font-display font-extrabold text-[32px] leading-none uppercase text-apex-text-bright" data-testid="order-surcharge-change">
           {changeLine(order)}
         </span>
-        {order.expiresAt && (
-          <span className="text-base font-semibold text-apex-text-bright" data-testid="order-deadline">Opłać do {warsaw.format(new Date(order.expiresAt))}</span>
-        )}
+        <PayDeadline expiresAt={order.expiresAt} />
       </div>
       <div className="flex justify-between gap-2.5 py-1.5 text-lg font-bold text-apex-text-bright" data-testid="order-amounts">
         <span>Dopłata</span><span className="font-mono text-apex-yellow whitespace-nowrap">{formatPln(total)}</span>
@@ -477,7 +375,7 @@ function SurchargePending({ orderId, order, raw, polling, onAgain, total }) {
 function Message({ children, action }) {
   return (
     <div className="flex flex-col gap-4" data-testid="order-message">
-      <PageTop right="Zgłoszenie" />
+      <PageTop right="Zamówienie" />
       <p className="text-lg text-apex-text-bright">{children}</p>
       {action}
     </div>
@@ -493,7 +391,7 @@ export default function Zamowienie() {
   const event = usePublicRegistrationEvent(order.order?.event?.slug ?? null)
   const raw = event.status === 'ok' ? event.raw : null
   const model = raw ? eventPageModel(raw) : null
-  useSeo({ title: 'Zgłoszenie', path: `/zamowienie/${orderId}`, noindex: true })
+  useSeo({ title: 'Zamówienie', path: `/zamowienie/${orderId}`, noindex: true })
 
   let body
   if (order.status === 'loading') {
@@ -506,13 +404,15 @@ export default function Zamowienie() {
   } else if (order.status === 'anon') {
     body = (
       <Message action={<Link to={`/login?from=${encodeURIComponent(`/zamowienie/${orderId}${search}`)}`} className={linkCls}>Zaloguj się</Link>}>
-        Zaloguj się adresem, na który przyszło potwierdzenie, żeby zobaczyć zgłoszenie.
+        Zaloguj się adresem, na który przyszło potwierdzenie, żeby zobaczyć zamówienie.
       </Message>
     )
   } else if (order.status === 'missing') {
-    body = <Message>Nie znaleźliśmy tego zgłoszenia na Twoim koncie.</Message>
+    body = <Message>Nie znaleźliśmy tego zamówienia na Twoim koncie.</Message>
   } else if (order.status === 'error') {
-    body = <Message>Nie udało się wczytać zgłoszenia. Odśwież stronę.</Message>
+    body = <Message>Nie udało się wczytać zamówienia. Odśwież stronę.</Message>
+  } else if (order.order.kind === 'shop') {
+    body = <ShopOrder orderId={orderId} order={order.order} raw={raw} polling={order.polling} onAgain={order.again} />
   } else if (order.order.kind === 'voucher' && order.order.voucher) {
     // A paid gift voucher (order-status's voucher block).
     const href = raw ? eventPath(raw.slug) : order.order.event.slug ? eventPath(order.order.event.slug) : null

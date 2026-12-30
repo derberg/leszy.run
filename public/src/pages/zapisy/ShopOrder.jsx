@@ -1,0 +1,179 @@
+import { Link } from 'react-router-dom'
+import { SHOP_WITHDRAWAL } from '@registration/shop.js'
+import { formatPln } from '@registration/money.js'
+import { CancelOrder, PayDeadline, usePayOrder } from '../../components/registration/OrderActions.jsx'
+import PageTop from '../../components/registration/PageTop.jsx'
+import { PickupBox, ShopContact } from '../../components/registration/PickupBox.jsx'
+import { primaryBtn, secondaryBtn, sectionCls } from '../../components/registration/ui.js'
+import { orderPickup, shopEndedText, shopOrderItems, shopOrderState } from '../../lib/shopOrder.js'
+import { shopOpen, shopPath } from '../../lib/shopPage.js'
+import { eventPath } from './RegistrationEventPage.jsx'
+
+// The order page (/zamowienie/:orderId) of an extras shop order (order-status kind 'shop'): extras bought
+// without an entry, for pickup on site only. The pickup box comes first while the order waits for its
+// payment and once it is paid. The buyer is no participant, so nothing here speaks of an entry.
+//
+// pending   → the pickup, „Opłać do …”, the products, „Zapłać”, „Anuluj zamówienie”; past the deadline,
+//             before the expiry job ran, „Czas na wpłatę minął” without them
+// paid      → the pickup, the products (one refunded in full struck off, a part refund with the pieces
+//             left), the contact, how to withdraw
+// refunded  → every product given back: nothing to collect
+// expired / cancelled → why, and „Wróć do sklepiku” while the shop sells something
+
+const headlineCls = 'font-display font-extrabold text-[32px] leading-none uppercase'
+
+function Items({ items }) {
+  return (
+    <ul className="flex flex-col" data-testid="shop-order-items">
+      {shopOrderItems(items).map((i) => {
+        const name = <>{i.label} <span className="whitespace-nowrap">× {i.qty}</span></>
+        const notes = [!i.gone && i.left < i.qty && `Do odbioru: ${i.left} szt.`, i.refundedLabel && `Zwrócono ${i.refundedLabel}`].filter(Boolean)
+        return (
+          <li key={i.lineId} className="py-2 border-b border-apex-border flex flex-col gap-0.5" data-testid="shop-order-item">
+            <div className={`flex justify-between gap-3 text-base ${i.gone ? '' : 'text-apex-text-bright'}`}>
+              {i.gone ? <del className="min-w-0 [overflow-wrap:anywhere]">{name}</del> : <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>}
+              <span className="font-mono whitespace-nowrap">{i.amountLabel}</span>
+            </div>
+            {notes.length > 0 && <span className="text-sm">{notes.join(' · ')}</span>}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function Total({ label, grosze, testId }) {
+  return (
+    <div className="flex justify-between items-baseline gap-3 py-1 text-lg font-bold text-apex-text-bright">
+      <span>{label}</span><span className="font-mono whitespace-nowrap" data-testid={testId}>{formatPln(grosze)}</span>
+    </div>
+  )
+}
+
+/** The products and what they cost; `refunded` is what came back of it. */
+function Products({ order, refunded = 0 }) {
+  return (
+    <section aria-label="Produkty">
+      <Items items={order.shop.items} />
+      <Total label="Razem" grosze={order.total} testId="shop-order-total" />
+      {refunded > 0 && <Total label="Zwrócono" grosze={refunded} testId="shop-order-refunded-total" />}
+    </section>
+  )
+}
+
+function Contact({ contact }) {
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h2 className={sectionCls}>Kontakt z organizatorem</h2>
+      <ShopContact contact={contact} />
+    </section>
+  )
+}
+
+function Pending({ orderId, order, raw, polling, timeup, back, onAgain }) {
+  const { busy, message, pay } = usePayOrder({ orderId, order, raw, onAgain })
+  return (
+    <>
+      <PickupBox view={orderPickup(order.shop)} contact={order.shop.contact} />
+      <div className={`border p-[18px] flex flex-col gap-1 ${timeup ? 'border-apex-border-bright' : 'border-apex-cyan'}`}>
+        <span className={`font-mono text-xs uppercase ${timeup ? 'text-apex-muted' : 'text-apex-cyan-text'}`}>Do zapłaty · {formatPln(order.total)}</span>
+        <h1 className={`${headlineCls} text-apex-text-bright`}>{timeup ? 'Czas na wpłatę minął' : 'Zamówienie czeka na wpłatę'}</h1>
+        {!timeup && <PayDeadline expiresAt={order.expiresAt} />}
+      </div>
+      <Products order={order} />
+      {timeup
+        ? <p className="text-base">Tego zamówienia nie można już opłacić. Jeśli wpłata jest w drodze, sprawdź je ponownie za kilka minut.</p>
+        : (
+          <>
+            <button type="button" onClick={pay} disabled={busy} className={primaryBtn} data-testid="order-pay">{busy ? 'Chwileczkę…' : 'Zapłać'}</button>
+            <p className="text-base">Zamówione sztuki trzymamy dla Ciebie do terminu wpłaty. Potem zamówienie wygaśnie.</p>
+          </>
+          )}
+      {message && <p className="text-apex-red-text text-base" role="alert">{message}</p>}
+      {polling
+        ? <span className="font-mono text-xs uppercase text-apex-muted" data-testid="order-checking" aria-live="polite">Sprawdzamy płatność…</span>
+        : <button type="button" onClick={onAgain} className={secondaryBtn} data-testid="order-recheck">Sprawdź ponownie</button>}
+      {timeup ? back : <CancelOrder orderId={orderId} onDone={onAgain} copy={CANCEL_COPY} />}
+    </>
+  )
+}
+
+const CANCEL_COPY = {
+  label: 'Anuluj zamówienie',
+  question: 'Na pewno anulować zamówienie?',
+  text: 'Zamówione sztuki wrócą do sprzedaży. Nie pobraliśmy żadnej opłaty; jeśli wpłata jest właśnie w drodze, zwrócimy ją w całości.',
+}
+
+function Paid({ order, raw, refunded, race }) {
+  const seller = raw?.club?.legalName ?? raw?.club?.name
+  return (
+    <>
+      <PickupBox view={orderPickup(order.shop)} contact={order.shop.contact} />
+      <div className="bg-apex-yellow text-apex-ink p-[18px] flex flex-col gap-1">
+        <span className="font-mono text-xs uppercase">Opłacone · {formatPln(order.total)}</span>
+        <h1 className={headlineCls}>Zamówienie opłacone</h1>
+        <span className="text-base font-semibold [overflow-wrap:anywhere]">{order.event.name}</span>
+      </div>
+      <Products order={order} refunded={refunded} />
+      {seller && <p className="text-base [overflow-wrap:anywhere]" data-testid="shop-seller">Sprzedawca: {seller}</p>}
+      <Contact contact={order.shop.contact} />
+      <section className="flex flex-col gap-1.5" data-testid="shop-order-withdraw">
+        <h2 className={sectionCls}>Odstąpienie od umowy</h2>
+        <p className="text-base">{SHOP_WITHDRAWAL}</p>
+      </section>
+      {race}
+    </>
+  )
+}
+
+function Returned({ order, refunded, race }) {
+  return (
+    <>
+      <div className="border border-apex-border-bright p-[18px] flex flex-col gap-1" data-testid="shop-order-returned">
+        <span className="font-mono text-xs uppercase text-apex-muted">Zwrot · {formatPln(refunded)}</span>
+        <h1 className={`${headlineCls} text-apex-text-bright`}>Zamówienie zwrócone</h1>
+        <p className="text-base">Organizator zwrócił całą wpłatę. Nie ma już nic do odbioru.</p>
+      </div>
+      <p className="text-base">Pieniądze wracają tą samą drogą, którą zostały wysłane, zwykle w ciągu kilku dni roboczych.</p>
+      <Products order={order} refunded={refunded} />
+      <Contact contact={order.shop.contact} />
+      {race}
+    </>
+  )
+}
+
+function Ended({ order, back }) {
+  return (
+    <>
+      <div className="border border-apex-border-bright p-[18px] flex flex-col gap-2">
+        <h1 className={`${headlineCls} text-apex-text-bright`}>{order.status === 'expired' ? 'Zamówienie wygasło' : 'Zamówienie anulowane'}</h1>
+        <p className="text-lg text-apex-text-bright">{shopEndedText(order)}</p>
+      </div>
+      {order.cancelledReason === 'organizer' && <Contact contact={order.shop.contact} />}
+      {back}
+    </>
+  )
+}
+
+const TEST_ID = { pending: 'pending', timeup: 'pending', paid: 'paid', refunded: 'refunded', expired: 'ended', cancelled: 'ended' }
+
+/** @param {{ orderId: string, order: object, raw: object|null, polling: boolean, onAgain: () => void }} props */
+export default function ShopOrder({ orderId, order, raw, polling, onAgain }) {
+  const { state, refunded } = shopOrderState(order)
+  const slug = raw?.slug ?? order.event.slug
+  const race = slug ? <Link to={eventPath(slug)} className={secondaryBtn} data-testid="order-event-link">Strona zawodów</Link> : null
+  // Until /api/event answers, the shop: its page says so itself when nothing is on sale.
+  const back = slug && (!raw || shopOpen(raw))
+    ? <Link to={shopPath(slug)} className={`${primaryBtn} flex items-center justify-center`} data-testid="shop-order-again">Wróć do sklepiku</Link>
+    : race
+  return (
+    <div className="flex flex-col gap-4" data-testid={`shop-order-${TEST_ID[state]}`}>
+      <PageTop back={slug ? { to: eventPath(slug), label: 'Zawody' } : null} right={order.event.name} />
+      {(state === 'pending' || state === 'timeup')
+        && <Pending orderId={orderId} order={order} raw={raw} polling={polling} timeup={state === 'timeup'} back={back} onAgain={onAgain} />}
+      {state === 'paid' && <Paid order={order} raw={raw} refunded={refunded} race={race} />}
+      {state === 'refunded' && <Returned order={order} refunded={refunded} race={race} />}
+      {(state === 'expired' || state === 'cancelled') && <Ended order={order} back={back} />}
+    </div>
+  )
+}

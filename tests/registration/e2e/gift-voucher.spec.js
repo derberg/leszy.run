@@ -194,7 +194,7 @@ test.describe.serial('GV-P2 / GV-P3 buying a voucher, then redeeming its link', 
     // Somebody else's session gets nothing of the order (order-status 404).
     const stranger = await actors.runner.newPage()
     await stranger.goto(`/zamowienie/${orderId}`)
-    await expect(stranger.getByText('Nie znaleźliśmy tego zgłoszenia na Twoim koncie.')).toBeVisible()
+    await expect(stranger.getByText('Nie znaleźliśmy tego zamówienia na Twoim koncie.')).toBeVisible()
     await expect(stranger.getByText(CODE_RE)).toHaveCount(0)
 
     // The buyer (the address the purchase logged in).

@@ -1,0 +1,126 @@
+# Extras shop („Sklepik”)
+
+A race's extras (T-shirts, mugs) sold without an entry, at `/events/<slug>/sklep`, for pickup on site only.
+Spec: [docs/superpowers/specs/2026-12-30-extras-shop-design.md](../../../docs/superpowers/specs/2026-12-30-extras-shop-design.md).
+Scenarios: the `SH-` rows of the [scenario matrix](../../../docs/registration/scenario-matrix.md).
+
+## Rules that must stay
+
+- The buyer must never expect a parcel. „Tylko odbiór na miejscu” and „Nie wysyłamy zamówień.” (`shop.js`)
+  stand in readable text above the first product, beside the total, in the required tick, at the top of the
+  confirmation e-mail and first on the order page, unpaid and paid. There is no shipping setting.
+- A buyer is no participant: no `registrations` or `participants` row, no bib, place or runner count, and no
+  text of a purchase speaks of a „zgłoszenie”.
+- The club is the seller. The buyer pays the club's price and nothing to LESZY.RUN
+  (`noParticipantFees.test.js` reads the shop's files).
+- The shop does not follow `opens_at` / `closes_at` (owner decision 2026-12-30). It needs a published event, an
+  enabled club, a pickup and a product on sale („Zamówienia do” not past, that day included).
+
+## The flag
+
+`SHOP_FLAG` in `_shared/registration/shop.js` is `false` until the legal texts below are published. The public app has
+a copy in `public/src/lib/shopFeatures.js`, because a Vercel Function cannot import from `supabase/`
+(`shopFeatures.test.js` compares them): change both. `shopLiveFor(req)` (`moneyLive.js`) and `shopLiveForApi()` also
+need the live money features, and turn the shop on for the local test stack (`REGISTRATION_MONEY_TEST=on`); there the
+header `x-registration-money: off` closes it for one request. The flag is JavaScript only: the RPCs do not know it. Off,
+it closes the shop, its link, the wizard's switch and the producer data. Orders already made still work: the
+order page, payment, refunds, the jobs and the panel's list.
+
+## Tables
+
+- `extras`: `shop_enabled` (default false), `producer_name`, `producer_address`, `producer_email`, `eu_responsible`,
+  `safety_info`. A CHECK ties the switch to a price above 0 and the three producer fields. The picture is
+  checked by the section save and the publish checklist, because deleting an upload clears it.
+- `orders.kind = 'shop'`: `total = extras_total > 0`, no entry total, donation or tier. `pickup_told` is the pickup last
+  e-mailed to the buyer (null: they know only what they ticked); `pickup_notice_sent_at` the last „Zmiana odbioru”.
+- `order_lines.kind = 'extra'` with `registration_id` null: one line per variant.
+- `order_acceptances`: `service_regulamin` and `pickup_only`, whose `detail` is `{ place, hours, date }` as shown and whose
+  version is `PICKUP_TEXT_VERSION` (bump it with the tick's wording).
+
+## RPCs
+
+- `create_shop_order`: checks everything in the database and claims the stock at once. 1–20 variants, 1–10 pieces of
+  each, at most 2 unpaid orders per buyer and race. The displayed total and the shown pickup are only compared
+  (`price_changed:<grosze>`, `pickup_changed`). `expires_at` is 24 hours, or the end of the earliest „Zamówienia do” day.
+- `confirm_order` → `registration_confirm_shop` (outcome `shop_paid`). Until 5 minutes past `expires_at` the club's
+  later changes do not matter. Later the products must still be on sale and in stock, otherwise the
+  whole payment goes back (`late_refund`: `unavailable`, `closed`, `stock`). An expired order whose buyer was erased is
+  always refunded.
+- `add_payment_attempt` skips the `closes_at` check for a shop order. `organizer_mark_paid_offline` and
+  `extend_order_window` refuse it (`shop_order`).
+- `registration_shop_pickup`, `claim_shop_confirmations`, `claim_shop_pickup_notices`: below.
+- Lock order: [pricing-vouchers-transfers.md](pricing-vouchers-transfers.md).
+
+## Edge functions
+
+- `create-shop-order`: the voucher's gate (`verifyBuyer`: session or e-mail code, order throttles). Its refusals are
+  `SHOP_ORDER_REFUSALS`. When dpay refuses, the 502 names the order, which stays payable.
+- `pay-order` and `cancel-my-order` have the shop's own refusal texts.
+- `order-status`: `kind: 'shop'`, `closesAt: null` (use `expiresAt`) and `shop: { items, pickup, pickupRemoved, contact }`.
+  `amounts.refunded` also counts a second payment given back, so the page adds up `items[].refunded`.
+- `my-registrations`: `purchases`, unpaid and paid, unpaid first; status `refunded` once every product came back.
+- `organizer-refund`, `organizer-entry-action` (`cancel_shop_order`), `list-event-registrations` (`shopOrders`),
+  `export-event-registrations`: the panel, below. `export-my-data` and `delete-my-account`: the `gdpr-data-rights` skill.
+
+## Jobs
+
+- `expire_orders` (every 5 minutes) gives an unpaid order's pieces back.
+- `registration-jobs`: step 7 re-sends a lost confirmation (`claim_shop_confirmations`, 10 minutes after payment, never
+  when everything was refunded); step 7d sends „Zmiana odbioru” (below); `refund_emails` a lost refund e-mail.
+- No payment reminder: it is for windows longer than 24 hours.
+
+## Stock
+
+One stock with the runners (`extra_variants.stock` / `sold`). A pending order holds its pieces, an expired or cancelled
+one gives them back. A refund never puts pieces back on sale. `sold` equals the pieces on pending and paid orders;
+`assertStockInvariant` in `tests/registration/helpers/shop.js` checks it.
+
+## Refunds
+
+The club refunds one product at a time, whole or in part, until 00:00 Warsaw on race day
+(`registration_refund_cutoff`). The buyer gets one e-mail that names the product. What is left to hand out is
+`handoutUnits()` (`extrasList.js`): the e-mails, the order page and the hand-out list all use it. From race day on the club
+settles with the buyer directly. Goods nobody collected are not refunded automatically.
+
+## The pickup
+
+- The source is `registration_shop_pickup(event)`: the race office's place and hours and the race date, or null without
+  a place or any hours. `pickupOf()` in `shop.js` is its twin for drafts (`shop-schema.test.js` compares them).
+- A change is always e-mailed to every buyer with something left to collect; the club cannot switch it off.
+  `claim_shop_pickup_notices` compares the current pickup with `pickup_told` (else the tick) and stamps it in the same
+  statement: one e-mail per change, none for a change taken back, none after race day. The confirmation stamps
+  `pickup_told` with the pickup it showed.
+- A removed pickup sends nothing until there is a new one. Meanwhile `loadOrderView` returns the last one told with
+  `pickupRemoved: true`, and the order page and „Moje zapisy” say „Zapytaj organizatora o miejsce i godziny odbioru.”
+  instead. Never show `shop.pickup` without checking the flag.
+
+## The club's panel
+
+- „Dodatki” (`steps/ExtraShopFields.jsx`): „Można kupić bez zapisu”, the producer fields and „Producentem jest klub”, which
+  replaces name, address and e-mail as one set. Staged after publish. A save from a client that sends none of the shop
+  keys keeps the stored ones (`keepStoredShop`). „Link do sklepiku” shows once the product is published and on sale.
+- Publishing with a product on needs a pickup (`shop_pickup`) and its picture (`shop_image`).
+- „Zakupy bez zapisu” in Zgłoszenia (`ShopOrders.jsx`), the exports and the income line:
+  [organizer-panel.md](organizer-panel.md).
+
+## Pages
+
+- `Sklep.jsx`, rules in `public/src/lib/shopPage.js`. A 409 shows the new price or pickup, clears the pickup tick and
+  keeps the cart. Always noindex. `shopOpen()` opens the page; the race page links to it only while a piece is left
+  (`shopSells()`).
+- `ShopOrder.jsx` (from `Zamowienie.jsx`), rules and texts in `public/src/lib/shopOrder.js`: unpaid, past the deadline, paid,
+  refunded, expired, cancelled. Each `cancelled_reason` has its own sentence, and „Nic nie zapłacono.” never appears after
+  a payment that came too late.
+- „Zakupy ze sklepiku” in `profil/Zapisy.jsx`: hidden when empty, and above „Moje zapisy” while an order is unpaid, because
+  the shop's messages send the buyer there to pay it.
+- Shared: `PickupBox.jsx` (box, details, contact) and `OrderActions.jsx` (deadline, „Zapłać”, „Anuluj”) in
+  `components/registration/`.
+- E-mails: `_shared/registration/shopMail.js`. The withdrawal paragraph is `SHOP_WITHDRAWAL` in `shop.js`, one text for the
+  confirmation and the paid order's page.
+
+## Pending before the flag goes on
+
+The legal texts are not written yet, and each needs the owner's explicit yes: the organizer agreement (§4b, with §2 and
+§10), the regulamin (§5a), the privacy policy and the ROPA, and the buyers' part of the product safety runbook. The order
+page also still needs the withdrawal function („Odstąp od umowy tutaj”, Article 11a of Directive 2011/83/EU, approved
+2026-12-30).

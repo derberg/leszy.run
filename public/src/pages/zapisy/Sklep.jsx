@@ -20,6 +20,7 @@ import CodeStep from '../../components/registration/CodeStep.jsx'
 import EmailInput from '../../components/registration/EmailInput.jsx'
 import { Field } from '../../components/registration/GiftTextFields.jsx'
 import PageTop from '../../components/registration/PageTop.jsx'
+import { PickupBox, PickupDetails } from '../../components/registration/PickupBox.jsx'
 import ProducerInfo from '../../components/registration/ProducerInfo.jsx'
 import { inputCls, labelCls, linkCls, primaryBtn, secondaryBtn } from '../../components/registration/ui.js'
 import RegistrationShell from './RegistrationShell.jsx'
@@ -36,26 +37,6 @@ import { eventPath } from './RegistrationEventPage.jsx'
 // Refusals create-shop-order gives only after the code verified (and logged the buyer in).
 const AFTER_CODE = new Set([...Object.keys(SHOP_ORDER_REFUSALS), 'dpay_unavailable'].filter((c) => c !== 'session_required'))
 const RELOAD_WAIT_MS = 4000
-
-/** The place, days and hours of the pickup, worded once for the box and for the total. */
-function PickupDetails({ view }) {
-  return (
-    <div className="text-base leading-snug text-apex-text-bright [overflow-wrap:anywhere]" data-testid="pickup-details">
-      <p>Odbiór: <strong>{view.place}</strong></p>
-      <ul>{view.hours.map((h) => <li key={h}>{h}</li>)}</ul>
-    </div>
-  )
-}
-
-function PickupBox({ view }) {
-  return (
-    <section aria-labelledby="shop-pickup" className="border-2 border-apex-yellow bg-apex-surface px-4 py-3 flex flex-col gap-1.5" data-testid="pickup-box">
-      <h2 id="shop-pickup" className="font-display font-extrabold text-[28px] leading-none uppercase text-apex-text-bright">{PICKUP_TITLE}</h2>
-      <p className="text-lg leading-snug font-bold text-apex-text-bright">{NO_SHIPPING}</p>
-      <PickupDetails view={view} />
-    </section>
-  )
-}
 
 const stepBtn = 'w-11 h-full shrink-0 flex items-center justify-center font-mono text-xl text-apex-text-bright hover:bg-apex-surface-2 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed'
 

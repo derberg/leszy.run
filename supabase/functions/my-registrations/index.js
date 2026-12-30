@@ -38,7 +38,7 @@ const REG_COLUMNS = 'id, event_id, category_id, order_id, status, first_name, la
 //     transfer: { allowed, until, pending: { transferId, toEmail, createdAt, expiresAt } | null, refundPending } | null }] }],
 //   vouchers: [{ orderId, eventId, slug, eventName, eventDate, competition, code, status, validUntil }],
 //   purchases: [{ orderId, event: { id, slug, name, date }, items: [{ lineId, name, variant, qty, amount, refunded }],
-//     total, refunded, pickup, status, createdAt, expiresAt }] }
+//     total, refunded, pickup, pickupRemoved, status, createdAt, expiresAt }] }
 //   (actions: the runner's own „Zmień konkurencję” / „Popraw dane”, selfService.js; my-entry-action
 //   decides. transfer: „Przekaż pakiet”, the same block and rule as my-event-registrations
 //   (transferViews): allowed only on the session's own confirmed adult entry or a team's as captain,

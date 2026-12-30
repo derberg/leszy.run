@@ -36,7 +36,8 @@ export const pickupView = (pickup) => ({
 // The cart is { [extraId]: [{ variantId, qty }] }: one row per variant a buyer wants of a product.
 
 const maxOf = (left) => Math.max(0, Math.min(SHOP_MAX_QTY, left))
-const nameWith = (name, label) => (label && label !== name ? `${name}, ${label}` : name)
+/** „Koszulka 2027, L”; a product whose only variant repeats its name is named once. */
+export const nameWith = (name, label) => (label && label !== name ? `${name}, ${label}` : name)
 
 function productModel(x, picked) {
   const variants = x.variants ?? []

@@ -146,7 +146,8 @@ async function voucherBlock(admin, view) {
 // event: { name, slug, eventDate, place, organizer: { name, logoUrl, websiteUrl } | null } } | null, lines: [].
 // An extras shop order (kind 'shop') adds total, lateRefund and shop: { items: [{ lineId, name, variant,
 // qty, amount, refunded (grosze dpay paid back for the line) }], pickup: { place, hours, date } (the
-// current one), contact: { email, phone } }, lines: [], and closesAt null: it is payable until expiresAt.
+// current one, or with pickupRemoved true the last one the buyer was told of), pickupRemoved, contact:
+// { email, phone } }, lines: [], and closesAt null: it is payable until expiresAt.
 // The order page's state, for the buyer only (401 without a session, 404 otherwise). While the
 // order is pending and dpay may have taken the money without an IPN reaching us, it asks dpay
 // (see poll) before answering.

@@ -23,6 +23,14 @@ export const PICKUP_TEXT_VERSION = 'pickup-only-2026-12'
 export const PICKUP_TITLE = 'Tylko odbiór na miejscu'
 export const NO_SHIPPING = 'Nie wysyłamy zamówień.'
 
+// When the club has taken its pickup place or hours away: never an old place as if it were valid.
+export const PICKUP_ASK = 'Zapytaj organizatora o miejsce i godziny odbioru.'
+// How to withdraw, in the confirmation e-mail and on the paid order's page. It promises only what the system
+// does: organizer refunds go through dpay until 00:00 on race day (registration_refund_cutoff), never after it.
+export const SHOP_WITHDRAWAL = 'Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia. Wystarczy, że napiszesz do organizatora. '
+  + 'Przed dniem zawodów organizator zwraca pieniądze online, tą samą drogą, którą zostały wysłane. '
+  + 'Od dnia zawodów rozliczasz się z organizatorem bezpośrednio.'
+
 /** The required tick above the pay button. `date` is 'YYYY-MM-DD', or null in a draft's preview. */
 export function pickupTickText({ place, date }) {
   const day = date ? date.split('-').reverse().join('.') : null
