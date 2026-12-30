@@ -28,12 +28,16 @@ export const PICKUP_ASK = 'Zapytaj organizatora o miejsce i godziny odbioru.'
 // The withdrawal function of Article 11a of Directive 2011/83/EU: its two labels, in the words it asks for.
 export const WITHDRAW_BUTTON = 'Odstąp od umowy tutaj'
 export const WITHDRAW_CONFIRM = 'Potwierdź odstąpienie od umowy'
-// How to withdraw, in the confirmation e-mail and on the paid order's page. It promises only what the system
-// does: organizer refunds go through dpay until 00:00 on race day (registration_refund_cutoff), never after it.
-export const SHOP_WITHDRAWAL = 'Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia. '
-  + `Najprościej przyciskiem „${WITHDRAW_BUTTON}” na stronie zamówienia. Możesz też napisać do organizatora. `
-  + 'Przed dniem zawodów organizator zwraca pieniądze online, tą samą drogą, którą zostały wysłane. '
+// How to withdraw. It promises only what the system does: organizer refunds go through dpay until 00:00 on race
+// day (registration_refund_cutoff), never after it.
+const WITHDRAWAL_RIGHT = 'Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia.'
+const WITHDRAWAL_LETTER = 'Możesz też napisać do organizatora.'
+export const SHOP_WITHDRAWAL_MONEY = 'Przed dniem zawodów organizator zwraca pieniądze online, tą samą drogą, którą zostały wysłane. '
   + 'Od dnia zawodów rozliczasz się z organizatorem bezpośrednio.'
+/** In the confirmation e-mail: all of it. */
+export const SHOP_WITHDRAWAL = `${WITHDRAWAL_RIGHT} Najprościej przyciskiem „${WITHDRAW_BUTTON}” na stronie zamówienia. ${WITHDRAWAL_LETTER} ${SHOP_WITHDRAWAL_MONEY}`
+/** On the order's page: above the button, with SHOP_WITHDRAWAL_MONEY under it. */
+export const SHOP_WITHDRAWAL_PAGE = `${WITHDRAWAL_RIGHT} ${WITHDRAWAL_LETTER}`
 
 /** The required tick above the pay button. `date` is 'YYYY-MM-DD', or null in a draft's preview. */
 export function pickupTickText({ place, date }) {

@@ -99,8 +99,17 @@ for a reason or a tick.
   table is append-only: the service role can only stamp the two e-mails and erase `name` and `email`.
 - It moves no money and no stock. The club refunds by its own click; the e-mails and the page promise neither the money
   nor a date for it.
-- Two e-mails (`shopWithdrawal.js`), each claimed before it is sent: the receipt to the address on the form, and the statement to
-  the race's `contact_email`. Neither can lose the statement. Step 7e re-sends a lost one, 10 minutes later.
+- Two e-mails (`shopWithdrawal.js`): the receipt to the address on the form, and the statement to the race's `contact_email`.
+  Neither can lose the statement. Each has three stamps: claimed (the last try), sent (SendGrid accepted it) and failed
+  (given up). Unlike a payment confirmation, one that may have arrived is sent again: a second receipt does no harm, a missing
+  one breaches a duty.
+  - Step 7e re-sends what was claimed 15 or more minutes ago and never accepted (no answer, a refusal for now, a crash). The job
+    runs every 15 minutes, so a re-send comes 15 to 30 minutes after the last try. The first try past 6 hours after the
+    statement is the last one: then `email_failed`.
+  - A 4xx other than 429, or a race with no contact address, is refused for good: `email_failed` at once, no re-send. A
+    deleted account's address gets nothing and no alert.
+  - `withdraw-shop-order` answers `receipt` for each statement: `sent` (from the sent stamp only), `retry` (it will be sent
+    again) or `failed`; the page then gives the club's contact.
 - A withdrawn line has `withdrawnAt`: `loadOrderView`, `list-event-registrations`, `my-registrations`. It stays on the hand-out list
   until it is refunded, marked („NIE” in the PDF, „nie wydawać: …” in the CSV), and out of the totals. It is never „left to
   collect”: no „Zmiana odbioru”, no late confirmation, and no pickup box once every line is withdrawn or refunded.
@@ -141,8 +150,8 @@ for a reason or a tick.
   the shop's messages send the buyer there to pay it.
 - Shared: `PickupBox.jsx` (box, details, contact) and `OrderActions.jsx` (deadline, „Zapłać”, „Anuluj”) in
   `components/registration/`.
-- E-mails: `_shared/registration/shopMail.js`. The withdrawal paragraph is `SHOP_WITHDRAWAL` in `shop.js`, one text for the
-  confirmation and the paid order's page.
+- E-mails: `_shared/registration/shopMail.js`. The withdrawal sentences are in `shop.js`: `SHOP_WITHDRAWAL` in the
+  confirmation; on the paid order's page `SHOP_WITHDRAWAL_PAGE` above the button and `SHOP_WITHDRAWAL_MONEY` under it.
 
 ## Pending before the flag goes on
 

@@ -22,12 +22,13 @@ const REFUSALS = {
 }
 
 // POST { orderId, lineIds: [order_lines.id], name, email }
-//   → 200 { data: { withdrawals: [{ withdrawnAt, email, items: [{ lineId, name, variant, qty, amount }] }],
-//           receipt: 'sent' | 'unsent' } }
+//   → 200 { data: { withdrawals: [{ withdrawnAt, email, items: [{ lineId, name, variant, qty, amount }],
+//           receipt: 'sent' | 'retry' | 'failed' }] } }
 // „Odstąp od umowy tutaj” of a paid extras shop order (Article 11a of Directive 2011/83/EU). The statement
 // is stored first, dated by the database, and never refused for time; then the receipt goes to `email` and
 // the statement to the club. No money or stock moves. A repeat files nothing: it answers the statements the
-// products are already in. `receipt` is 'unsent' when a receipt did not go out: registration-jobs sends it.
+// products are already in. `receipt` of each statement: 'sent' only once SendGrid accepted it; 'retry' while
+// registration-jobs will send it again; 'failed' when it was given up.
 // Not behind the shop's switch: whoever has a paid order may withdraw from it.
 // 401 without a session; 404 for an unknown order or anybody else's, as order-status; 422 fields { name,
 // email } or invalid_lines; 409 not_shop / not_paid / nothing_left; 429 past LIMIT an hour.
@@ -64,14 +65,13 @@ Deno.serve(async (req) => {
       if (!refusal) throw error
       return json({ error: refusal[1], code: error.message }, refusal[0], req)
     }
-    const [sent] = filed.created
+    const [created] = filed.created
       ? await Promise.all([sendWithdrawalMail(admin, filed.created, 'receipt'), sendWithdrawalMail(admin, filed.created, 'club')])
-      : [true]
-    const earlier = filed.withdrawals.filter((w) => w.id !== filed.created)
+      : []
     return json({
       data: {
-        withdrawals: filed.withdrawals.map(({ withdrawnAt, email, items }) => ({ withdrawnAt, email, items })),
-        receipt: sent && earlier.every((w) => w.receiptSentAt) ? 'sent' : 'unsent',
+        withdrawals: filed.withdrawals.map(({ id, withdrawnAt, email, items, receipt }) => (
+          { withdrawnAt, email, items, receipt: id === filed.created ? created : receipt })),
       },
     }, 200, req)
   } catch (err) {

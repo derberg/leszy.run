@@ -70,10 +70,11 @@ import { sendWithdrawalMail } from './shopWithdrawal.js'
 //      the budget. An address isEmailRetired reports keeps the claim and gets nothing. A failed send is
 //      alerted (email_failed, template shop_pickup_changed), the claim kept, never resent.
 //   7e. extras shop withdrawals (no dpay; runs right after 7d): the receipt to the buyer and the statement to
-//      the club that did not go out with the statement (claim_shop_withdrawal_mails, 10 min after it),
-//      20 of each a run. sendWithdrawalMail's rules: a refusal for now is retried for hours, any other failure
-//      alerted (email_failed, template shop_withdrawal_receipt / shop_withdrawal_club) and never resent. A
-//      receipt's address isEmailRetired reports keeps the claim and gets nothing.
+//      the club that SendGrid has not accepted (claim_shop_withdrawal_mails, 15 min after the last try),
+//      20 of each a run. sendWithdrawalMail's rules, unlike the other e-mails': also one that may have
+//      arrived is sent again, until 6 h after the statement; then, or when refused for good, alerted
+//      (email_failed, template shop_withdrawal_receipt / shop_withdrawal_club) and never resent. A
+//      receipt's address isEmailRetired reports gets nothing.
 //   8. consent requests (plan 4, D4-24; no dpay, so it runs under P3-R16):
 //      a. a confirmed adult awaiting consent with no request (the function died after the commit)
 //         is issued one (issueConsentRequests: issue_consent_request is the claim, so idempotent).
@@ -229,19 +230,6 @@ async function buyerRetired(admin, orderId) {
   } catch (err) {
     console.error('registration-jobs: buyer address check failed:', err?.message)
     await raiseAlert(admin, 'confirmation_email_failed', orderId, { error: String(err?.message ?? err) })
-    return true
-  }
-}
-
-// The same for a withdrawal's receipt, which goes to the address on the statement.
-async function receiptRetired(admin, id) {
-  const { data, error } = await admin.from('shop_withdrawals').select('order_id, email').eq('id', id).maybeSingle()
-  try {
-    if (error) throw error
-    return data?.email == null || await isEmailRetired(admin, data.email)
-  } catch (err) {
-    console.error('registration-jobs: receipt address check failed:', err?.message)
-    await raiseAlert(admin, 'email_failed', data?.order_id ?? null, { template: 'shop_withdrawal_receipt', error: String(err?.message ?? err) })
     return true
   }
 }
@@ -631,12 +619,10 @@ export async function runJobs(admin, cfg, { site, alertTo, budgetMs }) {
     }],
     ['shop_withdrawal_mails', 2_000, async () => {
       for (const mail of ['club', 'receipt']) {
-        // One claim, not batches until none is left: a refusal for now gives the claim back at once.
         if (time.left() < MAIL_BATCH_MS) { counts.deferred.push('shop_withdrawal_mails'); return }
-        const ids = await rpcRows(admin, 'claim_shop_withdrawal_mails', { p_mail: mail, p_limit: LIMIT.withdrawalMails })
-        await eachLimited(ids, async (id) => {
-          if (mail === 'receipt' && await receiptRetired(admin, id)) return
-          if (await sendWithdrawalMail(admin, id, mail, { claimed: true })) counts.shopWithdrawalMails++
+        const due = await rpcRows(admin, 'claim_shop_withdrawal_mails', { p_mail: mail, p_limit: LIMIT.withdrawalMails })
+        await eachLimited(due, async ({ withdrawal_id: id, last }) => {
+          if (await sendWithdrawalMail(admin, id, mail, { claimed: true, last }) === 'sent') counts.shopWithdrawalMails++
         })
       }
     }],

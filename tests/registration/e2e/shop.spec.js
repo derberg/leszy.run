@@ -512,18 +512,18 @@ const ASK = 'Zapytaj organizatora o miejsce i godziny odbioru.'
 const PHONE = { width: 390, height: 844 }
 
 /** A signed-in buyer's order of two shirts (L) and a mug, unpaid → { orderId, email, session, lines }. */
-async function placed(race, { email = runnerEmail('sklep') } = {}) {
+async function placed(race, { email = runnerEmail('sklep'), shirtOnly = false } = {}) {
   const session = await sessionFor(email)
   const { data: raw } = await db().rpc('registration_raw', { p_event_id: race.eventId }).throwOnError()
   const r = await callFn('create-shop-order', session, {
-    slug: race.slug, items: [{ variantId: race.shirt.variants.L, qty: 2 }, { variantId: race.mug.variants.Kubek, qty: 1 }],
-    buyer: { firstName: 'Ola', lastName: 'Leśna', email }, serviceRegulamin: true, pickupOnly: true, shownPickup: raw.shopPickup, displayedTotal: 19500,
+    slug: race.slug, items: [{ variantId: race.shirt.variants.L, qty: 2 }, { variantId: race.mug.variants.Kubek, qty: 1 }].slice(0, shirtOnly ? 1 : 2),
+    buyer: { firstName: 'Ola', lastName: 'Leśna', email }, serviceRegulamin: true, pickupOnly: true, shownPickup: raw.shopPickup, displayedTotal: shirtOnly ? 16000 : 19500,
   })
   expect(r.status, JSON.stringify(r.body)).toBe(201)
   const { orderId } = r.body.data
   const lines = await rows('order_lines', { order_id: orderId })
   const line = (id) => lines.find((l) => l.extra_variant_id === id).id
-  return { orderId, email, session, shirt: line(race.shirt.variants.L), mug: line(race.mug.variants.Kubek) }
+  return { orderId, email, session, shirt: line(race.shirt.variants.L), mug: shirtOnly ? null : line(race.mug.variants.Kubek) }
 }
 
 const payNow = async (orderId) => {
@@ -887,8 +887,7 @@ test('SH-128 390 px, weeks after the race: the button is there; a bad address is
   const confirm = form.getByTestId('shop-withdraw-confirm')
   await form.getByLabel('Imię i nazwisko').fill(' ')
   await form.getByLabel('E-mail do potwierdzenia').fill('ola@')
-  // The input's own check speaks as soon as it is left, and moves the button.
-  await page.keyboard.press('Tab')
+  // The input's own check speaks as soon as it is left, and the button stays under the pointer.
   await confirm.click()
   await expect(form).toContainText('Wpisz imię i nazwisko.')
   await expect(form).toContainText('Podaj poprawny adres e-mail.')
@@ -903,11 +902,99 @@ test('SH-128 390 px, weeks after the race: the button is there; a bad address is
   await expect(form.getByRole('alert')).toHaveText('Nie udało się połączyć. Spróbuj ponownie.')
   await confirm.click()
   const filed = page.getByTestId('shop-withdraw-filed')
-  await expect(filed).toContainText(`Potwierdzenia na adres ${bounce} nie udało się jeszcze wysłać`)
+  await expect(filed).toContainText(`Potwierdzenie na adres ${bounce} mogło jeszcze nie wyjść. Jeśli nie wyszło, spróbujemy ponownie.`)
   await expect(filed).toContainText('Odstąpienie jest złożone niezależnie od tego.')
   await expect(filed).not.toContainText('wysłaliśmy')
   const filedRows = await rows('shop_withdrawals', { order_id: order.orderId })
   expect(filedRows.map((w) => [w.name, w.items.length])).toEqual([['Aleksandra Leśna', 2]])
   await shopWords(page)
+  await context.close()
+})
+
+test('SH-130 the state of the receipt is the one SendGrid gave: also on a page that finds the statement filed, for each statement on its own', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race)
+  await payNow(order.orderId)
+  // Four pages opened before anything was filed, each with its form.
+  const context = await contextFor(browser, order.email, { viewport: PHONE })
+  const pages = []
+  for (let i = 0; i < 4; i++) {
+    const page = await context.newPage()
+    await page.goto(`/zamowienie/${order.orderId}`)
+    await page.getByTestId('shop-withdraw-open').click()
+    pages.push(page)
+  }
+  const SENT = /Potwierdzenie wysłaliśmy na adres/
+  const RETRY = /mogło jeszcze nie wyjść\. Jeśli nie wyszło, spróbujemy ponownie\./
+  const FAILED = /mogło nie wyjść i nie wyślemy go ponownie\. Jeśli go nie masz, napisz do organizatora:/
+  const file = async (page) => {
+    await page.getByTestId('shop-withdraw-confirm').click()
+    const filed = page.getByTestId('shop-withdraw-filed')
+    await expect(filed.getByRole('heading')).toBeFocused()
+    await shopWords(page)
+    return filed
+  }
+  const lost = runnerEmail('noanswer')
+  await pages[0].getByLabel('E-mail do potwierdzenia').fill(lost)
+  for (const page of pages.slice(0, 2)) {
+    const filed = await file(page)
+    await expect(filed).toContainText(RETRY)
+    await expect(filed).toContainText(lost)
+    await expect(filed).not.toContainText(SENT)
+  }
+  const [w] = await rows('shop_withdrawals', { order_id: order.orderId })
+  await db().from('shop_withdrawals').update({ receipt_sent_at: new Date().toISOString() }).eq('id', w.id).throwOnError()
+  const sent = await file(pages[2])
+  await expect(sent).toContainText(SENT)
+  await expect(sent).not.toContainText(RETRY)
+  await db().from('shop_withdrawals').update({ receipt_sent_at: null, receipt_failed_at: new Date().toISOString() }).eq('id', w.id).throwOnError()
+  const failed = await file(pages[3])
+  await expect(failed).toContainText(FAILED)
+  await expect(failed).toContainText('Odstąpienie jest złożone niezależnie od tego.')
+  await expect(failed.getByRole('link', { name: 'zapisy@klub.example' })).toBeVisible()
+  await expect(failed).not.toContainText(/wysłaliśmy|spróbujemy/)
+  await context.close()
+
+  // Two statements: one receipt accepted, the other refused for good, on one page.
+  const both = await placed(race)
+  await payNow(both.orderId)
+  const { context: other, page } = await orderPage(browser, both)
+  await page.getByTestId('shop-withdraw-open').click()
+  for (const [lineId, email] of [[both.shirt, both.email], [both.mug, runnerEmail('refuse400')]]) {
+    expect((await callFn('withdraw-shop-order', both.session, { orderId: both.orderId, lineIds: [lineId], name: 'Ola Leśna', email })).status).toBe(200)
+  }
+  const statements = (await file(page)).getByTestId('shop-withdraw-statement')
+  await expect(statements.nth(0)).toContainText(SENT)
+  await expect(statements.nth(0)).not.toContainText(FAILED)
+  await expect(statements.nth(1)).toContainText(FAILED)
+  await expect(statements.nth(1)).not.toContainText(SENT)
+  await other.close()
+})
+
+test('SH-131 390x844: the button of a one-product order starts on the first screen, and no message of the e-mail field moves the confirm button', async ({ browser }) => {
+  const race = await shopRace()
+  const order = await placed(race, { shirtOnly: true })
+  await payNow(order.orderId)
+  const { context, page } = await orderPage(browser, order)
+  const open = page.getByTestId('shop-withdraw-open')
+  await expect(open).toBeVisible()
+  await expect(page.getByTestId('shop-seller')).toBeVisible() // the last thing above it to load
+  const box = await open.boundingBox()
+  expect(box.y + box.height).toBeLessThanOrEqual(844)
+  expect((await page.getByTestId('pickup-box').boundingBox()).y).toBeLessThan(box.y)
+  const section = page.getByTestId('shop-order-withdraw')
+  await expect(section).not.toContainText('na stronie zamówienia')
+  await expect(section).toContainText('Od umowy możesz odstąpić przed odbiorem i w ciągu 14 dni od odbioru zamówienia.')
+
+  await open.click()
+  const input = page.getByLabel('E-mail do potwierdzenia')
+  const confirm = page.getByTestId('shop-withdraw-confirm')
+  const { y } = await confirm.boundingBox()
+  for (const [typed, message] of [['ola@', 'Brakuje części po znaku @.'], ['ółka@gmial.com', 'Adres e-mail nie może mieć polskich liter'], ['ola.lesna@gmial.com', 'Czy chodziło o']]) {
+    await input.fill(typed)
+    await input.blur()
+    await expect(page.getByTestId('shop-withdraw-form')).toContainText(message)
+    expect((await confirm.boundingBox()).y, typed).toBe(y)
+  }
   await context.close()
 })

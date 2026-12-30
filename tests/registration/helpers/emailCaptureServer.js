@@ -7,7 +7,8 @@
 //   GET /requests      one entry per POST: { batch, recipients, subject }
 //   DELETE /messages   clear both
 // An address whose local part starts with `runner-bounce-` (runnerEmail('bounce')) is refused
-// with a 500 and stored nowhere: the tests' way to make the sender reject an e-mail.
+// with a 500 and stored nowhere: the tests' way to make the sender reject an e-mail. `runner-refuse400-`
+// is refused with a 400, for good. The first e-mail to `runner-noanswer-` is stored, but its answer is lost.
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { EMAIL_CAPTURE_BASE_PORT, slotPort } from './slot.js'
@@ -46,12 +47,15 @@ export async function startCapture(port = CAPTURE_PORT) {
           const batch = requests.length + 1
           const to = Array.isArray(m.to) ? m.to : [m.to]
           if (to.some((a) => /^runner-bounce-/i.test(String(a)))) { send(500, { error: 'bounced' }); return }
+          if (to.some((a) => /^runner-refuse400-/i.test(String(a)))) { send(400, { error: 'refused' }); return }
+          const loseAnswer = to.some((a) => /^runner-noanswer-/i.test(String(a)) && !messages.some((x) => x.to === a))
           requests.push({ batch, recipients: to.length, subject: m.subject })
           const receivedAt = new Date().toISOString()
           // Each stored message keeps its own recipient's tags only, as a SendGrid personalization
           // does: another recipient's address must never show up in somebody's message.
           const ownTags = (address) => (m.tags && m.tags[address] ? { [address]: m.tags[address] } : undefined)
           for (const address of to) messages.push({ ...m, to: address, tags: ownTags(address), batch, receivedAt })
+          if (loseAnswer) { req.socket.destroy(); return }
           send(200, { ok: true })
         } catch { send(400, { error: 'bad json' }) }
       })

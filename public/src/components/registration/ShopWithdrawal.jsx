@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { SHOP_WITHDRAWAL, WITHDRAWAL_NAME_MAX, WITHDRAW_BUTTON, WITHDRAW_CONFIRM, withdrawalStatement } from '@registration/shop.js'
+import { SHOP_WITHDRAWAL_MONEY, SHOP_WITHDRAWAL_PAGE, WITHDRAWAL_NAME_MAX, WITHDRAW_BUTTON, WITHDRAW_CONFIRM, withdrawalStatement } from '@registration/shop.js'
 import { warsawDateTime } from '@registration/dates.js'
 import { callFunction } from '../../lib/auth.js'
 import { withdrawalItems } from '../../lib/shopOrder.js'
 import { nameWith } from '../../lib/shopPage.js'
 import EmailInput from './EmailInput.jsx'
+import { ShopContact } from './PickupBox.jsx'
 import { inputCls, labelCls, primaryBtn, secondaryBtn, sectionCls } from './ui.js'
 
 // „Odstąp od umowy tutaj” of a paid extras shop order (withdraw-shop-order; Article 11a of Directive
@@ -14,28 +15,38 @@ import { inputCls, labelCls, primaryBtn, secondaryBtn, sectionCls } from './ui.j
 
 const errorCls = 'text-apex-red-text text-base'
 
-function Filed({ filed }) {
+/** What became of one statement's receipt, as withdraw-shop-order answered. */
+function Receipt({ email, receipt, contact }) {
+  const to = <strong>{email}</strong>
+  if (receipt === 'sent') return <p className="[overflow-wrap:anywhere]">Potwierdzenie wysłaliśmy na adres {to}.</p>
+  return (
+    <>
+      <p className="[overflow-wrap:anywhere]">
+        Potwierdzenie na adres {to} {receipt === 'retry'
+          ? 'mogło jeszcze nie wyjść. Jeśli nie wyszło, spróbujemy ponownie.'
+          : 'mogło nie wyjść i nie wyślemy go ponownie. Jeśli go nie masz, napisz do organizatora:'}
+      </p>
+      {receipt !== 'retry' && <ShopContact contact={contact} />}
+      <p>Odstąpienie jest złożone niezależnie od tego.</p>
+    </>
+  )
+}
+
+function Filed({ filed, contact }) {
   const heading = useRef(null)
   useEffect(() => { heading.current?.focus(); heading.current?.scrollIntoView({ block: 'center' }) }, [filed])
   return (
     <div className="border-2 border-apex-yellow bg-apex-surface p-[18px] flex flex-col gap-3" data-testid="shop-withdraw-filed">
       <h2 ref={heading} tabIndex={-1} className={`${sectionCls} outline-none`}>Odstąpienie od umowy złożone</h2>
       {filed.withdrawals.map((w) => (
-        <div key={w.withdrawnAt} className="flex flex-col gap-1 text-base text-apex-text-bright">
+        <div key={w.withdrawnAt} className="flex flex-col gap-1 text-base text-apex-text-bright" data-testid="shop-withdraw-statement">
           <ul>
             {w.items.map((i) => (
               <li key={i.lineId} className="[overflow-wrap:anywhere]">{nameWith(i.name, i.variant)} <span className="whitespace-nowrap">× {i.qty}</span></li>
             ))}
           </ul>
           <p>Data i godzina: <strong>{warsawDateTime(w.withdrawnAt)}</strong> (czas polski)</p>
-          {w.email && filed.receipt === 'sent' && (
-            <p className="[overflow-wrap:anywhere]">Potwierdzenie wysłaliśmy na adres <strong>{w.email}</strong>.</p>
-          )}
-          {w.email && filed.receipt !== 'sent' && (
-            <p className="[overflow-wrap:anywhere]">
-              Potwierdzenia na adres <strong>{w.email}</strong> nie udało się jeszcze wysłać, spróbujemy ponownie. Odstąpienie jest złożone niezależnie od tego.
-            </p>
-          )}
+          {w.email && <Receipt email={w.email} receipt={w.receipt} contact={contact} />}
         </div>
       ))}
       <p className="text-base">Przekazujemy je organizatorowi. To on zwraca pieniądze.</p>
@@ -114,7 +125,8 @@ function Form({ orderId, order, items, onFiled, onStale, onClose }) {
           aria-invalid={errors.name ? 'true' : undefined} aria-describedby={errors.name ? 'withdraw-name-error' : undefined} />
         {errors.name && <p id="withdraw-name-error" className={errorCls}>{errors.name}</p>}
       </div>
-      <div className="flex flex-col gap-1.5">
+      {/* Room for the field's messages, which appear on leaving it: the button must not move from under the pointer. */}
+      <div className="flex flex-col gap-1.5 min-h-[158px]">
         <label htmlFor="withdraw-email" className={labelCls}>E-mail do potwierdzenia</label>
         <EmailInput id="withdraw-email" autoComplete="email" value={email} onChange={setEmail} error={errors.email} errorClassName={errorCls} data-field="email" />
       </div>
@@ -143,17 +155,18 @@ export default function ShopWithdrawal({ orderId, order, onAgain }) {
   }
   return (
     <section className="flex flex-col gap-3" aria-label="Odstąpienie od umowy" data-testid="shop-order-withdraw">
-      {filed && <Filed filed={filed} />}
+      {filed && <Filed filed={filed} contact={order.shop.contact} />}
       {items.length > 0 && (
         <>
           <h2 className={sectionCls}>Odstąpienie od umowy</h2>
-          <p className="text-base">{SHOP_WITHDRAWAL}</p>
+          <p className="text-base">{SHOP_WITHDRAWAL_PAGE}</p>
           {open
             ? (
               <Form orderId={orderId} order={order} items={items} onClose={close} onStale={onAgain}
                 onFiled={(data) => { setOpen(false); setFiled(data); onAgain() }} />
               )
             : <button ref={button} type="button" onClick={() => { setFiled(null); setOpen(true) }} className={secondaryBtn} data-testid="shop-withdraw-open">{WITHDRAW_BUTTON}</button>}
+          <p className="text-base">{SHOP_WITHDRAWAL_MONEY}</p>
         </>
       )}
     </section>

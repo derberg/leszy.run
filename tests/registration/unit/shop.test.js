@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import {
   NO_SHIPPING, PICKUP_TEXT_VERSION, PICKUP_TITLE, SHOP_FLAG, SHOP_MAX_LINES, SHOP_MAX_QTY, SHOP_ORDER_REFUSALS,
-  SHOP_WITHDRAWAL, WITHDRAW_BUTTON, WITHDRAW_CONFIRM, pickupOf, pickupTickText, shopLive, shopProducts, validateShopCart, validateWithdrawal,
+  SHOP_WITHDRAWAL, SHOP_WITHDRAWAL_MONEY, SHOP_WITHDRAWAL_PAGE, WITHDRAW_BUTTON, WITHDRAW_CONFIRM, pickupOf, pickupTickText, shopLive, shopProducts, validateShopCart, validateWithdrawal,
 } from '../../../supabase/functions/_shared/registration/shop.js'
 import { localTestSwitchOn } from '../../../supabase/functions/_shared/registration/flags.js'
 import { PRICE_CHANGED } from '../../../supabase/functions/_shared/registration/registrationRequest.js'
@@ -134,6 +134,10 @@ test('SH-124 the withdrawal: the labels Article 11a asks for; the shared text na
   assert.ok(SHOP_WITHDRAWAL.includes(`„${WITHDRAW_BUTTON}” na stronie zamówienia`), SHOP_WITHDRAWAL)
   assert.match(SHOP_WITHDRAWAL, /Możesz też napisać do organizatora\./)
   assert.doesNotMatch(SHOP_WITHDRAWAL, /zwrócimy|LESZY\.RUN zwróci|tylko|musisz/i)
+  // On the order's page the button stands under the text, so the text does not send the buyer to it.
+  assert.doesNotMatch(SHOP_WITHDRAWAL_PAGE, /na stronie zamówienia|przycisk/)
+  assert.match(SHOP_WITHDRAWAL_PAGE, /Możesz też napisać do organizatora\./)
+  for (const said of [...SHOP_WITHDRAWAL_PAGE.split(/(?<=\.) /), SHOP_WITHDRAWAL_MONEY]) assert.ok(SHOP_WITHDRAWAL.includes(said), said)
 })
 
 test('SH-124 validateWithdrawal: the name and address tidied, the products once each', () => {

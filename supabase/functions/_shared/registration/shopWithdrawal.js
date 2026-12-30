@@ -1,16 +1,18 @@
 // The two e-mails of a withdrawal from an extras shop order (shop_withdrawals): the buyer's receipt and the
-// statement for the club. Sent by withdraw-shop-order right after the statement is stored, and once more by
-// registration-jobs when lost. The statement never depends on them.
+// statement for the club. withdraw-shop-order sends them right after it stored the statement; registration-jobs
+// sends again whatever SendGrid has not accepted, from 15 minutes after the last try until 6 hours after the
+// statement. The statement never depends on them.
 import { sendEmail } from '../email.js'
 import { mailTags } from '../emailTags.js'
+import { isEmailRetired } from '../deletedEmails.js'
 import { publicSite } from './consentRequests.js'
 import { warsawDayStart, warsawToday } from './dates.js'
-import { CONFIRMATION_RETRY_HOURS, orderPageUrl, raiseAlert, refusedForNow } from './orderFlow.js'
+import { orderPageUrl, raiseAlert } from './orderFlow.js'
 import { shopWithdrawalClubEmail, shopWithdrawalReceiptEmail } from './shopMail.js'
 
 const MAILS = {
-  receipt: { stamp: 'receipt_sent_at', build: receiptMail },
-  club: { stamp: 'club_sent_at', build: clubMail },
+  receipt: { build: receiptMail, claimed: 'receipt_claimed_at', sent: 'receipt_sent_at', failed: 'receipt_failed_at' },
+  club: { build: clubMail, claimed: 'club_claimed_at', sent: 'club_sent_at', failed: 'club_failed_at' },
 }
 
 async function single(query) {
@@ -32,7 +34,7 @@ function receiptMail({ w, eventId, args, club, settings }) {
 
 // No tags, like every notice to a club.
 function clubMail({ w, eventId, args, club, settings }) {
-  if (!settings.contact_email) throw new Error('no contact e-mail')
+  if (!settings.contact_email) throw Object.assign(new Error('no contact e-mail'), { permanent: true })
   // registration_refund_cutoff: the panel refunds until 00:00 on race day.
   const cutoff = settings.event_date ? warsawDayStart(settings.event_date).getTime() : 0
   return {
@@ -46,7 +48,7 @@ function clubMail({ w, eventId, args, club, settings }) {
   }
 }
 
-/** Builds and sends one of the two. → false when the buyer's address is gone; throws when not sent. */
+/** Builds and sends one of the two. → false when the buyer's address is gone; throws when not accepted. */
 async function deliverWithdrawalMail(admin, id, mail) {
   const w = await single(admin.from('shop_withdrawals').select('order_id, items, name, email, withdrawn_at, orders(event_id)').eq('id', id).single())
   const eventId = w.orders.event_id
@@ -57,56 +59,57 @@ async function deliverWithdrawalMail(admin, id, mail) {
     event: { name: settings.name }, order: { id: w.order_id }, items: w.items, buyer: { name: w.name, email: w.email }, withdrawnAt: w.withdrawn_at,
   }
   const built = MAILS[mail].build({ w, eventId, args, club, settings })
-  if (!built) return false
+  if (!built || (mail === 'receipt' && await isEmailRetired(admin, w.email))) return false
   const { tags, ...message } = built
   const res = await sendEmail({ ...message, noTracking: true, tags })
   if (res && res.ok === false) throw Object.assign(new Error(`e-mail not accepted (${res.status})`), { status: res.status })
   return true
 }
 
+/** The same request would be refused again: SendGrid's 4xx, but 429, or a race with no contact address. */
+const refusedForGood = (err) => err?.permanent === true || (err?.status >= 400 && err.status < 500 && err.status !== 429)
+
 /**
- * One of the two e-mails, at most once, by sendOrderConfirmation's rules: claimed (the stamp) before it is
- * sent; a first send that certainly failed gives the claim back for registration-jobs, one that may have
- * arrived keeps it and alerts. `claimed: true` is the job, which claimed already: a refusal for now within
- * CONFIRMATION_RETRY_HOURS of the statement gives the claim back, any other failure is alerted (email_failed,
- * with no name or address) and never re-sent. Never throws. `deliver` is for the tests.
+ * One try of one of the two e-mails: claimed (a stamp) before it is sent, and stamped as sent only once SendGrid
+ * accepted it. Unlike sendOrderConfirmation, whatever is not known to be accepted is sent again (no answer, a
+ * refusal for now, a crash): a second copy does no harm. Given up, with an alert (email_failed, no name or
+ * address): refused for good, or not accepted in the `last` try. An erased or retired address is given up
+ * without an alert. Never throws. `deliver` is for the tests.
  * @param {string} id shop_withdrawals.id
  * @param {'receipt'|'club'} mail
- * @returns {Promise<boolean>} sent
+ * @param {{ claimed?: boolean, last?: boolean }} [options] the job's: claim_shop_withdrawal_mails claimed it
+ * @returns {Promise<'sent'|'retry'|'failed'>} as file_shop_withdrawal's `receipt`; 'retry': registration-jobs tries again
  */
-export async function sendWithdrawalMail(admin, id, mail, { claimed = false, deliver = deliverWithdrawalMail } = {}) {
-  const { stamp } = MAILS[mail]
-  let mine = claimed
+export async function sendWithdrawalMail(admin, id, mail, { claimed = false, last = false, deliver = deliverWithdrawalMail } = {}) {
+  const stamps = MAILS[mail]
+  // The first writer wins: an e-mail once accepted stays „sent”.
+  const stamp = async (column) => (await single(admin.from('shop_withdrawals').update({ [column]: new Date().toISOString() })
+    .eq('id', id).is(column, null).is(stamps.sent, null).select('id'))).length > 0
   try {
-    if (!claimed) {
-      const got = await single(admin.from('shop_withdrawals').update({ [stamp]: new Date().toISOString() })
-        .eq('id', id).is(stamp, null).select('id'))
-      if (!got?.length) return false
-      mine = true
+    if (!claimed && !(await stamp(stamps.claimed))) return 'retry'
+    if (await deliver(admin, id, mail)) {
+      await stamp(stamps.sent)
+      return 'sent'
     }
-    return await deliver(admin, id, mail)
+    await stamp(stamps.failed)
+    return 'failed'
   } catch (err) {
     console.error(`shop withdrawal: ${mail} e-mail not sent:`, id, err?.status ?? err?.code ?? '')
-    if (!mine) return false
-    const retry = claimed ? refusedForNow(err) : !err?.deliveryUnknown
-    if (retry && await release(admin, id, stamp, claimed)) return false
-    await alertFailed(admin, id, mail, err)
-    return false
+    if (!last && !refusedForGood(err)) return 'retry'
+    return await giveUp(admin, id, mail, err, () => stamp(stamps.failed)) ? 'failed' : 'retry'
   }
 }
 
-/** Gives a claim back; the job's own only while the statement is younger than CONFIRMATION_RETRY_HOURS. */
-async function release(admin, id, stamp, claimed) {
-  let query = admin.from('shop_withdrawals').update({ [stamp]: null }).eq('id', id)
-  if (claimed) query = query.gte('withdrawn_at', new Date(Date.now() - CONFIRMATION_RETRY_HOURS * 3_600_000).toISOString())
-  const { data, error } = await query.select('id')
-  if (error) console.error('shop withdrawal: claim not released:', id, error.message)
-  return Boolean(data?.length)
-}
-
-async function alertFailed(admin, id, mail, err) {
-  const { data } = await admin.from('shop_withdrawals').select('order_id').eq('id', id).maybeSingle()
-  await raiseAlert(admin, 'email_failed', data?.order_id ?? null, {
-    template: `shop_withdrawal_${mail}`, error: err?.deliveryUnknown ? 'no answer from the sender' : String(err?.message ?? err),
-  })
+/** Alerts, then stops the re-sends. → false when either could not be stored: the job tries again. */
+async function giveUp(admin, id, mail, err, stampFailed) {
+  try {
+    const { order_id: orderId } = await single(admin.from('shop_withdrawals').select('order_id').eq('id', id).single())
+    const alerted = await raiseAlert(admin, 'email_failed', orderId, {
+      template: `shop_withdrawal_${mail}`, error: err?.deliveryUnknown ? 'no answer from the sender' : String(err?.message ?? err),
+    }, { dedupeKey: `shop_withdrawal_${mail}:${id}` })
+    return alerted && await stampFailed()
+  } catch (e) {
+    console.error('shop withdrawal: not given up:', id, e?.code ?? '')
+    return false
+  }
 }

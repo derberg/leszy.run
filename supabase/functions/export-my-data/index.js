@@ -312,6 +312,13 @@ Deno.serve(async (req) => {
     if (!withdrawalsOf.has(orderId)) withdrawalsOf.set(orderId, [])
     withdrawalsOf.get(orderId).push({ ...w, items: items.map(({ name, variant, qty, amount }) => ({ name, variant, qty, amount })) })
   }
+  // A receipt that went to this person's address from somebody else's statement (delete-my-account erases the
+  // address there): the address and the date only, the rest is the other buyer's.
+  const ownOrderIds = new Set(orderRows.map((o) => o.id))
+  const shopWithdrawalReceipts = !session.email ? [] : (await fetchAll(() => supabaseAdmin.from('shop_withdrawals')
+    .select('id, order_id, email, withdrawn_at').eq('email', session.email.toLowerCase().trim()).order('withdrawn_at').order('id'), 'shop_withdrawals by address'))
+    .filter((w) => !ownOrderIds.has(w.order_id))
+    .map(({ email, withdrawn_at }) => ({ email, withdrawn_at }))
   const orders = orderRows.map((o) => orderView(o, competitionName, voucherOf, acceptancesOf, withdrawalsOf))
 
   const registrationsAsGuardian = [...new Map([...guardianByProfile, ...guardianByEmail].map((r) => [r.id, r])).values()]
@@ -603,6 +610,7 @@ Deno.serve(async (req) => {
     teams,
     transfers,
     orders,
+    shop_withdrawal_receipts: shopWithdrawalReceipts,
     organizer_messages_received: organizerMessages.map(organizerMessageView),
     registration_changes: registrationChanges,
     email_delivery: emailDelivery,

@@ -4,7 +4,8 @@
 --
 --   * shop_withdrawals: the statements, append-only.
 --   * file_shop_withdrawal: files one (withdraw-shop-order).
---   * claim_shop_withdrawal_mails: a lost receipt, or a lost e-mail to the club, for the registration-jobs re-send.
+--   * claim_shop_withdrawal_mails: a receipt, or an e-mail to the club, that SendGrid has not accepted, for the
+--     registration-jobs re-send.
 --   * claim_shop_pickup_notices: a withdrawn product is not „left to collect”.
 --   * the kind of the receipt in email_delivery_events.
 -- Supabase-only tables: no Drizzle migration.
@@ -22,9 +23,15 @@ CREATE TABLE public.shop_withdrawals (
   email           text CHECK (char_length(email) BETWEEN 3 AND 254),
   -- The date of the statement: the database's, never the client's or the e-mail's.
   withdrawn_at    timestamptz NOT NULL DEFAULT now(),
-  -- When the receipt and the e-mail to the club were claimed for sending.
-  receipt_sent_at timestamptz,
-  club_sent_at    timestamptz
+  -- Of the receipt, and of the e-mail to the club: when it was last claimed for sending, when SendGrid accepted
+  -- it, and when it was given up (refused for good, too old, or the address is of a deleted account). With
+  -- neither of the last two it is sent again.
+  receipt_claimed_at timestamptz,
+  receipt_sent_at    timestamptz,
+  receipt_failed_at  timestamptz,
+  club_claimed_at    timestamptz,
+  club_sent_at       timestamptz,
+  club_failed_at     timestamptz
 );
 CREATE INDEX shop_withdrawals_order_idx ON public.shop_withdrawals (order_id);
 CREATE INDEX shop_withdrawals_email_idx ON public.shop_withdrawals (email) WHERE email IS NOT NULL;
@@ -32,7 +39,8 @@ COMMENT ON TABLE public.shop_withdrawals IS
   'Statements of withdrawal from an extras shop purchase. Append-only: the service role reads them, stamps the e-mails and erases the name and e-mail.';
 ALTER TABLE public.shop_withdrawals ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.shop_withdrawals FROM public, anon, authenticated, service_role;
-GRANT SELECT, UPDATE (name, email, receipt_sent_at, club_sent_at) ON public.shop_withdrawals TO service_role;
+GRANT SELECT, UPDATE (name, email, receipt_claimed_at, receipt_sent_at, receipt_failed_at, club_claimed_at, club_sent_at, club_failed_at)
+  ON public.shop_withdrawals TO service_role;
 
 -- ---------------------------------------------------------------- file_shop_withdrawal
 
@@ -43,8 +51,9 @@ GRANT SELECT, UPDATE (name, email, receipt_sent_at, club_sent_at) ON public.shop
 -- Everything is decided under the order's row lock (lock order: orders first; nothing after it is locked),
 -- so of two requests one files the line and the other finds it filed. A line filed before, or refunded in
 -- full, is left out; a request with nothing new gets the statements there are.
--- → { created: the new statement's id or null, withdrawals: [{ id, withdrawnAt, email, items, receiptSentAt }] },
---   the statements that name any of the lines, oldest first.
+-- → { created: the new statement's id or null, withdrawals: [{ id, withdrawnAt, email, items, receipt }] },
+--   the statements that name any of the lines, oldest first; receipt: 'sent' (accepted by SendGrid), 'failed'
+--   (given up) or 'retry' (neither: registration-jobs sends it again).
 -- Raises invalid_person, invalid_lines, not_found (also somebody else's order), not_shop, not_paid,
 -- nothing_left.
 CREATE FUNCTION public.file_shop_withdrawal(p_order_id uuid, p_profile_id uuid, p_line_ids uuid[], p_name text, p_email text)
@@ -100,7 +109,8 @@ BEGIN
   END IF;
 
   SELECT jsonb_agg(jsonb_build_object('id', w.id, 'withdrawnAt', w.withdrawn_at, 'email', w.email, 'items', w.items,
-                     'receiptSentAt', w.receipt_sent_at) ORDER BY w.withdrawn_at, w.id)
+                     'receipt', CASE WHEN w.receipt_sent_at IS NOT NULL THEN 'sent'
+                                     WHEN w.receipt_failed_at IS NOT NULL THEN 'failed' ELSE 'retry' END) ORDER BY w.withdrawn_at, w.id)
     INTO v_filed
     FROM public.shop_withdrawals w
    WHERE w.order_id = o.id
@@ -116,10 +126,13 @@ GRANT  EXECUTE ON FUNCTION public.file_shop_withdrawal(uuid, uuid, uuid[], text,
 
 -- ---------------------------------------------------------------- claim_shop_withdrawal_mails
 
--- Claims the statements whose e-mail did not go out, 10 minutes after the statement, as
--- claim_shop_confirmations does for a confirmation. p_mail: 'receipt' (to the buyer, never for an erased
+-- Claims the statements whose e-mail SendGrid has not accepted, 15 minutes after the last claim (after the
+-- statement when nobody claimed it): no answer, a refusal for now, or a function that died. Unlike a payment
+-- confirmation it may arrive twice: that does no harm, and a missing receipt breaches a duty. `last`: the
+-- statement is 6 hours old, so this try is the last one. p_mail: 'receipt' (to the buyer, never for an erased
 -- address) or 'club' (also after the buyer deleted the account: the club still has to answer it).
-CREATE FUNCTION public.claim_shop_withdrawal_mails(p_mail text, p_limit integer) RETURNS SETOF uuid
+CREATE FUNCTION public.claim_shop_withdrawal_mails(p_mail text, p_limit integer)
+  RETURNS TABLE(withdrawal_id uuid, last boolean)
   LANGUAGE plpgsql
   SECURITY DEFINER
   SET search_path = ''
@@ -131,18 +144,21 @@ BEGIN
   RETURN QUERY
   WITH due AS (
     SELECT w.id FROM public.shop_withdrawals w
-     WHERE w.withdrawn_at <= now() - interval '10 minutes'
-       AND CASE p_mail WHEN 'receipt' THEN w.receipt_sent_at IS NULL AND w.email IS NOT NULL
-                       ELSE w.club_sent_at IS NULL END
+     WHERE CASE p_mail
+             WHEN 'receipt' THEN w.receipt_sent_at IS NULL AND w.receipt_failed_at IS NULL AND w.email IS NOT NULL
+                             AND coalesce(w.receipt_claimed_at, w.withdrawn_at) <= now() - interval '15 minutes'
+             ELSE w.club_sent_at IS NULL AND w.club_failed_at IS NULL
+                  AND coalesce(w.club_claimed_at, w.withdrawn_at) <= now() - interval '15 minutes'
+           END
      ORDER BY w.withdrawn_at
      LIMIT greatest(p_limit, 0)
        FOR UPDATE SKIP LOCKED
   )
   UPDATE public.shop_withdrawals w
-     SET receipt_sent_at = CASE p_mail WHEN 'receipt' THEN now() ELSE w.receipt_sent_at END,
-         club_sent_at    = CASE p_mail WHEN 'club' THEN now() ELSE w.club_sent_at END
+     SET receipt_claimed_at = CASE p_mail WHEN 'receipt' THEN now() ELSE w.receipt_claimed_at END,
+         club_claimed_at    = CASE p_mail WHEN 'club' THEN now() ELSE w.club_claimed_at END
     FROM due WHERE w.id = due.id
-  RETURNING w.id;
+  RETURNING w.id, w.withdrawn_at <= now() - interval '6 hours';
 END $$;
 REVOKE EXECUTE ON FUNCTION public.claim_shop_withdrawal_mails(text, integer) FROM public, anon, authenticated;
 GRANT  EXECUTE ON FUNCTION public.claim_shop_withdrawal_mails(text, integer) TO service_role;

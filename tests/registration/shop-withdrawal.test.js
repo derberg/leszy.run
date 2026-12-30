@@ -18,6 +18,7 @@ import { assertStockInvariant, buyShop, makeProduct, paidShop, paidShopAtDpay, s
 import { isoDay } from '../../supabase/functions/_shared/registration/emails.js'
 import { warsawDateTime, warsawToday } from '../../supabase/functions/_shared/registration/dates.js'
 import { sendOrderConfirmation } from '../../supabase/functions/_shared/registration/orderFlow.js'
+import { retireEmail } from '../../supabase/functions/_shared/deletedEmails.js'
 import { sendWithdrawalMail } from '../../supabase/functions/_shared/registration/shopWithdrawal.js'
 
 const JOBS_SECRET = readFileSync(new URL('./functions.env', import.meta.url), 'utf8')
@@ -72,6 +73,13 @@ const statements = (orderId) => rows('shop_withdrawals', { order_id: orderId })
 const receipts = async (email) => (await messagesTo(email)).filter((m) => m.subject.startsWith('Potwierdzenie odstąpienia od umowy — '))
 const toClub = async (email) => (await messagesTo(email)).filter((m) => m.subject.startsWith('Odstąpienie od umowy — '))
 const age = (id, minutes) => sql`update public.shop_withdrawals set withdrawn_at = now() - ${`${minutes} minutes`}::interval where id = ${id}`
+/** As if the last try of both e-mails was `minutes` ago. */
+const triedAgo = (id, minutes) => sql`update public.shop_withdrawals set receipt_claimed_at = now() - ${`${minutes} minutes`}::interval,
+  club_claimed_at = now() - ${`${minutes} minutes`}::interval where id = ${id}`
+/** As if both e-mails were never accepted. */
+const notAccepted = (id) => sql`update public.shop_withdrawals set receipt_sent_at = null, club_sent_at = null where id = ${id}`
+const receiptOf = (r) => r.body.data.withdrawals.map((w) => w.receipt)
+const mailAlerts = async (orderId) => (await rows('operator_alerts', { order_id: orderId })).filter((a) => a.kind === 'email_failed')
 async function refundLine(lineId, grosze) {
   const r = await rpc('reserve_organizer_refund', {
     p_line_id: lineId, p_grosze: grosze, p_actor: await profileFor(OWNER), p_request_key: crypto.randomUUID(), p_registration_id: null,
@@ -105,7 +113,7 @@ test('SH-113 the whole order: one statement dated by the database, a receipt and
     { lineId: o.mug, name: 'Kubek', variant: 'Kubek', qty: 1, amount: MUG },
   ]
   assert.deepEqual(w.items, items)
-  assert.equal(r.body.data.receipt, 'sent')
+  assert.deepEqual(receiptOf(r), ['sent'])
   assert.equal(r.body.data.withdrawals.length, 1)
   const [shown] = r.body.data.withdrawals
   assert.equal(Date.parse(shown.withdrawnAt), Date.parse(w.withdrawn_at))
@@ -220,11 +228,12 @@ test('SH-117 a double click and concurrent requests make one statement and one e
   assert.deepEqual(all.map((r) => r.status), [200, 200, 200, 200, 200])
   assert.equal(new Set(all.map((r) => r.body.data.withdrawals[0].withdrawnAt)).size, 1, 'everybody reads the same date')
   const later = await withdraw(o, { name: 'Ktoś Inny', email: runnerEmail('drugi') })
-  assert.deepEqual([later.status, later.body.data.withdrawals[0].email, later.body.data.receipt], [200, o.email, 'sent'])
+  assert.deepEqual([later.status, later.body.data.withdrawals[0].email, receiptOf(later)], [200, o.email, ['sent']])
   const [w, more] = await statements(o.orderId)
   assert.equal(more, undefined)
   assert.equal(w.name, 'Ola Leśna')
-  await age(w.id, 11)
+  await age(w.id, 20)
+  await triedAgo(w.id, 20)
   await jobs()
   assert.deepEqual([(await receipts(o.email)).length, (await toClub(s.contact)).length], [1, 1])
 
@@ -235,51 +244,130 @@ test('SH-117 a double click and concurrent requests make one statement and one e
   assert.deepEqual(lines.sort(), [p.shirt, p.mug].sort())
 })
 
-test('SH-118 the sender refuses both e-mails: the statement stays with its date; the job sends each once, or alerts without a name or address', async () => {
+test('SH-118 refused for now: the statement stays with its date, the job sends each e-mail once 15 minutes later, a repeat says so', async () => {
   const s = await shop({ contact: runnerEmail('bounce') })
   const o = await bought(s)
   const r = await withdraw(o, { email: runnerEmail('bounce') })
-  assert.deepEqual([r.status, r.body.data.receipt], [200, 'unsent'], JSON.stringify(r.body))
+  assert.deepEqual([r.status, receiptOf(r)], [200, ['retry']], JSON.stringify(r.body))
   const [w] = await statements(o.orderId)
-  assert.deepEqual([w.receipt_sent_at, w.club_sent_at], [null, null], 'both claims are given back')
-  await jobs()
-  assert.equal((await statements(o.orderId))[0].receipt_sent_at, null, 'not before 10 minutes')
+  assert.deepEqual([w.receipt_sent_at, w.club_sent_at], [null, null])
+  assert.ok(w.receipt_claimed_at && w.club_claimed_at)
 
   // The addresses work again.
   const [buyer, club] = [runnerEmail('odstap-ok'), runnerEmail('klub-ok')]
   await db().from('shop_withdrawals').update({ email: buyer }).eq('id', w.id).throwOnError()
   await setSettings(s.eventId, { contact_email: club })
-  await age(w.id, 11)
+  await age(w.id, 60)
+  await triedAgo(w.id, 14)
   const { withdrawn_at: date } = (await statements(o.orderId))[0]
   await jobs()
+  assert.deepEqual([await receipts(buyer), await toClub(club)], [[], []], 'not before 15 minutes')
+  assert.deepEqual(receiptOf(await withdraw(o)), ['retry'])
+  await triedAgo(w.id, 16)
+  await jobs()
+  await triedAgo(w.id, 16)
   await jobs()
   const [receipt, clubMail] = [await receipts(buyer), await toClub(club)]
   assert.deepEqual([receipt.length, clubMail.length], [1, 1])
   for (const m of [receipt[0], clubMail[0]]) assert.ok(m.text.includes(warsawDateTime(date)), 'the date of the statement, not of the e-mail')
   assert.equal((await statements(o.orderId))[0].withdrawn_at, date)
+  assert.deepEqual(receiptOf(await withdraw(o)), ['sent'])
+  assert.deepEqual(await mailAlerts(o.orderId), [])
+})
 
-  // Still refused after the hours of retrying: one alert each, and never again.
-  await sql`update public.shop_withdrawals set receipt_sent_at = null, club_sent_at = null, email = ${runnerEmail('bounce')} where id = ${w.id}`
-  await setSettings(s.eventId, { contact_email: runnerEmail('bounce') })
-  await age(w.id, 7 * 60)
+test('SH-118 no answer from the sender: never „sent” until it is accepted; the job sends again, a second copy does no harm', async () => {
+  const s = await shop({ contact: runnerEmail('noanswer') })
+  const o = await bought(s)
+  const email = runnerEmail('noanswer')
+  assert.deepEqual(receiptOf(await withdraw(o, { email })), ['retry'])
+  assert.deepEqual(receiptOf(await withdraw(o, { email })), ['retry'], 'a repeat reads no acceptance from the claim')
+  assert.deepEqual([(await receipts(email)).length, (await toClub(s.contact)).length], [1, 1], 'a repeat sends nothing itself')
+  const [w] = await statements(o.orderId)
+  await triedAgo(w.id, 16)
   await jobs()
+  assert.deepEqual([(await receipts(email)).length, (await toClub(s.contact)).length], [2, 2])
+  assert.deepEqual(receiptOf(await withdraw(o)), ['sent'])
+
+  // SendGrid's own timeout, as postToSendGrid throws it.
+  await sql`update public.shop_withdrawals set receipt_claimed_at = null, receipt_sent_at = null where id = ${w.id}`
+  const lost = () => Promise.reject(Object.assign(new Error('no answer'), { deliveryUnknown: true }))
+  assert.equal(await sendWithdrawalMail(db(), w.id, 'receipt', { deliver: lost }), 'retry')
+  assert.equal(await sendWithdrawalMail(db(), w.id, 'receipt'), 'retry', 'claimed already: nothing is sent')
+  assert.equal((await receipts(email)).length, 2)
+  assert.deepEqual(await mailAlerts(o.orderId), [])
+})
+
+test('SH-118 the function died between the claim and the send, or before the claim: the job sends both', async () => {
+  const s = await shop()
+  for (const claimed of [true, false]) {
+    const o = await bought(s)
+    await withdraw(o)
+    const [w] = await statements(o.orderId)
+    const club = (await toClub(s.contact)).length
+    await notAccepted(w.id)
+    if (!claimed) await sql`update public.shop_withdrawals set receipt_claimed_at = null, club_claimed_at = null where id = ${w.id}`
+    assert.deepEqual(receiptOf(await withdraw(o)), ['retry'])
+    await jobs()
+    assert.equal((await receipts(o.email)).length, 1, 'not within 15 minutes')
+    await age(w.id, 16)
+    if (claimed) await triedAgo(w.id, 16)
+    await jobs()
+    assert.deepEqual([(await receipts(o.email)).length, (await toClub(s.contact)).length], [2, club + 1])
+    assert.deepEqual(receiptOf(await withdraw(o)), ['sent'])
+  }
+})
+
+test('SH-118 refused for good: alerted at once without a name or address, never sent again, and the buyer is told', async () => {
+  const s = await shop({ contact: runnerEmail('refuse400') })
+  const o = await bought(s)
+  assert.deepEqual(receiptOf(await withdraw(o, { email: runnerEmail('refuse400') })), ['failed'])
+  assert.deepEqual(receiptOf(await withdraw(o)), ['failed'])
+  const [w] = await statements(o.orderId)
+  const buyer = runnerEmail('odstap-ok')
+  await db().from('shop_withdrawals').update({ email: buyer }).eq('id', w.id).throwOnError()
+  await age(w.id, 60)
+  await triedAgo(w.id, 60)
   await jobs()
-  const alerts = (await rows('operator_alerts', { order_id: o.orderId })).filter((a) => a.kind === 'email_failed')
+  assert.deepEqual(await receipts(buyer), [])
+  const alerts = await mailAlerts(o.orderId)
   assert.deepEqual(alerts.map((a) => a.payload.template).sort(), ['shop_withdrawal_club', 'shop_withdrawal_receipt'])
   assert.doesNotMatch(JSON.stringify(alerts), /Leśna|@/)
 })
 
-test('SH-118 an e-mail that may have arrived is alerted, never sent twice', async () => {
+test('SH-118 given up 6 hours after the statement: one last try, one alert each; „retry” is said only until then', async () => {
+  const s = await shop({ contact: runnerEmail('bounce') })
+  const o = await bought(s)
+  await withdraw(o, { email: runnerEmail('bounce') })
+  const [w] = await statements(o.orderId)
+  await age(w.id, 5 * 60 + 50)
+  await triedAgo(w.id, 16)
+  await jobs()
+  assert.deepEqual(await mailAlerts(o.orderId), [], 'still trying')
+  await age(w.id, 6 * 60 + 1)
+  assert.deepEqual(receiptOf(await withdraw(o)), ['retry'], 'one more try is due')
+  await triedAgo(w.id, 16)
+  await jobs()
+  assert.deepEqual(receiptOf(await withdraw(o)), ['failed'])
+  await triedAgo(w.id, 16)
+  await jobs()
+  const alerts = await mailAlerts(o.orderId)
+  assert.deepEqual(alerts.map((a) => a.payload.template).sort(), ['shop_withdrawal_club', 'shop_withdrawal_receipt'])
+  assert.doesNotMatch(JSON.stringify(alerts), /Leśna|@/)
+})
+
+test('SH-118 the receipt of each statement has its own state; an address of a deleted account gets no re-send and no alert', async () => {
   const s = await shop()
   const o = await bought(s)
-  await withdraw(o)
-  const [w] = await statements(o.orderId)
-  await db().from('shop_withdrawals').update({ receipt_sent_at: null }).eq('id', w.id).throwOnError()
-  const lost = () => Promise.reject(Object.assign(new Error('no answer'), { deliveryUnknown: true }))
-  assert.equal(await sendWithdrawalMail(db(), w.id, 'receipt', { deliver: lost }), false)
-  assert.ok((await statements(o.orderId))[0].receipt_sent_at, 'the claim is kept')
-  assert.equal((await rows('operator_alerts', { order_id: o.orderId })).filter((a) => a.kind === 'email_failed').length, 1)
-  assert.equal(await sendWithdrawalMail(db(), w.id, 'receipt'), false, 'claimed already')
+  await withdraw(o, { lineIds: [o.shirt] })
+  const gone = runnerEmail('bounce')
+  assert.deepEqual(receiptOf(await withdraw(o, { lineIds: [o.mug], email: gone })), ['retry'])
+  assert.deepEqual(receiptOf(await withdraw(o)), ['sent', 'retry'])
+  const w = (await statements(o.orderId)).find((x) => x.email === gone)
+  assert.ifError((await retireEmail(db(), gone)).error)
+  await triedAgo(w.id, 16)
+  await jobs()
+  assert.deepEqual(receiptOf(await withdraw(o)), ['sent', 'failed'])
+  assert.deepEqual(await mailAlerts(o.orderId), [])
 })
 
 test('SH-119 from race day, in a closed race, with the shop off and the pickup gone: still accepted; the club settles directly', async () => {
@@ -332,10 +420,17 @@ test('SH-121 export, the purges and account deletion: the statement is the buyer
   const other = await bought(s)
   await withdraw(other, { email: o.email, name: 'Jan Inny' })
 
-  const exported = (await callFn('export-my-data', o.session, {})).body.orders.find((x) => x.id === o.orderId)
+  const [theirStatement] = await statements(other.orderId)
+  const everything = (await callFn('export-my-data', o.session, {})).body
+  const exported = everything.orders.find((x) => x.id === o.orderId)
   assert.deepEqual(exported.shop.withdrawals, [{
     withdrawn_at: w.withdrawn_at, name: 'Ola Leśna', email: o.email, items: [{ name: 'Kubek', variant: 'Kubek', qty: 1, amount: MUG }],
   }])
+  assert.ok(!JSON.stringify(everything).includes('Jan Inny') && !JSON.stringify(everything).includes(other.orderId))
+  assert.deepEqual(everything.shop_withdrawal_receipts, [{ email: o.email, withdrawn_at: theirStatement.withdrawn_at }])
+  // Whoever filed it has it on the order, with the address they typed.
+  const filer = (await callFn('export-my-data', other.session, {})).body
+  assert.deepEqual([filer.shop_withdrawal_receipts, filer.orders.find((x) => x.id === other.orderId).shop.withdrawals[0].email], [[], o.email])
   const strangers = (await callFn('export-my-data', await sessionFor(runnerEmail('obcy')), {})).body
   assert.ok(!JSON.stringify(strangers).includes(o.orderId))
 
@@ -357,7 +452,7 @@ test('SH-121 export, the purges and account deletion: the statement is the buyer
 
   // A lost e-mail to the club still goes out, naming nobody; none goes to the erased buyer.
   const [sentToBuyer, sentToClub] = [(await receipts(o.email)).length, (await toClub(s.contact)).length]
-  await age(w.id, 11)
+  await triedAgo(w.id, 16)
   await jobs()
   assert.equal((await receipts(o.email)).length, sentToBuyer)
   const club = await toClub(s.contact)
