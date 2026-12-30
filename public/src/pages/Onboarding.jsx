@@ -2,12 +2,14 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import AuthGuard from '../components/AuthGuard.jsx'
 import ClubPicker from '../components/ClubPicker.jsx'
+import MarketingConsentText, { MarketingConsentLabel } from '../components/MarketingConsentText.jsx'
 import Navbar from '../components/Navbar.jsx'
 import useAuth, { clearAuthCache } from '../hooks/useAuth.js'
 import { callFunction } from '../lib/auth.js'
 import useSeo from '../hooks/useSeo.js'
 import { supabase } from '../lib/supabase.js'
 import { logConsentServerSide } from '../lib/logConsent.js'
+import { decideMarketingConsent } from '../lib/marketingConsent.js'
 import useInvitePreview from '../hooks/useInvitePreview.js'
 import { inviteFromPath } from '../lib/inviteLink.js'
 import { safeFromPath } from '../lib/safeFrom.js'
@@ -35,6 +37,7 @@ function OnboardingForm() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [marketing, setMarketing] = useState(false)
   const [usernameStatus, setUsernameStatus] = useState('idle') // idle | checking | available | taken
   const usernameRef = useRef(username)
   usernameRef.current = username
@@ -74,6 +77,15 @@ function OnboardingForm() {
         ...(displayName ? { display_name: displayName } : {}),
       })
       await logConsentServerSide('accepted')
+      // Unticked files nothing. A failed save does not hold up the account, which already exists: the
+      // consent can be given later in the settings.
+      if (marketing) {
+        try {
+          await decideMarketingConsent('granted', 'onboarding')
+        } catch (err) {
+          console.warn('[marketing consent] not saved:', err)
+        }
+      }
       // The cached user still has no username, and it counts as fresh for a
       // day. Left in place, the invite page read it and sent the new account
       // back here, round and round.
@@ -176,6 +188,20 @@ function OnboardingForm() {
                 Akceptuję <a href="/regulamin" target="_blank" rel="noopener" className="text-apex-yellow underline">Regulamin</a> oraz <a href="/polityka-prywatnosci" target="_blank" rel="noopener" className="text-apex-yellow underline">Politykę prywatności</a> serwisu Leszy.run.
               </span>
             </label>
+            <div className="flex items-start gap-2">
+              <input
+                id="marketing-consent"
+                type="checkbox"
+                checked={marketing}
+                onChange={e => setMarketing(e.target.checked)}
+                aria-describedby="marketing-consent-text"
+                className="mt-1 accent-apex-yellow"
+              />
+              <div className="space-y-1">
+                <label htmlFor="marketing-consent" className="block text-sm text-apex-text"><MarketingConsentLabel /></label>
+                <MarketingConsentText id="marketing-consent-text" />
+              </div>
+            </div>
             <button
               type="submit"
               disabled={submitting}

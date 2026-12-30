@@ -2,8 +2,9 @@
 // that names a person or is a credential. `nr` is a searched bib (results
 // page); `p` and `t` are the check-in link's participant id and token; `pin`
 // is the volunteer link's checkpoint PIN; `email` and `code` arrive on a magic
-// login link (/login?email=&code=). `u` and `t` also carry the weekly digest's unsubscribe link
-// (/wypisz-podsumowanie?u=<profile id>&t=<token>). `kod` is a gift voucher's code (its QR link,
+// login link (/login?email=&code=). `u` and `t` also carry the unsubscribe links of
+// the weekly digest and the marketing e-mails (/wypisz-podsumowanie and /wypisz-marketing, both
+// ?u=<profile id>&t=<token>). `kod` is a gift voucher's code (its QR link,
 // /events/<slug>?kod=), which pays a whole entry. `popraw` is the registration id of a person whose
 // address the confirmation e-mail's link corrects; `zapis` the one a signed-in person accepts
 // (/zgoda?zapis=).
