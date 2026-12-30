@@ -19,7 +19,7 @@ const shared = (file, expression, ...args) => {
   const script = `const m = await import(${JSON.stringify(href)}); const args = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(await (${expression})))`
   return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script, JSON.stringify(args)], { encoding: 'utf8' }))
 }
-const { MARKETING_CONSENT_BODY, MARKETING_CONSENT_LABEL, MARKETING_CONSENT_QUESTION, MARKETING_CONSENT_VERSION } = shared('marketingConsentText.js', '({ ...m })')
+const { MARKETING_CONSENT_BODY, MARKETING_CONSENT_CARD_NOTE, MARKETING_CONSENT_LABEL, MARKETING_CONSENT_QUESTION, MARKETING_CONSENT_VERSION } = shared('marketingConsentText.js', '({ ...m })')
 const SERVER_ERROR = 'Nie udało się zapisać zgody. Spróbuj ponownie za chwilę.'
 
 let event // one published free event for the whole file
@@ -106,15 +106,17 @@ const singleLine = (button) => button.evaluate((el) => {
   return range.getClientRects().length === 1 && el.scrollWidth <= el.clientWidth
 })
 
-async function fullTextShown(scope) {
+/** The note about the weekly digest is on the card only. */
+async function fullTextShown(scope, { note = false } = {}) {
   await expect(scope.getByText(MARKETING_CONSENT_BODY)).toBeVisible()
+  await expect(scope.getByText(MARKETING_CONSENT_CARD_NOTE)).toHaveCount(note ? 1 : 0)
   await expect(scope.getByRole('link', { name: 'Polityka prywatności', exact: true })).toHaveAttribute('href', '/polityka-prywatnosci')
 }
 /** The card asks a question with two answers of the same look, each on one line. */
 async function cardShown(page) {
   await expect(card(page).getByRole('heading', { name: MARKETING_CONSENT_QUESTION, exact: true })).toBeVisible()
   await expect(card(page).getByText('(nieobowiązkowe)')).toHaveCount(0)
-  await fullTextShown(card(page))
+  await fullTextShown(card(page), { note: true })
   const look = (b) => b.evaluate((el) => {
     const c = getComputedStyle(el)
     return [c.color, c.backgroundColor, c.borderColor, c.borderWidth, c.fontSize, c.fontWeight, Math.round(el.getBoundingClientRect().width)]
