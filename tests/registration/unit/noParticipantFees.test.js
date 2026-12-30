@@ -28,6 +28,7 @@ const RUNNER_FACING = [
   'supabase/functions/create-voucher-order/index.js',
   'supabase/functions/_shared/registration/giftVouchers.js',
   'supabase/functions/_shared/registration/giftVoucherMail.js',
+  'supabase/functions/_shared/registration/shop.js',
   'supabase/functions/_shared/registration/refundNotice.js',
   'supabase/functions/_shared/registration/orderFlow.js',
   'supabase/functions/_shared/registration/registrationRequest.js',
