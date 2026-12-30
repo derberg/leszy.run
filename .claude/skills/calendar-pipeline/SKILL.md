@@ -236,7 +236,7 @@ rewrites of past races.
 A re-scrape is authoritative for its own record (`incomingWinsOver` in
 `src/scrapers/index.js`): same source + same source_id replaces stored values, so
 source regressions propagate too (except in a source's `fillOnlyFields`, which only fill an
-empty value: datasport's distances, fee and deadline). That is deliberate, since a URL the source no longer
+empty value: datasport's distances, fee, deadline and `is_kids`). That is deliberate, since a URL the source no longer
 publishes is not worth preserving, and `run-data-audit.js` flags the common case
 (a regulamin filename whose year predates the event).
 

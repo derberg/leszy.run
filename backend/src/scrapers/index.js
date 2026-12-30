@@ -107,8 +107,10 @@ const sources = [
     // (keepStoredTiers).
     knownColumns: 'source_id, date, distances, regulamin_url, price_from, price_to, registration_deadline',
     // The regulamin (step 8.1) knows these better than the page's headings and
-    // fee tables, so a re-merged row only fills what is still empty.
-    fillOnlyFields: ['distances', 'price_from', 'price_to', 'registration_deadline'],
+    // fee tables, so a re-merged row only fills what is still empty. is_kids is
+    // here because datasport never states it: the merge defaults it to false,
+    // which would erase the true the enrichment found (22 rows on 2026-12-30).
+    fillOnlyFields: ['distances', 'price_from', 'price_to', 'registration_deadline', 'is_kids'],
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,

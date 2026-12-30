@@ -727,7 +727,7 @@ Fetches `zawody_files/zawodyNNN.html` for each new event, and again for a known 
 - A "Panel zapisów" page has no headings; its categories come from `/statcont/statystyki{id}.json`, read for digits only.
 - Regulamin: the link whose href contains `regulaminy/regulamin_{eventId}.pdf`. A re-read that finds no such link keeps the stored URL.
 - Fee and deadline: the first fee table under each heading. A row for some birth years only is skipped, unless the range takes in every adult ("1900 - 2010"). A children's fee counts only when there is no other. The deadline is the end of the last tier, empty when a tier ends after the race. A re-read page with no fee table keeps the stored values.
-- Distances, fee and deadline are `fillOnlyFields`: a re-merge fills them in `scraper_all` when empty and never replaces a value the regulamin gave.
+- Distances, fee and deadline are `fillOnlyFields`: a re-merge fills them in `scraper_all` when empty and never replaces a value the regulamin gave. `is_kids` is one too: datasport never states it, and the merge's default `false` must not erase a stored `true`.
 - Registration URL: `https://liveds.datasport.pl/queue/?redirect_url=` + the encoded `https://online.datasport.pl/zapisy/portal/form/?zawody={id}&co=form`, the link datasport's own "Zapisz się na zawody" button uses.
 
 ### Raw output fields
