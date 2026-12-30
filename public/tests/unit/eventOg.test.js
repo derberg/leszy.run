@@ -12,6 +12,9 @@ const SIZE = { link: [1200, 630], story: [1080, 1920] }
 const EVENTS = {
   short: { name: 'Nocny Zew Wilka', date: '2027-08-07', location: 'Rybnik', slug: 'nocny-zew-wilka' },
   'the longest of 2026': { name: 'II Sztafeta Mikołajów - Wataha i Przyjaciele', date: '2026-12-06', location: 'Szubin', slug: 'ii-sztafeta-mikolajow-wataha-i-przyjaciele' },
+  'a long charity and a short': {
+    name: 'Nocny Zew Wilka', date: '2027-08-07', location: 'Rybnik', slug: 'nocny-zew-wilka', charity: 'Fundacja Pomocy Dzieciom z Chorobami Nowotworowymi',
+  },
   extreme: {
     name: 'Międzynarodowy Półmaraton Górski Śnieżnik Wołomińskie Źródła Memoriał', date: '2026-10-31', location: 'Czechowice-Dziedzice, Wojewódzki Park',
     slug: 'miedzynarodowy-polmaraton-gorski-snieznik-wolominskie-zrodla-memorial-2026',

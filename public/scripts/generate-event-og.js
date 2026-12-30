@@ -349,16 +349,19 @@ export async function renderLeszyrunEventOg(event, { footer = 'leszy.run', signe
 
   if (charity) {
     const label = event.charity ? `CHARYTATYWNIE  ·  ${truncate(event.charity, format === 'story' ? 48 : 56)}` : 'BIEG CHARYTATYWNY'
-    const w = label.length * 9.4 * k + 62 * k
+    // A long charity name makes the whole strip smaller, the heart included.
+    const full = label.length * 9.4 * k + 62 * k
+    const c = k * Math.min(1, textW / full)
+    const w = label.length * 9.4 * c + 62 * c
     const x = cx - w / 2
     y += 22 * k
     // A heart drawn as a path: the bundled fonts have no ♥ glyph.
-    parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${34 * k}" rx="2" fill="${ROSE}" fill-opacity="0.08" stroke="${ROSE}" stroke-opacity="0.5"/>
-      <path transform="translate(${x + 16 * k} ${y + 10 * k}) scale(${0.6 * k})" fill="${ROSE}"
+    parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${34 * c}" rx="2" fill="${ROSE}" fill-opacity="0.08" stroke="${ROSE}" stroke-opacity="0.5"/>
+      <path transform="translate(${x + 16 * c} ${y + 10 * c}) scale(${0.6 * c})" fill="${ROSE}"
         d="M12 21s-7.5-4.6-10-9.3C.3 8.3 2.2 4 6 4c2.3 0 4 1.5 6 3.6C14 5.5 15.7 4 18 4c3.8 0 5.7 4.3 4 7.7C19.5 16.4 12 21 12 21z"/>
-      <text x="${x + 42 * k}" y="${y + 23 * k}" font-family="'Rajdhani', Arial, sans-serif" font-weight="600"
-        font-size="${Math.round(17 * k)}" letter-spacing="1" fill="${ROSE}">${escapeXml(label)}</text>`)
-    y += 34 * k
+      <text x="${x + 42 * c}" y="${y + 23 * c}" font-family="'Rajdhani', Arial, sans-serif" font-weight="600"
+        font-size="${Math.round(17 * c)}" letter-spacing="1" fill="${ROSE}">${escapeXml(label)}</text>`)
+    y += 34 * c
   }
 
   if (blurbLines.length) {
