@@ -79,6 +79,23 @@ Obowiązująca Polityka (wersja `2026-12-22`, polska i angielska) opisuje już K
 
 Przy wdrożeniu reszty tego projektu akapit z sekcji 1 trzeba połączyć z nowym brzmieniem sekcji 1 (Organizator jako administrator dla wszystkich zapisów), żeby wyjątek nie dublował zasady.
 
+## Zgoda na e-maile marketingowe — wersja `2026-12-30`
+
+**Status:** treść gotowa w kodzie, czeka na potwierdzenie prawnika; zmiana nie jest wdrażana przed tym potwierdzeniem.
+**Dotyczy:** `PolitykaPrywatnosci.jsx`, `PrivacyPolicy.jsx` (te same zmiany po angielsku), `POLICY_VERSION` 2026-12-22 → 2026-12-30, ROPA pkt 18. Lista `/podmioty-przetwarzajace` bez zmian: SendGrid ma tam cel „Wysyłka wiadomości email”. Treść Regulaminu bez zmian, ale nowa `POLICY_VERSION` zmienia też wersję i datę wyświetlaną w Regulaminie.
+**Stan:** ta wersja tylko zbiera zgody; żadna wiadomość marketingowa nie jest jeszcze wysyłana.
+
+| Sekcja | Obecnie | Nowe brzmienie |
+|---|---|---|
+| 2 | (brak) | Zgoda na e-maile marketingowe: Twoje odpowiedzi na pytanie o zgodę: identyfikator konta, decyzja (zgoda, odmowa albo wycofanie zgody), pełna treść zgody i jej wersja, miejsce, w którym odpowiedź padła (np. ustawienia profilu), oraz data i godzina. Nie zapisujemy przy tym adresu IP ani identyfikatora przeglądarki. |
+| 3 | (brak) | E-maile marketingowe: informacje handlowe i marketingowe o funkcjach i usługach LESZY.RUN (w tym o zapisach online dla organizatorów), o biegach innych organizatorów i o ofertach partnerów serwisu — Art. 6(1)(a) RODO w związku z art. 398 ustawy — Prawo komunikacji elektronicznej (zgoda). Wysyłamy je na adres e-mail konta i tylko do osób, których zgoda obowiązuje. Nadawcą jest wyłącznie LESZY.RUN; organizatorzy i partnerzy nie dostają Twojego adresu. Zgoda jest dobrowolna, a jej brak nie wpływa na konto, klub ani zapisy na biegi. Odpowiedzi przechowujemy, aby wykazać, że zgoda została udzielona lub wycofana, i bronić się przed roszczeniami, a odmowę także po to, żeby nie pytać ponownie — Art. 6(1)(f) RODO (uzasadniony interes). Cotygodniowe podsumowanie obserwowanych biegów nie jest e-mailem marketingowym i wyłącza się je osobno. |
+| 4 | (brak) | Zgoda na e-maile marketingowe: zapis udzielonej zgody i jej wycofania — do wycofania zgody lub usunięcia konta, a potem jako dowód przez okres przedawnienia roszczeń; zapis odmowy — do usunięcia konta, a potem przez ten sam okres. Po usunięciu konta zapisy są powiązane tylko z identyfikatorem zanonimizowanego konta, bez adresu e-mail. |
+| 5 | Twilio Inc. / SendGrid (email transakcyjny) | Twilio Inc. / SendGrid (email transakcyjny, a za zgodą odbiorcy także marketingowy) |
+| 6 | Cofnięcie zgody: link „Zarządzaj cookies" w stopce w każdej chwili. | Cofnięcie zgody: w każdej chwili. Pliki cookie: link „Zarządzaj cookies" w stopce. E-maile marketingowe: link w każdej takiej wiadomości albo ustawienia profilu w /profil. Cofnięcie zgody nie wpływa na zgodność z prawem przetwarzania, którego dokonano przed jej cofnięciem. |
+| Wersja | 2026-12-22 | 2026-12-30 |
+
+Do potwierdzenia: pkt 8 i 9 listy „Do weryfikacji”.
+
 ---
 
 ## Do weryfikacji
@@ -90,3 +107,5 @@ Przy wdrożeniu reszty tego projektu akapit z sekcji 1 trzeba połączyć z nowy
 5. **Termin 7 dni na przekazanie wniosku Organizatorowi** — spójny z umową organizatora §10 ust. 12.
 6. **Wersja angielska** `/privacy-policy` musi dostać te same zmiany.
 7. **Okresy retencji** 30 dni, 5 lat i 6 lat (proponowane dla umowy organizatora) wymagają potwierdzenia.
+8. **Dowód zgody marketingowej** — czy „okres przedawnienia roszczeń” po wycofaniu zgody lub usunięciu konta jest właściwym okresem i jak go liczyć (konkretna liczba lat); to samo dla zapisu odmowy. Automatyczne usuwanie nie jest wdrożone.
+9. **„Partnerzy serwisu” w treści zgody** — czy ogólne określenie, bez listy nazw i branż, jest wystarczająco konkretne dla zgody z art. 6 ust. 1 lit. a RODO i art. 398 Prawa komunikacji elektronicznej.
