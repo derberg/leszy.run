@@ -1,5 +1,6 @@
 -- Consent to marketing e-mails, one per account: an append-only log of every answer, with the exact
--- text the person was shown. The newest row (highest id) is the current state; no row = never asked or
+-- text it is about: the text shown for granted and declined, the text that had been granted for
+-- withdrawn. The newest row (highest id) is the current state; no row = never asked or
 -- never answered. Nothing sends such e-mail yet; whatever does must take its addresses from
 -- marketing_consent_recipients().
 -- profiles are the accounts (there are no auth.users rows), and delete-my-account soft-deletes them, so
@@ -23,10 +24,12 @@ GRANT SELECT, INSERT ON public.marketing_consents TO service_role;
 
 -- Files one answer and returns the resulting status (none, granted, declined, withdrawn). The profile
 -- row lock makes simultaneous clicks take turns, so each reads the other's row:
---   granted    a row unless already granted
+--   granted    a row unless this text version is already granted
 --   declined   a row on the first answer; `withdrawn` when granted („Nie, dziękuję” in a tab left open
 --              after the consent was given elsewhere); otherwise nothing
 --   withdrawn  a row only when granted
+-- A `withdrawn` row copies text_version and text from the grant it ends, which may be older than the
+-- current text; p_text_version and p_text are then ignored and may be null.
 CREATE FUNCTION public.record_marketing_consent(
   p_profile_id uuid, p_decision text, p_text_version text, p_text text, p_source text
 ) RETURNS text
@@ -35,7 +38,7 @@ CREATE FUNCTION public.record_marketing_consent(
   SET search_path = ''
 AS $$
 DECLARE
-  v_current text;
+  v_last public.marketing_consents;
   v_new text;
 BEGIN
   IF p_decision IS NULL OR p_decision NOT IN ('granted', 'declined', 'withdrawn') THEN
@@ -47,19 +50,26 @@ BEGIN
     RAISE EXCEPTION 'profile_not_found';
   END IF;
 
-  SELECT c.decision INTO v_current
+  SELECT c.* INTO v_last
     FROM public.marketing_consents c
    WHERE c.profile_id = p_profile_id
    ORDER BY c.id DESC
    LIMIT 1;
 
   v_new := CASE
-    WHEN p_decision = 'granted' AND v_current IS DISTINCT FROM 'granted' THEN 'granted'
-    WHEN p_decision = 'declined' AND v_current IS NULL THEN 'declined'
-    WHEN p_decision IN ('declined', 'withdrawn') AND v_current = 'granted' THEN 'withdrawn'
+    WHEN p_decision = 'granted' AND (v_last.decision IS DISTINCT FROM 'granted'
+                                     OR v_last.text_version IS DISTINCT FROM p_text_version) THEN 'granted'
+    WHEN p_decision = 'declined' AND v_last.decision IS NULL THEN 'declined'
+    WHEN p_decision IN ('declined', 'withdrawn') AND v_last.decision = 'granted' THEN 'withdrawn'
   END;
   IF v_new IS NULL THEN
-    RETURN COALESCE(v_current, 'none');
+    RETURN COALESCE(v_last.decision, 'none');
+  END IF;
+
+  -- Withdrawn only follows granted, so the newest row is the grant being withdrawn.
+  IF v_new = 'withdrawn' THEN
+    p_text_version := v_last.text_version;
+    p_text := v_last.text;
   END IF;
 
   INSERT INTO public.marketing_consents (profile_id, decision, text_version, text, source)

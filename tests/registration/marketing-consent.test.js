@@ -33,6 +33,15 @@ async function decideOk(session, decision, status, over) {
   assert.deepEqual(r.body, { data: { status } })
 }
 
+/** A consent given while the page showed another text (the function itself files only the current one). */
+async function grantText(person, version, text) {
+  const { data, error } = await rpc('record_marketing_consent', {
+    p_profile_id: person.profileId, p_decision: 'granted', p_text_version: version, p_text: text, p_source: 'onboarding',
+  })
+  assert.ifError(error)
+  assert.equal(data, 'granted')
+}
+
 async function stateOf(session) {
   const r = await callFn('marketing-consent', session, { action: 'state' })
   assert.equal(r.status, 200, JSON.stringify(r.body))
@@ -88,7 +97,7 @@ test('the row holds the server\'s own text and version, never a text the client 
   assert.equal(row.text_version, MARKETING_CONSENT_VERSION)
 })
 
-test('granting an old or missing text version is refused with 409 and stores nothing; a refusal from an old page counts', async () => {
+test('granting an old or missing text version is refused with 409 and stores nothing; a withdrawal from an old page counts', async () => {
   const p = await newPerson()
   for (const textVersion of ['2026-01-01', undefined, null]) {
     const r = await decide(p, 'granted', { textVersion })
@@ -99,6 +108,49 @@ test('granting an old or missing text version is refused with 409 and stores not
 
   await decideOk(p, 'granted', 'granted')
   await decideOk(p, 'withdrawn', 'withdrawn', { textVersion: '2026-01-01' })
+})
+
+test('an old page: „Nie, dziękuję” files nothing when there is no consent, and withdraws one that was given', async () => {
+  const p = await newPerson()
+  for (const textVersion of ['2026-01-01', undefined]) await decideOk(p, 'declined', 'none', { textVersion })
+  assert.deepEqual(await log(p.profileId), [])
+  await decideOk(p, 'granted', 'granted')
+  await decideOk(p, 'declined', 'withdrawn', { source: 'club', textVersion: '2026-01-01' })
+  assert.deepEqual(await decisions(p.profileId), ['granted/settings', 'withdrawn/club'])
+})
+
+test('a withdrawal carries the text that was granted, not the current one: settings, a decline, the e-mail link, account deletion', async () => {
+  const ways = {
+    settings: (p) => decideOk(p, 'withdrawn', 'withdrawn'),
+    club: (p) => decideOk(p, 'declined', 'withdrawn', { source: 'club' }),
+    email_link: async (p) => {
+      const r = await callFn('marketing-unsubscribe', null, { u: p.profileId, t: await unsubscribeToken(p.profileId) })
+      assert.equal(r.status, 200, JSON.stringify(r.body))
+    },
+    account_deleted: deleteAccount,
+  }
+  for (const [source, withdraw] of Object.entries(ways)) {
+    const p = await newPerson()
+    await grantText(p, 'v-old', 'Stara treść')
+    await withdraw(p)
+    const last = (await log(p.profileId)).at(-1)
+    assert.deepEqual([last.decision, last.source, last.text_version, last.text], ['withdrawn', source, 'v-old', 'Stara treść'])
+  }
+})
+
+test('granting again files a new row only for another text version, and a withdrawal then carries the newer text', async () => {
+  const p = await newPerson()
+  await grantText(p, 'v-old', 'Stara treść')
+  await grantText(p, 'v-old', 'Stara treść')
+  assert.equal((await log(p.profileId)).length, 1)
+  await decideOk(p, 'granted', 'granted')
+  await decideOk(p, 'granted', 'granted')
+  await decideOk(p, 'withdrawn', 'withdrawn')
+  assert.deepEqual((await log(p.profileId)).map((r) => [r.decision, r.text_version, r.text]), [
+    ['granted', 'v-old', 'Stara treść'],
+    ['granted', MARKETING_CONSENT_VERSION, marketingConsentFullText()],
+    ['withdrawn', MARKETING_CONSENT_VERSION, marketingConsentFullText()],
+  ])
 })
 
 test('declined: stored on the first answer only; it can be changed to granted; withdrawing it changes nothing', async () => {

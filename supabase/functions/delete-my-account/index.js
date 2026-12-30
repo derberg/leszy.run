@@ -12,7 +12,6 @@ import { mailTags } from '../_shared/emailTags.js'
 import { addressSha256 } from '../_shared/sendgridEvents.js'
 import { transferCancelledEmail } from '../_shared/registration/transferEmails.js'
 import { getSession } from '../_shared/session.js'
-import { MARKETING_CONSENT_VERSION, marketingConsentFullText } from '../_shared/marketingConsentText.js'
 import { isUndeliverableTestAddress } from '../_shared/testAddress.js'
 
 async function sha256hex(text) {
@@ -536,8 +535,8 @@ Deno.serve(async (req) => {
     const { error: consentErr } = await supabaseAdmin.rpc('record_marketing_consent', {
       p_profile_id: profile.id,
       p_decision: 'withdrawn',
-      p_text_version: MARKETING_CONSENT_VERSION,
-      p_text: marketingConsentFullText(),
+      p_text_version: null, // copied from the grant, with the text
+      p_text: null,
       p_source: 'account_deleted',
     })
     if (consentErr) console.error('delete-my-account: marketing consent withdrawal failed:', consentErr.message)

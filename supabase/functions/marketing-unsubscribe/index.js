@@ -2,7 +2,6 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { guardRequest } from '../_shared/cors.js'
 import { json } from '../_shared/registration/registrationRequest.js'
 import { marketingUnsubscribeValid } from '../_shared/marketingUnsubscribe.js'
-import { MARKETING_CONSENT_VERSION, marketingConsentFullText } from '../_shared/marketingConsentText.js'
 
 // Withdraws one person's marketing e-mail consent, no login needed (_shared/marketingUnsubscribe.js).
 // Two callers, as in digest-unsubscribe:
@@ -37,8 +36,8 @@ Deno.serve(async (req) => {
   const { error } = await admin.rpc('record_marketing_consent', {
     p_profile_id: u,
     p_decision: 'withdrawn',
-    p_text_version: MARKETING_CONSENT_VERSION,
-    p_text: marketingConsentFullText(),
+    p_text_version: null, // copied from the grant, with the text
+    p_text: null,
     p_source: 'email_link',
   })
   // A deleted account gets no marketing e-mail, so its old link has nothing left to do.

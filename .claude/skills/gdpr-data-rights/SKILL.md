@@ -99,8 +99,8 @@ Every accept or reject choice on the cookie banner is stored in the browser (`lo
 
 `marketing_consents` (`20261230100000_marketing_consents.sql`) is an append-only log per profile: decision, source, and the exact text and its version. The newest row is the current state, and no row means the person never answered. The service role holds only SELECT and INSERT.
 
-- Text: `supabase/functions/_shared/marketingConsentText.js`, shared by the public app and the functions. Any change to the label or the body needs a new `MARKETING_CONSENT_VERSION`. The function files its own text, never the client's, and answers 409 to a grant from a page that shows an older version.
-- Writes go only through `record_marketing_consent()`, which locks the profile row. A repeat adds no row, and `declined` after `granted` is stored as `withdrawn`.
+- Text: `supabase/functions/_shared/marketingConsentText.js`, shared by the public app and the functions. Any change to the label or the body needs a new `MARKETING_CONSENT_VERSION`. The function files its own text, never the client's, and answers 409 to a grant from a page that shows an older version. „Nie, dziękuję” from such a page withdraws an existing consent and otherwise files nothing.
+- Writes go only through `record_marketing_consent()`, which locks the profile row. A repeat adds no row, except a grant of another text version. `declined` after `granted` is stored as `withdrawn`. A `withdrawn` row copies the version and text of the grant it ends, never the current text.
 - The person answers through the `marketing-consent` function (session). The unsubscribe link of a marketing e-mail goes to `marketing-unsubscribe` (no login, HMAC token from `_shared/marketingUnsubscribe.js`). A weekly digest token does not work there, nor the reverse.
 - No marketing e-mail is sent yet. Whatever sends one takes its addresses only from `marketing_consent_recipients()` (last answer `granted`, live account, non-blank address), read in pages of 1000, and puts the unsubscribe link and headers in every message.
 

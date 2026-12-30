@@ -8,8 +8,9 @@ import { MARKETING_CONSENT_VERSION, marketingConsentFullText } from '../_shared/
 //   { action: 'state' }                                   → { data: { status } }
 //   { action: 'decide', decision, source, textVersion }   → { data: { status } }, the resulting status
 // status: none | granted | declined | withdrawn. The profile comes from the session and the filed text
-// from the server, never from the body. Granting any text version but the current one is 409; saying no
-// works from an old page too.
+// from the server, never from the body. Granting any text version but the current one is 409. A refusal
+// is never an error: „Nie, dziękuję” to an old text withdraws a consent given elsewhere and otherwise
+// files nothing, because the person did not see the current text.
 
 const DECISIONS = ['granted', 'declined', 'withdrawn']
 // email_link and account_deleted are written only by the server.
@@ -43,13 +44,14 @@ Deno.serve(async (req) => {
   if (body?.action !== 'decide' || !DECISIONS.includes(body.decision) || !SOURCES.includes(body.source)) {
     return json({ error: 'Nieprawidłowe żądanie.' }, 400, req)
   }
-  if (body.decision === 'granted' && body.textVersion !== MARKETING_CONSENT_VERSION) {
+  const currentText = body.textVersion === MARKETING_CONSENT_VERSION
+  if (body.decision === 'granted' && !currentText) {
     return json({ error: 'Treść zgody się zmieniła. Odśwież stronę i spróbuj ponownie.' }, 409, req)
   }
 
   const { data: status, error } = await admin.rpc('record_marketing_consent', {
     p_profile_id: session.userId,
-    p_decision: body.decision,
+    p_decision: body.decision === 'declined' && !currentText ? 'withdrawn' : body.decision,
     p_text_version: MARKETING_CONSENT_VERSION,
     p_text: marketingConsentFullText(),
     p_source: body.source,
