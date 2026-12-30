@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { test, expect, ACTOR_EMAILS } from './fixtures.js'
 import { CLUB_STARTS_ANCHOR } from '../../../public/src/lib/accountMenu.js'
 import { admin, localEnv, resetThrottle, sessionFor } from '../helpers/stack.js'
-import { callFn, createPublishedFreeEvent } from '../helpers/registrationFixtures.js'
+import { callFn, createPublishedFreeEvent, createPublishedPaidEvent } from '../helpers/registrationFixtures.js'
+import { orderOf, orderOk, person as entrant } from '../helpers/orders.js'
+import { payMock } from '../helpers/dpayControl.js'
 
-// MC-1…MC-10: the marketing e-mail consent where the public app asks for it (first login, after a
-// registration, the club panel, the settings) and the page its withdrawal link opens. The server side is
+// MC-1…MC-11: the marketing e-mail consent where the public app asks for it (first login, after a free
+// or paid registration, the club panel, the settings) and the page its withdrawal link opens. The server side is
 // tests/registration/marketing-consent.test.js.
 
 const ZT = '00000000-0000-4000-8000-0000000000c1'
@@ -75,10 +77,11 @@ async function log({ profileId }) {
   ok({ error })
   return data.map((r) => `${r.decision}/${r.source}`)
 }
-const grant = async (person) => {
-  const r = await callFn('marketing-consent', person, { action: 'decide', decision: 'granted', source: 'settings', textVersion: MARKETING_CONSENT_VERSION })
-  expect(r.body).toEqual({ data: { status: 'granted' } })
+const answer = async (person, decision) => {
+  const r = await callFn('marketing-consent', person, { action: 'decide', decision, source: 'settings', textVersion: MARKETING_CONSENT_VERSION })
+  expect(r.body).toEqual({ data: { status: decision } })
 }
+const grant = (person) => answer(person, 'granted')
 
 const card = (page) => page.getByTestId('marketing-consent-card')
 const yes = (page) => card(page).getByRole('button', { name: 'Zgadzam się', exact: true })
@@ -98,10 +101,13 @@ const failDecisions = (page) => page.route('**/edge/marketing-consent', (route) 
   ? route.continue()
   : route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: SERVER_ERROR }) })))
 
-/** Every consent decision gets no readable answer: the connection drops, or a gateway answers in HTML. */
+/** Every consent decision gets no readable answer: the connection drops, or a gateway answers, in HTML or in JSON of its own. */
 const loseDecisions = (page, how) => page.route('**/edge/marketing-consent', (route) => {
   if (isState(route)) return route.continue()
-  return how === 'dropped' ? route.abort() : route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' })
+  if (how === 'dropped') return route.abort()
+  return route.fulfill(how === 'html'
+    ? { status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' }
+    : { status: 502, contentType: 'application/json', body: '{"message":"An invalid response was received from the upstream server"}' })
 })
 
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
@@ -225,7 +231,7 @@ test('MC-4 no readable answer from the server: the card and the settings say it 
   const person = await newPerson(browser)
   const { page } = person
   const panel = await club(person)
-  for (const how of ['dropped', 'gateway']) {
+  for (const how of ['dropped', 'html', 'json']) {
     await loseDecisions(page, how)
     await page.goto(panel)
     await yes(page).click()
@@ -277,10 +283,86 @@ test('MC-5 a page opened before the text changed: the grant is refused with a re
   await person.context.close()
 })
 
-test.describe('MC-6 the first login', () => {
-  async function fillOnboarding(person) {
+test.describe('MC-11 the order page of a paid registration', () => {
+  let paidEvent
+  test.beforeAll(async () => {
+    paidEvent = await createPublishedPaidEvent(await sessionFor(ACTOR_EMAILS.owner), {
+      competitions: [{ name: 'Bieg 9 km', discipline: 'run', distanceLabel: '9 km', startTime: '10:00', capacity: 50 }], prices: { 'Bieg 9 km': 6000 },
+    })
+  })
+
+  /** The person's own unpaid entry → its order id. */
+  const order = async (person) => (await orderOk(paidEvent, { categoryId: paidEvent.categoryIds[0], people: [entrant(person.email)] })).orderId
+  async function pay(person, orderId) {
+    const started = await callFn('pay-order', person, { orderId })
+    expect(started.status, JSON.stringify(started.body)).toBe(200)
+    const { data } = await admin().from('payment_attempts').select('dpay_transaction_id').eq('order_id', orderId)
+    await payMock(data[0].dpay_transaction_id, 'paid')
+    await expect.poll(async () => (await orderOf(orderId)).status, { timeout: 15_000 }).toBe('paid')
+  }
+
+  for (const width of [390, 1280]) {
+    test(`${width} px: not asked while the entry waits for the payment, asked below the confirmation once it is paid`, async ({ browser }) => {
+      const person = await newPerson(browser, { width })
+      const { page } = person
+      const orderId = await order(person)
+      await page.goto(`/zamowienie/${orderId}`)
+      await expect(page.getByTestId('order-pending')).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      await expect(card(page)).toHaveCount(0)
+
+      await pay(person, orderId)
+      await page.goto(`/zamowienie/${orderId}`)
+      await expect(page.getByTestId('order-paid')).toBeVisible()
+      await fullTextShown(page, card(page))
+      const top = (l) => l.evaluate((el) => el.getBoundingClientRect().top)
+      expect(await top(card(page))).toBeGreaterThan(await top(page.getByTestId('calendar-ics')))
+      expect(await singleLine(yes(page))).toBe(true)
+      expect(await singleLine(no(page))).toBe(true)
+      expect(await noOverflow(page)).toBe(true)
+      await yes(page).click()
+      await expect(page.getByTestId('marketing-consent-saved')).toBeInViewport()
+      expect(await log(person)).toEqual(['granted/registration'])
+      await openAsked(page, `/zamowienie/${orderId}`)
+      await expect(page.getByTestId('order-paid')).toBeVisible()
+      await expect(card(page)).toHaveCount(0)
+      await person.context.close()
+    })
+  }
+
+  test('not asked on an expired, cancelled, refunded or surcharge order', async ({ browser }) => {
+    const person = await newPerson(browser)
     const { page } = person
-    await page.goto('/onboarding')
+    const orderId = await order(person)
+    await pay(person, orderId)
+    // The real answer of the paid order, changed to each other outcome of the page.
+    const outcomes = {
+      'order-ended': [(o) => ({ ...o, status: 'expired' }), (o) => ({ ...o, status: 'cancelled', cancelledReason: 'buyer_cancelled' })],
+      'order-paid-cancelled': [(o) => ({ ...o, lines: o.lines.map((l) => ({ ...l, cancelled: true })) })],
+      'order-refunded': [(o) => ({ ...o, amounts: { ...o.amounts, refunded: 6000 } }), (o) => ({ ...o, amounts: { ...o.amounts, refunded: 1000 } })],
+      'order-surcharge-paid': [(o) => ({ ...o, kind: 'surcharge', total: 2000, fromCompetition: 'A', toCompetition: 'B' })],
+    }
+    for (const [shown, changes] of Object.entries(outcomes)) {
+      for (const change of changes) {
+        await page.route('**/edge/order-status', async (route) => {
+          const res = await route.fetch()
+          await route.fulfill({ response: res, json: { data: change((await res.json()).data) } })
+        })
+        await page.goto(`/zamowienie/${orderId}`)
+        await expect(page.getByTestId(shown)).toBeVisible()
+        await page.waitForLoadState('networkidle')
+        await expect(card(page), shown).toHaveCount(0)
+        await page.unroute('**/edge/order-status')
+      }
+    }
+    await person.context.close()
+  })
+})
+
+test.describe('MC-6 the first login', () => {
+  async function fillOnboarding(person, { open = true } = {}) {
+    const { page } = person
+    if (open) await page.goto('/onboarding')
     await page.getByLabel('nazwa użytkownika', { exact: true }).fill(`zgoda_${person.tag}`)
     await page.getByRole('checkbox', { name: /Akceptuję Regulamin/ }).check()
   }
@@ -314,6 +396,59 @@ test.describe('MC-6 the first login', () => {
     await submit(page).click()
     await expect(page).toHaveURL(/\/profil/)
     expect(await log(person)).toEqual(['granted/onboarding'])
+    await person.context.close()
+  })
+
+  for (const decision of ['granted', 'declined']) {
+    test(`already ${decision} before the first login (after a registration): no box, and the log stays as it was`, async ({ browser }) => {
+      const person = await newPerson(browser, { username: null })
+      const { page } = person
+      await answer(person, decision)
+      await openAsked(page, '/onboarding')
+      await fillOnboarding(person, { open: false })
+      await expect(box(page)).toHaveCount(0)
+      await expect(page.getByText(MARKETING_CONSENT_BODY)).toHaveCount(0)
+      await submit(page).click()
+      await expect(page).toHaveURL(/\/profil/)
+      expect(await username(person)).toBe(`zgoda_${person.tag}`)
+      expect(await log(person)).toEqual([`${decision}/settings`])
+      await person.context.close()
+    })
+  }
+
+  test('no box while the state is being read, nor when it cannot be read; the account is created without it', async ({ browser }) => {
+    const person = await newPerson(browser, { username: null })
+    const { page } = person
+    let release
+    const held = new Promise((r) => { release = r })
+    await page.route('**/edge/marketing-consent', async (route) => { await held; await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' }) })
+    const asked = page.waitForRequest('**/edge/marketing-consent')
+    await fillOnboarding(person)
+    await asked
+    await expect(box(page)).toHaveCount(0)
+    const failed = page.waitForResponse('**/edge/marketing-consent')
+    release()
+    await failed
+    await expect(box(page)).toHaveCount(0)
+    await submit(page).click()
+    await expect(page).toHaveURL(/\/profil/)
+    expect(await username(person)).toBe(`zgoda_${person.tag}`)
+    await person.context.close()
+  })
+
+  test('the consent request hangs: after about 5 s the form goes on without it', async ({ browser }) => {
+    const person = await newPerson(browser, { username: null })
+    const { page } = person
+    await page.route('**/edge/marketing-consent', (route) => { if (isState(route)) return route.continue() }) // a decision never gets an answer
+    await fillOnboarding(person)
+    await box(page).check()
+    const sent = page.waitForRequest((r) => r.url().endsWith('/edge/marketing-consent') && r.postData()?.includes('"decide"'))
+    await submit(page).click()
+    await sent
+    await expect(page.getByRole('button', { name: 'Zapisywanie…' })).toBeVisible()
+    await expect(page).toHaveURL(/\/profil/, { timeout: 9000 })
+    await expect(page.getByTestId('profil-page')).toBeVisible()
+    expect(await username(person)).toBe(`zgoda_${person.tag}`)
     await person.context.close()
   })
 

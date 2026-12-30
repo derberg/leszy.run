@@ -72,7 +72,8 @@ export function giftLinkCategory(search) {
   return k && LINK_UUID_RE.test(k) ? k.toLowerCase() : null
 }
 
-// order_acceptances.text_version of the service regulamin tick on a voucher order. The regulamin is
+// order_acceptances.text_version of the service regulamin tick on a voucher order, and the policy version
+// export-my-data returns (policy_version_at_export). The regulamin is
 // versioned with the privacy policy: equal to POLICY_VERSION (public/src/lib/policyVersion.js), which
 // tests/registration/unit/giftVouchers.test.js checks.
 export const SERVICE_REGULAMIN_VERSION = '2027-01-01'

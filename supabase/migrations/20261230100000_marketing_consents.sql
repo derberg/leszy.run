@@ -81,17 +81,18 @@ REVOKE EXECUTE ON FUNCTION public.record_marketing_consent(uuid, text, text, tex
 GRANT EXECUTE ON FUNCTION public.record_marketing_consent(uuid, text, text, text, text) TO service_role;
 
 -- Everybody a marketing e-mail may go to: the last answer is `granted`, the account is live and has an
--- address. PostgREST returns at most 1000 rows per request, so a caller must page.
-CREATE FUNCTION public.marketing_consent_recipients() RETURNS TABLE(profile_id uuid, email text)
+-- address. text_version is that of the grant in force: an older one covers only what its own text said.
+-- PostgREST returns at most 1000 rows per request, so a caller must page.
+CREATE FUNCTION public.marketing_consent_recipients() RETURNS TABLE(profile_id uuid, email text, text_version text)
   LANGUAGE sql
   STABLE
   SECURITY DEFINER
   SET search_path = ''
 AS $$
-  SELECT p.id, p.email
+  SELECT p.id, p.email, latest.text_version
     FROM public.profiles p
     JOIN LATERAL (
-      SELECT c.decision FROM public.marketing_consents c
+      SELECT c.decision, c.text_version FROM public.marketing_consents c
        WHERE c.profile_id = p.id ORDER BY c.id DESC LIMIT 1
     ) latest ON latest.decision = 'granted'
    WHERE p.deleted_at IS NULL AND btrim(p.email) <> ''

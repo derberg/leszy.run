@@ -12,6 +12,7 @@ import { payLinkOpen } from '../../lib/checkout.js'
 import { captainTeamPath } from '../../lib/teamPage.js'
 import PageTop from '../../components/registration/PageTop.jsx'
 import DoneActions from '../../components/registration/DoneActions.jsx'
+import MarketingConsentCard from '../../components/MarketingConsentCard.jsx'
 import RegisteredPerson from '../../components/registration/RegisteredPerson.jsx'
 import TransferLink from '../../components/registration/TransferLink.jsx'
 import GiftVoucherView, { GiftVoucherEnded } from '../../components/registration/GiftVoucherView.jsx'
@@ -170,6 +171,7 @@ function Paid({ order, raw, model, onAgain }) {
         <DoneActions model={model} raw={raw} eventHref={eventPath(raw.slug)} teamHref={captainTeamPath(order.event.slug, order.lines)}
           first={{ uid: `${order.event.slug}-${first.name}`, name: first.name, competition: first.competition, startTime: first.startTime }} />
       )}
+      {!(order.amounts.refunded > 0) && <MarketingConsentCard source="registration" />}
     </div>
   )
 }

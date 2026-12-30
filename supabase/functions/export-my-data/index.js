@@ -4,9 +4,7 @@ import { getCorsHeaders, guardRequest } from '../_shared/cors.js'
 import { getSession } from '../_shared/session.js'
 import { registeredByNames } from '../_shared/registration/registeredBy.js'
 import { addressSha256 } from '../_shared/sendgridEvents.js'
-import { giftVoucherStatus } from '../_shared/registration/giftVouchers.js'
-
-const POLICY_VERSION = '2026-06-04'
+import { SERVICE_REGULAMIN_VERSION, giftVoucherStatus } from '../_shared/registration/giftVouchers.js'
 
 // PostgREST answers at most 1000 rows per request, so a list that can grow is
 // read in pages; a bare select would silently truncate an Art. 15 export.
@@ -570,7 +568,8 @@ Deno.serve(async (req) => {
 
   const body = {
     exported_at: new Date().toISOString(),
-    policy_version_at_export: POLICY_VERSION,
+    // The privacy policy and the service regulamin share one version.
+    policy_version_at_export: SERVICE_REGULAMIN_VERSION,
     account: profile.data || null,
     badges: userBadges.data || [],
     consent_log: consentLog.data || [],

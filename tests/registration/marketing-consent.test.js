@@ -11,6 +11,7 @@ import { fetchEdge } from './helpers/retiredWorkerRetry.js'
 import { db, rpc, runnerEmail } from './helpers/orders.js'
 import { digestUnsubscribeToken } from '../../supabase/functions/_shared/digestUnsubscribe.js'
 import { marketingUnsubscribeToken } from '../../supabase/functions/_shared/marketingUnsubscribe.js'
+import { POLICY_VERSION } from '../../public/src/lib/policyVersion.js'
 import { MARKETING_CONSENT_VERSION, marketingConsentFullText } from '../../supabase/functions/_shared/marketingConsentText.js'
 
 const STALE = 'Treść zgody się zmieniła. Odśwież stronę i spróbuj ponownie.'
@@ -55,12 +56,13 @@ async function log(profileId) {
 }
 const decisions = async (profileId) => (await log(profileId)).map((r) => `${r.decision}/${r.source}`)
 
-/** The address the bulk mail would use for this person, or undefined. */
-async function recipientEmail(profileId) {
+/** This person's row in the list a bulk mail would use, or undefined. */
+async function recipient(profileId) {
   const { data, error } = await rpc('marketing_consent_recipients').eq('profile_id', profileId)
   assert.ifError(error)
-  return data[0]?.email
+  return data[0]
 }
+const recipientEmail = async (profileId) => (await recipient(profileId))?.email
 
 const unsubscribeToken = (profileId) => marketingUnsubscribeToken(profileId, localEnv().serviceKey)
 
@@ -280,6 +282,17 @@ test('recipients: only a person whose last answer is granted, with an address an
   assert.equal(await recipientEmail(p.profileId), undefined, 'deleted account')
 })
 
+test('recipients: the text version is that of the grant in force', async () => {
+  const p = await newPerson()
+  await grantText(p, 'v-old', 'Stara treść')
+  assert.deepEqual(await recipient(p.profileId), { profile_id: p.profileId, email: p.email, text_version: 'v-old' })
+  await decideOk(p, 'granted', 'granted')
+  assert.equal((await recipient(p.profileId)).text_version, MARKETING_CONSENT_VERSION)
+  await decideOk(p, 'withdrawn', 'withdrawn')
+  await grantText(p, 'v-old', 'Stara treść')
+  assert.equal((await recipient(p.profileId)).text_version, 'v-old')
+})
+
 test('the link in the e-mail withdraws the consent without a login; a repeat answers 200 and adds no row', async () => {
   const p = await newPerson()
   await decideOk(p, 'granted', 'granted')
@@ -335,6 +348,7 @@ test('export-my-data lists the answers, and only the person\'s own', async () =>
   assert.deepEqual(r.body.marketing_consents, (await log(p.profileId)).map(({ decision, text_version, text, source, created_at }) =>
     ({ decision, text_version, text, source, created_at })))
   assert.deepEqual(r.body.marketing_consents.map((c) => c.decision), ['granted', 'withdrawn'])
+  assert.equal(r.body.policy_version_at_export, POLICY_VERSION, 'the policy version in force')
 })
 
 test('delete-my-account withdraws a given consent and keeps the rows; other states get no row; an old link still answers 200', async () => {
