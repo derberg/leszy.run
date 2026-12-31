@@ -130,8 +130,8 @@ const sources = [
     scrape: scrapeElektronicznezapisy,
     table: 'scraper_elektronicznezapisy',
     // The Cennik opens after the event page is published, so the scraper re-reads
-    // future-dated rows that still have no distances or no price.
-    knownColumns: 'source_id, date, distances, price_from',
+    // future-dated rows that still have no distances, no price or no regulamin.
+    knownColumns: 'source_id, date, distances, price_from, regulamin_urls, regulamin_url',
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
