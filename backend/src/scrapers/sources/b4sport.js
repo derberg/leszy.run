@@ -453,6 +453,29 @@ async function pickRegulamin(candidates, city, eventName, deps = {}) {
   return ok ? chosen.url : null
 }
 
+// Forms in the index table whose distance is not a race distance of the event.
+// A children's run would read as one more distance of the main race. A timed
+// race carries its loop: Ultra Świr lists 15.50 km for its 6h and its 48h.
+const KIDS_FORM = /\b(dzieci\w*|kids?|malego|mlodziez\w*|junior\w*)\b/
+const TIMED_FORM = /\b\d+\s*(h|godz\w*)\b/
+
+// The #eventList table on /<slug>/index, as form id → distance ("33.00 km" →
+// "33km"). Shop items and coach tickets sit in the same table at 0.00 km.
+function collectFormDistances($) {
+  const out = new Map()
+  $('#eventList tr').each((_, tr) => {
+    const row = $(tr)
+    const id = extractNumericId(row.find('a[href*="/lista_"]').first().attr('href'))
+    const m = row.text().match(/Dystans:\s*(\d+(?:[.,]\d+)?)\s*(km|m)\b/i)
+    if (!id || !m) return
+    const num = parseFloat(m[1].replace(',', '.'))
+    const name = plainText(row.find('strong').first().text())
+    if (!num || KIDS_FORM.test(name) || TIMED_FORM.test(name)) return
+    out.set(id, `${num}${m[2].toLowerCase()}`)
+  })
+  return out
+}
+
 /**
  * Fetch organizer pages per slug and extract:
  * - website: from navbar logo link or footer copyright link (index page)
@@ -460,17 +483,19 @@ async function pickRegulamin(candidates, city, eventName, deps = {}) {
  *   index page, the dedicated /<slug>/regulamin route (which lists per-city
  *   PDFs for series) AND the organizer's own per-race content pages. Per-event
  *   selection and verification happen later in pickRegulamin().
+ * - formDistances: form id → distance, from the table on the index page.
  * - cycling: true when the index page header says the events are bike events.
  *   Nothing else is fetched for such an organizer, scrape() drops its events.
  */
 async function fetchOrganizerDetails(orgSlugs) {
-  const details = new Map() // orgSlug → { website, regulaminCandidates, cycling }
+  const details = new Map() // orgSlug → { website, regulaminCandidates, formDistances, cycling }
   const cleanUrl = (u) => u ? u.replace(/^https?:\/\/https?:\/\//, 'https://') : u
 
   for (const slug of orgSlugs) {
     let website = null
     let cycling = false
     let contentPages = new Map()
+    let formDistances = new Map()
     const candidates = []
 
     // 1. Index page — website + any regulamin links present there
@@ -496,12 +521,13 @@ async function fetchOrganizerDetails(orgSlugs) {
       }
       candidates.push(...collectRegulaminLinks($, slug))
       contentPages = collectContentPages($, slug)
+      formDistances = collectFormDistances($)
     } catch (err) {
       console.error(`[b4sport] Index fetch failed for ${slug}:`, err.message?.slice(0, 100))
     }
 
     if (cycling) {
-      details.set(slug, { website, regulaminCandidates: [], cycling })
+      details.set(slug, { website, regulaminCandidates: [], formDistances, cycling })
       console.log(`[b4sport] Detail ${slug}: cycling organizer, events dropped`)
       await new Promise(r => setTimeout(r, 500))
       continue
@@ -563,7 +589,7 @@ async function fetchOrganizerDetails(orgSlugs) {
       return true
     })
 
-    details.set(slug, { website, regulaminCandidates, cycling })
+    details.set(slug, { website, regulaminCandidates, formDistances, cycling })
     console.log(`[b4sport] Detail ${slug}: website=${website || '-'} regulaminCandidates=${regulaminCandidates.length}`)
 
     // Rate limit
@@ -605,12 +631,14 @@ function parseEventCards(html, { today }) {
 
     let registrationPath = null
     let distances = ''
+    let formIds = null
 
     if (hiddenList.length > 0) {
       // Multi-distance card — pick first child link as representative
       const firstChild = hiddenList.find('li a[href]').first()
       registrationPath = firstChild.attr('href') || ''
       distances = extractDistancesFromChildren($, hiddenList)
+      formIds = hiddenList.find('li a[href]').map((_, a) => extractNumericId($(a).attr('href'))).get()
     } else if (singleHref && singleHref !== '#') {
       registrationPath = singleHref
     } else {
@@ -637,6 +665,7 @@ function parseEventCards(html, { today }) {
       source: 'b4sport',
       source_id: numericId,
       source_url: registrationUrl,
+      form_ids: formIds || [numericId], // every form on the card, not stored
     })
   })
 
@@ -852,6 +881,11 @@ async function scrape({ knownIds = new Set(), knownRows = new Map() } = {}) {
     if (!detail || detail.cycling) continue
     for (const ev of events) {
       if (detail.website) ev.website = detail.website
+      // The first form is not always the main race, so every form counts.
+      if (!ev.distances) {
+        const found = ev.form_ids.map(id => detail.formDistances.get(id)).filter(Boolean)
+        ev.distances = [...new Set(found)].join(', ')
+      }
       const regulamin = await pickRegulamin(detail.regulaminCandidates, ev.location, ev.name)
       if (regulamin) ev.regulamin_url = regulamin
       // A row emitted again because its date moved is written whole, so a
