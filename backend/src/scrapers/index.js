@@ -814,6 +814,13 @@ const sources = [
     name: 'motivato',
     scrape: scrapeMotivato,
     table: 'scraper_motivato',
+    // A type read from the surface of a known row must re-queue the merge.
+    knownColumns: 'source_id, event_types',
+    // The surface gives one coarse type; it never replaces the enricher's list.
+    additiveFields: ['event_types'],
+    // The enricher knows these better than the listing card, whose "zapisy" link
+    // is often not a sign-up page, so a re-merged row only fills what is empty.
+    fillOnlyFields: ['distances', 'registration_url', 'registration_deadline', 'regulamin_url', 'website', 'is_kids'],
     mapRow: (raw) => ({
       name: raw.name,
       date: raw.date,
