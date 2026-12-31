@@ -11,10 +11,12 @@ import { resolveRegulaminScope } from './lib/enrichScope.js'
 import { acquireRegulamin, fetchDoc, htmlToText } from './lib/regulaminDocument.js'
 import { huntRegulamin, statesDate } from './lib/regulaminHunt.js'
 import { dateMentions } from './lib/dateMentions.js'
+import { isDeadLink, statedSignupLink } from './lib/regulaminSignupLink.js'
 import { fetchRejectedOnlyKeys, isRejectedRow } from './lib/rejectedEvents.js'
 
 // Subset of AI_FILLABLE that's plausibly extractable from a regulamin PDF.
-// Excludes URLs (PDF doesn't contain its own URL or external pages reliably)
+// Excludes URLs: the model is not asked for one. The sign-up link is read from
+// the document's text instead (lib/regulaminSignupLink.js),
 // and event_types/distances (those have their own purpose-built prompt below).
 // is_kids is handled separately (bidirectional — PDF can both confirm and deny).
 const PDF_FILLABLE = pickFillable([
@@ -322,7 +324,7 @@ async function main() {
   while (true) {
     let query = supabase
       .from('scraper_all')
-      .select('id, source, source_id, source_links, name, date, location, voivodeship, distances, event_type, event_types, regulamin_url, regulamin_urls, price_from, price_to, registration_deadline, is_kids, atest_claim, enriched_regulamin_at')
+      .select('id, source, source_id, source_links, name, date, location, voivodeship, distances, event_type, event_types, website, registration_url, regulamin_url, regulamin_urls, price_from, price_to, registration_deadline, is_kids, atest_claim, enriched_regulamin_at')
       .not('regulamin_url', 'is', null)
       // Soonest race first, so a run cut short by --limit or by a person has
       // done the most urgent rows.
@@ -528,6 +530,19 @@ async function main() {
       const extraUpdates = applyRegistryUpdates(row, extracted, extraFields, PDF_FILLABLE)
       Object.assign(updates, extraUpdates)
 
+      // The sign-up link the regulamin states, only from a document that
+      // passed the identity gate ('unknown' is mined, but proves nothing).
+      if (AI_FILLABLE.registration_url.isEmpty(row) && identity?.verdict === 'regulamin') {
+        const signup = statedSignupLink(download, row)
+        if (signup && await isDeadLink(signup)) {
+          console.log(`    DROP registration_url (dead link): ${signup}`)
+        } else if (signup) {
+          updates.registration_url = signup
+          // A page the enricher has not read yet, see searchUrlWrite().
+          updates.enriched_at = null
+        }
+      }
+
       updates.enriched_regulamin_at = new Date().toISOString()
       if (Object.keys(updates).length > 1) {
         const { error: updateErr } = await supabase.from('scraper_all').update(updates).eq('id', row.id)
@@ -536,6 +551,7 @@ async function main() {
           failed++
         } else {
           if (updates.regulamin_url) console.log(`    ✓ regulamin_url: ${url} → ${updates.regulamin_url}`)
+          if (updates.registration_url) console.log(`    ✓ registration_url: (none) → ${updates.registration_url}`)
           if (updates.distances) console.log(`    ✓ distances: ${row.distances || '(none)'} → ${updates.distances}`)
           if (updates.event_types) console.log(`    ✓ types: ${row.event_types?.join(', ') || '(none)'} → ${updates.event_types.join(', ')}`)
           if (updates.is_kids !== undefined) console.log(`    ✓ is_kids: ${row.is_kids ?? '(none)'} → ${updates.is_kids}`)
