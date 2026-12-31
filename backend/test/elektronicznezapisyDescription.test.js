@@ -214,7 +214,7 @@ test('needsDetail re-reads a future row that still has no price (2026-12-14)', (
     ['16403', { source_id: '16403', date: '2027-01-10', distances: '1 km', price_from: null }],
     ['16333', { source_id: '16333', date: '2026-11-01', distances: '1 km', price_from: null }],
     // A free race stores 0, which is a price.
-    ['16000', { source_id: '16000', date: '2027-01-10', distances: '5 km', price_from: 0 }],
+    ['16000', { source_id: '16000', date: '2027-01-10', distances: '5 km', price_from: 0, regulamin_urls: ['https://elektronicznezapisy.pl/download/x/open'] }],
   ])
   assert.equal(needsDetail({ eventId: '16403' }, known, rows, '2026-12-14'), true)
   assert.equal(needsDetail({ eventId: '16333' }, known, rows, '2026-12-14'), false)

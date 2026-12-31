@@ -191,7 +191,11 @@ export function needsDetail(entry, knownIds, knownRows, today) {
   // A row with distances but no price is re-read too: 35. Żukowski Przełaj Kids
   // (16403, 16333) had its distances read before the fee tiers were published,
   // and stayed without a price (2026-12-14). A free race stores 0, not null.
-  return (!known.distances || known.price_from == null) && String(known.date) >= today
+  // So is a row with no regulamin: XV Bieg Tropem Wilczym Jędrzejów (16488) got
+  // its PDF an hour after the first scrape (2026-12-31). The API fills
+  // regulamin_url and leaves regulamin_urls empty, so either one counts.
+  const noRegulamin = !known.regulamin_urls?.length && !known.regulamin_url
+  return (!known.distances || known.price_from == null || noRegulamin) && String(known.date) >= today
 }
 
 export async function fetchDetailPage(eventId) {
@@ -451,7 +455,7 @@ async function scrape({ knownIds = new Set(), knownRows = new Map(), today, paus
   })
   const newEntries = uniqueEntries.filter(e => needsDetail(e, knownIds, knownRows, asOf))
   const recheck = newEntries.filter(e => knownIds.has(e.eventId)).length
-  console.log(`[elektronicznezapisy] Found ${eventEntries.length} events (${eventEntries.length - uniqueEntries.length} cross-category dupes), ${newEntries.length - recheck} new, ${recheck} re-checked for missing distances or price (skipping ${uniqueEntries.length - newEntries.length} known)`)
+  console.log(`[elektronicznezapisy] Found ${eventEntries.length} events (${eventEntries.length - uniqueEntries.length} cross-category dupes), ${newEntries.length - recheck} new, ${recheck} re-checked for missing distances, price or regulamin (skipping ${uniqueEntries.length - newEntries.length} known)`)
 
   // Step 2: fetch detail pages only for new events
   const results = []
