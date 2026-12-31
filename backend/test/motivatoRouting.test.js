@@ -137,7 +137,7 @@ test('event_types come from the name first, taxonomy only as a single-tag fallba
   // (data-surface="trail", data-distance="maraton ultra gorskie").
   assert.deepEqual(typesFromTaxonomy('trail', 'maraton ultra gorskie'), ['trail'])
   assert.deepEqual(typesFromTaxonomy('mountain', 'polmaraton gorskie'), ['trail'])
-  assert.deepEqual(typesFromTaxonomy('road', '10km 5km'), [])
+  assert.deepEqual(typesFromTaxonomy('road', '10km 5km'), ['uliczny'])
 })
 
 test('kids detection catches sub-race labels but not memorial phrasing', () => {

@@ -201,7 +201,7 @@ function detectEventTypes(blob) {
 // Fallback style tags from motivato's taxonomy attributes.
 // data-surface ∈ {road, mountain, trail}; data-distance ∈ {5km,10km,polmaraton,maraton,gorskie,ultra,dzieci}
 //
-// Deliberately returns AT MOST ONE tag ('trail'), never a set. hasDistinguishingConflict
+// Deliberately returns AT MOST ONE tag, never a set. hasDistinguishingConflict
 // rejects a match when both sides have style tags of differing COUNT, so emitting
 // {trail, ultra} here against another source's {ultra} would reject a correct merge and
 // ship a duplicate (Maraton Wigry hits exactly this: data-distance="maraton ultra gorskie").
@@ -210,9 +210,12 @@ function detectEventTypes(blob) {
 // ("górski"/"trail"/"cross"), so both sides land on {style:trail} and the merge holds.
 // 'ultra' is dropped: if the event name says "ultra", detectEventTypes already caught it
 // and this fallback never runs.
+// 'uliczny' (surface "road") is safe too: distinguishingTags does not count it as a style.
+// A kids-only card gets no style.
 function typesFromTaxonomy(surface, distanceCat) {
   const cat = (distanceCat || '').toLowerCase()
   if (surface === 'mountain' || surface === 'trail' || /\bgorskie\b/.test(cat)) return ['trail']
+  if (surface === 'road' && cat !== 'dzieci') return ['uliczny']
   return []
 }
 
