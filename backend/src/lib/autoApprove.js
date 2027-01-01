@@ -29,7 +29,7 @@ import { looksVirtual } from './virtualEvent.js'
 import { looksPlaceholder } from './placeholderEvent.js'
 import { looksNonPolish } from './polishLocation.js'
 import { looksTrainingOrClass } from './trainingSession.js'
-import { isDuplicatePair } from './duplicateGroups.js'
+import { findTwins } from './duplicateGroups.js'
 
 // The first filter that matches names the reason. calendar_events calls the
 // style column event_type; looksUnracedRajd reads scraper_all's event_types.
@@ -84,8 +84,6 @@ export function decideAutoApprove(row, today) {
  */
 const IGNORED = new Set(['not_pending', 'snoozed', 'past'])
 
-const dayOf = (d) => String(d).slice(0, 10)
-
 export function splitForAutoApprove(rows, today, { active = [], dismissed = new Set() } = {}) {
   const ready = []
   const review = []
@@ -97,14 +95,9 @@ export function splitForAutoApprove(rows, today, { active = [], dismissed = new 
     else if (!IGNORED.has(d.reason)) held.push({ row, reason: d.reason })
   }
 
-  const twins = (row, candidates) => candidates.filter((other) => other.id !== row.id
-    && dayOf(other.date) === dayOf(row.date)
-    && !dismissed.has(`${row.id}:${other.id}`)
-    && isDuplicatePair(row, other))
-
   const approve = []
   for (const row of ready) {
-    const duplicateOf = [...twins(row, active), ...twins(row, ready)]
+    const duplicateOf = [...findTwins(row, active, dismissed), ...findTwins(row, ready, dismissed)]
     if (duplicateOf.length) held.push({ row, reason: 'duplicate', duplicateOf })
     else approve.push(row)
   }

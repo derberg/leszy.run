@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  decideDateMove, rowKeys, deadlineAfterMove, collectSaDates, refileByDate, applyDateMove, collisionFinder,
+  decideDateMove, rowKeys, deadlineAfterMove, collectSaDates, resolveRow, refileByDate, applyDateMove, collisionFinder,
 } from '../src/lib/publishDateMove.js'
 import { fuzzyMatchIn } from '../src/scrapers/publishFuzzy.js'
 
@@ -143,12 +143,23 @@ test('collectSaDates gathers the date of every scraper_all row resolving to a CE
     sa({ source: 'zapisyonline', source_id: '9', date: '2027-04-26' }),
     sa({ source: 'other', source_id: 'x', source_links: [{ source: 'foxter', source_id: '61-cross-ostrzeszowski' }], date: '2027-04-25' }),
     // a rejected row never counts, and neither does one with no CE row or no date
-    sa({ source: 'datasport', source_id: '1', source_links: [{ source: 'foxter', source_id: '61-cross-ostrzeszowski' }], date: '2027-05-01' }),
+    sa({ source: 'datasport', source_id: '1', source_links: [], date: '2027-05-01' }),
     sa({ source: 'nobody', source_id: 'n', date: '2027-01-01' }),
     sa({ date: null }),
   ], existingByLink, rejectedKeys)
   assert.deepEqual([...dates.keys()], ['ce-1'])
   assert.deepEqual([...dates.get('ce-1')].sort(), ['2027-04-25', '2027-04-26'])
+})
+
+test('a row with a rejected source still updates its live event, and is rejected without one', () => {
+  const live = ce()
+  const byLink = new Map([['dostartu:17700', live], ['both:1', live]])
+  const rejected = new Set(['maratonypolskie:91897', 'both:1'])
+  assert.deepEqual(resolveRow(['dostartu:17700', 'maratonypolskie:91897'], byLink, rejected), { ce: live, rejected: false })
+  assert.deepEqual(resolveRow(['maratonypolskie:91897', 'dostartu:17700'], byLink, rejected), { ce: live, rejected: false })
+  assert.deepEqual(resolveRow(['maratonypolskie:91897'], byLink, rejected), { ce: null, rejected: true })
+  assert.deepEqual(resolveRow(['both:1'], byLink, rejected), { ce: live, rejected: false })
+  assert.deepEqual(resolveRow(['new:1'], byLink, rejected), { ce: null, rejected: false })
 })
 
 test('a moved row is re-filed under its new date, so later rows are compared with where it is', () => {

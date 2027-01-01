@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { jaccardSimilarity, nameContainsName, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict } from '../src/scrapers/dedup.js'
+import { jaccardSimilarity, nameContainsName, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict, mergesBySignup } from '../src/scrapers/dedup.js'
 import { writeRunLog } from './lib/run-log.js'
 
 // Usage: cd backend && node --env-file=../.env scripts/run-dedup.js
@@ -125,6 +125,8 @@ function isReviewCandidate(a, b) {
 }
 
 function isDuplicate(a, b) {
+  if (mergesBySignup(a, b)) return true
+
   // Distinguishing-tag guard: if A and B have conflicting semantic tags
   // (audience: kids vs adult, distance: full vs half vs quarter,
   // style: trail/nw/ocr/ultra), they are NOT duplicates regardless of

@@ -13,6 +13,7 @@ async function request(method, path, body) {
     const err = new Error(json.error || `HTTP ${res.status}`)
     err.status = res.status
     if (json.code) err.code = json.code
+    if (json.duplicates) err.duplicates = json.duplicates
     throw err
   }
   return json && json.data

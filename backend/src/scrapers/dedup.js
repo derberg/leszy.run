@@ -506,4 +506,27 @@ async function findExistingMatch(event) {
   return null
 }
 
-export { findExistingMatch, jaccardSimilarity, nameContainsName, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict, nameDistances, nameDistancesConflict }
+/** The event id of a dostartu sign-up link: 17700 for both `/permalink-v17700` and `/3-uliczna-mila-4-parkowa-piatka-v17700`. */
+function dostartuSignupId(url) {
+  return String(url ?? '').trim().match(/^https?:\/\/(?:www\.)?dostartu\.pl\/[^/?#]*-v(\d+)\/?(?:[?#]|$)/i)?.[1] ?? null
+}
+
+/** Both rows sign up at one dostartu event, however each source spells the link. */
+function sameDostartuSignup(a, b) {
+  const id = dostartuSignupId(a?.registration_url)
+  return id !== null && id === dostartuSignupId(b?.registration_url)
+}
+
+/**
+ * Merge two rows of the same date on their dostartu sign-up alone, whatever the
+ * names and towns say? Callers compare the dates. Measured on scraper_all
+ * 2027-01-01: 5 same-date pairs shared an id, each of them one event, and the
+ * name rules missed them ("3. Uliczna Mila / 4. Parkowa Piątka" and "Mistrzostwa
+ * Polski Masters … Uliczna Mila" score 0.22) or the towns differed (Łochów and
+ * Jerzyska). A kids race, or another distance, edition or style, stays a row of its own.
+ */
+function mergesBySignup(a, b) {
+  return sameDostartuSignup(a, b) && !hasHardConflict(distinguishingTags(a), distinguishingTags(b))
+}
+
+export { dostartuSignupId, sameDostartuSignup, mergesBySignup, findExistingMatch, jaccardSimilarity, nameContainsName, citiesMatch, citiesConflict, tokenize, SOURCE_PRIORITY, distinguishingTags, hasDistinguishingConflict, hasHardConflict, nameDistances, nameDistancesConflict }
