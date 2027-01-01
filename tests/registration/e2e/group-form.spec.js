@@ -565,10 +565,14 @@ async function fillFamily(page, kids, partner) {
 }
 
 const KIDS = { ...DZIECI, maxAge: 17, isKids: true }
+// Zosia is nine today, so her group follows the year: a fixed „2015–2017” failed from 2027-01-01.
+const ZOSIA_YEAR = Number(birthFor(9).slice(0, 4))
+const groupOf = (from) => ({ label: `Dzieci ${from}–${from + 2}`, birth_year_from: from, birth_year_to: from + 2, gender: null })
+const ZOSIA_GROUP = groupOf(ZOSIA_YEAR - 2)
 async function kidsGroups(kids) {
   const { error } = await admin().from('kids_groups').insert([
-    { category_id: kids, label: 'Dzieci 2015–2017', birth_year_from: 2015, birth_year_to: 2017, gender: null },
-    { category_id: kids, label: 'Dzieci 2018–2020', birth_year_from: 2018, birth_year_to: 2020, gender: null },
+    { category_id: kids, ...ZOSIA_GROUP },
+    { category_id: kids, ...groupOf(ZOSIA_YEAR + 1) },
   ])
   expect(error).toBeNull()
 }
@@ -606,7 +610,7 @@ for (const [mode, width] of [['free', 390], ['free', 1440], ['paid', 390], ['pai
     await expect(person('Piotr Leśny').getByTestId('consent-tag')).toHaveText('CZEKA NA ZGODĘczeka na zgodę na regulamin')
     await expect(person('Zosia Leśna').getByTestId('consent-tag')).toHaveText('✓ OPIEKUNzgoda opiekuna')
     // The child is shown by her kids' group, as the form showed her (ruling).
-    await expect(person('Zosia Leśna')).toContainText('Dzieci 2015–2017')
+    await expect(person('Zosia Leśna')).toContainText(ZOSIA_GROUP.label)
     // Only the adult who has not accepted can be reminded, from inside their row.
     await expect(page.getByTestId('remind-consent')).toHaveCount(1)
     const remind = person('Piotr Leśny').getByRole('button', { name: 'Wyślij przypomnienie do: Piotr Leśny' })
