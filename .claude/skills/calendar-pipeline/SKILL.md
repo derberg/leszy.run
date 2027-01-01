@@ -24,9 +24,10 @@ Read the file for the area you touch (same directory):
 - Manual events created through `POST /api/calendar-events` get `source: 'manual'` and `status: 'active'` immediately (the admin UI has no form for it)
 - Complete pending events dated today or later (`isReadyToAccept`, not snoozed, never a community submission, never a row a content filter such as `looksNonRunningSport` would drop, never a duplicate of a live event or of another row approved in the same run by the „Duplikaty” rule, `isDuplicatePair`) are approved automatically by `backend/scripts/run-auto-approve.js` after `run-publish` (rule in `backend/src/lib/autoApprove.js`, logged to `admin_actions` with `payload.auto`); incomplete ones stay for "Do przeglądu"
 - Public kalendarz shows `active` and `cancelled` events (`filterCalendarEvents` in `public/src/lib/calendarData.js`), never `pending` or `rejected`
+- Approving by hand checks the same rule: `PATCH /api/calendar-events/:id/approve` answers 409 `{ code: 'duplicate', duplicates }` and writes nothing when the race is live already (`backend/src/lib/approveDuplicates.js`; pairs dismissed in „Duplikaty” pass). The admin then asks Anuluj / Odrzuć / Zatwierdź; only a repeat with `{ force: true }` approves. An agent shows the operator the duplicates and never sends `force` on its own
 - Admin "Do przeglądu" tab shows `pending` events with OK/NIE/PÓŹNIEJ actions. PÓŹNIEJ (`PATCH /api/calendar-events/:id/snooze`) sets `snoozed_at`: the row stays `pending` and leaves the queue until `run-publish` or `enricher sync` fills a tracked field it lacked (`wakesSnoozed` in `backend/src/lib/calendarSnooze.js`, `wakes_snoozed` in `enricher/enricher/sync.py`; keep the two equal). „Odłożone” (`?status=pending&snoozed=1`) lists them, WRÓĆ (`PATCH …/:id/unsnooze`) puts one back. X in the other tabs is a reject too (`DELETE` sets `rejected`), never a delete. After each of these decisions a „COFNIJ” bar stays for 3 s (`UNDO_MS` in `leszy-admin/src/lib/reviewUndo.js`): it undoes a snooze with unsnooze and the reverse, and an approval or rejection with `PATCH …/:id/revert { from, to }` (only active→pending, rejected→pending, rejected→active, applied only while the row still holds `from`, audited as `revert_calendar_event`)
 - Rejecting hides one row; the next edition of a recurring run returns under a new id. To ban a whole series, add its name to `backend/src/lib/bannedSeries.js`: the merge then drops every edition
-- `run-publish` finds rejected events by `source + source_id` (their `source_links` included) and skips them
+- `run-publish` finds rejected events by `source + source_id` (their `source_links` included) and skips them, unless the `scraper_all` row also holds a source of a live event: then it updates that event (`resolveRow` in `backend/src/lib/publishDateMove.js`). Before 2027-01-01 rejecting a duplicate froze the event that stayed, 62 of them
 - URL resolver and LLM enricher process both `active` and `pending` events
 - Steps 8 and 8.1 skip a `scraper_all` row whose event is `rejected` and not also linked to a live row (`scripts/lib/rejectedEvents.js`): on 2026-12-23 step 8 spent ~$3.50 searching 20 rejected Sztafeta JYSK stages
 
@@ -249,6 +250,8 @@ person decides, in the admin „Duplikaty” tab once both rows are published. T
 auto-merge threshold must NOT be lowered to absorb them. The Krajenka pair sits at
 jaccard 0.250 against a `> 0.25` bar, and dropping the bar starts merging separate
 races that share a town and a date.
+
+One dostartu sign-up is one event: rows of one date whose `registration_url` ends in the same `-v<id>` merge whatever the names and towns say (`mergesBySignup` in `dedup.js`, used by the merge and `run-dedup`), except a kids race or another stated distance on the same form. `isDuplicatePair` treats every such pair as a duplicate.
 
 Names that state different distances are different races and never merge ("VII Krokowska 5" /
 "XII Krokowska 10", "… na 5 km" / "… na 10 km"): `nameDistancesConflict` in `dedup.js`, used by

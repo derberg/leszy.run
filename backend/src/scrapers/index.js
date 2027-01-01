@@ -44,7 +44,7 @@ import { scrape as scrapeUltimasport } from './sources/ultimasport.js'
 import { scrape as scrapeCatchtime } from './sources/catchtime.js'
 import { scrape as scrapeZapisyinfo } from './sources/zapisyinfo.js'
 import { scrape as scrapeEtiming } from './sources/etiming.js'
-import { SOURCE_PRIORITY, jaccardSimilarity, nameContainsName, citiesMatch, citiesConflict, tokenize, distinguishingTags, hasDistinguishingConflict, nameDistancesConflict } from './dedup.js'
+import { SOURCE_PRIORITY, jaccardSimilarity, nameContainsName, citiesMatch, citiesConflict, tokenize, distinguishingTags, hasDistinguishingConflict, nameDistancesConflict, mergesBySignup } from './dedup.js'
 import { supabase } from '../lib/supabaseClient.js'
 import { enrichFromUrl, isDostartuLikeUrl } from './apiEnrich.js'
 import { TRACKED_FIELDS, missingTrackedFields, missingRequiredFields, isReadyToAccept } from '@leszyrun/ui/eventCompleteness'
@@ -61,7 +61,7 @@ import { looksMultisport } from '../lib/multisportEvent.js'
 import { looksNonRunningSport } from '../lib/nonRunningSport.js'
 import { looksWalkingRally, looksUnracedRajd } from '../lib/walkingRally.js'
 import { looksTrainingOrClass } from '../lib/trainingSession.js'
-import { decideDateMove, rowKeys, warsawToday, collectSaDates, collisionFinder, applyDateMove, refileByDate } from '../lib/publishDateMove.js'
+import { decideDateMove, rowKeys, warsawToday, collectSaDates, resolveRow, collisionFinder, applyDateMove, refileByDate } from '../lib/publishDateMove.js'
 import { fuzzyMatchIn } from './publishFuzzy.js'
 import { fetchAllRows } from '../lib/fetchAllRows.js'
 
@@ -1405,6 +1405,7 @@ function getPriority(source) {
 
 /** Does `row` hold this record's source link by mistake (another town, or another distance)? */
 export function staleLink(row, event) {
+  if (mergesBySignup(row, event)) return false // joined by sign-up, whatever the town says
   if (citiesConflict(row.location, event.location)) return true
   const own = row.source === event.source && String(row.source_id) === String(event.source_id)
   return !own && nameDistancesConflict(row.name, event.name)
@@ -1426,6 +1427,11 @@ export function bestNameMatch(candidates, event) {
   const eventTags = distinguishingTags(event)
 
   for (const c of candidates) {
+    // One dostartu sign-up is one event: above every name score.
+    if (mergesBySignup(c, event)) {
+      considerCandidate(c, 'dostartu-signup', 2)
+      continue
+    }
     // Distinguishing-tag guard — kids vs adult, Półmaraton vs Maraton,
     // Bieg vs NW, etc. all rejected here even if jaccard is high.
     const candidateTags = distinguishingTags(c)
@@ -2141,8 +2147,10 @@ async function publishToCalendar({ dryRun = false, sources = null, includeUnenri
       if (l.source && l.source_id) candidateKeys.push(`${l.source}:${l.source_id}`)
     }
 
-    // Rejected events: never insert OR update — admin killed them
-    if (candidateKeys.some(k => rejectedKeys.has(k))) {
+    // Rejected events: never insert OR update — admin killed them. A row that
+    // also belongs to a live event keeps updating that one (resolveRow).
+    const { ce: existingCE, rejected } = resolveRow(candidateKeys, existingByLink, rejectedKeys)
+    if (rejected) {
       rejectedSkipped++
       continue
     }
@@ -2153,12 +2161,6 @@ async function publishToCalendar({ dryRun = false, sources = null, includeUnenri
     if (looksUnracedRajd(raw)) {
       rajdSkipped++
       continue
-    }
-
-let existingCE = null
-    for (const k of candidateKeys) {
-      const found = existingByLink.get(k)
-      if (found) { existingCE = found; break }
     }
 
     // Existing row → diff & update path

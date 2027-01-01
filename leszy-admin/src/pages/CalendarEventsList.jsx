@@ -14,6 +14,7 @@ import { useDoubleTapGuard } from '../lib/useDoubleTapGuard.js'
 import { useOnce } from '../lib/useOnce.js'
 import EventCard from '../components/EventCard.jsx'
 import { useFieldSheet } from '../components/FieldSheet.jsx'
+import DuplicateSheet from '../components/DuplicateSheet.jsx'
 import LoadError from '../components/LoadError.jsx'
 import MobileTabs from '../components/MobileTabs.jsx'
 import { mobileButton } from '../components/buttons.js'
@@ -790,7 +791,7 @@ export default function CalendarEventsList() {
   })
 
   const approveMutation = useMutation({
-    mutationFn: (id) => api.patch(`/calendar-events/${id}/approve`),
+    mutationFn: ({ id, force }) => api.patch(`/calendar-events/${id}/approve`, force ? { force: true } : undefined),
     onSuccess: invalidateAll,
   })
 
@@ -829,20 +830,26 @@ export default function CalendarEventsList() {
     if (gone.length > 0) setActed(m => gone.forEach(([id]) => m.delete(id)))
   }, [pendingEvents, snoozedEvents, activeEvents])
 
-  const act = async (mutation, kind, event) => {
+  // An approval the API refused because the race is live already: { event, duplicates }.
+  const [duplicateOf, setDuplicateOf] = useState(null)
+
+  const act = async (mutation, kind, event, arg = event.id) => {
     if (acted.current.has(event.id)) return
     failures.clear(event.id)
     setActed(m => m.set(event.id, filter))
     // The promise, not callbacks of mutate(): those run only for the latest
     // call, so an approval under another one would never be settled.
     try {
-      await mutation.mutateAsync(event.id)
+      await mutation.mutateAsync(arg)
       remember({ id: event.id, name: event.name, kind, prevStatus: event.status })
     } catch (e) {
       setActed(m => m.delete(event.id))
+      if (e.code === 'duplicate') return setDuplicateOf({ event, duplicates: e.duplicates })
       failures.report(event.id, event.name, e.message)
     }
   }
+  const approve = (event, force = false) => act(approveMutation, 'approve', event, { id: event.id, force })
+
   const undoMutation = useMutation({
     mutationFn: (change) => {
       const req = undoRequest(change)
@@ -1027,7 +1034,7 @@ export default function CalendarEventsList() {
                   onEdit={openField}
                   onDelete={filter === 'all' ? () => act(deleteMutation, 'reject', event) : undefined}
                   review={filter === 'all' ? undefined : {
-                    onApprove: () => act(approveMutation, 'approve', event),
+                    onApprove: () => approve(event),
                     onReject: () => act(rejectMutation, 'reject', event),
                     onLater: () => (filter === 'snoozed' ? act(unsnoozeMutation, 'unsnooze', event) : act(snoozeMutation, 'snooze', event)),
                     laterLabel: filter === 'snoozed' ? 'Wróć' : 'Odłóż',
@@ -1065,7 +1072,7 @@ export default function CalendarEventsList() {
                     onDelete={() => act(deleteMutation, 'reject', event)}
                     showReviewActions={filter === 'review' || filter === 'snoozed'}
                     snoozedView={filter === 'snoozed'}
-                    onApprove={() => act(approveMutation, 'approve', event)}
+                    onApprove={() => approve(event)}
                     onReject={() => act(rejectMutation, 'reject', event)}
                     onSnooze={() => act(snoozeMutation, 'snooze', event)}
                     onUnsnooze={() => act(unsnoozeMutation, 'unsnooze', event)}
@@ -1107,6 +1114,14 @@ export default function CalendarEventsList() {
         </>
       )}
 
+      {duplicateOf && (
+        <DuplicateSheet
+          {...duplicateOf}
+          onClose={() => setDuplicateOf(null)}
+          onReject={() => { setDuplicateOf(null); act(rejectMutation, 'reject', duplicateOf.event) }}
+          onApprove={() => { setDuplicateOf(null); approve(duplicateOf.event, true) }}
+        />
+      )}
       {!isDesktop && lastChange && toastSlot && createPortal(
         <div role="status" className="flex items-center gap-3 min-h-14 bg-apex-surface-2 border border-apex-border-bright px-3 py-1.5">
           <span className="flex-1 min-w-0">

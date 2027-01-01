@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabaseClient.js'
 import { groupDuplicates } from '../lib/duplicateGroups.js'
+import { liveTwinsOf } from '../lib/approveDuplicates.js'
 import { logAdminAction } from '../lib/adminAudit.js'
 import { withCopyMarkerCleared } from '../lib/previousEditionDistances.js'
 import { revertTransition } from '../lib/calendarRevert.js'
@@ -118,8 +119,16 @@ export async function calendarEventsRoutes(fastify) {
     return { data, total: count }
   })
 
+  // Answers 409 { code: 'duplicate', duplicates } when the race is live already,
+  // until the operator repeats it with { force: true }.
   fastify.patch('/calendar-events/:id/approve', async (request, reply) => {
     const { id } = request.params
+    if (request.body?.force !== true) {
+      const { duplicates, error, notFound } = await liveTwinsOf(supabase, id)
+      if (notFound) return reply.status(404).send({ error: 'Nie ma takiego wydarzenia.' })
+      if (error) return reply.status(500).send({ error })
+      if (duplicates.length) return reply.status(409).send({ error: 'To wydarzenie jest już w kalendarzu.', code: 'duplicate', duplicates })
+    }
     await logAdminAction({ action: 'approve_calendar_event', targetTable: 'calendar_events', targetId: id, req: request.raw })
     const { data, error } = await supabase
       .from('calendar_events')

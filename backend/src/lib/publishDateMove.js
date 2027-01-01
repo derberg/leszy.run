@@ -107,8 +107,24 @@ export function deadlineAfterMove(ce, sa, newDate) {
 }
 
 /**
+ * The live calendar_events row a scraper_all row belongs to, by its source keys
+ * (rowKeys order). A key a rejected row holds never leads anywhere, and a row
+ * with a rejected key and no live one of its own is rejected: publish leaves it
+ * alone. One with a live key as well updates that live row: rejecting the second
+ * listing of a merged race must not stop the updates of the one kept (Uliczna
+ * Mila 2027: dostartu kept, maratonypolskie rejected). Same rule as
+ * scripts/lib/rejectedEvents.js.
+ * @returns {{ ce: object|null, rejected: boolean }}
+ */
+export function resolveRow(keys, existingByLink, rejectedKeys) {
+  const live = keys.find(k => existingByLink.has(k) && !rejectedKeys.has(k))
+  if (live) return { ce: existingByLink.get(live), rejected: false }
+  return { ce: null, rejected: keys.some(k => rejectedKeys.has(k)) }
+}
+
+/**
  * Dates of every scraper_all row that resolves to each CE row, matched as the
- * publish loop matches (first source key found, rejected rows left out). Two
+ * publish loop matches (resolveRow). Two
  * rows that disagree move nothing ('conflicting_sources').
  * @returns {Map<string, Set<string>>} ce id → dates
  */
@@ -116,8 +132,7 @@ export function collectSaDates(saRows, existingByLink, rejectedKeys) {
   const byCe = new Map()
   for (const raw of saRows) {
     const keys = rowKeys(raw)
-    if (keys.some(k => rejectedKeys.has(k))) continue
-    const found = keys.map(k => existingByLink.get(k)).find(Boolean)
+    const found = resolveRow(keys, existingByLink, rejectedKeys).ce
     if (!found?.id || !raw.date) continue
     const set = byCe.get(found.id) || new Set()
     set.add(raw.date)

@@ -1,8 +1,9 @@
-import { jaccardSimilarity, citiesMatch, citiesConflict, nameDistancesConflict } from '../scrapers/dedup.js'
+import { jaccardSimilarity, citiesMatch, citiesConflict, nameDistancesConflict, sameDostartuSignup } from '../scrapers/dedup.js'
 import { isKidsRaceBeside } from '../../../public/scripts/lib/eventSeries.js'
 
-/** Both rows sign up at one address: one signup listed twice, whatever the names say. */
+/** Both rows sign up at one address (or one dostartu event under two addresses): one signup listed twice, whatever the names say. */
 const sameRegistration = (a, b) => {
+  if (sameDostartuSignup(a, b)) return true
   const url = r => String(r?.registration_url ?? '').trim().toLowerCase().replace(/\/+$/, '')
   return url(a) !== '' && url(a) === url(b)
 }
@@ -24,13 +25,32 @@ const sameRegistration = (a, b) => {
  * since #626 the race page shows the two as tabs of one series, each with its
  * own signup. It still is one when both rows sign up at the same address. The same holds for
  * two races whose names state different distances ("… na 5 km" and "… na 10 km").
+ *
+ * One dostartu event id is a duplicate outright, whatever the names and towns
+ * say ("Oleszyce" and "Zabiała, Stare Oleszyce" on 2027-02-28).
  */
 export function isDuplicatePair(a, b) {
+  if (sameDostartuSignup(a, b)) return true
   if (citiesConflict(a.location, b.location)) return false
   if (!sameRegistration(a, b) && (isKidsRaceBeside(a, b) || isKidsRaceBeside(b, a) || nameDistancesConflict(a.name, b.name))) return false
   const sim = jaccardSimilarity(a.name, b.name)
   if (sim > 0.6) return true
   return citiesMatch(a.location, b.location) && sim > 0.15
+}
+
+const dayOf = (d) => String(d).slice(0, 10)
+
+/**
+ * The candidates that are the same race as `row`, leaving out pairs dismissed in
+ * the Duplikaty tab. The one test for every approval: run-auto-approve.js and
+ * PATCH /calendar-events/:id/approve.
+ * @param {Set<string>} dismissed `${id1}:${id2}` keys, both orders
+ */
+export function findTwins(row, candidates, dismissed = new Set()) {
+  return candidates.filter((other) => other.id !== row.id
+    && dayOf(other.date) === dayOf(row.date)
+    && !dismissed.has(`${row.id}:${other.id}`)
+    && isDuplicatePair(row, other))
 }
 
 /**
@@ -55,7 +75,7 @@ export function groupDuplicates(events, dismissed = new Set()) {
   const union = (a, b) => {
     const ra = find(a), rb = find(b)
     if (ra === rb) return
-    const clash = members[ra].some(x => members[rb].some(y => citiesConflict(x.location, y.location)))
+    const clash = members[ra].some(x => members[rb].some(y => citiesConflict(x.location, y.location) && !sameDostartuSignup(x, y)))
     if (clash) return
     parent[ra] = rb
     members[rb] = members[rb].concat(members[ra])

@@ -50,6 +50,47 @@ test('a failed approve says so and can be repeated', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
+const TWIN = { id: 'a7', name: 'Leśny Bieg Nocny', date: '2027-05-16', location: 'Kielce', source: 'dostartu', registration_url: 'https://zapisy.example.test/7' }
+
+for (const width of [360, 1280]) {
+  test(`approving a race that is live already asks first at ${width} px`, async ({ page }) => {
+    const { calls, twins } = await mockApi(page)
+    twins.set('p2', [TWIN])
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/')
+    const row = width < 1024 ? card(page, 'Nocny Bieg Leśny') : page.getByRole('row').filter({ hasText: 'Nocny Bieg Leśny' })
+    const ok = button(row, width < 1024 ? 'Zatwierdź' : 'OK')
+    const dialog = page.getByRole('dialog')
+    await ok.click()
+    await expect(dialog).toContainText('Leśny Bieg Nocny')
+    for (const name of ['Anuluj', 'Odrzuć', 'Zatwierdź']) {
+      const fits = await button(dialog, name).evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)
+      expect(fits, name).toBe(true)
+    }
+    await button(dialog, 'Anuluj').click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('status')).toHaveCount(0)
+    await page.waitForTimeout(600)
+    await ok.click()
+    await button(dialog, 'Zatwierdź').click()
+    await expect(row).toHaveCount(0)
+    expect(calls.map(c => [c.path, c.body])).toEqual([
+      ['/calendar-events/p2/approve', null], ['/calendar-events/p2/approve', null], ['/calendar-events/p2/approve', { force: true }],
+    ])
+  })
+}
+
+test('a duplicate can be rejected from the question', async ({ page }) => {
+  const { calls, twins } = await mockApi(page)
+  twins.set('p2', [TWIN])
+  await page.goto('/')
+  await button(card(page, 'Nocny Bieg Leśny'), 'Zatwierdź').tap()
+  await button(page.getByRole('dialog'), 'Odrzuć').click()
+  await expect(page.getByRole('status')).toContainText('Odrzucono')
+  await expect(card(page, 'Nocny Bieg Leśny')).toHaveCount(0)
+  expect(calls.map(c => c.path)).toEqual(['/calendar-events/p2/approve', '/calendar-events/p2/reject'])
+})
+
 test('overlapping approvals: each failure stays on screen, and its race can be repeated', async ({ page }) => {
   const { fail, slow, calls } = await mockApi(page)
   for (const id of ['p1', 'p2']) {
