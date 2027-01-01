@@ -520,10 +520,10 @@ function sameDostartuSignup(a, b) {
 /**
  * Merge two rows of the same date on their dostartu sign-up alone, whatever the
  * names and towns say? Callers compare the dates. Measured on scraper_all
- * 2027-01-01: 6 same-date pairs shared an id, each of them one event, and the
+ * 2027-01-01: 5 same-date pairs shared an id, each of them one event, and the
  * name rules missed them ("3. Uliczna Mila / 4. Parkowa Piątka" and "Mistrzostwa
  * Polski Masters … Uliczna Mila" score 0.22) or the towns differed (Łochów and
- * Jerzyska). A kids race or another distance on the same form stays a row of its own.
+ * Jerzyska). A kids race, or another distance, edition or style, stays a row of its own.
  */
 function mergesBySignup(a, b) {
   return sameDostartuSignup(a, b) && !hasHardConflict(distinguishingTags(a), distinguishingTags(b))

@@ -108,18 +108,17 @@ export function deadlineAfterMove(ce, sa, newDate) {
 
 /**
  * The live calendar_events row a scraper_all row belongs to, by its source keys
- * (rowKeys order). A key a rejected row holds never leads anywhere, and a row
- * with a rejected key and no live one of its own is rejected: publish leaves it
- * alone. One with a live key as well updates that live row: rejecting the second
+ * (rowKeys order). A row with a rejected key and no live one is rejected: publish
+ * leaves it alone. One with a live key updates that live row, also when a rejected
+ * row holds the same key (8 keys on 2027-01-01, each one race): rejecting the second
  * listing of a merged race must not stop the updates of the one kept (Uliczna
  * Mila 2027: dostartu kept, maratonypolskie rejected). Same rule as
  * scripts/lib/rejectedEvents.js.
  * @returns {{ ce: object|null, rejected: boolean }}
  */
 export function resolveRow(keys, existingByLink, rejectedKeys) {
-  const live = keys.find(k => existingByLink.has(k) && !rejectedKeys.has(k))
-  if (live) return { ce: existingByLink.get(live), rejected: false }
-  return { ce: null, rejected: keys.some(k => rejectedKeys.has(k)) }
+  const ce = keys.map(k => existingByLink.get(k)).find(Boolean) ?? null
+  return { ce, rejected: !ce && keys.some(k => rejectedKeys.has(k)) }
 }
 
 /**

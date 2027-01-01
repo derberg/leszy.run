@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabaseClient.js'
 import { groupDuplicates } from '../lib/duplicateGroups.js'
-import { liveTwinsOf } from '../lib/approveDuplicates.js'
+import { liveTwinsOf, approvalRefusal } from '../lib/approveDuplicates.js'
 import { logAdminAction } from '../lib/adminAudit.js'
 import { withCopyMarkerCleared } from '../lib/previousEditionDistances.js'
 import { revertTransition } from '../lib/calendarRevert.js'
@@ -124,10 +124,8 @@ export async function calendarEventsRoutes(fastify) {
   fastify.patch('/calendar-events/:id/approve', async (request, reply) => {
     const { id } = request.params
     if (request.body?.force !== true) {
-      const { duplicates, error, notFound } = await liveTwinsOf(supabase, id)
-      if (notFound) return reply.status(404).send({ error: 'Nie ma takiego wydarzenia.' })
-      if (error) return reply.status(500).send({ error })
-      if (duplicates.length) return reply.status(409).send({ error: 'To wydarzenie jest już w kalendarzu.', code: 'duplicate', duplicates })
+      const refusal = approvalRefusal(await liveTwinsOf(supabase, id))
+      if (refusal) return reply.status(refusal.status).send(refusal.body)
     }
     await logAdminAction({ action: 'approve_calendar_event', targetTable: 'calendar_events', targetId: id, req: request.raw })
     const { data, error } = await supabase
@@ -222,6 +220,12 @@ export async function calendarEventsRoutes(fastify) {
 
   fastify.patch('/calendar-events/:id', async (request, reply) => {
     const { id } = request.params
+    // A status set here is an approval too; only /approve takes { force: true }.
+    if (request.body?.status === 'active') {
+      const check = await liveTwinsOf(supabase, id)
+      const refusal = check.status === 'active' ? null : approvalRefusal(check)
+      if (refusal) return reply.status(refusal.status).send(refusal.body)
+    }
     await logAdminAction({ action: 'update_calendar_event', targetTable: 'calendar_events', targetId: id, payload: request.body, req: request.raw })
     const updates = { ...request.body, updated_at: new Date().toISOString() }
     if (updates.voivodeship) updates.voivodeship = capitalizeVoivodeship(updates.voivodeship)

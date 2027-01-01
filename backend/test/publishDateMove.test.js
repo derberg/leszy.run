@@ -158,7 +158,7 @@ test('a row with a rejected source still updates its live event, and is rejected
   assert.deepEqual(resolveRow(['dostartu:17700', 'maratonypolskie:91897'], byLink, rejected), { ce: live, rejected: false })
   assert.deepEqual(resolveRow(['maratonypolskie:91897', 'dostartu:17700'], byLink, rejected), { ce: live, rejected: false })
   assert.deepEqual(resolveRow(['maratonypolskie:91897'], byLink, rejected), { ce: null, rejected: true })
-  assert.deepEqual(resolveRow(['both:1'], byLink, rejected), { ce: null, rejected: true })
+  assert.deepEqual(resolveRow(['both:1'], byLink, rejected), { ce: live, rejected: false })
   assert.deepEqual(resolveRow(['new:1'], byLink, rejected), { ce: null, rejected: false })
 })
 

@@ -464,7 +464,7 @@ Requires the `claude` CLI installed locally (plus `textutil` and `pdftotext`; `t
 
 ### Step 5.5: Dedup scraper_all
 
-Finds duplicate rows within `scraper_all` (same date + similar name / same city, and no conflicting kids, distance or style tags) and merges each pair. Two rows of one date with the same dostartu sign-up number (`…-v<id>`) merge whatever their names and towns say, unless one is a kids race or states another distance (`mergesBySignup`). The older row (by `created_at`, source priority breaking a tie) is kept and the newer one deleted. The loser's source links are added to the winner, and empty fields on the winner are backfilled from the loser.
+Finds duplicate rows within `scraper_all` (same date + similar name / same city, and no conflicting kids, distance or style tags) and merges each pair. Two rows of one date with the same dostartu sign-up number (`…-v<id>`) merge whatever their names and towns say, unless they conflict outright: a kids race, another stated distance, edition or style (`mergesBySignup`). The older row (by `created_at`, source priority breaking a tie) is kept and the newer one deleted. The loser's source links are added to the winner, and empty fields on the winner are backfilled from the loser.
 
 ```bash
 # Dry-run (default): shows all matches, changes nothing

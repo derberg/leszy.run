@@ -73,3 +73,13 @@ test('a failed check approves nothing', async () => {
   assert.equal((await approve('brak')).statusCode, 404)
   assert.deepEqual(writes, [])
 })
+
+test('an edit that sets the status to active is checked too, other edits are not', async () => {
+  const edit = (id, payload) => app.inject({ method: 'PATCH', url: `/calendar-events/${id}`, payload })
+  assert.equal((await edit('p1', { status: 'active' })).statusCode, 409)
+  assert.deepEqual(writes, [])
+  assert.equal((await edit('p2', { status: 'active' })).statusCode, 200)
+  assert.equal((await edit('a1', { status: 'active' })).statusCode, 200)
+  assert.equal((await edit('p1', { price_from: 10 })).statusCode, 200)
+  assert.deepEqual(writes, ['p2', 'a1', 'p1'])
+})

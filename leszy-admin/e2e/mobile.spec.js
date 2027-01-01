@@ -80,6 +80,28 @@ for (const width of [360, 1280]) {
   })
 }
 
+test('two refused approvals are asked about one after the other', async ({ page }) => {
+  const { calls, twins, slow } = await mockApi(page)
+  for (const id of ['p2', 'p3']) {
+    twins.set(id, [TWIN])
+    slow.set(`/calendar-events/${id}/approve`, id === 'p2' ? 1500 : 1000)
+  }
+  await page.goto('/')
+  await button(card(page, 'Nocny Bieg Leśny'), 'Zatwierdź').tap()
+  await page.waitForTimeout(600)
+  await button(card(page, 'Kaszubska Dycha'), 'Zatwierdź').tap()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Duplikat? Nocny Bieg Leśny')
+  await page.waitForTimeout(800) // the second answer is in
+  await expect(dialog).toContainText('Duplikat? Nocny Bieg Leśny')
+  await button(dialog, 'Anuluj').click()
+  await expect(dialog).toContainText('Duplikat? Kaszubska Dycha')
+  await button(dialog, 'Zatwierdź').click()
+  await expect(dialog).toHaveCount(0)
+  await expect(card(page, 'Kaszubska Dycha')).toHaveCount(0)
+  expect(calls.at(-1)).toMatchObject({ path: '/calendar-events/p3/approve', body: { force: true } })
+})
+
 test('a duplicate can be rejected from the question', async ({ page }) => {
   const { calls, twins } = await mockApi(page)
   twins.set('p2', [TWIN])

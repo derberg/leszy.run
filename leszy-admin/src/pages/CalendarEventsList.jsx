@@ -830,8 +830,11 @@ export default function CalendarEventsList() {
     if (gone.length > 0) setActed(m => gone.forEach(([id]) => m.delete(id)))
   }, [pendingEvents, snoozedEvents, activeEvents])
 
-  // An approval the API refused because the race is live already: { event, duplicates }.
-  const [duplicateOf, setDuplicateOf] = useState(null)
+  // Approvals the API refused because the race is live already, asked about one
+  // at a time in the order of the answers: [{ event, duplicates }].
+  const [refused, setRefused] = useState([])
+  const duplicateOf = refused[0]
+  const nextRefused = () => setRefused(list => list.slice(1))
 
   const act = async (mutation, kind, event, arg = event.id) => {
     if (acted.current.has(event.id)) return
@@ -844,7 +847,7 @@ export default function CalendarEventsList() {
       remember({ id: event.id, name: event.name, kind, prevStatus: event.status })
     } catch (e) {
       setActed(m => m.delete(event.id))
-      if (e.code === 'duplicate') return setDuplicateOf({ event, duplicates: e.duplicates })
+      if (e.code === 'duplicate') return setRefused(list => [...list, { event, duplicates: e.duplicates }])
       failures.report(event.id, event.name, e.message)
     }
   }
@@ -1116,10 +1119,11 @@ export default function CalendarEventsList() {
 
       {duplicateOf && (
         <DuplicateSheet
+          key={duplicateOf.event.id}
           {...duplicateOf}
-          onClose={() => setDuplicateOf(null)}
-          onReject={() => { setDuplicateOf(null); act(rejectMutation, 'reject', duplicateOf.event) }}
-          onApprove={() => { setDuplicateOf(null); approve(duplicateOf.event, true) }}
+          onClose={nextRefused}
+          onReject={() => { nextRefused(); act(rejectMutation, 'reject', duplicateOf.event) }}
+          onApprove={() => { nextRefused(); approve(duplicateOf.event, true) }}
         />
       )}
       {!isDesktop && lastChange && toastSlot && createPortal(
