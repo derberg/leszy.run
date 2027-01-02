@@ -290,10 +290,12 @@ def pdf_belongs_to_event(event: dict, text: str) -> bool:
     search-discovered pages. An event whose name has no distinctive tokens cannot
     be judged and is not blocked, exactly as in page_matches_event. Only here is a
     one-letter typo in the name forgiven; search gating and verify stay exact.
+    A PDF that fails the name test still passes when it states the race date and
+    a name stem (_states_date_and_name_stem).
     """
     if not text or not text.strip():
         return False
-    if not page_matches_event(event, text, fuzzy=True):
+    if not page_matches_event(event, text, fuzzy=True) and not _states_date_and_name_stem(event, text):
         return False
     if names_a_sibling_race(event, text):
         return False
@@ -345,6 +347,24 @@ def _doc_dates(text: str) -> list:
         except ValueError:
             continue
     return out
+
+
+def _states_date_and_name_stem(event: dict, text: str) -> bool:
+    """True when the document states the race's exact date and has a word that
+    starts with the first six letters of a distinctive name token.
+
+    Legendarna Dycha Legendarna 5-tka (2027-03-07) runs under the rules of
+    "Trylogia Toruńskich Legend": its PDF says "Legend", never "dycha", and the
+    2027-01-02 run rejected it. Neither signal is enough alone: a platform
+    document can carry a stem, and another race can share the day."""
+    try:
+        event_date = date.fromisoformat(str(event.get("date") or "")[:10])
+    except ValueError:
+        return False
+    if event_date not in _doc_dates(text):
+        return False
+    stems = tuple(t[:6] for t in _distinctive_tokens(event.get("name", "")) if len(t) >= 6)
+    return any(w.startswith(stems) for w in _TOKEN_RE.findall(text.lower()))
 
 
 def names_another_edition(event: dict, text: str) -> bool:
